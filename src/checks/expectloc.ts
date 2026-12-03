@@ -209,8 +209,18 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   const inScope = textOnly2 && !!spec.within;
   const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
   let r = await locate(rc, look);
+  // after a lazy action (AGENTWEB_TEST_LAZY=1) a pass on the very first look may predate the action's effects: settle and
+  // look again then; a pass after a failed look became true after the action and stands (docs/research/LAZY-ACTIONS.md)
+  let first = true;
   for (let attempt = 0, end = Date.now() + timeoutMs; ; attempt++) {
     const why = inScope ? scopeText(r, spec.within!, own, o.not !== undefined ? String(o.not) : undefined) : judge(step, spec, r, own);
+    if (!why && first && rc.rec.lazy) {
+      first = false;
+      await rc.catchUp();
+      r = await locate(rc, look);
+      continue;
+    }
+    first = false;
     if (!why) return;
     if (Date.now() >= end || rc.ctx.signal?.aborted) throw new AwError('bad_request', why);
     tag('poll:expectloc');

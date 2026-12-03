@@ -45,6 +45,8 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
         --no-exec                   refuse "# setup:", "# teardown:" and exec() commands
         --timeout SEC               per-test limit (default 60)
         --excerpt N                 tokens of page shown with a failure (default 200)
+        --lazy                      experimental: an action returns once dispatched and the next step catches up with it
+                                    (also AGENTWEB_TEST_LAZY=1)
   agentweb test --record out.aw "open('/'); click('Sign in'); expect('Welcome')" [--base URL] [--profile NAME]
                                     run the program; if it passes (and passes again in a fresh session), write it as a test
                                     with numbered targets replaced by their visible labels
@@ -85,7 +87,7 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
+const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
 const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
@@ -142,6 +144,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     return 2;
   }
   const env = process.env;
+  // --lazy: actions return once dispatched and the next step catches up (experimental; docs/research/LAZY-ACTIONS.md)
+  if (f.bool.has('lazy')) env.AGENTWEB_TEST_LAZY = '1';
   const engine = f.str.engine?.toLowerCase();
   const opts: RunOptions = {
     engine: engine && engine !== 'auto' ? engine : undefined,

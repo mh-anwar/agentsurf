@@ -195,6 +195,10 @@ export class RunCtx {
   label = '';
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
+  /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
+  lazyOk = false;
+  /** lazyGate let this step act on the page as last read (nothing happened since the light lazy action before it) */
+  lazyPass = false;
 
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
@@ -479,14 +483,80 @@ export class RunCtx {
   }
 
   async live(action: Action): Promise<Loaded> {
+    // an action that is not itself lazy never runs on top of a lazy one that has not been caught up with
+    let lazy = this.lazyOk && this.page.tier === 'chrome' && LAZY_DO.has(action.do);
+    if (action.do !== 'probe') {
+      if (this.rec.lazy && !(lazy && this.lazyPass)) await this.catchUp();
+      this.lazyPass = false;
+    }
     const p = this.page;
     const eng = this.engine(p.tier);
     if (!eng.act) throw new AwError('unsupported', `the ${p.tier} engine cannot act on pages`);
-    const loaded = await eng.act(this.ctx, action);
+    lazy = lazy && p.tier === 'chrome';
+    const at = Date.now();
+    const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : undefined);
     this.lastBytes = loaded.bytes;
     if (loaded.image) this.images.push(loaded.image);
+    if (loaded.lazy) {
+      // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
+      this.rt.rememberPrePage(this.ctx.id, p);
+      this.rec.lazy = { at, light: LIGHT_DO.has(action.do), unread: true };
+      return loaded;
+    }
     if (loaded.doc || loaded.body) this.setPage(await this.toPage(loaded, p.tier));
     return loaded;
+  }
+
+  /**
+   * Re-read the live page. `settle: false` reads it as it is now (a lazy expect's look; the lazy action stays pending).
+   * A settled read while a lazy action is pending catches up with it: quiet windows count from the action.
+   */
+  async reread(o: { settle?: boolean } = {}): Promise<void> {
+    const p = this.page;
+    const eng = this.engine(p.tier);
+    if (!eng.snapshot) return;
+    const lz = this.rec.lazy;
+    const settle = o.settle !== false;
+    const loaded = await eng.snapshot(this.ctx, lz ? (settle ? { since: lz.at } : { settle: false }) : undefined);
+    if (!lz) return this.setPage(await this.toPage(loaded, p.tier), { push: false });
+    // a download the action started is reported in this run's notes, where the test runner looks for it
+    for (const e of loaded.events ?? []) if (/^download/.test(e)) this.note(e);
+    const lastField = this.rec.lastField;
+    // the first read after the action is the action's result: it goes into history as the action's own read would have
+    this.setPage(await this.toPage(loaded, p.tier), { push: lz.unread });
+    this.rec.lastField = lastField;
+    if (settle) {
+      this.rec.lazy = undefined;
+      this.rt.prePages.delete(this.ctx.id);
+    } else this.rec.lazy = { ...lz, unread: false };
+  }
+
+  /** Settle and read the page after a lazy action, as the action itself would have done. No-op when nothing is pending. */
+  async catchUp(): Promise<void> {
+    const lz = this.rec.lazy;
+    if (!lz) return;
+    const p = this.rec.page;
+    const eng = p ? this.rt.deps.engines[p.tier] : undefined;
+    if (!p || !eng?.snapshot || !eng.live?.(this.ctx.id)) {
+      // the live page is gone (evicted, crashed): ensureLive re-opens it from the session record
+      this.rec.lazy = undefined;
+      this.rt.prePages.delete(this.ctx.id);
+      if (p) await this.ensureLive();
+      return;
+    }
+    await this.reread();
+  }
+
+  /** After a light lazy action (a field edit): has nothing at all happened since, so the page as last read still holds? */
+  async quietSinceLazy(): Promise<boolean> {
+    const p = this.rec.page;
+    if (!p || p.tier !== 'chrome' || !this.engine(p.tier).live?.(this.ctx.id)) return false;
+    try {
+      const r = await this.engine(p.tier).act!(this.ctx, { do: 'probe', what: 'activity' });
+      return !!JSON.parse(r.value ?? 'null')?.quiet;
+    } catch {
+      return false;
+    }
   }
 
   // ── tabs ──
@@ -923,6 +993,97 @@ async function liveClick(rc: RunCtx, step: Step): Promise<void> {
   await rc.liveOn(retarget(step, r.act), click);
 }
 
+// ───────────────────────────── lazy actions (docs/research/LAZY-ACTIONS.md) ─────────────────────────────
+
+/** engine actions that may return once dispatched in a lazy run */
+const LAZY_DO = new Set(['click', 'fill', 'select', 'check', 'press', 'hover']);
+/** of those, the ones that only edit their own control */
+const LIGHT_DO = new Set(['fill', 'select', 'check', 'hover']);
+/** steps that may act on the page as last read when nothing has happened since a light lazy action */
+const LAZY_STEPS = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'press']);
+/** how long a lazy expect looks without settling before it falls back to the settled reads */
+const LAZY_EXPECT_MS = 2000;
+const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download'];
+
+/**
+ * Can this expect() run while a lazy action is pending? 'text': text, url=, title=, heading (src/runtime.ts lazyExpect);
+ * 'loc': a positive locator expect (src/checks/expectloc.ts). Undefined: it needs the page settled first (absence,
+ * counts, page checks).
+ */
+export function lazyKind(step: Step, rec: { within?: string }): 'text' | 'loc' | undefined {
+  if (step.verb !== 'expect') return undefined;
+  const o = step.opts;
+  if (NOT_POSITIVE.some((k) => o[k] !== undefined)) return undefined;
+  if (wantsLocator(o, rec)) return o.url === undefined && o.title === undefined ? 'loc' : undefined;
+  if (o.role !== undefined && lc(str(o.role)) !== 'heading') return undefined;
+  if (!step.args.length && o.url === undefined && o.title === undefined && o.role === undefined) return undefined;
+  return 'text';
+}
+
+/** A lazy action is pending and a step is about to run: catch up, unless the step can work from where the page stands. */
+async function lazyGate(rc: RunCtx, step: Step): Promise<void> {
+  const lz = rc.rec.lazy!;
+  rc.lazyPass = false;
+  // a positive expect looks for itself (and settles if what it wants already held before the action)
+  if (lazyKind(step, rc.rec)) return;
+  // after a field edit that set nothing else off, the next action may use the page as last read
+  if (lz.light && rc.lazyOk && LAZY_STEPS.has(step.verb) && (await rc.quietSinceLazy())) {
+    rc.lazyPass = true;
+    return;
+  }
+  await rc.catchUp();
+}
+
+/**
+ * expect('text' | url= | title= | heading) after a lazy action. What held already on the page the action was aimed on
+ * proves nothing about the action, so that case settles first (the old behaviour). Otherwise: look cheaply (the
+ * witness probe) until it may hold, read the page without settling, and accept as soon as it holds, since it became true
+ * after the action. Gives up looking after LAZY_EXPECT_MS and settles. True: the expectation holds.
+ */
+async function lazyExpect(rc: RunCtx, c: Parameters<typeof checkExpect>[1], end: number): Promise<boolean> {
+  const pre = rc.rt.prePages.get(rc.ctx.id);
+  let before = true; // unknown counts as "held already"
+  if (pre) {
+    try {
+      checkExpect(pre, c);
+    } catch {
+      before = false;
+    }
+  }
+  if (before || rc.page.tier !== 'chrome') {
+    await rc.catchUp();
+    return false;
+  }
+  const needle = c.own && !(c.heading && /^\/.*\/[a-z]*$/s.test(c.own)) ? c.own : undefined;
+  const lookUntil = Math.min(end, Date.now() + LAZY_EXPECT_MS);
+  let lastRead = 0;
+  for (;;) {
+    let w: { url: string; title: string; hit: boolean } | undefined;
+    try {
+      w = JSON.parse((await rc.live({ do: 'probe', what: 'witness', args: needle ? { text: needle } : {} })).value ?? 'null') ?? undefined;
+    } catch (e) {
+      if (e instanceof AwError && (e.code === 'gone' || e.code === 'policy' || e.code === 'timeout')) throw e;
+      w = undefined; // the document changed under the look: look again
+    }
+    const may = !!w && (c.url === undefined || urlMatches(w.url, c.url)) && (c.title === undefined || lc(w.title).includes(lc(c.title))) && (!needle || w.hit || lc(w.title).includes(lc(needle)) || lc(w.url).includes(lc(needle)));
+    if (may && Date.now() - lastRead >= 150) {
+      lastRead = Date.now();
+      await rc.reread({ settle: false });
+      try {
+        checkExpect(rc.page, c);
+        return true;
+      } catch {
+        // the page view does not show it yet (hidden, or still rendering): keep looking
+      }
+    }
+    if (Date.now() >= lookUntil || rc.ctx.signal?.aborted) {
+      await rc.catchUp();
+      return false;
+    }
+    await sleep(50);
+  }
+}
+
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
@@ -1161,7 +1322,10 @@ const VERBS: Record<string, VerbHandler> = {
     let attempt = 0;
     let stale = false;
     let lastRead = Date.now();
-    for (const end = Date.now() + timeoutMs; ; ) {
+    const end = Date.now() + timeoutMs;
+    // after a lazy action (test runs with AGENTWEB_TEST_LAZY=1): accept it as soon as it becomes true, without settling
+    if (rc.rec.lazy && rc.isLive() && lazyKind(step, rc.rec) === 'text' && (await lazyExpect(rc, { own, url, title, heading }, end))) return;
+    for (;;) {
       try {
         return checkExpect(rc.page, { own, not, url, title, nWant, heading });
       } catch (e) {
@@ -2013,6 +2177,15 @@ export class RuntimeImpl implements Runtime {
   keepCap = 40;
   /** the sessions that start from those hints */
   readonly hinted = new Set<string>();
+  /** live page id -> the page a pending lazy action was aimed on (what a lazy expect compares with; in memory only) */
+  readonly prePages = new Map<string, Page>();
+
+  rememberPrePage(id: string, page: Page): void {
+    this.prePages.delete(id);
+    this.prePages.set(id, page);
+    // sessions that ended without catching up (a test that timed out) must not pile up
+    if (this.prePages.size > 256) this.prePages.delete(this.prePages.keys().next().value!);
+  }
 
   constructor(deps: RuntimeDeps) {
     this.deps = deps;
@@ -2120,6 +2293,8 @@ export class RuntimeImpl implements Runtime {
         delete step.opts.confirm;
       }
     }
+    // a lazy action is pending: catch up with it unless this step can work from where the page stands
+    if (rc.rec.lazy) await lazyGate(rc, step);
     // a step inside within(...), with in='…', or aimed by label=: found by the in-page locator
     if (AIMED.has(step.verb) && rc.rec.page && (step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
       const n = (await locateTarget(rc, step, { must: true }))!;
@@ -2195,6 +2370,7 @@ export class RuntimeImpl implements Runtime {
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
     rc.label = opts.label ?? '';
+    rc.lazyOk = !!opts.lazy && steps.length === 1;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
@@ -2213,12 +2389,25 @@ export class RuntimeImpl implements Runtime {
         break;
       }
     }
+    // a run ends caught up with a lazy action unless the caller said its next step will do it (RunOptions.lazy)
+    if (rec.lazy && (failed || !rc.lazyOk)) {
+      try {
+        await rc.catchUp();
+      } catch (e) {
+        rec.lazy = undefined;
+        if (!failed) {
+          done--;
+          failed = { step: steps[steps.length - 1], err: e instanceof AwError ? e : new AwError('internal', shortError(e)) };
+        }
+      }
+    }
     this.count('steps', done);
     if (failed) this.count('errors');
 
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';
-    if (rec.page && rc.stale) {
+    // still pending: the page was not read, and the caller's next step reads it
+    if (rec.page && rc.stale && !rec.lazy) {
       try {
         const pg = rec.page;
         viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text);

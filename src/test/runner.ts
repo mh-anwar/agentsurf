@@ -357,6 +357,32 @@ const withBase = resolveUrl;
 
 const SNAPSHOT = /^(?:await\s+)?snap(?:shot)?\s*\(\s*(?:(['"`])(.*?)\1)?\s*\)\s*;?$/i;
 
+/** AGENTWEB_TEST_LAZY=1 (or --lazy): lazy actions in test runs (docs/research/LAZY-ACTIONS.md) */
+const LAZY_ON = () => /^(1|true|yes|on)$/i.test(process.env.AGENTWEB_TEST_LAZY ?? '');
+/** steps that go through the runtime and catch up with a lazy action before they need the page (lazyGate in src/runtime.ts) */
+const LAZY_NEXT = new Set(['expect', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'hover']);
+
+/**
+ * May the step before `src` be lazy? Only when `src` is a plain runtime step that catches up itself. Steps the runner
+ * handles (exec, request, mail, as, expect(download=), expect(same=), snapshot, screenshot, shot(attach=)) read the
+ * session, the files or the server directly, so the action before them must have settled; so must the last step.
+ */
+export function lazyNext(src: string | undefined): boolean {
+  if (!src) return false;
+  const t = src.trim();
+  if (SNAPSHOT.test(t) || SCREENSHOT.test(t)) return false;
+  let parsed: Step[];
+  try {
+    parsed = parseProgram(t);
+  } catch {
+    return false;
+  }
+  if (parsed.length !== 1) return false;
+  const st = parsed[0];
+  if (!LAZY_NEXT.has(st.verb)) return false;
+  return !(st.verb === 'expect' && (st.opts.same !== undefined || st.opts.download !== undefined));
+}
+
 // ───────────────────────────── one test ─────────────────────────────
 
 function snapshotPath(tc: TestCase, name: string): string {
@@ -470,7 +496,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
 
   try {
     if (!(await hook(tc.setup, 'setup', prepared))) return res;
-    for (const st0 of steps) {
+    for (let si = 0; si < steps.length; si++) {
+      const st0 = steps[si];
       let st = st0;
       let step: Step;
       const snap = SNAPSHOT.exec(st.src.trim());
@@ -674,7 +701,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       const tStep = performance.now();
       if (!snap && !PASSIVE_VERBS.has(step.verb)) lastAct = { src: st.src, at: Date.now() };
       const src = snap ? 'view()' : stepToSource(step);
-      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}` });
+      // AGENTWEB_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
+      const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
+      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy });
       // AGENTWEB_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {
@@ -682,7 +711,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         r = t.value;
         const ms = performance.now() - tStep;
         addToTotals(snap ? 'snapshot' : step.verb, t.bucket, ms);
-        process.stderr.write(`trace ${Math.round(ms)}ms ${r.stats.tier ?? ''} ${tc.name} :: ${st.src.slice(0, 90)}  ${formatBucket(t.bucket, ms)}\n`);
+        process.stderr.write(`trace ${Math.round(ms)}ms ${r.stats.tier ?? ''} ${tc.name} :: ${st.src.slice(0, 90)}  ${formatBucket(t.bucket, ms)}
+`);
       } else r = await runStep();
       if (step.verb === 'js' && r.ok) {
         // js('document.cookie', as='c'): the value is kept as ${c}, and shown with --verbose or the trace
