@@ -9,8 +9,10 @@ import type { PageDriver } from './page.ts';
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** `expr` is a call on the checks object (`C.audit({...})`); the checks are installed fresh for the call and leave nothing behind. */
+let checksSrc: string | undefined;
 function inPage(call: string): string {
-  return `(()=>{var __name=(f)=>f;const C=(${pageChecks.toString()})(self);return ${call}})()`;
+  checksSrc ??= pageChecks.toString(); // stringified once per process, not per check
+  return `(()=>{var __name=(f)=>f;const C=(${checksSrc})(self);return ${call}})()`;
 }
 
 /** A page's own layout needs a frame or two to follow a viewport change. */
@@ -33,6 +35,8 @@ export async function labelsOff(d: PageDriver): Promise<void> {
 async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disable?: string[]; exclude?: string[] } = {}): Promise<unknown> {
   const contextId = await d.world();
   const send = (expression: string, awaitPromise = false) => d.s.send<any>('Runtime.evaluate', { expression, contextId, awaitPromise, returnByValue: true }, 60_000);
+  // axe-core goes into this document's isolated world once (a new document means a new world); every later
+  // expect(axe=) on the same document runs the copy already there. Nothing is kept per page on our side.
   const has = await send('typeof axe');
   if (has.result?.value !== 'object') {
     const r = await send(source + '\n;typeof axe');

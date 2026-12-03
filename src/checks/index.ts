@@ -122,6 +122,22 @@ async function overflow(rc: RunCtx, step: Step): Promise<void> {
  * (@axe-core/playwright and the like: pnpm does not hoist it), and pnpm's store folder.
  */
 export function axeSource(cwd = process.cwd(), env: Record<string, string | undefined> = process.env): string {
+  // one read per process (and per place it was asked to look): ten expect(axe=0) in a run read the 500 KB once
+  const key = `${cwd}\0${env.AGENTWEB_AXE ?? ''}`;
+  const hit = axeCache.get(key);
+  if (hit !== undefined) return hit;
+  const src = findAxeSource(cwd, env);
+  axeCache.set(key, src);
+  return src;
+}
+
+const axeCache = new Map<string, string>();
+/** For tests. */
+export function forgetAxeSource(): void {
+  axeCache.clear();
+}
+
+function findAxeSource(cwd: string, env: Record<string, string | undefined>): string {
   const tried: string[] = [];
   const read = (file: string): string | undefined => {
     try {

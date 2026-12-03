@@ -313,6 +313,27 @@ describe('expect(axe=0)', { concurrency: false }, () => {
   });
 });
 
+describe('axeSource cache', () => {
+  it('reads the file once per process and place; a miss is not remembered', async () => {
+    const { axeSource, forgetAxeSource } = await import('../src/checks/index.ts');
+    const dir = mkdtempSync(join(tmpdir(), 'aw-axec-'));
+    try {
+      forgetAxeSource();
+      const env = { AGENTWEB_AXE: join(dir, 'axe.min.js') };
+      assert.throws(() => axeSource(dir, env), /not installed/);
+      writeFileSync(join(dir, 'axe.min.js'), 'window.axe={v:1}');
+      assert.equal(axeSource(dir, env), 'window.axe={v:1}');
+      writeFileSync(join(dir, 'axe.min.js'), 'window.axe={v:2}');
+      assert.equal(axeSource(dir, env), 'window.axe={v:1}', 'served from memory');
+      forgetAxeSource();
+      assert.equal(axeSource(dir, env), 'window.axe={v:2}');
+    } finally {
+      forgetAxeSource();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('expect(console=0) and expect(requests=0)', { concurrency: false }, () => {
   it('lists the first three errors, one line each; logs and agentweb-blocked trackers never count', async () => {
     const r = await at('/noisy', 'co1', 'expect(console=0)');
