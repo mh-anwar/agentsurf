@@ -194,7 +194,7 @@ Next after those (smaller, each clearly safe):
 Already done on t3/ultra-dec3: prewarming the browser and a ghost spare at run start, in-process setup with the
 setup lookahead, same-site browser pinning, and the axe-core cache.
 
-Nothing from the three changes or the list above is implemented yet. The only behaviour-neutral addition is the `AGENTWEB_SETTLE_NET_MS` /
+Change 3 (a) and (b) are implemented behind `AGENTWEB_TEST_LAZY=1` (off by default; `expect(same=)` uses the new read-only `peek()` always): see [LAZY-ACTIONS.md](LAZY-ACTIONS.md). Otherwise nothing from the three changes or the list above is implemented yet. The only behaviour-neutral addition is the `AGENTWEB_SETTLE_NET_MS` /
 `AGENTWEB_SETTLE_DOM_MS` knob, and it only acts when it is set.
 
 ## Measurement plan (next session, when the machine is quiet)
