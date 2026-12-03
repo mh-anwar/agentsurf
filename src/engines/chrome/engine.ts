@@ -62,6 +62,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
     isTracker: hostMatcher(hosts),
+    trackerHosts: hosts,
     probe: opts.listenerProbe !== false,
     netQuietMs: opts.netQuietMs ?? 300,
     domQuietMs: opts.domQuietMs ?? 200,

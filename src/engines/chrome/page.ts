@@ -9,6 +9,7 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
+import { fetchPatterns, hasExoticHosts, trackerBlockPatterns } from './intercept.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
 import { addProblem, type Problem } from './problems.ts';
 import { installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
@@ -19,6 +20,8 @@ export interface DriverOptions {
   viewport: { width: number; height: number };
   images: boolean;
   isTracker: (host: string) => boolean;
+  /** the tracker host list isTracker was built from (also given to the browser as a block list) */
+  trackerHosts?: readonly string[];
   /** main-world probe for click listeners */
   probe: boolean;
   netQuietMs: number;
@@ -271,6 +274,7 @@ export class PageDriver {
       s.send('Runtime.enable'),
       // keep the response buffers small: bodies are only read for non-HTML documents
       s.send('Network.enable', { maxTotalBufferSize: 6_000_000, maxResourceBufferSize: 3_000_000 }),
+      // everything is paused until begin() knows the session's guard and routes and narrows the patterns
       s.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }], handleAuthRequests: true }),
       s.send('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: false }),
       s.send('Emulation.setFocusEmulationEnabled', { enabled: true }),
@@ -685,6 +689,7 @@ export class PageDriver {
     }
     await this.emulate(ctx.emulate ?? {});
     await this.applyNet(ctx);
+    await this.syncInterception(ctx);
     await this.allowDownloads(ctx.id);
   }
 
@@ -707,6 +712,30 @@ export class PageDriver {
       // main world, every frame, before the page's own scripts
       for (const source of init) this.initIds.push((await this.s.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source })).identifier);
       this.initSig = isig;
+    }
+  }
+
+  private icpSig = '*';
+  private blockSig = '';
+
+  /**
+   * Pause only what must be paused (see intercept.ts): re-issued when the session's routes, auth or guard change.
+   * Tracker hosts go to the browser's block list while no route could need to answer them.
+   */
+  private async syncInterception(ctx: SessionCtx): Promise<void> {
+    const hosts = this.opts.trackerHosts ?? [];
+    const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: hasExoticHosts(hosts) };
+    const patterns = fetchPatterns(needs);
+    const sig = JSON.stringify(patterns);
+    if (sig !== this.icpSig) {
+      await this.s.send('Fetch.enable', { patterns, handleAuthRequests: true });
+      this.icpSig = sig;
+    }
+    const urls = ctx.net?.routes?.length || !this.opts.trackerHosts ? [] : trackerBlockPatterns(hosts);
+    const bsig = JSON.stringify(urls);
+    if (bsig !== this.blockSig) {
+      await this.s.send('Network.setBlockedURLs', { urls });
+      this.blockSig = bsig;
     }
   }
 

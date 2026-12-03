@@ -383,6 +383,8 @@ export interface StepInfo {
 }
 
 export interface Guard {
+  /** true for a guard that allows everything (tests): engines may skip per-subresource checks */
+  readonly permissive?: boolean;
   /** SSRF + allow/deny lists. Engines call this for the navigation URL and every redirect hop. */
   checkUrl(url: string, why: 'open' | 'redirect' | 'sub' | 'submit'): Promise<Verdict>;
   /** called by the runtime before each mutating step */

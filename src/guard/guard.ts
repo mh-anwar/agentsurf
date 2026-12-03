@@ -124,6 +124,7 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
 /** A guard that allows everything and remembers nothing. For other modules' tests. */
 export function permissiveGuard(): Guard {
   return {
+    permissive: true,
     checkUrl: async () => ({ ok: true }),
     checkStep: async () => ({ ok: true }),
     reveal: (text) => text,
