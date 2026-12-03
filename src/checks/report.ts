@@ -33,7 +33,6 @@ export const GROUPS: Record<string, string[]> = {
   colour: ['contrast'],
   targets: ['target'],
   touch: ['target'],
-  tap: ['target24'],
   language: ['lang'],
   heading: ['headings'],
   aria: ['aria-hidden'],
@@ -106,7 +105,7 @@ export function auditLines(r: AuditReport, ran: string[], acts: Map<number, Act>
   const what = ran.length === DEFAULT_RULES.length && !ran.some((id) => OPT_IN_RULES.includes(id)) ? `${ran.length} rules` : `rules ${ran.join(', ')}`;
   const tail: string[] = [];
   if (ran.includes('contrast')) tail.push(`contrast: ${r.checkedText} text elements checked${r.skipped ? `, ${r.skipped} skipped (background is an image or gradient)` : ''}`);
-  if (ran.includes('target') && !ran.includes('target24') && r.spaced) tail.push(`${r.spaced} control${r.spaced === 1 ? '' : 's'} under 24 px pass${r.spaced === 1 ? 'es' : ''} on spacing; audit('target24') fails ${r.spaced === 1 ? 'it' : 'them'}`);
+  if (ran.includes('target') && !ran.includes('target24') && !r.rules.target?.count && r.spaced) tail.push(`${r.spaced} control${r.spaced === 1 ? '' : 's'} under 24 px pass${r.spaced === 1 ? 'es' : ''} on spacing; audit='target24' fails ${r.spaced === 1 ? 'it' : 'them'}`);
   const note = `built-in WCAG 2.2 AA subset, not axe-core${tail.length ? '; ' + tail.join('; ') : ''}`;
   if (!failed.length) return [`audit: no violations in ${what} (${note})`];
   const lines = [`audit: ${failed.length} of ${ran.length} rules failed, ${violations(r)} elements (${note})`];

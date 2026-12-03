@@ -403,7 +403,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   let cur = sid;
   const fail = async (st: TestStep, message: string, excerpt?: string) => {
     res.ok = false;
-    res.failure = { line: st.line, step: st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
+    res.failure = { line: st.line, step: st.hook ? `${st.hook}: ${st.src}` : st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
   };
 
   const hook = async (cmds: string[] | undefined, what: 'setup' | 'teardown', ready?: Promise<CaseHooks>): Promise<boolean> => {
@@ -701,8 +701,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         if (!rec2?.page || (rec2.page.tier === 'wire' && !rec2.earlier?.length)) continue;
         const r2 = await rt.run(other, src, { budget: o.excerptTokens, signal: deadline });
         if (r2.ok) continue;
-        const who = other === sid ? 'main' : other.slice(sid.length + 1);
-        found.push(firstError(r2.text, src).split('\n').map((l) => `as('${who}'): ${l}`).join('\n'));
+        const who = other === sid ? 'first user' : `as('${other.slice(sid.length + 1)}')`;
+        // the name once, on the first line of that user's block; the rest indented under it
+        found.push(firstError(r2.text, src).split('\n').map((l, i) => (i ? ' '.repeat(who.length + 2) + l : `${who}: ${l}`)).join('\n'));
       }
       if (found.length) await fail({ line: tc.line, src: `# console: clean${tc.console.warn ? ', warn' : ''}${tc.console.allow ? ', allow=' + tc.console.allow : ''}` }, found.join('\n'), '');
     }

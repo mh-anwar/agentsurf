@@ -227,11 +227,12 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   test once per value; `${path}` stands for the value in the steps, the headers and the name (`## ${path} loads`).
   Several names are a cross product: `# each: width in 390, 1440` with `# each: path in /home, /students` makes four
   tests (a name that does not use `${…}` gets the values appended, `[390, /home]`). Put all of them in the same place: a
-  test's own `# each:` lines replace the file's; the same name again adds values.
+  test's own `# each:` merges with the file's by name: the same name replaces the file's values for that test, a new
+  name is crossed with the file's.
 * **After every open.** `# after-open: expect(overflow=0, axe=0); expect(role='heading', level=1)` (top of the file, or
-  under one `## ` test) runs those steps right after every `open()` and `reload()` of the test, as if written on the
-  next line (other navigating steps, such as a click, are not covered). A failure names the line of the `open()` and
-  the hook step. Several lines add up; a test's own `# after-open:` replaces the file's, an empty one switches it off.
+  under one `## ` test) runs those steps right after every `open()` and `reload()` of the test (not after a click that
+  navigates, an `open()` inside `as('x', …)`, or `back()`/`forward()`). A failure names the line of the `open()` and
+  shows the hook step as `step: after-open: expect(…)`. Several lines add up; a test's own `# after-open:` replaces the file's, an empty one switches it off.
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`
@@ -260,10 +261,10 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   and `${mail.text}`; `as='invite'` changes the prefix. Then `open('${mail.link}')`.
 * **Shared views.** `expect(same='menu', of='css selector')` is settled when the run ends: what most tests saw is the
   reference, and each test that saw something else fails with its difference (`2 of 29 tests differ from the other
-  27`). `role="heading"` with `aria-level` counts as a heading everywhere. `--grep-test TEXT` selects tests whose
-  `## ` title as written, or whose name with the `# each:` value (`page [/a]`), contains TEXT; with no match it lists
-  the first 20 test names. A failure ends with `rerun: agentweb test <file> --grep-test "<name>"`. A small control inside a label of at least 24 px passes the
-  tap-target rule (`expect(audit='target')` and the strict `audit='target24'`).
+  27`). `role="heading"` with `aria-level` counts as a heading everywhere.
+* **One test.** `--grep-test NAME` runs the test with that exact name, else those whose `## ` title or name with the
+  `# each:` value (`page [/a]`) contains it; no match exits 1 and lists the first 20 names. A failure's
+  `rerun: --grep-test "<name>"` is what to add to the command (shown only when the run held several tests).
 * **Elements by role, name and state** (what Playwright's `getByRole(...)` + `toBeVisible/toBeChecked/...` do).
   `expect(role='button', name='Send report')` is a visible button with that accessible name (aria-label, label,
   text; a substring, `name='/^Send/i'` a pattern, `exact=1` the whole name). Add a state: `checked=1` (`0` for not),
@@ -356,7 +357,7 @@ some (rule ids, or the groups `names` = labels, placeholder, buttons, links; `fo
 | `tabindex` | 2.4.3 | positive `tabindex` |
 | `contrast` | 1.4.3 | text below 4.5:1 (3:1 for large text: 24 px, or 18.66 px bold), from resolved colours composited over the background; elements whose background is an image or gradient are skipped and counted in the header line |
 | `target` | 2.5.8 | actionable elements under 24x24 px, except links inside a sentence and targets with 24 px of space around them (the criterion's own exceptions) |
-| `target24` (alias `tap`) | 2.5.8 (strict) | opt-in, never in the default set or `all`: ANY actionable element under 24x24 px, with no spacing exception; only inline links and small controls inside a label of 24 px or more pass. The rule the Playwright harness in bench/vs-playwright applies. Plain `target` notes how many controls pass only on spacing |
+| `target24` | 2.5.8 (strict) | opt-in, never in the default set or `all`: ANY actionable element under 24x24 px, with no spacing exception; only inline links and small controls inside a label of 24 px or more pass. Plain `target` notes how many controls pass only on spacing |
 | `aria-hidden` | 4.1.2 | `aria-hidden` elements that contain focusable elements |
 
 ```
@@ -397,7 +398,7 @@ error; with `all=1` each line names the page and, when it ran from a test, the s
 logged: `error: checkout exploded [/noisy] (during line 12: click('Pay'))`.
 `# console: clean` (or `# console: clean, warn, allow=favicon`) at the top of a test
 file, or under a `##` test (`# console: off` turns it off there), applies `expect(console=0, all=1)` at the end of
-every test, for the test's first user and for each `as('name')` user (their lines start with `as('name'):`); the
+every test, for the test's first user and for each `as('name')` user (their lines start with `first user:` or `as('name'):`, once per user, the rest of that user's lines indented); the
 file then runs in chrome from the first page, so the console is the browser's.
 
 **Screenshots at several widths.** `shot(widths='375,768,1280', save=1)` resizes the viewport to each width, takes a

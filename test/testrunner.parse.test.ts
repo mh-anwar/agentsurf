@@ -10,8 +10,8 @@ test('# each: several names are a cross product', () => {
   assert.equal(cross[3].steps[1].src, 'emulate(1440, 900)');
   // one name on several lines is still one dimension
   assert.deepEqual(parseTestFile('# each: p in a\n# each: p in b, c\nopen("${p}")', 'f.aw').map((c) => c.name), ['f [a]', 'f [b]', 'f [c]']);
-  // single each keeps its old naming
-  assert.deepEqual(parseTestFile("# each: path in /a, /b\n## page ${path} loads\nopen('${path}')\n## other\n# each: who in x\nopen('/a')\n", 'f.aw').map((c) => c.name), ['page /a loads', 'page /b loads', 'other [x]']);
+  // a test's own each of a new name crosses with the file's (it no longer drops them)
+  assert.deepEqual(parseTestFile("# each: path in /a, /b\n## page ${path} loads\nopen('${path}')\n## other\n# each: who in x\nopen('/a')\n", 'f.aw').map((c) => c.name), ['page /a loads', 'page /b loads', 'other [/a, x]', 'other [/b, x]']);
 });
 
 test('# after-open: runs after every open() and reload(), on the open line', () => {
@@ -22,4 +22,13 @@ test('# after-open: runs after every open() and reload(), on the open line', () 
   assert.deepEqual(h[1].steps.map((s) => s.src), ["open('/y')", 'expect(console=0)']);
   assert.deepEqual(h[2].steps.map((s) => s.src), ["open('/z')"]);
   assert.deepEqual(h[3].steps.map((s) => s.src), ["open('/1')", 'expect(axe=0)', "expect(role='heading')", 'expect(requests=0)']);
+});
+
+test("hook steps are tagged 'after-open'; a test's own # each: merges by name with the file's", () => {
+  const h = parseTestFile("# after-open: expect('ok')\nopen('/x')\n", 'f.aw');
+  assert.deepEqual(h[0].steps.map((s) => s.hook), [undefined, 'after-open']);
+  const t = "# each: width in 390, 1440\n# each: path in /a, /b\n## same ${path}\n# each: path in /c\nopen('${path}')\n## new ${p}\n# each: p in x\nopen('/${p}')\n";
+  const c = parseTestFile(t, 'f.aw').map((x) => x.name);
+  // same name replaces the file's values (2 widths x 1 path); a new name crosses with both of the file's
+  assert.deepEqual(c, ['same /c [390]', 'same /c [1440]', 'new x [390, /a]', 'new x [390, /b]', 'new x [1440, /a]', 'new x [1440, /b]']);
 });

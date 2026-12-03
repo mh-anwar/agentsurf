@@ -80,7 +80,7 @@ record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 
   checks: {
     about: 'layout overflow, accessibility audit, console and request errors, as steps or as assertions',
     text: `overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
-audit() - a built-in WCAG 2.2 AA subset (not axe-core): alt, labels, names, lang, title, ids, headings, main, tabindex, contrast, target size, aria-hidden. audit('contrast,names') limits it; audit(axe=1) runs axe-core if it is installed
+audit() - a built-in WCAG 2.2 AA subset (not axe-core): alt, labels, names, lang, title, ids, headings, main, tabindex, contrast, target size, aria-hidden. audit('contrast,names') limits it; audit('target24') is the strict 24 px target rule (opt-in); audit(axe=1) runs axe-core if it is installed
 expect(overflow=0) · expect(audit=0) · expect(audit='names,alt') · expect(console=0) (console='warn' includes warnings) · expect(requests=0); allow='favicon,hot-update' ignores matching lines; all=1 covers every page of the session
 These run in the real browser and move the page there.`,
   },

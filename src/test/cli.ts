@@ -227,11 +227,13 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const grepTest = f.str['grep-test']?.toLowerCase();
   if (grepTest) {
     const all = cases;
-    cases = cases.filter((c) => [c.title ?? c.name, c.name].some((t) => t.toLowerCase().includes(grepTest)));
+    // an exact name wins over a substring, so `--grep-test "login"` is one test even when "login again" exists
+    const exact = cases.filter((c) => [c.title ?? c.name, c.name].some((t) => t.toLowerCase() === grepTest));
+    cases = exact.length ? exact : cases.filter((c) => [c.title ?? c.name, c.name].some((t) => t.toLowerCase().includes(grepTest)));
     if (!cases.length && !bad.length) {
       const names = [...new Set(all.map((c) => c.name))];
       io.out(`no tests match --grep-test "${f.str['grep-test']}"${names.length ? '; available: ' + names.slice(0, 20).map((n) => `"${n}"`).join(', ') + (names.length > 20 ? `, … ${names.length - 20} more` : '') : ''}`);
-      return files.length && !grep ? 0 : 1;
+      return 1;
     }
   }
   const failedStore = lastFailedPath(cwd);

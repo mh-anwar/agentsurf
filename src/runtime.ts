@@ -753,7 +753,7 @@ export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): 
   } else if (!(await rc.rt.available('chrome'))) target = undefined;
   if (!target) throw new AwError('unsupported', `${what} need ${anyBrowser ? 'a real browser engine' : 'the chrome engine'}, which is not available`, 'install Chrome or set AGENTWEB_CHROME');
   const p = rc.page;
-  if (p.method !== 'GET') throw new AwError('unsupported', 'this page is the result of a form POST and cannot be re-opened in a browser');
+  if (p.method !== 'GET') throw new AwError('unsupported', `${what} need a browser, but this page is the result of a form POST and cannot be re-opened in one`);
   // a page that was live in the script engine has what the agent filled in so far: put it back in the browser
   const filled = rc.isLive() ? formState(p) : undefined;
   // a page without scripts keeps what was typed into it, exactly, in the session record

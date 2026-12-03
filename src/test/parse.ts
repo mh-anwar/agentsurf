@@ -22,6 +22,8 @@ export interface TestStep {
   /** 1-based line in the file */
   line: number;
   src: string;
+  /** set on steps that came from a header hook (`# after-open:`): the report says `after-open: <step>` */
+  hook?: string;
 }
 
 export interface TestCase {
@@ -146,13 +148,14 @@ export function parseTestFile(text: string, file: string): TestCase[] {
   const close = () => {
     if (!cur) return;
     if (cur.steps.length || cur.name) {
+      // a test's own `# each:` merges by name with the file's: the same name replaces that name's values, a new name crosses with the file's
       const m = { ...fileMeta, ...cur.meta };
-      // a test's own `# each:` lines replace the file's (as before)
+      if (fileMeta.each?.length && cur.meta.each?.length) m.each = [...fileMeta.each.filter((d) => !cur!.meta.each!.some((o) => o.name === d.name)), ...cur.meta.each];
       let body = cur.steps;
       if (m.afterOpen?.length) {
         // the hook's steps follow every open()/reload(), on that step's line: a failure names the open() that led to it
         const hook = m.afterOpen.flatMap((l) => splitStatements(l)).filter((x) => !COMMENT.test(x));
-        body = cur.steps.flatMap((st) => (OPENS.test(st.src) ? [st, ...hook.map((src) => ({ line: st.line, src }))] : [st]));
+        body = cur.steps.flatMap((st) => (OPENS.test(st.src) ? [st, ...hook.map((src) => ({ line: st.line, src, hook: 'after-open' }))] : [st]));
       }
       // a file without sections is one test: its headers are the file's, and its hooks run once either way
       const own = sections ? cur.meta : {};

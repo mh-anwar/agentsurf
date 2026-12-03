@@ -208,10 +208,11 @@ test('--grep-test also matches the expanded name; no match lists the names; a fa
   assert.equal(one.code, 0, one.out);
   assert.deepEqual(JSON.parse(one.out).tests.map((t: { name: string }) => t.name), ['page [/a]']);
   const none = await run({ 'e.aw': body }, ['--grep-test', 'nothing like it']);
+  assert.equal(none.code, 1);
   assert.match(none.out, /no tests match --grep-test "nothing like it"; available: "page \[\/a\]", "page \[\/b\]"/);
   const bad = await run({ 'e.aw': body });
   assert.equal(bad.code, 1);
-  assert.match(bad.out, /\n  rerun: agentweb test e\.aw --grep-test "page \[\/b\]"/);
+  assert.match(bad.out, /\n  rerun: --grep-test "page \[\/b\]"/);
   assert.equal(bad.out.match(/rerun:/g)!.length, 1);
 });
 

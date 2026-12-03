@@ -103,11 +103,12 @@ describe('# console: clean', { concurrency: false }, () => {
     const r = await run('con10.aw', "# console: clean\n## two users\nopen('/clean')\nas('bob'); open('/noisy'); expect('Noisy')\nas('main'); open('/clean')\n");
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /as\('bob'\): .*console has 2 errors in this test/, r.out);
-    assert.match(r.out, /as\('bob'\): error: checkout exploded \[\/noisy\]/, r.out);
-    // the test ended as bob: main's console is checked under as('main')
+    assert.match(r.out, /\n\s+error: checkout exploded \[\/noisy\]/, r.out);
+    assert.equal(r.out.match(/as\('bob'\):/g)!.length, 1, r.out);
+    // the test ended as bob: the first user's console is checked under "first user:"
     const m = await run('con11.aw', "# console: clean\n## ends as bob\nopen('/noisy')\nas('bob'); open('/clean')\n");
     assert.equal(m.code, 1, m.out);
-    assert.match(m.out, /as\('main'\): error: checkout exploded/, m.out);
+    assert.match(m.out, /first user: .*console has \d+ errors?[^\n]*\n\s+error: checkout exploded/, m.out);
     const ok = await run('con12.aw', "# console: clean\n## two users\nopen('/clean')\nas('bob'); open('/clean')\n");
     assert.equal(ok.code, 0, ok.out);
   });
