@@ -90,6 +90,17 @@ headline; load before/after; the sampler under-counting spawned setups (A0/A2 CP
 | 3295b9f…daa4173 (4 commits) | `agentweb test --from-playwright spec.ts [-o out.aw]`: own tokenizer/parser (no TS dependency); goto, getByRole/Label/TestId/Text/Placeholder/locator, actions, common `toBe*`/`toHave*`, `toHaveURL/Title`, `test.use`, parametrised loops → `# each:`; anything else becomes `# TODO: <source>`; prints `converted N steps, M TODO`. On the scoreboard spec: 70 steps in 9 tests, 31 TODO (fixtures, helpers, mail) | `node --test test/convert.test.ts` (11 pass). Next: convert `bench/vs-playwright/playwright/journeys.spec.ts`, `--check` it, fill the TODOs as journeys.aw does (setup, profile, mail, after-open), run against the fixture and through the mutants, diff catches with the hand-written suite. Look closely at scoped `fill(…, in='dialog:…')`, `expect(css='body', text='/re/')`, `click(…, role='radio')`. |
 
 ### Still unverified / open
+- **Known bugs at the checkpoint (found by the final Fable reviews; a fix agent is working on them; if this line is
+  still here, they are NOT fixed):** `--bail` crashes the report after a failure (cli.ts maps runAll's compacted results
+  by position); `--repeat N` reports only the last run (same TestCase object N times in a Map); the evidence line and
+  closed-page console (`problems`/`takeGone`) are not forwarded by the engine wrapper in src/index.ts, so neither shows
+  in real runs; lazy `quietSince` compares Node and page clocks; a retry reruns setup after the next test's looked-ahead
+  setup; lazy locator expects accept a pass after a failed look (unsound with event waits); same-site pinning shares the
+  prewarm switch; tracker block list applies under the real guard too (top-level tracker navigation now fails;
+  unanchored pattern); lookahead can undo `--order longest`'s tail benefit.
+- **Advisor defaults for testing (interplay review):** event waits ON, prewarm ON, in-process setup ON, lookahead ON
+  (off with `--retries` until fixed), interception as is, pinning static ON / dynamic OFF, `--order longest` OFF on
+  the scoreboard, lazy OFF and measured last (event waits alone may close the gap).
 - Everything above that needs a browser.
 - Wall time: prewarm/same-site pinning and setup lookahead/in-process setup are merged (rows above). Per-phase trace merged (4ca29aa). Event-driven waits merged
   (90c6163). Lazy actions merged, off by default (`--lazy` / `AGENTWEB_TEST_LAZY=1`).
