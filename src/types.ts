@@ -308,6 +308,8 @@ export interface SessionCtx {
   own?: boolean;
   /** route(), headers(), auth(), init(): the session's request control */
   net?: NetControl;
+  /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
+  step?: string;
 }
 
 export interface Engine {
@@ -321,6 +323,8 @@ export interface Engine {
   snapshot?(ctx: SessionCtx): Promise<Loaded>;
   /** does a live page exist for this session right now? */
   live?(sessionId: string): boolean;
+  /** console errors and failed requests of this session's pages the engine closed since the last call (evicted, tab closed); handed over once */
+  takeGone?(sessionId: string): import('./engines/chrome/problems.ts').Problem[];
   /** tabs of the user's own browser this engine may take over (those they shared; all of them on a shared debugging port) */
   targets?(ctx: SessionCtx): Promise<{ id: string; title: string; url: string }[]>;
   /** take over one of those tabs as this session's page, as it is, without loading anything */
@@ -476,6 +480,8 @@ export interface RunOptions {
   /** create the session as a copy of this one if it does not exist yet */
   fork?: string;
   signal?: AbortSignal;
+  /** where the program comes from (a test's "line 12"): named in console failures with the step that was running */
+  label?: string;
 }
 
 export interface RunStats {

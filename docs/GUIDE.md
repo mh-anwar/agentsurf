@@ -364,7 +364,11 @@ The first three kinds are listed, one line each, repeats counted:
 
 Anything agentweb itself refuses (its tracker list, fonts, images when they are off, policy) is reported by the
 browser as `net::ERR_BLOCKED_BY_CLIENT` and is never counted. Default scope is the current document; `all=1` covers
-every page the session visited, including pages that `profile()` or `engine()` closed along the way.
+every page the session visited, including pages that `profile()` or `engine()` closed along the way, tabs closed with
+`closeTab()`, and idle pages the browser pool evicted (their console is kept from memory, nothing extra is read).
+Repeats of one message on one page are merged (`error ×3: …`), so a noisy page cannot push out another page's first
+error; with `all=1` each line names the page and, when it ran from a test, the step that was running when it was
+logged: `error: checkout exploded [/noisy] (during line 12: click('Pay'))`.
 `# console: clean` (or `# console: clean, warn, allow=favicon`) at the top of a test
 file, or under a `##` test (`# console: off` turns it off there), applies `expect(console=0, all=1)` at the end of
 every test, for the test's first user and for each `as('name')` user (their lines start with `as('name'):`); the

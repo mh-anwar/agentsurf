@@ -256,11 +256,11 @@ export function problemLines(all: Problem[], o: { kind: 'console' | 'request'; w
     if (p.level === 'warning' && !o.warn) continue;
     const hay = (p.text + ' ' + p.page).toLowerCase();
     if (allow.some((a) => hay.includes(a))) continue;
-    total++;
+    total += p.n ?? 1;
     const key = `${o.doc === undefined ? p.page + ' ' : ''}${p.level} ${p.text}`;
     const e = seen.get(key);
-    if (e) e.n++;
-    else seen.set(key, { n: 1, p });
+    if (e) e.n += p.n ?? 1;
+    else seen.set(key, { n: p.n ?? 1, p });
   }
   const origin = (() => {
     try {
@@ -272,8 +272,10 @@ export function problemLines(all: Problem[], o: { kind: 'console' | 'request'; w
   const lines = [...seen.values()].slice(0, 3).map(({ n, p }) => {
     const text = origin ? p.text.split(origin).join('') : p.text;
     const where = o.doc === undefined ? ` [${shortPath(p.page)}]` : '';
-    const label = o.kind === 'request' ? '' : p.level === 'warning' ? 'warning: ' : 'error: ';
-    return `${label}${oneLine(text)}${n > 1 ? ` (×${n})` : ''}${where}`;
+    // the step running when it was logged, only where the page is not obvious (all=1); the first occurrence's
+    const during = o.doc === undefined && p.step ? ` (during ${p.step})` : '';
+    const label = ((o.kind === 'request' ? '' : p.level === 'warning' ? 'warning' : 'error') + (n > 1 ? ` ×${n}` : '')).trim();
+    return `${label ? label + ': ' : ''}${oneLine(text)}${where}${during}`;
   });
   if (seen.size > 3) lines.push(`… ${seen.size - 3} more kinds`);
   return { total, lines };
@@ -321,6 +323,7 @@ async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
     for (const st of statuses) allow.push(`status of ${st}`, ` ${st} `);
     const scope = truthy(o.all) ? undefined : doc;
     // all=1 also counts the pages profile() or engine() closed earlier in this session
+    if (scope === undefined) rc.keepGone();
     if (scope === undefined && rc.rec.earlier?.length) problems.unshift(...rc.rec.earlier);
     if (o.console !== undefined) {
       const warn = /^warn/i.test(String(o.console));

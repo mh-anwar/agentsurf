@@ -10,6 +10,7 @@ import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
+import { addProblem, type Problem } from './problems.ts';
 import { installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 
 export const WORLD = 'agentweb';
@@ -148,16 +149,7 @@ export function isDevSocket(url: string): boolean {
   return local && (/^\/(ws|hmr)?$/.test(u.pathname) || u.searchParams.has('token'));
 }
 
-/** An error or warning the page produced, kept for expect(console=0) and expect(requests=0) (src/checks). */
-export interface Problem {
-  /** which document of this page it belongs to (PageDriver.docSeq when it happened) */
-  doc: number;
-  /** the address of that document */
-  page: string;
-  kind: 'console' | 'request';
-  level: 'error' | 'warning';
-  text: string;
-}
+export type { Problem };
 
 /** What agentweb itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
 const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
@@ -218,6 +210,8 @@ export class PageDriver {
   private consoleLog: { type: string; text: string }[] = [];
   /** errors and warnings of every document this page showed (the console log above starts over with each) */
   problems: Problem[] = [];
+  /** the step the runtime is running (set per call by the engine; stamped on problems as they are logged) */
+  step = '';
   private netLog = new Map<string, NetRow>();
   private authTried = new Set<string>();
   /** origin of the last main-frame request: a credentials prompt from it is the page's own */
@@ -845,8 +839,7 @@ export class PageDriver {
 
   private problem(kind: Problem['kind'], level: Problem['level'], text: string, nextDoc = false): void {
     if (OUR_BLOCK.test(text)) return;
-    if (this.problems.length >= 300) this.problems.shift();
-    this.problems.push({ doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400) });
+    addProblem(this.problems, { doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400), ...(this.step ? { step: this.step } : {}) });
   }
 
   /** console() and network() */

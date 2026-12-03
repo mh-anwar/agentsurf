@@ -489,7 +489,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         continue;
       }
       const tStep = performance.now();
-      const r = await rt.run(cur, snap ? 'view()' : stepToSource(step), { budget: snap ? 1500 : o.excerptTokens, signal: deadline });
+      const r = await rt.run(cur, snap ? 'view()' : stepToSource(step), { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}` });
       // AGENTWEB_TEST_TRACE=1: how long each step took, on stderr (finding where a suite spends its time)
       if (process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`trace ${Math.round(performance.now() - tStep)}ms ${r.stats.tier ?? ''} ${tc.name} :: ${st.src.slice(0, 90)}\n`);
       if (step.verb === 'js' && r.ok) {

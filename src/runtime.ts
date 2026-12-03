@@ -19,7 +19,7 @@ import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
 import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms } from './render.ts';
 import { readFileSync } from 'node:fs';
-import type { Problem } from './engines/chrome/page.ts';
+import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -188,6 +188,8 @@ export class RunCtx {
   lastBytes = 0;
   /** the program this run is executing, as written */
   program = '';
+  /** where it came from (RunOptions.label) */
+  label = '';
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
 
@@ -522,7 +524,21 @@ export class RunCtx {
     if (at < 0) throw new AwError('bad_request', `there is no tab ${n}`, 'tabs() lists them');
     const [gone] = rec.tabs!.splice(at, 1);
     if (!rec.tabs!.length) rec.tabs = undefined;
-    if (gone.page && gone.page.tier !== 'wire') await this.engine(gone.page.tier).release(liveId(rec, n)).catch(() => {});
+    if (gone.page && gone.page.tier !== 'wire') {
+      await this.engine(gone.page.tier).release(liveId(rec, n)).catch(() => {});
+      this.keepGone();
+    }
+  }
+
+  /**
+   * Take the console errors and failed requests of pages the browser closed (profile(), engine(), a closed tab, an
+   * idle page the pool evicted) onto the session, so `all=1` checks still see them. The engine already holds them
+   * in memory: nothing is read from the page.
+   */
+  keepGone(): void {
+    const eng = this.rt.deps.engines.chrome;
+    const got = eng?.takeGone?.(this.rec.id);
+    if (got?.length) this.rec.earlier = mergeProblems(this.rec.earlier ?? [], got);
   }
 
   /** Run another verb from inside a verb (verb packs use this). */
@@ -1658,10 +1674,12 @@ const VERBS: Record<string, VerbHandler> = {
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
     // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
-    if (page && page.tier !== 'wire') await keepProblems(rc);
     rc.jar.merge(p.cookies);
     for (const [origin, items] of Object.entries(p.storage)) rc.rec.storage[origin] = { ...items };
-    if (page && page.tier !== 'wire') await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
+    if (page && page.tier !== 'wire') {
+      await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
+      rc.keepGone();
+    }
     rc.note(`signed in with '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
   },
 
@@ -1670,8 +1688,8 @@ const VERBS: Record<string, VerbHandler> = {
     const dropLive = async () => {
       const page = rc.rec.page;
       if (page && page.tier !== 'wire') {
-        await keepProblems(rc);
         await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
+        rc.keepGone();
       }
     };
     if (name === 'auto' || name === '') {
@@ -1702,22 +1720,6 @@ const VERBS: Record<string, VerbHandler> = {
     else if (!mine) rc.note(`engine: ${tier}`);
   },
 };
-/**
- * Before a live browser page is closed (profile(), engine()): keep its console errors and failed requests on the
- * session, so `expect(console=0, all=1)` still sees them. One read of what the page already collected, only when a
- * Chrome page is live; nothing per step.
- */
-async function keepProblems(rc: RunCtx): Promise<void> {
-  const eng = rc.rec.page?.tier === 'chrome' ? rc.engine('chrome') : undefined;
-  if (!eng?.act || !eng.live?.(rc.ctx.id)) return;
-  try {
-    const res = await eng.act(rc.ctx, { do: 'probe', what: 'problems' });
-    const got = (JSON.parse(res.value ?? 'null') as { problems?: Problem[] } | null)?.problems;
-    // doc -1: never the current document's
-    if (got?.length) rc.rec.earlier = [...(rc.rec.earlier ?? []), ...got.map((p) => ({ ...p, doc: -1 }))].slice(-300);
-  } catch {}
-}
-
 VERBS.uncheck = VERBS.check;
 Object.assign(VERBS, netVerbs); // route, routes, headers, auth, init, drop
 
@@ -2060,6 +2062,8 @@ export class RuntimeImpl implements Runtime {
   async execStep(rc: RunCtx, step: Step): Promise<void> {
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
+    // named on console errors logged while this step runs
+    rc.ctx.step = (rc.label ? `${rc.label}: ` : '') + (step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src);
     // submit(confirm='token') is how agents naturally write it: approve, then run the step
     if (step.verb !== 'confirm') {
       let tok = step.opts.confirm;
@@ -2143,6 +2147,7 @@ export class RuntimeImpl implements Runtime {
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
+    rc.label = opts.label ?? '';
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;

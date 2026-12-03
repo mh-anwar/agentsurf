@@ -125,7 +125,10 @@ describe('pure helpers', () => {
     assert.match(l.at(-1)!, /more rules failed/);
     assert.deepEqual(axeLines({ version: '4.1', violations: [] }), ['axe-core 4.1: no violations']);
     const p = problemLines([{ doc: 1, page: 'http://x/a', kind: 'console', level: 'error', text: 'boom' }, { doc: 1, page: 'http://x/a', kind: 'console', level: 'error', text: 'boom' }, { doc: 1, page: 'http://x/a', kind: 'console', level: 'warning', text: 'hm' }], { kind: 'console', allow: [], doc: 1, url: 'http://x/a' });
-    assert.deepEqual(p, { total: 2, lines: ['error: boom (×2)'] });
+    assert.deepEqual(p, { total: 2, lines: ['error ×2: boom'] });
+    // merged repeats (n) count as many, and all=1 names the page and the step that was running
+    const q = problemLines([{ doc: 1, page: 'http://x/noisy', kind: 'console', level: 'error', text: 'checkout exploded', n: 3, step: "line 12: click('Pay')" }], { kind: 'console', allow: [], url: 'http://x/a' });
+    assert.deepEqual(q, { total: 3, lines: ["error ×3: checkout exploded [/noisy] (during line 12: click('Pay'))"] });
   });
 });
 
@@ -338,7 +341,7 @@ describe('expect(console=0) and expect(requests=0)', { concurrency: false }, () 
   it('lists the first three errors, one line each; logs and agentweb-blocked trackers never count', async () => {
     const r = await at('/noisy', 'co1', 'expect(console=0)');
     assert.equal(r.ok, false);
-    assert.match(r.text, /✗ expect\(console=0\) — console has 5 errors since the page loaded:\n  error: Failed to load resource: the server responded with a status of 404 \(Not Found\) \(\/missing\.png\)\n  error: boom one \(×2\)\n/, r.text);
+    assert.match(r.text, /✗ expect\(console=0\) — console has 5 errors since the page loaded:\n  error: Failed to load resource: the server responded with a status of 404 \(Not Found\) \(\/missing\.png\)\n  error ×2: boom one\n/, r.text);
     assert.doesNotMatch(r.text, /ERR_BLOCKED_BY_CLIENT|google-analytics|hello|careful/);
     assert.ok(r.text.split('\n').filter((l) => /^  (error|… )/.test(l)).length <= 4, r.text);
     assert.match(r.text, /… 1 more kinds/);
@@ -375,8 +378,8 @@ describe('expect(console=0) and expect(requests=0)', { concurrency: false }, () 
     assert.equal(all.ok, false);
     // the page's own errors and its failed loads arrive in either order
     assert.match(all.text, /in this test:\n/, all.text);
-    assert.match(all.text, /\n  error: Failed to load resource[^\n]*\[\/noisy\]\n/, all.text);
-    assert.match(all.text, /\n  error: boom one \(×2\) \[\/noisy\]\n/, all.text);
+    assert.match(all.text, /\n  error: Failed to load resource[^\n]*\[\/noisy\]( \(during [^\n]*\))?\n/, all.text);
+    assert.match(all.text, /\n  error ×2: boom one \[\/noisy\]( \(during [^\n]*\))?\n/, all.text);
   });
 
   it('combines with a text check', async () => {

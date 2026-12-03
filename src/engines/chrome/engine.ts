@@ -15,6 +15,7 @@ import { recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
 import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
+import { mergeProblems, type Problem } from './problems.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -68,6 +69,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     shared: !!opts.shared && !!opts.endpoint,
     downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'downloads'),
   };
+  /** problems of pages the pool closed, by session id, until the runtime takes them */
+  const gone = new Map<string, Problem[]>();
   const n = { opens: 0, acts: 0, snapshots: 0, rehydrations: 0 };
 
   const pool = new Pool<PageDriver>(opts, {
@@ -82,6 +85,12 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return d;
     },
     dispose(slot) {
+      // whatever the page had logged outlives it (evicted when idle, tab closed, crashed): the runtime collects it
+      const left = slot.data?.problems;
+      if (left?.length) {
+        gone.set(slot.id, mergeProblems(gone.get(slot.id) ?? [], left));
+        while (gone.size > 64) gone.delete(gone.keys().next().value!);
+      }
       slot.data?.dispose();
     },
   });
@@ -95,6 +104,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     return pool.use(ctx.id, total, async (slot, fresh) => {
       const deadline = Date.now() + total;
       const d = slot.data;
+      d.step = ctx.step ?? '';
       let onAbort: (() => void) | undefined;
       const aborted = new Promise<never>((_, reject) => {
         if (!ctx.signal) return;
@@ -725,6 +735,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       });
     },
 
+    takeGone(sessionId: string): Problem[] {
+      const out: Problem[] = [];
+      for (const [id, list] of gone) {
+        if (id !== sessionId && !id.startsWith(sessionId + '~')) continue;
+        out.push(...list);
+        gone.delete(id);
+      }
+      return out;
+    },
     live(sessionId: string): boolean {
       return pool.live(sessionId);
     },
