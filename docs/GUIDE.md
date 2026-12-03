@@ -199,6 +199,13 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   `--no-exec` refuses them.
 * **Tables of cases.** `# each: path in /home, /help, /settings` (top of the file, or under one `## ` test) runs the
   test once per value; `${path}` stands for the value in the steps, the headers and the name (`## ${path} loads`).
+  Several names are a cross product: `# each: width in 390, 1440` with `# each: path in /home, /students` makes four
+  tests (a name that does not use `${…}` gets the values appended, `[390, /home]`). Put all of them in the same place: a
+  test's own `# each:` lines replace the file's; the same name again adds values.
+* **After every open.** `# after-open: expect(overflow=0, axe=0); expect(role='heading', level=1)` (top of the file, or
+  under one `## ` test) runs those steps right after every `open()` and `reload()` of the test, as if written on the
+  next line (other navigating steps, such as a click, are not covered). A failure names the line of the `open()` and
+  the hook step. Several lines add up; a test's own `# after-open:` replaces the file's, an empty one switches it off.
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`

@@ -1,7 +1,7 @@
 // Test files. Plain text, one file may hold several tests:
 //
 //     # base: http://localhost:3000        file headers (also: profile, viewport, timeout, expect-timeout, soft, each,
-//                                          engine, console, setup, teardown)
+//                                          engine, console, setup, teardown, after-open)
 //     # profile: parent
 //
 //     ## sign in works                     a test; its steps follow, one per line or ';'-separated
@@ -72,7 +72,8 @@ export function parseConsoleRule(value: string): ConsoleRule | undefined {
   return rule;
 }
 
-const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|skip|engine|console|setup|teardown)\s*:\s*(.*?)\s*$/i;
+const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|setup|teardown)\s*:\s*(.*?)\s*$/i;
+const OPENS = /^\s*(?:await\s+)?(?:open|reload)\s*\(/;
 const COMMENT = /^(#|\/\/)/;
 
 interface Meta {
@@ -84,7 +85,9 @@ interface Meta {
   expectTimeoutMs?: number;
   soft?: boolean;
   /** `# each: path in /a, /b`: the test is run once per value, `${path}` standing for it */
-  each?: { name: string; values: string[] };
+  each?: { name: string; values: string[] }[];
+  /** `# after-open: expect(axe=0)`: steps run right after every open() / reload() of the test */
+  afterOpen?: string[];
   skip?: boolean;
   engine?: string;
   console?: ConsoleRule | null;
@@ -106,8 +109,16 @@ function applyHeader(m: Meta, key: string, value: string) {
       const e = /^([A-Za-z_]\w*)\s+in\s+(.*)$/.exec(value);
       if (!e) throw new Error(`"# each: ${value}" is not "name in value, value, …"`);
       const values = e[2].split(',').map((v) => v.trim()).filter(Boolean);
-      if (m.each && m.each.name === e[1]) m.each.values.push(...values);
-      else m.each = { name: e[1], values };
+      // several names are a cross product: `# each: width in 390, 1440` and `# each: path in /a, /b` make four tests
+      const dim = m.each?.find((d) => d.name === e[1]);
+      if (dim) dim.values.push(...values);
+      else (m.each ??= []).push({ name: e[1], values });
+      break;
+    }
+    case 'after-open': {
+      // steps (one line or ';'-separated) run after every open() and reload(); several lines add up; an empty one switches the file's off for this test
+      if (!value) m.afterOpen = [];
+      else (m.afterOpen ??= []).push(value);
       break;
     }
     case 'skip': m.skip = !/^(0|false|no)$/i.test(value); break;
@@ -136,16 +147,25 @@ export function parseTestFile(text: string, file: string): TestCase[] {
     if (!cur) return;
     if (cur.steps.length || cur.name) {
       const m = { ...fileMeta, ...cur.meta };
+      // a test's own `# each:` lines replace the file's (as before)
+      let body = cur.steps;
+      if (m.afterOpen?.length) {
+        // the hook's steps follow every open()/reload(), on that step's line: a failure names the open() that led to it
+        const hook = m.afterOpen.flatMap((l) => splitStatements(l)).filter((x) => !COMMENT.test(x));
+        body = cur.steps.flatMap((st) => (OPENS.test(st.src) ? [st, ...hook.map((src) => ({ line: st.line, src }))] : [st]));
+      }
       // a file without sections is one test: its headers are the file's, and its hooks run once either way
       const own = sections ? cur.meta : {};
-      const one: TestCase = { file, title: cur.name ?? m.name ?? baseName(file), name: cur.name ?? m.name ?? baseName(file), base: m.base, profile: m.profile, viewport: m.viewport, timeoutMs: m.timeoutMs, expectTimeoutMs: m.expectTimeoutMs, soft: m.soft, skip: m.skip, engine: m.engine, console: m.console ?? undefined, setup: own.setup, teardown: own.teardown, fileSetup: fileMeta.setup, fileTeardown: fileMeta.teardown, steps: cur.steps, line: cur.line };
-      if (!m.each) cases.push(one);
+      const one: TestCase = { file, title: cur.name ?? m.name ?? baseName(file), name: cur.name ?? m.name ?? baseName(file), base: m.base, profile: m.profile, viewport: m.viewport, timeoutMs: m.timeoutMs, expectTimeoutMs: m.expectTimeoutMs, soft: m.soft, skip: m.skip, engine: m.engine, console: m.console ?? undefined, setup: own.setup, teardown: own.teardown, fileSetup: fileMeta.setup, fileTeardown: fileMeta.teardown, steps: body, line: cur.line };
+      if (!m.each?.length) cases.push(one);
       else {
-        // one test per value: `${name}` in its steps, its headers and its name stands for the value
-        const ph = '${' + m.each.name + '}';
-        const put = (text: string | undefined, v: string) => (text === undefined ? undefined : text.split(ph).join(v));
-        for (const v of m.each.values) {
-          cases.push({ ...one, name: one.name.includes(ph) ? put(one.name, v)! : `${one.name} [${v}]`, base: put(one.base, v), profile: put(one.profile, v), setup: one.setup?.map((c) => put(c, v)!), teardown: one.teardown?.map((c) => put(c, v)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src, v)! })) });
+        // one test per combination: `${name}` in its steps, its headers and its name stands for the value
+        let combos: [string, string][][] = [[]];
+        for (const d of m.each) combos = combos.flatMap((c) => d.values.map((v) => [...c, [d.name, v] as [string, string]]));
+        for (const combo of combos) {
+          const put = (text: string | undefined) => (text === undefined ? undefined : combo.reduce((t, [n, v]) => t.split('${' + n + '}').join(v), text));
+          const unnamed = combo.filter(([n]) => !one.name.includes('${' + n + '}')).map(([, v]) => v);
+          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
         }
       }
     }
