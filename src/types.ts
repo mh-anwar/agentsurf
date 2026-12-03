@@ -333,6 +333,12 @@ export interface Engine {
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;
   stats?(): Record<string, number>;
+  /**
+   * Pay the one-time start-up cost now, in the background (a test run calls it before its first test): start the
+   * browser and get up to `pages` blank pages (browser contexts, page processes) ready for the next sessions.
+   * Never loads a site; safe to call when the engine is never used afterwards (close() takes it all down).
+   */
+  prewarm?(pages: number): Promise<void>;
 }
 
 export type ErrCode =

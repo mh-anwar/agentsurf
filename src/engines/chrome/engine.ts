@@ -37,6 +37,7 @@ export interface ChromeEngine extends Engine {
   snapshot(ctx: SessionCtx): Promise<Loaded>;
   live(sessionId: string): boolean;
   stats(): Record<string, number>;
+  prewarm(pages: number): Promise<void>;
   /** the running browser, if any (tests and diagnostics) */
   browser(): Browser | undefined;
 }
@@ -788,6 +789,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
     async close(): Promise<void> {
       await pool.close();
+    },
+
+    async prewarm(pages: number): Promise<void> {
+      await pool.prewarm(pages);
     },
 
     stats(): Record<string, number> {

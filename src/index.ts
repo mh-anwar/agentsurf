@@ -145,6 +145,8 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
           await Promise.all([isolated.close(), own?.close()]);
         },
         stats: () => isolated.stats?.() ?? {},
+        // the isolated browser only: the user's own (engine('mine')) is never started ahead of need
+        prewarm: (pages) => isolated.prewarm(pages),
       };
     } catch {
       // no chrome engine in this build

@@ -446,6 +446,17 @@ export class GhostEngine implements Engine {
     while (this.spares.filter((p) => !p.dead).length < want) this.spares.push(this.spawn());
   }
 
+  /**
+   * Start up to `pages` page processes now (at least the usual spare), so the first opens do not wait for a process
+   * to start and load the DOM library. Extra ones are used by the next sessions; the usual top-up then keeps one.
+   */
+  async prewarm(pages: number): Promise<void> {
+    if (this.closed || !(await this.available())) return;
+    const want = Math.min(Math.max(this.opts.spare ?? 1, Math.floor(pages)), this.opts.maxPages ?? 16);
+    while (!this.closed && this.spares.filter((p) => !p.dead).length < want) this.spares.push(this.spawn());
+    await Promise.all(this.spares.map((p) => p.ready.catch(() => {})));
+  }
+
   private async takeProc(): Promise<Proc> {
     let p: Proc | undefined;
     while ((p = this.spares.shift())) if (!p.dead) break;
