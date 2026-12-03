@@ -12,6 +12,7 @@ import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { fetchPatterns, hasExoticHosts, trackerBlockPatterns } from './intercept.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
 import { addProblem, type Problem } from './problems.ts';
+import { span, tag, tracing } from '../../trace.ts';
 import { installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 
 export const WORLD = 'agentweb';
@@ -1024,7 +1025,21 @@ export class PageDriver {
    * Wait until the page has loaded and both the network and the DOM have been quiet for a moment.
    * Never waits past `deadline`. Says so in `events` when it had to give up.
    */
-  async settle(o: SettleOptions): Promise<void> {
+  settle(o: SettleOptions): Promise<void> {
+    return span('settle', () => this.settleLoop(o));
+  }
+
+  private async settleLoop(o: SettleOptions): Promise<void> {
+    // AGENTWEB_TEST_TRACE: what the settle waited on longest (load, net quiet, DOM quiet), or that it hit the cap or deadline
+    const tr = tracing();
+    let waitLoad = 0;
+    let waitNet = 0;
+    let waitDom = 0;
+    const ended = (why: string) => {
+      if (!tr) return;
+      if (why === 'quiet') why = waitLoad >= waitNet && waitLoad >= waitDom && waitLoad > 0 ? 'load' : waitNet >= waitDom ? 'net' : 'dom';
+      tag('settle:' + why);
+    };
     const netQuiet = o.netQuietMs ?? this.opts.netQuietMs;
     const domQuiet = o.domQuietMs ?? this.opts.domQuietMs;
     const since = o.since ?? 0;
@@ -1039,10 +1054,12 @@ export class PageDriver {
       if (this.popupUrl) await this.followPopup(o.deadline);
       if (now >= o.deadline) {
         this.note(`the page had not settled after ${Math.max(1, Math.round((now - started) / 1000))} s; this may be incomplete`);
+        ended('deadline');
         return;
       }
       if (!this.loaded(now)) {
         await sleep(Math.min(20, o.deadline - now));
+        if (tr) waitLoad += Date.now() - now;
         continue;
       }
       if (loadedSeq !== this.navSeq) {
@@ -1060,17 +1077,20 @@ export class PageDriver {
           this.noisyDoc = this.docSeq;
           this.note('the page keeps changing on its own; read it as a snapshot in time');
         }
+        ended('cap');
         return;
       }
       const idle = this.netIdle(now, since);
       if (idle < netQuiet) {
         await sleep(Math.max(5, Math.min(netQuiet - idle, 50, end - now)));
+        if (tr) waitNet += Date.now() - now;
         continue;
       }
       const seq = this.navSeq;
       let quiet = false;
       try {
         quiet = await this.run<boolean>(`__awh.quiet(${domQuiet},${Math.max(10, end - now)})`, { awaitPromise: true, timeoutMs: end - now + 2000 });
+        if (tr) waitDom += Date.now() - now;
       } catch (e) {
         if (isContextLost(e)) {
           await sleep(15); // the document changed under us: look again
@@ -1081,7 +1101,10 @@ export class PageDriver {
       }
       if (!quiet) continue;
       const after = Date.now();
-      if (seq === this.navSeq && this.loaded(after) && this.netIdle(after, since) >= netQuiet && !this.popupUrl) return;
+      if (seq === this.navSeq && this.loaded(after) && this.netIdle(after, since) >= netQuiet && !this.popupUrl) {
+        ended('quiet');
+        return;
+      }
     }
   }
 

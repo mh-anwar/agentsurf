@@ -17,6 +17,7 @@ import { VERBS as DSL_VERBS } from '../dsl.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
 import { STATE_KEYS } from './keys.ts';
+import { span, tag } from '../trace.ts';
 import type { LocMatch, LocResult, LocSpec } from './locate.ts';
 
 
@@ -201,7 +202,8 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
     else why = judge(step, spec, await locate(rc, spec), own);
     if (!why) return;
     if (Date.now() >= end || rc.ctx.signal?.aborted) throw new AwError('bad_request', why);
-    await new Promise((r) => setTimeout(r, 200));
+    tag('poll:expectloc');
+    await span('wait', () => new Promise((r) => setTimeout(r, 200)));
   }
 }
 
@@ -301,6 +303,7 @@ export async function locateTarget(rc: RunCtx, step: Step, opts: { actionable?: 
       const hiddenOnes = r.matches.filter((m) => !m.visible);
       throw new AwError('bad_request', hiddenOnes.length ? `${desc(hiddenOnes[0])} is on the page but not visible` : r.matches.some((m) => m.disabled) ? `${desc(r.matches[0])} is disabled` : `no ${what(spec)} on the page${r.near.length ? ` (${spec.role ?? 'elements'} here: ${r.near.slice(0, 6).map((x) => `'${clip(x.name, 40)}'`).join(', ')})` : ''}`);
     }
-    await new Promise((res) => setTimeout(res, 200));
+    tag('poll:locate');
+    await span('wait', () => new Promise((res) => setTimeout(res, 200)));
   }
 }

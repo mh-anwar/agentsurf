@@ -7,6 +7,7 @@ import { lintFiles } from './lint.ts';
 import { parseTestFile, type TestCase } from './parse.ts';
 import { formatReport, htmlReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
+import { formatTotals, resetTotals, tracing } from '../trace.ts';
 import { watchResources } from './resources.ts';
 import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
 import { durationKey, durationsPath, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
@@ -281,6 +282,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (durFile && cases.length > 1) cases = orderLongestFirst(cases, readDurations(durFile), (c) => durationKey(rel(c.file), c.name));
   if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record)\s*\(|\b(?:requests|console|overflow|no_overflow|audit|axe)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
+  if (tracing()) resetTotals();
   let server: RunningServer | undefined;
   if (f.str.server) {
     try {
@@ -343,6 +345,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (durFile && results) try {
     writeDurations(durFile, results.filter((r) => !r.skipped && r.ms > 0).map((r) => ({ key: durationKey(rel(r.file), r.name), ms: r.ms })));
   } catch {}
+  // AGENTWEB_TEST_TRACE: the run's step time per phase, and per phase for each verb
+  if (tracing()) process.stderr.write(formatTotals());
   results = [...bad, ...results].map((r) => ({ ...r, file: rel(r.file) }));
   const ms = Math.round(performance.now() - t0);
   const s = summarize(results, ms);

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { AwError } from '../../types.ts';
+import { span } from '../../trace.ts';
 import type { Action, Doc, Engine, ErrCode, Loaded, NavRequest, SessionCtx } from '../../types.ts';
 import type { DocMeta, LNode } from '../../tree.ts';
 import { DEFAULT_LIMITS } from './protocol.ts';
@@ -483,7 +484,7 @@ export class GhostEngine implements Engine {
     if (have) this.sessions.delete(ctx.id);
     this.evictFor(1);
     this.startSweeper();
-    const proc = await this.takeProc();
+    const proc = await span('ghost-spawn', () => this.takeProc());
     const live: Live = {
       id: ctx.id, proc, ctx, docUrl: '', url: '', status: 0, method: 'GET', headers: {}, history: [], index: -1, session: {},
       lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], hasPage: false, busy: 1,
@@ -558,7 +559,12 @@ export class GhostEngine implements Engine {
   }
 
   /** run one page operation; a crash or kill becomes an AwError and the session's page is gone */
-  private async callPage(live: Live, msg: any, op: OpState): Promise<PageResult> {
+  private callPage(live: Live, msg: any, op: OpState): Promise<PageResult> {
+    // AGENTWEB_TEST_TRACE: the page process's own time (scripts, settle in virtual time, extraction)
+    return span('ghost', () => this.callPageNow(live, msg, op));
+  }
+
+  private async callPageNow(live: Live, msg: any, op: OpState): Promise<PageResult> {
     try {
       const budget = this.budget(op);
       msg.budgetMs = Math.min(budget, this.limits.maxWallMs + 4000);
@@ -602,7 +608,7 @@ export class GhostEngine implements Engine {
     if (entry && entry.html) doc = { url: entry.url, status: entry.status ?? 200, headers: { 'content-type': entry.contentType || 'text/html' }, bytes: entry.html };
     else {
       const headers = { ...(nav.headers || {}) };
-      doc = await this.fetchFn(ctx, { ...nav, method, kind: 'document', site, maxBytes: this.opts.maxDocBytes ?? 10 << 20, headers });
+      doc = await span('fetch', () => this.fetchFn(ctx, { ...nav, method, kind: 'document', site, maxBytes: this.opts.maxDocBytes ?? 10 << 20, headers }));
     }
     op.bytes += doc.bytes.byteLength;
     const ctype = (doc.headers['content-type'] || '').split(';')[0].trim().toLowerCase() || sniff(doc.bytes);

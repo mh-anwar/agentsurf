@@ -15,6 +15,7 @@ import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.t
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
+import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
 
 export interface RunOptions {
   /** overrides every test's own `# base:` */
@@ -118,6 +119,26 @@ export function runShell(cmd: string, env: Record<string, string | undefined>, t
     child.once('error', (e) => resolve({ ok: false, out, err: err || e.message }));
     child.once('close', (code, sig) => resolve({ ok: code === 0, out, code: code ?? sig ?? undefined, err: code === 0 ? err : err || (sig ? `killed (${sig}) after ${Math.round(timeoutMs / 1000)} s` : '') }));
   });
+}
+
+/** AGENTWEB_TEST_TRACE: a step the runner runs itself (not through the main step path) gets its trace line too */
+async function traceStep<T>(verb: string, name: string, src: string, fn: () => Promise<T>): Promise<T> {
+  if (!tracing()) return fn();
+  const t = await traced(fn);
+  addToTotals(verb, t.bucket, t.ms);
+  process.stderr.write(`trace ${Math.round(t.ms)}ms ${name} :: ${src.slice(0, 90)}  ${formatBucket(t.bucket, t.ms)}\n`);
+  return t.value;
+}
+
+/**
+ * AGENTWEB_TEST_TRACE: a hook of a test (setup, teardown, exec, a lookahead's wait) is a step of its own in the trace.
+ * Its phase is `spawn` for a shell command, `import` for an in-process `import file#export`, or the one given.
+ */
+function traceHook(what: string, name: string, cmd: string, ms: number, phase?: string): void {
+  const b = newBucket();
+  b.ms[phase ?? (IMPORT_HOOK.test(cmd.trim()) ? 'import' : 'spawn')] = ms;
+  addToTotals(what, b, ms);
+  process.stderr.write(`trace ${Math.round(ms)}ms ${what} ${name} :: ${cmd.slice(0, 90)}  ${formatBucket(b, ms)}\n`);
 }
 
 const tail = (s: string, n = 3) => s.trim().split('\n').slice(-n).join(' / ').slice(0, 300);
@@ -272,12 +293,14 @@ function startVars(shared: Record<string, string>, base: string | undefined): Re
   return vars;
 }
 
-async function runCaseHooks(cmds: string[] | undefined, what: 'setup' | 'teardown', tc: TestCase, o: RunOptions, base: string | undefined, vars: Record<string, string>, signal?: AbortSignal): Promise<CaseHooks> {
+async function runCaseHooks(cmds: string[] | undefined, what: 'setup' | 'teardown', tc: TestCase, o: RunOptions, base: string | undefined, vars: Record<string, string>, signal?: AbortSignal, traceAs: string = what): Promise<CaseHooks> {
   const now = { ...vars };
   const got: Record<string, string> = {};
   for (const cmd of cmds ?? []) {
     if (o.exec === false) return { ok: false, vars: got, failure: { src: `# ${what}: ${cmd}`, message: `${what} commands are switched off (--no-exec)`, refused: true } };
+    const tHook = performance.now();
     const r = await runHook(cmd, hookEnv(tc, base, now), { base: base ?? '', file: tc.file, name: tc.name, vars: now }, 120_000, signal);
+    if (tracing()) traceHook(traceAs, tc.name, cmd, performance.now() - tHook);
     if (!r.ok) return { ok: false, vars: got, failure: { src: `# ${what}: ${cmd}`, message: `${what} failed: ${r.why}` } };
     Object.assign(now, r.vars);
     Object.assign(got, r.vars);
@@ -291,7 +314,8 @@ async function runCaseHooks(cmds: string[] | undefined, what: 'setup' | 'teardow
  */
 export function prepareSetup(tc: TestCase, o: RunOptions, shared: Record<string, string>): Promise<CaseHooks> {
   const base = o.base ?? tc.base;
-  return runCaseHooks(tc.setup, 'setup', tc, o, base, startVars(shared, base)).catch((e) => ({ ok: false, vars: {}, failure: { src: `# setup: ${tc.setup?.[0] ?? ''}`, message: `setup failed: ${(e as Error).message}` } }));
+  // traced as setup-ahead: it runs alongside the test before, off this test's path (setup-wait is what it still costs)
+  return runCaseHooks(tc.setup, 'setup', tc, o, base, startVars(shared, base), undefined, 'setup-ahead').catch((e) => ({ ok: false, vars: {}, failure: { src: `# setup: ${tc.setup?.[0] ?? ''}`, message: `setup failed: ${(e as Error).message}` } }));
 }
 
 let sessionCounter = 0;
@@ -410,7 +434,13 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   };
 
   const hook = async (cmds: string[] | undefined, what: 'setup' | 'teardown', ready?: Promise<CaseHooks>): Promise<boolean> => {
-    const h = ready ? await ready : await runCaseHooks(cmds, what, tc, o, base, vars, deadline);
+    let h: CaseHooks;
+    if (ready) {
+      // the lookahead started this setup while the test before ran: what is left of it is waited for here
+      const tWait = performance.now();
+      h = await ready;
+      if (tracing() && cmds?.length) traceHook('setup-wait', tc.name, 'looked-ahead # setup: finishing', performance.now() - tWait, 'wait');
+    } else h = await runCaseHooks(cmds, what, tc, o, base, vars, deadline);
     Object.assign(vars, h.vars);
     if (h.failure && (h.failure.refused || res.ok)) await fail({ line: tc.line, src: h.failure.src }, h.failure.message, '');
     return h.ok;
@@ -433,7 +463,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           const until = Date.now() + Math.min(120, Math.max(0, Number(ex.opts.retry) || 0)) * 1000;
           let r: ExecResult;
           for (;;) {
+            const tExec = performance.now();
             r = await runShell(cmd, hookEnv(tc, base, vars), Math.max(1000, (Number(ex.opts.timeout) || 60) * 1000), deadline);
+            if (tracing()) traceHook('exec', tc.name, cmd, performance.now() - tExec);
             if (r.ok || Date.now() >= until || deadline.aborted) break;
             await new Promise((done) => setTimeout(done, 500));
           }
@@ -605,7 +637,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       if (step.verb === 'expect' && step.opts.same !== undefined) {
         // expect(same='menu', of='nav a'): the text of those elements is the same in every test of this run that says so
         res.steps++;
-        const v = await sameAcross(rt, cur, step, deadline);
+        const v = await traceStep('expect', tc.name, st.src, () => sameAcross(rt, cur, step, deadline));
         if (v.tier && tiers[tiers.length - 1] !== v.tier) tiers.push(v.tier);
         if (v.text !== undefined) (res.same ??= []).push({ name: String(step.opts.same), text: v.text, line: st.line, step: st.src });
         if (v.failure) {
@@ -618,9 +650,17 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         continue;
       }
       const tStep = performance.now();
-      const r = await rt.run(cur, snap ? 'view()' : stepToSource(step), { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}` });
-      // AGENTWEB_TEST_TRACE=1: how long each step took, on stderr (finding where a suite spends its time)
-      if (process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`trace ${Math.round(performance.now() - tStep)}ms ${r.stats.tier ?? ''} ${tc.name} :: ${st.src.slice(0, 90)}\n`);
+      const src = snap ? 'view()' : stepToSource(step);
+      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}` });
+      // AGENTWEB_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
+      let r: Awaited<ReturnType<typeof runStep>>;
+      if (tracing()) {
+        const t = await traced(runStep);
+        r = t.value;
+        const ms = performance.now() - tStep;
+        addToTotals(snap ? 'snapshot' : step.verb, t.bucket, ms);
+        process.stderr.write(`trace ${Math.round(ms)}ms ${r.stats.tier ?? ''} ${tc.name} :: ${st.src.slice(0, 90)}  ${formatBucket(t.bucket, ms)}\n`);
+      } else r = await runStep();
       if (step.verb === 'js' && r.ok) {
         // js('document.cookie', as='c'): the value is kept as ${c}, and shown with --verbose or the trace
         const val = jsValue(r.text);
@@ -630,7 +670,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           as = parseProgram(st.src.replace(/^\s*(?:await\s+)?js\s*\(/, 'find('))[0]?.opts.as;
         } catch {}
         if (typeof as === 'string') vars[as] = val;
-        if (o.verbose || process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`  ${tc.name} :: ${st.src.slice(0, 60)} → ${val.slice(0, 400) || '(empty)'}\n`);
+        if (o.verbose || tracing()) process.stderr.write(`  ${tc.name} :: ${st.src.slice(0, 60)} → ${val.slice(0, 400) || '(empty)'}\n`);
       }
       res.steps++;
       // this test climbed to a real browser on its own: the run's later tests on that site start there
@@ -692,7 +732,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // `# console: clean`: no console errors (or, with warn, warnings) on any page this test visited
       const allow = tc.console.allow ? `, allow=${JSON.stringify(tc.console.allow)}` : '';
       const src = `expect(console=${tc.console.warn ? "'warn'" : 0}, all=1${allow})`;
-      const r = await rt.run(cur, src, { budget: o.excerptTokens, signal: deadline });
+      const r = await traceStep('expect', tc.name, src, () => rt.run(cur, src, { budget: o.excerptTokens, signal: deadline }));
       res.steps++;
       if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
       const found: string[] = [];
@@ -723,6 +763,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       if (found.length) await fail({ line: tc.line, src: `# console: clean${tc.console.warn ? ', warn' : ''}${tc.console.allow ? ', allow=' + tc.console.allow : ''}` }, found.join('\n'), '');
     }
   } finally {
+    const tEnd = performance.now();
     if (o.report && tiers.length && ['chrome', 'firefox', 'webkit'].includes(tiers[tiers.length - 1])) {
       // the screen as the test left it, for a person to look at afterwards
       try {
@@ -760,6 +801,14 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     const ids = [sid, ...(rec?.tabs ?? []).map((t) => liveId({ id: sid }, t.n)), ...(rec?.tab ? [liveId({ id: sid }, rec.tab)] : [])];
     await Promise.all(Object.values(rt.deps.engines).flatMap((e) => (e && e.tier !== 'wire' ? ids.map((id) => e.release(id).catch(() => {})) : [])));
     res.ms = Math.round(performance.now() - t0);
+    if (tracing()) {
+      const ms = performance.now() - tEnd;
+      const b = newBucket();
+      b.ms.release = ms;
+      addToTotals('cleanup', b, ms);
+      process.stderr.write(`trace ${Math.round(ms)}ms cleanup ${tc.name} :: teardown, sessions and browser pages released  ${formatBucket(b, ms)}\n`);
+      process.stderr.write(`trace ${res.ms}ms test ${tc.name} (${res.steps} steps)\n`);
+    }
   }
   return res;
 }
@@ -1037,7 +1086,7 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
   if (prewarmOn(o)) {
     const t = performance.now();
     void prewarmEngines(rt, plan, nWorkers).then(() => {
-      if (process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`trace ${Math.round(performance.now() - t)}ms prewarm (browser pages ${Math.min(nWorkers, plan.browser)}, ghost ${ghostPages(plan, nWorkers)}, browser sites ${[...plan.browserOrigins].join(' ') || '-'})\n`);
+      if (tracing()) process.stderr.write(`trace ${Math.round(performance.now() - t)}ms prewarm (browser pages ${Math.min(nWorkers, plan.browser)}, ghost ${ghostPages(plan, nWorkers)}, browser sites ${[...plan.browserOrigins].join(' ') || '-'})\n`);
     });
   }
   // file-level hooks: setup once before the file's first test (its printed name=value lines are shared by
@@ -1053,7 +1102,9 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
         for (const cmd of tc.fileSetup ?? []) {
           if (o.exec === false) return { ok: false, vars, message: 'setup commands are switched off (--no-exec)' };
           const now = { ...world, ...vars };
+          const tHook = performance.now();
           const r = await runHook(cmd, hookEnv(tc, o.base ?? tc.base, now), { base: o.base ?? tc.base ?? '', file: tc.file, vars: now }, 300_000);
+          if (tracing()) traceHook('file-setup', tc.file, cmd, performance.now() - tHook);
           if (!r.ok) return { ok: false, vars, message: `setup failed (${cmd}): ${r.why}` };
           Object.assign(vars, r.vars);
         }
@@ -1077,7 +1128,9 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
     for (const cmd of o.runTeardown ?? []) if (o.exec !== false) await runHook(cmd, { ...runEnv, ...Object.fromEntries(Object.entries(world).map(([k, v]) => ['AW_' + k.toUpperCase(), v])) }, { base: o.base ?? '', vars: { ...world } }, 600_000);
   };
   for (const cmd of o.runSetup ?? []) {
+    const tHook = performance.now();
     const r = o.exec === false ? { ok: false, vars: {}, why: 'setup commands are switched off (--no-exec)' } : await runHook(cmd, runEnv, { base: o.base ?? '', vars: { ...world } }, 600_000);
+    if (tracing() && o.exec !== false) traceHook('run-setup', '', cmd, performance.now() - tHook);
     if (!r.ok) {
       const message = `run setup failed (${cmd}): ${r.why}`;
       await runTeardown();

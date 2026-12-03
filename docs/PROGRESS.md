@@ -96,6 +96,7 @@ Their journey ports (report-problem, settings-groups, sign-in) are moving to the
 1. Wall time on the fixture (the only lost metric). Run `AGENTWEB_TEST_TRACE=1 node dist/agentweb.mjs test
    bench/vs-playwright/agentweb --base …` for per-step ms. Suspects: page extract + compile + render after every
    action, cookie/storage sync over CDP per step, browser context creation per test, a node process per `# setup:`.
+   Per-phase trace and code-read ranking: docs/research/WALLTIME.md.
 2. Strict tap-target rule (any control under 24 px, no WCAG spacing exception), as Clockwork's checkDesign does:
    e.g. `audit='target24'`; then the fixture's `tap-small` bug is caught.
 3. Bug: `# console: clean` (expect(console=0, all=1) at the end of a test) loses earlier pages' errors after a

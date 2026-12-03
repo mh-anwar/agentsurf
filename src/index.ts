@@ -114,6 +114,9 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
         // AGENTWEB_SETTLE=test (agentweb test sets it): a short quiet window after each action, because every assertion
         // and every step target waits for what it needs; an agent reading a page gets the longer default
         ...(/^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
+        // AGENTWEB_SETTLE_NET_MS / AGENTWEB_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
+        ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTWEB_SETTLE_NET_MS) } : {}),
+        ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTWEB_SETTLE_DOM_MS) } : {}),
       };
       const isolated = mod.createChromeEngine({
         ...common,

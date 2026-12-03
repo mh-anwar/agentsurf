@@ -16,6 +16,7 @@ import { chordEvents, parseChord } from './keys.ts';
 import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
 import { mergeProblems, type Problem } from './problems.ts';
+import { span } from '../../trace.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -129,8 +130,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** Bring a new context up to the session: cookies in, localStorage queued for its origins. */
   async function hydrate(d: PageDriver, ctx: SessionCtx): Promise<void> {
-    await d.begin(ctx);
-    await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+    await span('sync', async () => {
+      await d.begin(ctx);
+      await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+    });
     if (driverOpts.shared) d.note(SHARED_NOTE);
   }
 
@@ -140,7 +143,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     const v = await ctx.guard.checkUrl(url, 'open');
     if (!v.ok) throw new AwError('policy', v.reason);
     d.expect(url);
-    await d.navigate(url, undefined, deadline);
+    await span('nav', () => d.navigate(url, undefined, deadline));
     await d.settle({ deadline: settleBy(deadline) });
     n.rehydrations++;
     d.note(RESTORED);
@@ -171,7 +174,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       }
     }
     if (isDoc) {
-      const ex = await d.extract(deadline);
+      const ex = await span('extract', () => d.extract(deadline));
       if (/^chrome-error:/i.test(ex.url)) {
         const why = d.navError ? d.navError.replace(/^net::/, '') : 'the page could not be loaded';
         throw new AwError('net', `navigation failed: ${why}`, 'use back to return to the previous page');
@@ -181,7 +184,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (ex.truncated) d.note(`the page is very large; only the first ${ex.nodes} elements were read`);
     }
     // After every call the session record is brought up to date: this is what makes the context disposable.
-    await Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]);
+    await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
     const late = d.refusal(); // a navigation refused while the page was being read
     if (late) throw new AwError('policy', late);
     if (Object.keys(d.doc.headers).length) out.headers = d.doc.headers;
@@ -189,7 +192,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (value !== undefined) out.value = value;
     const events = d.takeEvents();
     // what the page offers agents to call directly (WebMCP), ahead of the other notes
-    const tools = out.doc ? await d.pageTools() : '';
+    const tools = out.doc ? await span('webmcp', () => d.pageTools()) : '';
     if (tools) events.unshift(`this page offers tools: ${tools.length > 700 ? tools.slice(0, 700) + '… (tools() lists all)' : tools}. call('name', param='value') runs one`);
     if (events.length) out.events = events;
     out.bytes = Math.max(0, Math.round(d.bytes - bytes0));
@@ -667,14 +670,16 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const bytes0 = d.bytes;
         if (fresh) await hydrate(d, ctx);
         else {
-          await d.begin(ctx);
-          await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          await span('sync', async () => {
+            await d.begin(ctx);
+            await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          });
         }
         if (v.warn) d.note(clip(v.warn, 200));
         const reshape = method === 'POST' || req.headers ? { method, body: req.body, contentType: req.contentType, headers: req.headers } as const : undefined;
         if (method === 'POST') slot.committed = true;
         d.expect(req.url, reshape);
-        await d.navigate(req.url, req.referer, deadline);
+        await span('nav', () => d.navigate(req.url, req.referer, deadline));
         await d.settle({ deadline: settleBy(deadline) });
         return finish(d, ctx, t0, bytes0, deadline);
       });
@@ -692,19 +697,21 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           await hydrate(d, ctx);
           await rehydrate(d, ctx, deadline);
         } else {
-          await d.begin(ctx);
-          await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          await span('sync', async () => {
+            await d.begin(ctx);
+            await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          });
         }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if (action.do === 'probe' && !fresh) {
           const out: Out = {};
-          await perform(slot, action, deadline, out);
+          await span(action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value };
         }
         d.setActing(true);
         const since = Date.now();
         const out: Out = {};
-        const image = await perform(slot, action, deadline, out);
+        const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out));
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
@@ -729,8 +736,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           await hydrate(d, ctx);
           await rehydrate(d, ctx, deadline);
         } else {
-          await d.begin(ctx);
-          await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          await span('sync', async () => {
+            await d.begin(ctx);
+            await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
+          });
           await d.settle({ deadline: settleBy(deadline) });
         }
         return finish(d, ctx, t0, bytes0, deadline);

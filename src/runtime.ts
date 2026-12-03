@@ -26,6 +26,7 @@ import { isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, re
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
+import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
 import {
   AwError,
@@ -258,11 +259,12 @@ export class RunCtx {
   async toPage(loaded: Loaded, tier: Tier): Promise<Page> {
     let page: Page;
     if (loaded.doc) {
-      page = compile(loaded.doc, loaded.url, { tier, status: loaded.status, method: loaded.method, bytes: loaded.bytes, ms: loaded.ms });
+      const doc = loaded.doc;
+      page = spanSync('compile', () => compile(doc, loaded.url, { tier, status: loaded.status, method: loaded.method, bytes: loaded.bytes, ms: loaded.ms }));
     } else {
       const input: ReadInput = { url: loaded.url, contentType: loaded.contentType, text: loaded.body?.text, bytes: loaded.body?.bytes };
       let read: ReadOutput;
-      if (this.rt.deps.readBody) read = await this.rt.deps.readBody(input);
+      if (this.rt.deps.readBody) read = await span('compile', () => this.rt.deps.readBody!(input));
       else read = { title: '', kind: 'text', blocks: [], notes: [`${loaded.contentType || 'unknown type'}, ${loaded.bytes} bytes: no reader configured`] };
       page = pageFromRead(read, loaded, tier);
     }
@@ -376,7 +378,8 @@ export class RunCtx {
       tried.add(tier);
       let loaded: Loaded;
       try {
-        loaded = await this.engine(tier).open(this.ctx, req);
+        const eng = this.engine(tier);
+        loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
         // the light script engine ran out of time on a heavy page: a real browser is the next try
         const up = tier === 'ghost' && method === 'GET' && !pinned && e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large') && !this.ctx.signal?.aborted ? await this.nextTier(tier) : undefined;
@@ -561,7 +564,8 @@ export class RunCtx {
         const eng = this.engine(this.page.tier);
         if (!this.page.stats.scripts) throw new AwError('bad_request', `[${r.act.l}] is disabled and this page has no script to enable it`);
         if (eng.snapshot && Date.now() < enabledBy && !this.ctx.signal?.aborted) {
-          await new Promise((res) => setTimeout(res, 100));
+          tag('poll:enabled');
+          await span('wait', () => sleep(100));
           this.setPage(await this.toPage(await eng.snapshot(this.ctx), this.page.tier), { push: false });
           attempt--;
           continue;
@@ -1129,7 +1133,7 @@ const VERBS: Record<string, VerbHandler> = {
     // expect(overflow=0, audit=0, console=0, requests=0): the page checks of src/checks
     const checks = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests'].some((k) => o[k] !== undefined) ? rc.rt.verbHandler('expect_checks') : undefined;
     if (checks) {
-      await checks(rc, step);
+      await span('checks', () => checks(rc, step));
       if (!own && not === undefined && url === undefined && title === undefined && o.role === undefined) return;
     }
     // expect(role='button', name='Save', disabled=1), expect(checked='Kiosk'), expect('Saved', in='dialog'): src/checks/expectloc.ts
@@ -1165,7 +1169,8 @@ const VERBS: Record<string, VerbHandler> = {
         }
         if (!rc.isLive()) throw e;
       }
-      await sleep(250);
+      tag('poll:expect');
+      await span('wait', () => sleep(250));
       await rc.ensureLive();
       const p = rc.page;
       const eng = rc.engine(p.tier);
@@ -2131,7 +2136,8 @@ export class RuntimeImpl implements Runtime {
       // in a test run a step waits for its target to appear, as an assertion does (AGENTWEB_SETTLE=test)
       const waitMs = rc.isLive() ? rc.rt.opts.targetWaitMs : 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
-        await sleep(200);
+        tag('poll:target');
+        await span('wait', () => sleep(200));
         const eng = rc.engine(rc.page.tier);
         if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), rc.page.tier), { push: false });
         try {
@@ -2166,7 +2172,7 @@ export class RuntimeImpl implements Runtime {
 
     const timeout = AbortSignal.timeout(this.opts.runTimeoutMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-    const rec = await loadSession(this.deps.store, session, opts.fork);
+    const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork));
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
@@ -2196,7 +2202,8 @@ export class RuntimeImpl implements Runtime {
     let viewText = '';
     if (rec.page && rc.stale) {
       try {
-        viewText = renderView(rec.page, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text;
+        const pg = rec.page;
+        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
       }
@@ -2228,7 +2235,7 @@ export class RuntimeImpl implements Runtime {
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
     try {
-      await saveSession(this.deps.store, rec, this.opts.sessionTtlSec);
+      await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
     } catch (e) {
       this.count('errors');
       return { ok: false, text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };

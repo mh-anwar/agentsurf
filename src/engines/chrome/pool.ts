@@ -7,6 +7,7 @@
 import { AwError } from '../../types.ts';
 import type { CdpSession } from './cdp.ts';
 import { launch, type Browser, type LaunchOptions } from './launch.ts';
+import { span } from '../../trace.ts';
 
 export interface PoolOptions extends LaunchOptions {
   /** live contexts kept at most (default 24) */
@@ -129,7 +130,7 @@ export class Pool<T> {
             slot = undefined;
           }
           if (!slot) {
-            slot = await this.createSlot(id, deadline, adopt);
+            slot = await span('context', () => this.createSlot(id, deadline, adopt));
             fresh = true;
           } else if (adopt) {
             throw new AwError('bad_request', 'this tab already has a page; take the shared tab over in a new tab');
@@ -451,7 +452,7 @@ export class Pool<T> {
 
   private async createSlot(id: string, deadline: number, adopt?: string): Promise<Slot<T>> {
     if (!adopt && this.spares.length) {
-      const spare = await this.takeSpare(id);
+      const spare = await span('prewarm-wait', () => this.takeSpare(id));
       if (spare) return spare;
     }
     return this.newSlot(id, deadline, adopt, true);
@@ -465,7 +466,7 @@ export class Pool<T> {
     let adoptedSession = '';
     let b: Browser | undefined;
     try {
-      b = await this.ensureBrowser();
+      b = await span('launch', () => this.ensureBrowser());
       const cdp = b.cdp;
       const t0 = performance.now();
       let targetId: string;
