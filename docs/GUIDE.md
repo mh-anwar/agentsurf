@@ -428,6 +428,30 @@ difference leaves the new picture next to the baseline as `….actual.jpg`:
 itself (no external program): `saved recording: /…/demo-20261111230102.gif (25 frames, 2.9 s, 15 KB, 800x500 px)`.
 A recording belongs to the live page: it is lost if the page is closed or idle for long.
 
+### CI
+
+Everything a team needs to run `agentweb test` where it ran Playwright:
+
+```
+agentweb test --server 'npm run start' --wait-url http://localhost:3000 --reporter junit=results/junit.xml,github --shard 1/4 --ci
+agentweb test --last-failed                   rerun only what failed last time
+```
+
+- `--reporter junit[=FILE]` writes JUnit XML (one suite per test file; a failure carries the step, the message and the
+  page excerpt). The default file is `junit.xml`, or inside `--output-dir DIR`. `--reporter github` prints
+  `::error file=tests/a.aw,line=10,title=name::message` lines that GitHub Actions turns into annotations on the
+  diff. Both are added to the usual text report; comma-separate several (`junit=r.xml,github`).
+- `--shard i/n` runs the i-th of n slices. The split is deterministic (tests sorted by file and name, dealt round-robin
+  by file and test), so n machines running `1/n` ... `n/n` cover every test exactly once. A file with file-level
+  `# setup:` / `# teardown:` is never split: those run once per file.
+- `--last-failed` keeps the tests that failed in the previous run (in `node_modules/.cache/agentweb/last-failed.json`, or beside
+  `AGENTWEB_TEST_MEMORY` if set; `AGENTWEB_TEST_MEMORY=0` turns it off). Tests that did not run keep their old entry. With
+  nothing failed it runs nothing and exits 0.
+- `--server CMD --wait-url URL [--server-timeout SEC]` starts CMD (default wait 60 s), waits until URL answers with
+  anything below 500, runs the tests and stops CMD and everything it started (its whole process group) afterwards, also when
+  the run fails. A URL that already answers is reused and left running; `--no-reuse-server` makes that an error instead.
+  If CMD exits first or never answers, the run fails with the command's last output.
+
 ## Controlling the network (mock, headers, credentials, throttle)
 
 Everything here is kept in the session record, so it survives the browser page being evicted and re-created, and it is a

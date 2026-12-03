@@ -7,6 +7,9 @@ import { parseTestFile, type TestCase } from './parse.ts';
 import { formatReport, htmlReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
 import { watchResources } from './resources.ts';
+import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
+import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, writeLastFailed } from './shard.ts';
+import { startServer, type RunningServer } from './server.ts';
 
 export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
 
@@ -35,6 +38,13 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
                                     run the program; if it passes (and passes again in a fresh session), write it as a test
                                     with numbered targets replaced by their visible labels
 
+  CI:          --reporter junit[=FILE]|github  also write JUnit XML (default junit.xml, in --output-dir DIR if given) and/or print
+                                    GitHub Actions ::error annotations (comma-separate: --reporter junit=r.xml,github)
+        --shard i/n                 run the i-th of n deterministic slices of the tests (a file with file-level # setup:/# teardown: stays whole)
+        --last-failed               run only the tests that failed in the previous run (stored in node_modules/.cache/agentweb/last-failed.json)
+        --server CMD --wait-url URL start CMD (own process group), wait until URL answers, stop it after the run; an already-answering
+                                    URL is reused unless --no-reuse-server;  --server-timeout SEC (default 60)
+
   Test file:   # base: http://localhost:3000  (also # profile: parent, # timeout: 30, # engine: chrome)
                # expect-timeout: 5                 how long one assertion waits (then "# timeout:" is only the whole test's limit)
                # soft: on                          a failing expect does not end the test; all failures are reported together
@@ -62,8 +72,8 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record']);
-const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name']);
+const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server']);
+const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'server', 'wait-url', 'server-timeout']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -135,6 +145,17 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     runSetup: f.str.setup ? [f.str.setup] : undefined,
     runTeardown: f.str.teardown ? [f.str.teardown] : undefined,
   };
+
+  let reporters: ReturnType<typeof parseReporters>;
+  let shard: { index: number; total: number } | undefined;
+  try {
+    reporters = parseReporters(f.str.reporter, f.str['output-dir']);
+    shard = f.str.shard ? parseShard(f.str.shard) : undefined;
+    if (f.str.server && !f.str['wait-url']) throw new Error('--server needs --wait-url URL (what to wait for)');
+  } catch (e) {
+    io.err(`agentweb test: ${(e as Error).message}`);
+    return 2;
+  }
 
   let wantImages = f.bool.has('images');
   const browser = f.str.browser?.toLowerCase() === 'safari' ? 'webkit' : f.str.browser?.toLowerCase();
@@ -213,6 +234,22 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       return files.length && !grep ? 0 : 1;
     }
   }
+  const failedStore = lastFailedPath(cwd);
+  if (f.bool.has('last-failed')) {
+    const prev = new Set(failedStore ? readLastFailed(failedStore) : []);
+    cases = cases.filter((c) => prev.has(lastFailedKey(rel(c.file), c.name)));
+    if (!cases.length && !bad.length) {
+      io.out('no failed tests from the previous run');
+      return 0;
+    }
+  }
+  if (shard) {
+    cases = shardCases(cases, shard.index, shard.total);
+    if (!cases.length && !bad.length) {
+      io.out(`shard ${shard.index}/${shard.total}: no tests`);
+      return 0;
+    }
+  }
   if (!cases.length && !bad.length) {
     io.out(files.length ? 'no tests match' : 'no test files found (*.aw, *.awtest)');
     return files.length && !grep ? 0 : 1;
@@ -220,8 +257,21 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
 
   if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record)\s*\(|\b(?:requests|console|overflow|no_overflow|audit|axe)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
+  let server: RunningServer | undefined;
+  if (f.str.server) {
+    try {
+      server = await startServer({ cmd: f.str.server, waitUrl: f.str['wait-url'], timeoutMs: (Number(f.str['server-timeout']) || 60) * 1000, reuse: !f.bool.has('no-reuse-server') });
+      if (!f.bool.has('quiet')) io.err(server.reused ? `server: ${f.str['wait-url']} already answers, reusing it` : `server: ${f.str['wait-url']} is up`);
+    } catch (e) {
+      io.err(`agentweb test: ${(e as Error).message}`);
+      return 1;
+    }
+  }
   const watch = watchResources();
-  const rt = await mk();
+  const rt = await mk().catch(async (e) => {
+    await server?.stop();
+    throw e;
+  });
   // which engine each site needed, remembered between runs (a week at most) so a suite does not re-learn it every time
   const mem = env.AGENTWEB_TEST_MEMORY;
   const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'engines.json') : undefined;
@@ -261,6 +311,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       } catch {}
     }
     await rt.close();
+    await server?.stop();
   }
   results = [...bad, ...results].map((r) => ({ ...r, file: rel(r.file) }));
   const ms = Math.round(performance.now() - t0);
@@ -274,6 +325,21 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       io.err(`could not write the report: ${(e as Error).message}`);
     }
   }
+  if (failedStore) try {
+    writeLastFailed(failedStore, results.map((r) => lastFailedKey(r.file, r.name)), results.filter((r) => !r.ok).map((r) => lastFailedKey(r.file, r.name)));
+  } catch {}
+  for (const r of reporters) {
+    if (r.name === 'junit') {
+      try {
+        writeJunit(s, r.path!);
+        io.err(`junit: ${r.path}`);
+      } catch (e) {
+        io.err(`could not write the junit report: ${(e as Error).message}`);
+      }
+    }
+  }
+  const annotations = reporters.some((r) => r.name === 'github') ? githubAnnotations(s) : [];
+  if (annotations.length) io.out(annotations.join('\n'));
   io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + (opts.report ? `\nreport: ${join(opts.report, 'index.html')}` : ''));
   return s.failed ? 1 : 0;
 }
