@@ -304,6 +304,8 @@ async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
     const statuses = String(o.allow_status ?? '').split(',').map((s) => s.trim()).filter((s) => /^\d{3}$/.test(s));
     for (const st of statuses) allow.push(`status of ${st}`, ` ${st} `);
     const scope = truthy(o.all) ? undefined : doc;
+    // all=1 also counts the pages profile() or engine() closed earlier in this session
+    if (scope === undefined && rc.rec.earlier?.length) problems.unshift(...rc.rec.earlier);
     if (o.console !== undefined) {
       const warn = /^warn/i.test(String(o.console));
       const { total, lines } = problemLines(problems, { kind: 'console', warn, allow, doc: scope, url });

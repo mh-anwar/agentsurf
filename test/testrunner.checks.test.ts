@@ -84,6 +84,34 @@ describe('# console: clean', { concurrency: false }, () => {
     assert.match(r.out, /checkout exploded \[\/noisy\]/);
   });
 
+  it('keeps the console of a page that profile() or engine() closed mid-test', async () => {
+    const state = JSON.stringify({ cookies: [{ name: 'sid', value: 'alice', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] });
+    const file = join(dir, 'alice.json');
+    writeFileSync(file, state);
+    // page A logs an error, profile() closes it, page B is clean: the header still fails, naming page A's error
+    const r = await run('con7.aw', `# console: clean\n## signs in halfway\nopen('/noisy'); expect('Noisy')\nprofile(file='${file}'); open('/clean'); expect('All good')\n`);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /checkout exploded \[\/noisy\]/);
+    // the default scope is the current document: a closed page never counts there
+    const own = await run('con8.aw', `## signs in halfway\nopen('/noisy'); profile(file='${file}'); open('/clean'); expect(console=0)\n`);
+    assert.equal(own.code, 0, own.out);
+    // engine() drops the live page only when moving to or from the user's own browser (engine('mine')), which needs
+    // the extension: that path shares keepProblems() with profile() and is not exercised here
+  });
+
+  it("checks the console of the other users' sessions too, naming whose it is", async () => {
+    const r = await run('con10.aw', "# console: clean\n## two users\nopen('/clean')\nas('bob'); open('/noisy'); expect('Noisy')\nas('main'); open('/clean')\n");
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /as\('bob'\): .*console has 2 errors in this test/, r.out);
+    assert.match(r.out, /as\('bob'\): error: checkout exploded \[\/noisy\]/, r.out);
+    // the test ended as bob: main's console is checked under as('main')
+    const m = await run('con11.aw', "# console: clean\n## ends as bob\nopen('/noisy')\nas('bob'); open('/clean')\n");
+    assert.equal(m.code, 1, m.out);
+    assert.match(m.out, /as\('main'\): error: checkout exploded/, m.out);
+    const ok = await run('con12.aw', "# console: clean\n## two users\nopen('/clean')\nas('bob'); open('/clean')\n");
+    assert.equal(ok.code, 0, ok.out);
+  });
+
   it('runs in chrome (the console is the browser\'s), as the receipt says', async () => {
     const r = JSON.parse((await run('con6.aw', "# console: clean\n## clean\nopen('/clean')\n", ['--json'])).out);
     assert.equal(r.tests[0].engine, 'chrome');

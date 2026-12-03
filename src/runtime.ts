@@ -19,6 +19,7 @@ import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
 import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms } from './render.ts';
 import { readFileSync } from 'node:fs';
+import type { Problem } from './engines/chrome/page.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -1655,10 +1656,11 @@ const VERBS: Record<string, VerbHandler> = {
     } else p = loadProfile(name);
     // said once, on the next page: a sign-in saved for another host does nothing here
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
+    // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
+    const page = rc.rec.page;
+    if (page && page.tier !== 'wire') await keepProblems(rc);
     rc.jar.merge(p.cookies);
     for (const [origin, items] of Object.entries(p.storage)) rc.rec.storage[origin] = { ...items };
-    // a live page from before the sign-in still shows the signed-out state: load it again
-    const page = rc.rec.page;
     if (page && page.tier !== 'wire') await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
     rc.note(`signed in with '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
   },
@@ -1667,7 +1669,10 @@ const VERBS: Record<string, VerbHandler> = {
     const name = lc(str(step.args[0]));
     const dropLive = async () => {
       const page = rc.rec.page;
-      if (page && page.tier !== 'wire') await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
+      if (page && page.tier !== 'wire') {
+        await keepProblems(rc);
+        await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
+      }
     };
     if (name === 'auto' || name === '') {
       if (rc.rec.own) await dropLive();
@@ -1697,6 +1702,22 @@ const VERBS: Record<string, VerbHandler> = {
     else if (!mine) rc.note(`engine: ${tier}`);
   },
 };
+/**
+ * Before a live browser page is closed (profile(), engine()): keep its console errors and failed requests on the
+ * session, so `expect(console=0, all=1)` still sees them. One read of what the page already collected, only when a
+ * Chrome page is live; nothing per step.
+ */
+async function keepProblems(rc: RunCtx): Promise<void> {
+  const eng = rc.rec.page?.tier === 'chrome' ? rc.engine('chrome') : undefined;
+  if (!eng?.act || !eng.live?.(rc.ctx.id)) return;
+  try {
+    const res = await eng.act(rc.ctx, { do: 'probe', what: 'problems' });
+    const got = (JSON.parse(res.value ?? 'null') as { problems?: Problem[] } | null)?.problems;
+    // doc -1: never the current document's
+    if (got?.length) rc.rec.earlier = [...(rc.rec.earlier ?? []), ...got.map((p) => ({ ...p, doc: -1 }))].slice(-300);
+  } catch {}
+}
+
 VERBS.uncheck = VERBS.check;
 Object.assign(VERBS, netVerbs); // route, routes, headers, auth, init, drop
 

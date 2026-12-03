@@ -357,9 +357,11 @@ The first three kinds are listed, one line each, repeats counted:
 
 Anything agentweb itself refuses (its tracker list, fonts, images when they are off, policy) is reported by the
 browser as `net::ERR_BLOCKED_BY_CLIENT` and is never counted. Default scope is the current document; `all=1` covers
-every page the session visited. `# console: clean` (or `# console: clean, warn, allow=favicon`) at the top of a test
+every page the session visited, including pages that `profile()` or `engine()` closed along the way.
+`# console: clean` (or `# console: clean, warn, allow=favicon`) at the top of a test
 file, or under a `##` test (`# console: off` turns it off there), applies `expect(console=0, all=1)` at the end of
-every test; the file then runs in chrome from the first page, so the console is the browser's.
+every test, for the test's first user and for each `as('name')` user (their lines start with `as('name'):`); the
+file then runs in chrome from the first page, so the console is the browser's.
 
 **Screenshots at several widths.** `shot(widths='375,768,1280', save=1)` resizes the viewport to each width, takes a
 picture, and restores the viewport. With `save=1` the files go to the session's downloads folder (full size, the

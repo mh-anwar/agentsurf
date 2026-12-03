@@ -561,7 +561,19 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       const r = await rt.run(cur, src, { budget: o.excerptTokens, signal: deadline });
       res.steps++;
       if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
-      if (!r.ok) await fail({ line: tc.line, src: `# console: clean${tc.console.warn ? ', warn' : ''}${tc.console.allow ? ', allow=' + tc.console.allow : ''}` }, firstError(r.text, src), '');
+      const found: string[] = [];
+      if (!r.ok) found.push(firstError(r.text, src));
+      // the other users' sessions (as('name')) have consoles of their own; one that never opened a page has none
+      for (const other of [sid, ...others]) {
+        if (other === cur) continue;
+        const rec2 = await rt.deps.store.get<SessionRecord>(SESSION_NS, other).catch(() => undefined);
+        if (!rec2?.page || (rec2.page.tier === 'wire' && !rec2.earlier?.length)) continue;
+        const r2 = await rt.run(other, src, { budget: o.excerptTokens, signal: deadline });
+        if (r2.ok) continue;
+        const who = other === sid ? 'main' : other.slice(sid.length + 1);
+        found.push(firstError(r2.text, src).split('\n').map((l) => `as('${who}'): ${l}`).join('\n'));
+      }
+      if (found.length) await fail({ line: tc.line, src: `# console: clean${tc.console.warn ? ', warn' : ''}${tc.console.allow ? ', allow=' + tc.console.allow : ''}` }, found.join('\n'), '');
     }
   } finally {
     if (o.report && tiers.length && ['chrome', 'firefox', 'webkit'].includes(tiers[tiers.length - 1])) {

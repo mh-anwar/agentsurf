@@ -48,6 +48,9 @@ export interface SessionRecord {
   net?: import('./types.ts').NetControl;
   /** engine('mine'): browser pages of this session open in the user's own browser through the extension */
   own?: boolean;
+  /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the
+   *  current document's, so only expect(console=…, all=1) and expect(requests=…, all=1) count them */
+  earlier?: import('./engines/chrome/page.ts').Problem[];
   /** a sign-in was just loaded: the next page says so if none of its cookies are for that page's host */
   profileCheck?: { name: string; domains: string[] };
   /** pages left by back(), most recent last, for forward() */
