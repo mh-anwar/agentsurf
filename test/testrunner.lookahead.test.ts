@@ -50,7 +50,8 @@ const at = (ev: string, name: string) => {
 
 async function run(text: string, o: Partial<RunOptions> = {}, file = join(dir, 'look.aw')): Promise<TestResult[]> {
   rmSync(log, { force: true });
-  return runAll(rt, parseTestFile(text, file), opts(o));
+  // tests --bail never started are holes: left out, as the report does
+  return (await runAll(rt, parseTestFile(text, file), opts(o))).filter((r): r is TestResult => !!r);
 }
 
 before(() => {
@@ -197,7 +198,7 @@ describe('agentweb test: lookahead', () => {
     process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
     rmSync(log, { force: true });
     const cases: TestCase[] = [...parseTestFile(`## a\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\n`, join(dir, 'one.aw')), ...parseTestFile(`## b\n# setup: ${L('setup')}\nexec('${L('step')}')\n`, join(dir, 'two.aw'))];
-    const rs = await runAll(rt, cases, opts());
+    const rs = (await runAll(rt, cases, opts())) as TestResult[];
     assert.ok(rs.every((r) => r.ok));
     assert.ok(at('setup:start', 'b') > at('step:stop', 'a'));
   });

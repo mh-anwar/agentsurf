@@ -1129,8 +1129,12 @@ export function prewarmEngines(rt: RuntimeImpl, plan: RunPlan, workers: number):
   return Promise.all(jobs).then(() => {});
 }
 
-export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, onResult?: (r: TestResult) => void): Promise<TestResult[]> {
-  const results: TestResult[] = new Array(cases.length);
+/**
+ * Runs `cases` and returns their results index-aligned with `cases`: `results[i]` is `cases[i]`'s result, a hole
+ * (undefined) for a test that never ran (--bail stopped the run first). Callers map by index, then drop the holes.
+ */
+export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, onResult?: (r: TestResult) => void): Promise<Array<TestResult | undefined>> {
+  const results: Array<TestResult | undefined> = new Array(cases.length);
   let next = 0;
   let stop = false;
   const nWorkers = Math.max(1, Math.min(o.workers, cases.length || 1));
@@ -1253,8 +1257,8 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
     await Promise.all([...held]);
     await runTeardown();
   }
-  settleSame(results);
-  return results.filter(Boolean);
+  settleSame(results.filter((r): r is TestResult => !!r));
+  return results;
 }
 
 // ───────────────────────────── record ─────────────────────────────

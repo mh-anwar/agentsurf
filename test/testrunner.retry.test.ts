@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { parseTestFile } from '../src/test/parse.ts';
 import { runAll, type RunOptions, type TestResult } from '../src/test/runner.ts';
 import { flakyNote, mergeRepeats, withRetries } from '../src/test/retry.ts';
+import { inFileOrder } from '../src/test/order.ts';
 import { formatReport, summarize, testLine } from '../src/test/report.ts';
 import { testCommand } from '../src/test/cli.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
@@ -162,7 +163,7 @@ console.log('n=' + n);
   it('a test failing once passes on attempt 2, its own setup run again', async () => {
     const c = join(dir, 'setup.count');
     const cases = file('flaky.aw', `## sometimes\n# setup: node ${join(dir, 'count.mjs')} ${c}\nexec('node -e "process.exit(\${n} < 2 ? 1 : 0)"')\n`);
-    const [r] = await runAll(rt, cases, opts({ retries: 2 }));
+    const [r] = (await runAll(rt, cases, opts({ retries: 2 }))) as TestResult[];
     assert.equal(r.ok, true, JSON.stringify(r.failure));
     assert.equal(r.flaky, true);
     assert.equal(r.attempts, 2);
@@ -173,7 +174,7 @@ console.log('n=' + n);
   it('without --retries the same test fails once', async () => {
     const c = join(dir, 'once.count');
     const cases = file('once.aw', `## sometimes\n# setup: node ${join(dir, 'count.mjs')} ${c}\nexec('node -e "process.exit(\${n} < 2 ? 1 : 0)"')\n`);
-    const [r] = await runAll(rt, cases, opts());
+    const [r] = (await runAll(rt, cases, opts())) as TestResult[];
     assert.equal(r.ok, false);
     assert.equal(r.attempts, undefined);
     assert.equal(readFileSync(c, 'utf8'), '1');
@@ -182,10 +183,42 @@ console.log('n=' + n);
   it('a test that always fails stops after 1 + N attempts', async () => {
     const c = join(dir, 'always.count');
     const cases = file('always.aw', `## never\n# setup: node ${join(dir, 'count.mjs')} ${c}\nexec('node -e "process.exit(1)"')\n`);
-    const [r] = await runAll(rt, cases, opts({ retries: 2 }));
+    const [r] = (await runAll(rt, cases, opts({ retries: 2 }))) as TestResult[];
     assert.equal(r.ok, false);
     assert.equal(r.attempts, 3);
     assert.equal(readFileSync(c, 'utf8'), '3');
+  });
+});
+
+describe('runAll --bail: results stay index-aligned', () => {
+  const rt = {
+    hinted: new Set<string>(),
+    deps: { store: { get: async () => undefined, del: async () => {} }, engines: {} },
+    verbHandler: () => undefined,
+    run: async () => {
+      throw new Error('a step reached the runtime');
+    },
+  } as unknown as RuntimeImpl;
+
+  it('tests never started are holes at their own index, and inFileOrder drops them', async () => {
+    const text = `## first\nexec('node -e "process.exit(0)"')\n## second\nexec('node -e "process.exit(1)"')\n## third\nexec('node -e "process.exit(0)"')\n`;
+    const cases = parseTestFile(text, join(tmpdir(), 'bail.aw'));
+    // ran in another order than the file's (as --order longest does): second, first, third
+    const ran = [cases[1], cases[0], cases[2]];
+    const rs = await runAll(rt, ran, { workers: 1, timeoutMs: 60_000, excerptTokens: 200, prewarm: false, bail: true });
+    assert.equal(rs.length, 3);
+    assert.equal(rs[0]?.name, 'second');
+    assert.equal(rs[0]?.ok, false);
+    assert.equal(rs[1], undefined);
+    assert.equal(rs[2], undefined);
+    const report = inFileOrder(cases, ran, rs);
+    assert.deepEqual(report.map((r) => r.name), ['second']);
+  });
+
+  it('inFileOrder maps by position in the run, not by compacted position', () => {
+    const a = { n: 'a' }, b = { n: 'b' }, c = { n: 'c' };
+    // ran c, a, b; a never ran
+    assert.deepEqual(inFileOrder([a, b, c], [c, a, b], ['C', undefined, 'B']), ['B', 'C']);
   });
 });
 

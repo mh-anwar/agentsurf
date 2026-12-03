@@ -102,3 +102,18 @@ export function orderLongestFirst<T extends Orderable>(cases: T[], durations: Ma
   units.sort((a, b) => b.total - a.total || a.at - b.at);
   return units.flatMap((u) => u.items);
 }
+
+/**
+ * The run's results back in `fileOrder`: `ran` is the order the tests ran in (a permutation of `fileOrder`, each case
+ * object once) and `results` is index-aligned with `ran`, a hole for a test that never ran (--bail). Holes are dropped.
+ */
+export function inFileOrder<T extends object, R>(fileOrder: T[], ran: T[], results: Array<R | undefined>): R[] {
+  const at = new Map(ran.map((c, i) => [c, i] as const));
+  const out: R[] = [];
+  for (const c of fileOrder) {
+    const i = at.get(c);
+    const r = i === undefined ? undefined : results[i];
+    if (r !== undefined) out.push(r);
+  }
+  return out;
+}

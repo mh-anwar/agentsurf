@@ -11,7 +11,7 @@ import { recordCase, runAll, type RunOptions, type TestResult } from './runner.t
 import { formatTotals, resetTotals, tracing } from '../trace.ts';
 import { watchResources } from './resources.ts';
 import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
-import { durationKey, durationsPath, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
+import { durationKey, durationsPath, inFileOrder, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
 import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, writeLastFailed } from './shard.ts';
 import { startServer, type RunningServer } from './server.ts';
 import { mergeRepeats } from './retry.ts';
@@ -353,9 +353,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       if (!r.ok) failedSoFar++;
       if (live) io.out(testLine({ ...r, file: rel(r.file) }));
     });
-    // the report keeps file order whatever order the tests ran in
-    const at = new Map(cases.map((c, i) => [c, i] as const));
-    results = fileOrder.map((c) => ran[at.get(c)!]);
+    // the report keeps file order whatever order the tests ran in; tests --bail never started are left out
+    results = inFileOrder(fileOrder, cases, ran);
   } finally {
     if (beat) clearInterval(beat);
     // measured before the browser is closed: after that its processes are gone from the tree
