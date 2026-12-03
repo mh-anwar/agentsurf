@@ -325,6 +325,8 @@ export interface Engine {
   live?(sessionId: string): boolean;
   /** console errors and failed requests of this session's pages the engine closed since the last call (evicted, tab closed); handed over once */
   takeGone?(sessionId: string): import('./engines/chrome/problems.ts').Problem[];
+  /** stateful tiers only: console errors and failed requests the live page has collected (read from memory, no round trip) */
+  problems?(sessionId: string): readonly import('./engines/chrome/problems.ts').Problem[] | undefined;
   /** tabs of the user's own browser this engine may take over (those they shared; all of them on a shared debugging port) */
   targets?(ctx: SessionCtx): Promise<{ id: string; title: string; url: string }[]>;
   /** take over one of those tabs as this session's page, as it is, without loading anything */

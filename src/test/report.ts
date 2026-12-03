@@ -56,6 +56,8 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
     if (f.step) out.push(`  step:  ${f.step}`);
     // a check that lists several things (overflow, audit, console) keeps one per line under the message
     out.push(`  error: ${f.message.split('\n').join('\n         ')}`);
+    // what went wrong in the page since the action before (failed requests, console errors)
+    for (const e of f.evidence ?? []) out.push(`  ${e}`);
     if (f.excerpt.trim()) out.push('  page:', clip(f.excerpt));
     // add it to the command that ran; pointless when the run held just this one test
     if (s.tests.length > 1 && t.name.length <= 80) out.push(`  rerun: --grep-test "${t.name.replace(/(["\\$`])/g, '\\$1')}"`);
@@ -82,7 +84,7 @@ export function htmlReport(s: Summary): string {
     const f = t.failure;
     return `<section class="${t.skipped ? 'skip' : t.ok ? 'ok' : 'bad'}"><h2>${t.skipped ? '–' : t.ok ? '✓' : '✗'} ${esc(t.name)}</h2>
 <p class="meta">${esc(t.file)}${f?.line ? ':' + f.line : ''} · ${secs(t.ms)}${t.engine ? ' · ' + esc((t.engines ?? [t.engine]).join('→')) : ''}${t.emulation ? ' · ' + esc(t.emulation) : ''}</p>
-${(t.warnings ?? []).map((w) => `<p class="warn">! ${esc(w)}</p>`).join('')}${f ? `<pre>${esc((f.step ? 'step:  ' + f.step + '\n' : '') + 'error: ' + f.message)}</pre>` : ''}
+${(t.warnings ?? []).map((w) => `<p class="warn">! ${esc(w)}</p>`).join('')}${f ? `<pre>${esc((f.step ? 'step:  ' + f.step + '\n' : '') + 'error: ' + f.message + (f.evidence?.length ? '\n' + f.evidence.join('\n') : ''))}</pre>` : ''}
 ${(t.shots ?? []).map((x) => `<figure><figcaption>${esc(x.label)}</figcaption><a href="${esc(x.file)}"><img loading="lazy" src="${esc(x.file)}" alt="${esc(x.label)}"></a></figure>`).join('')}${t.shot ? `<a href="${esc(t.shot)}"><img loading="lazy" src="${esc(t.shot)}" alt="where ${esc(t.name)} ended"></a>` : t.skipped ? '' : '<p class="meta">no screenshot: this test did not end in a real browser</p>'}</section>`;
   });
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>agentweb test report</title>

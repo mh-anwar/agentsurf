@@ -101,6 +101,12 @@ export class Pool<T> {
     return !!s && !s.dead && s.browser.alive();
   }
 
+  /** the live page's own data for this id, if it has one (no browser round trip) */
+  peek(id: string): T | undefined {
+    const s = this.slots.get(id);
+    return s && !s.dead ? s.data : undefined;
+  }
+
   current(): Browser | undefined {
     return this.browser && this.browser.alive() ? this.browser : undefined;
   }

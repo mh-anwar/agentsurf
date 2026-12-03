@@ -14,6 +14,8 @@ export interface Problem {
   n?: number;
   /** the test step that was running when it was logged: "line 12: click('Pay')" */
   step?: string;
+  /** when it was last seen (Date.now()): a failed test step shows what went wrong since the action before it */
+  at?: number;
 }
 
 export const PROBLEM_CAP = 300;
@@ -28,6 +30,7 @@ export function addProblem(list: Problem[], p: Problem, cap = PROBLEM_CAP): void
     const q = list[i];
     if (q.doc === p.doc && q.kind === p.kind && q.level === p.level && q.text === p.text && q.page === p.page) {
       q.n = (q.n ?? 1) + (p.n ?? 1);
+      if (p.at !== undefined) q.at = Math.max(q.at ?? 0, p.at);
       return;
     }
   }

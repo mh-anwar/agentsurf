@@ -760,6 +760,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return pool.live(sessionId);
     },
 
+    problems(sessionId: string) {
+      return pool.peek(sessionId)?.problems;
+    },
+
     async targets(): Promise<{ id: string; title: string; url: string }[]> {
       if (!driverOpts.shared) return [];
       const b = await pool.browserNow();

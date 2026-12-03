@@ -869,7 +869,7 @@ export class PageDriver {
 
   private problem(kind: Problem['kind'], level: Problem['level'], text: string, nextDoc = false): void {
     if (OUR_BLOCK.test(text)) return;
-    addProblem(this.problems, { doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400), ...(this.step ? { step: this.step } : {}) });
+    addProblem(this.problems, { doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400), at: Date.now(), ...(this.step ? { step: this.step } : {}) });
   }
 
   /** console() and network() */

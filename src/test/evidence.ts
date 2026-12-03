@@ -1,0 +1,79 @@
+// What went wrong in the page since the action before a failed step: failed or 4xx/5xx requests and console errors,
+// in at most two lines. Read once, when a step fails, from what the live page already collected (no browser round trip).
+
+import { problemLines } from '../checks/index.ts';
+import type { Problem } from '../engines/chrome/problems.ts';
+import type { RuntimeImpl } from '../runtime.ts';
+import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
+
+/** The action a failure is measured from: its source text and when it started (Date.now()). */
+export interface LastAction {
+  src: string;
+  at: number;
+}
+
+/** Steps that only look: problems after them still belong to the action before. */
+export const PASSIVE_VERBS = new Set(['expect', 'view', 'find', 'shot', 'console', 'network', 'help', 'read', 'text', 'links', 'wait', 'snapshot', 'screenshot']);
+
+const clipLine = (s: string, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+/** `POST 500 /api/x` -> `POST /api/x → 500`; `GET FAILED ERR_X /a` -> `GET /a → failed (ERR_X)` */
+function requestEntry(line: string): string {
+  let m = /^([A-Z]+) (\d{3}) (\S+)(.*)$/.exec(line);
+  if (m) return `${m[1]} ${m[3]} → ${m[2]}${m[4]}`;
+  m = /^([A-Z]+) FAILED (\S+) (\S*)(.*)$/.exec(line);
+  if (m) return `${m[1]} ${m[3] || '?'} → failed (${m[2]})${m[4]}`;
+  return line;
+}
+
+/**
+ * At most two lines: `since click('Add student'): POST /api/students → 500` and `console: TypeError: …`.
+ * Only errors that happened at or after `since.at`; nothing the failure already shows (`shown`: its message and excerpt).
+ */
+export function evidenceLines(problems: readonly Problem[], o: { since: LastAction; url: string; shown: string }): string[] {
+  // Chrome also logs every failed request as a console error ("Failed to load resource: … 500"): the request line says it
+  const recent = problems.filter((p) => p.level === 'error' && p.at !== undefined && p.at >= o.since.at && !(p.kind === 'console' && /^Failed to load resource\b/.test(p.text))).map((p) => ({ ...p, doc: 0 }));
+  if (!recent.length) return [];
+  const shown = o.shown.toLowerCase();
+  const already = (text: string) => {
+    const key = text.replace(/ \(×\d+\)$/, '').replace(/^Uncaught\s+/, '').slice(0, 60).toLowerCase().trim();
+    return key.length >= 8 && shown.includes(key);
+  };
+  const pick = (kind: 'request' | 'console') => {
+    const lines = problemLines(recent, { kind, allow: [], doc: 0, url: o.url }).lines;
+    const more = lines[lines.length - 1]?.startsWith('… ') ? lines.pop()!.replace(/^… (\d+) more kinds$/, '+$1 more') : '';
+    const out = lines
+      .map((l) => {
+        // problemLines writes 'error: text', 'error ×2: text', '×2: POST 500 /x'
+        const m = /^(?:(?:error|warning)(?: ×(\d+))?|×(\d+)): (.*)$/s.exec(l);
+        const n = m ? (m[1] ?? m[2]) : undefined;
+        const text = m ? m[3] : l;
+        return (kind === 'request' ? requestEntry(text) : text) + (n ? ` (×${n})` : '');
+      })
+      .filter((l) => !already(l));
+    if (out.length && more) out.push(more);
+    return out;
+  };
+  const reqs = pick('request');
+  const cons = pick('console');
+  if (!reqs.length && !cons.length) return [];
+  const since = `since ${clipLine(o.since.src.replace(/\s+/g, ' ').trim(), 60)}: `;
+  if (!reqs.length) return [clipLine(since + 'console: ' + cons.join('; '))];
+  const out = [clipLine(since + reqs.join('; '))];
+  if (cons.length) out.push(clipLine('console: ' + cons.join('; ')));
+  return out;
+}
+
+/** The evidence of session `sid` (the user the test runs as now): its live page's problems and those of pages it closed. */
+export async function readEvidence(rt: RuntimeImpl, sid: string, since: LastAction, shown: string): Promise<string[]> {
+  try {
+    const rec = await rt.deps.store.get<SessionRecord>(SESSION_NS, sid).catch(() => undefined);
+    const id = rec ? liveId(rec) : sid;
+    const live = Object.values(rt.deps.engines).flatMap((e) => (e?.problems ? [...(e.problems(id) ?? [])] : []));
+    const all = [...(rec?.earlier ?? []), ...live];
+    if (!all.length) return [];
+    return evidenceLines(all, { since, url: rec?.page?.url ?? '', shown });
+  } catch {
+    return [];
+  }
+}
