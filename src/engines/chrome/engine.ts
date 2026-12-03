@@ -721,6 +721,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // Lazy: dispatch, wait only for a navigation it started to commit, and leave settling and reading to the
           // caller's next step (which catches up: RunCtx.catchUp in src/runtime.ts). Events stay queued for that read.
           const mark = d.mark();
+          await d.markDom(mark);
           await span('act', () => perform(slot, action, deadline, out));
           await span('land', () => d.land(settleBy(deadline), mark));
           d.pending = mark;

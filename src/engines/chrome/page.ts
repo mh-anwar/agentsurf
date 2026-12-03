@@ -49,6 +49,11 @@ export interface LazyMark {
   doc: number;
   within: number;
   req: number;
+  /**
+   * The page's own count of DOM mutation records (`__awq.n`, inpage.ts) read before the action was dispatched
+   * (PageDriver.markDom); -1 when it could not be read. quietSince compares counts, never the two processes' clocks.
+   */
+  dom?: number;
 }
 
 export interface SettleOptions {
@@ -168,6 +173,9 @@ export type { Problem };
 
 /** What agentweb itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
 const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
+
+/** The page's count of DOM mutation records so far (-1 before the helpers are in): LazyMark.dom, quietSince */
+const DOM_COUNT = '(self.__awq?self.__awq.n:-1)';
 
 export class PageDriver {
   readonly cdp: Cdp;
@@ -1042,6 +1050,18 @@ export class PageDriver {
     return { at: Date.now(), nav: this.navSeq, asked: this.navAsked, doc: this.docSeq, within: this.withinSeq, req: this.counters.requests };
   }
 
+  /**
+   * Read the page's mutation count into the mark, before the action is dispatched: a DOM change the action causes
+   * synchronously then counts as after it, however soon it comes (a clock comparison could not tell).
+   */
+  async markDom(m: LazyMark): Promise<void> {
+    try {
+      m.dom = Number(await this.run<number>(DOM_COUNT, { timeoutMs: 2000 }));
+    } catch {
+      m.dom = -1;
+    }
+  }
+
   /** Did a navigation start (or get asked for) since the mark? */
   navSince(m: LazyMark): boolean {
     return this.navAsked !== m.asked || this.navSeq !== m.nav || this.docSeq !== m.doc;
@@ -1082,15 +1102,14 @@ export class PageDriver {
     if (this.counters.requests !== m.req) return { quiet: false, why: 'request' };
     if (this.navSince(m) || this.withinSeq !== m.within || this.loading) return { quiet: false, why: 'navigation' };
     if (this.popupUrl || this.policy || this.download || this.crashed) return { quiet: false, why: 'event' };
-    const elapsed = Date.now() - m.at;
-    let idle = -1;
+    let n = -1;
     try {
-      idle = Number(await this.run<number>('(self.__awq?performance.now()-self.__awq.last:-1)', { timeoutMs: 2000 }));
+      n = Number(await this.run<number>(DOM_COUNT, { timeoutMs: 2000 }));
     } catch {
       return { quiet: false, why: 'page' };
     }
-    // a mutation after the action (with 5 ms for the two clocks being read at different moments)
-    if (!(idle >= 0) || idle + 5 < elapsed) return { quiet: false, why: 'dom' };
+    // a mutation since the mark (counted in the page: no clocks, so a change the action made at once counts too)
+    if (!(m.dom !== undefined && m.dom >= 0) || n !== m.dom) return { quiet: false, why: 'dom' };
     return { quiet: true };
   }
 

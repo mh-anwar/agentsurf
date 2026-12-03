@@ -12,6 +12,7 @@ import { parseProgram } from '../src/dsl.ts';
 import { lazyNext } from '../src/test/runner.ts';
 import type { Action, ActOptions, Engine, Loaded, SessionCtx, SnapshotOptions } from '../src/types.ts';
 import type { LNode } from '../src/tree.ts';
+import { PageDriver } from '../src/engines/chrome/page.ts';
 
 /** A page that lives in memory. `effects[label]` runs when the button or field with that text is used. */
 class FakeChrome implements Engine {
@@ -216,4 +217,27 @@ test('lazyNext: only plain runtime steps that catch up themselves may follow a l
   for (const ok of ["expect('Saved')", "click('Next')", "fill('Code', '${mail.code}')", "select('Grade', '3')", "check('Kiosk')", "press('Enter')", "expect(role='row', name='Ada')"]) assert.equal(lazyNext(ok), true, ok);
   for (const no of [undefined, "exec('node x.mjs', as='otp')", "request('/api', status=200)", "mail(to='a@b.co')", "as('parent')", "expect(download='x.csv')", "expect(same='menu', of='nav a')", "snapshot('home')", "screenshot('home')", "open('/x')", 'reload()', "js('1')", "upload('Photo', 'a.png')", "wait('x')", 'view()'])
     assert.equal(lazyNext(no), false, String(no));
+});
+
+test('PageDriver.quietSince compares the page\'s mutation count with the one read at the mark, not clocks', async () => {
+  // a driver with no browser: only the fields quietSince reads, and run() answering the page's __awq.n
+  let count = 7;
+  const d = Object.assign(Object.create(PageDriver.prototype) as PageDriver, {
+    counters: { trackers: 0, blocked: 0, requests: 0 },
+    navSeq: 0, docSeq: 0, navAsked: 0, withinSeq: 0, loading: false,
+    popupUrl: '', policy: undefined, download: undefined, crashed: '',
+    run: async () => count,
+  });
+  const m = d.mark();
+  await d.markDom(m);
+  assert.equal(m.dom, 7);
+  assert.deepEqual(await d.quietSince(m), { quiet: true });
+  // the action changed the DOM at once (well within any clock tolerance): not quiet
+  count = 8;
+  assert.deepEqual(await d.quietSince(m), { quiet: false, why: 'dom' });
+  // no count at the mark (helpers not in yet): never quiet
+  count = -1;
+  const m2 = d.mark();
+  await d.markDom(m2);
+  assert.deepEqual(await d.quietSince(m2), { quiet: false, why: 'dom' });
 });

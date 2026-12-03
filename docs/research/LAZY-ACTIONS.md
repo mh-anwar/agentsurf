@@ -81,7 +81,7 @@ catches up before it resolves its target.
    so a request the click sent, and a navigation that request leads to, are waited for as before). (c) After a light
    action the next action skips the catch-up only when **nothing** happened: no request since the action's start, no
    navigation asked/started/committed/same-document, not loading, no popup, refusal or download, and no DOM mutation
-   since the action (`quietSince`, which compares the page's MutationObserver clock with the time since the action).
+   since the action (`quietSince`: the page's MutationObserver record count, read just before the action is dispatched, must not have moved; counts, not the two processes' clocks, so a change the action made at once is never taken for one before it).
    (d) As a last line, live node ids are random per document (page.ts boot script), so an id from the old document
    can never act on the new one: it comes back `stale` and `liveOn` re-reads and re-aims.
 2. **expect(url=) after a link click.** The click waits for the commit, so the new URL is already there; a JS
