@@ -10,13 +10,16 @@ import { convertPlaywright, quote, reLiteral } from '../src/test/convert.ts';
 import { parseTestFile } from '../src/test/parse.ts';
 import { parseProgram } from '../src/dsl.ts';
 import { testCommand } from '../src/test/cli.ts';
+import { lintTestText } from '../src/test/lint.ts';
 
 const conv = (src: string, file = 'spec.ts') => convertPlaywright(src, { file, cwd: '/proj' });
 /** the output without its first line (which names the spec) */
 const body = (text: string) => text.split('\n').slice(1).join('\n');
 
-/** every step line is a statement agentweb reads, and the file is one agentweb parses */
+/** every step line is a statement agentweb reads, the static check finds nothing (but fixture values a setup must
+ * print), and the file is one agentweb parses */
 function readsBack(text: string) {
+  assert.deepEqual(lintTestText(text).filter((i) => !/is set by nothing/.test(i.message)), []);
   for (const line of text.split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
     assert.doesNotThrow(() => parseProgram(line), `step does not parse: ${line}`);
