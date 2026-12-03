@@ -117,6 +117,14 @@ a 9k-token error file it points the agent to ([details](docs/research/TESTING.md
   wait for late content, failures are reported in a few lines, setup and teardown commands seed
   data, and every result says which engine checked it. Built-in checks for layout overflow,
   accessibility, console and request errors, and screenshots at several widths.
+  Test files can run a step after every open (`# after-open: expect(axe=0)`), expand one test over
+  values (`# each: path in /home, /help`) and seed in-process (`# setup: import file#export`);
+  `audit='target24'` adds the strict 24 px target-size rule. A failure carries a few evidence lines
+  (what the page showed, console and request errors). For CI: `--retries`, `--repeat` and
+  `--fail-on-flaky` find flaky tests, `--reporter junit|github` writes JUnit XML or annotations
+  (flaky tests included), `--shard i/n`, `--last-failed` and `--order longest` split and order the
+  run, `--server CMD --wait-url URL` starts your app for it, and `--check` lints the files without
+  starting a browser. `AGENTWEB_TEST_TRACE=1` prints where each step's time went, by phase.
 - **Repeat and schedule.** Save a program under a name and run it with parameters; schedule it from
   the command line and let the agent read what the last runs found. Map a whole site and collect
   from every page with a coverage receipt.
