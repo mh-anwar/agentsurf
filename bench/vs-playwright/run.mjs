@@ -2,7 +2,8 @@
 // The agentweb-vs-Playwright scoreboard. One command:
 //
 //   node run.mjs                      everything: 5 clean runs per tool, every benign variant, every planted bug
-//   node run.mjs --runs 3 --only aw   options: --runs N, --workers N, --only aw|pw, --mutants a,b (or none), --benign a,b (or none)
+//   node run.mjs --runs 3 --only aw   options: --runs N, --workers N, --only aw|pw, --mutants a,b (or none), --benign a,b (or none),
+//   --label NAME (ablation arm, kept in the raw JSON and its file name), --no-table (don't touch RESULTS.md); env AW_SUITE=<folder>
 //
 // Both tools run the same journeys (playwright/*.spec.ts and agentweb/*.aw) against the fixture app
 // (app/server.mjs), started fresh for every run, with the same number of workers. Writes
@@ -27,6 +28,18 @@ const RUNS = Number(opt('runs', 5));
 const WORKERS = Number(opt('workers', 2));
 const ONLY = opt('only', '');
 const AW_CLI = process.env.AGENTWEB_CLI ?? join(HERE, '..', '..', 'dist', 'agentweb.mjs');
+// AW_SUITE: the agentweb test folder (e.g. an older journeys.aw kept for a before/after); --label names an ablation arm;
+// --no-table leaves RESULTS.md alone (ablation rounds write only results/raw/*.json)
+const AW_SUITE = process.env.AW_SUITE ?? 'agentweb';
+const LABEL = opt('label', '');
+const NO_TABLE = args.includes('--no-table');
+const loadavg = () => {
+  try {
+    return readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' ');
+  } catch {
+    return '';
+  }
+};
 const pick = (list, v) => (v === undefined ? list : v === 'none' ? [] : list.filter((m) => v.split(',').includes(m.name)));
 const mutants = pick(MUTANTS, opt('mutants'));
 const benign = pick(BENIGN, opt('benign'));
@@ -125,7 +138,7 @@ const TOOLS = {
   },
   aw: {
     label: 'agentweb test',
-    run: (base) => measure(process.execPath, [AW_CLI, 'test', 'agentweb', '--base', base, '--workers', String(WORKERS), '--verbose', '--quiet'], { AGENTWEB_TEST_MEMORY: '0', NO_COLOR: '1' }),
+    run: (base) => measure(process.execPath, [AW_CLI, 'test', AW_SUITE, '--base', base, '--workers', String(WORKERS), '--verbose', '--quiet'], { AGENTWEB_TEST_MEMORY: '0', NO_COLOR: '1' }),
     // "✓ sign in, wrong password, sign out  agentweb/journeys.aw:4 [chrome] 1.2s" / "✗ name  file:line ..."
     tests: (out) => {
       const t = {};
@@ -152,7 +165,7 @@ function size(dir, isComment) {
 }
 const codeSize = {
   pw: size('playwright', (s) => s.startsWith('//') || s.startsWith('/*') || s.startsWith('*')),
-  aw: size('agentweb', (s) => s.startsWith('#') && !s.startsWith('##') && !/^#\s*[a-z-]+:/i.test(s)),
+  aw: size(AW_SUITE, (s) => s.startsWith('#') && !s.startsWith('##') && !/^#\s*[a-z-]+:/i.test(s)),
 };
 
 // ── run ──
@@ -161,7 +174,7 @@ const median = (xs) => {
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
 };
 const log = (s) => process.stderr.write(s + '\n');
-const raw = { stamp: new Date().toISOString(), runs: RUNS, workers: WORKERS, host: process.env.HOSTNAME ?? '', agentweb: '', playwright: '', clean: {}, benign: {}, mutants: {} };
+const raw = { stamp: new Date().toISOString(), label: LABEL, arm: { cli: AW_CLI, suite: AW_SUITE, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('AGENTWEB_'))) }, load: { start: loadavg(), end: '' }, runs: RUNS, workers: WORKERS, host: process.env.HOSTNAME ?? '', agentweb: '', playwright: '', clean: {}, benign: {}, mutants: {} };
 try {
   raw.agentweb = (await measure(process.execPath, [AW_CLI, '--version'], {})).out.trim().split('\n')[0];
   raw.playwright = JSON.parse(readFileSync(join(HERE, 'node_modules', '@playwright', 'test', 'package.json'), 'utf8')).version;
@@ -182,7 +195,7 @@ for (let i = 0; i < RUNS; i++) {
   // alternate which tool goes first, so neither always gets the warmer machine
   for (const tool of i % 2 ? [...toolNames].reverse() : toolNames) {
     const r = await once(tool, '');
-    (raw.clean[tool] ??= []).push({ ok: r.ok, wall: r.wall, cpu: r.cpu, peakMB: r.peakMB, procs: r.procs, tests: r.tests, out: r.ok ? '' : r.out.slice(-4000) });
+    (raw.clean[tool] ??= []).push({ ok: r.ok, wall: r.wall, cpu: r.cpu, peakMB: r.peakMB, procs: r.procs, load: loadavg(), tests: r.tests, out: r.ok ? '' : r.out.slice(-4000) });
     log(`clean ${i + 1}/${RUNS} ${tool}: ${r.ok ? 'pass' : 'FAIL'} ${r.wall.toFixed(1)}s wall, ${r.cpu.toFixed(1)}s cpu, ${r.peakMB.toFixed(0)} MB`);
   }
 }
@@ -204,7 +217,8 @@ for (const m of mutants) {
 }
 
 mkdirSync(join(HERE, 'results', 'raw'), { recursive: true });
-const stamp = raw.stamp.replace(/[:.]/g, '-').slice(0, 19);
+raw.load.end = loadavg();
+const stamp = raw.stamp.replace(/[:.]/g, '-').slice(0, 19) + (LABEL ? '-' + LABEL.replace(/[^\w.+-]/g, '_') : '');
 writeFileSync(join(HERE, 'results', 'raw', `${stamp}.json`), JSON.stringify(raw, null, 1));
 
 // ── the table ──
@@ -282,5 +296,5 @@ What is compared and how: [README.md](README.md). Newest first; losses are repor
 `;
 const old = existsSync(file) ? readFileSync(file, 'utf8') : '';
 const history = old.includes('### ') ? old.slice(old.indexOf('### ')) : '';
-writeFileSync(file, intro + section + (history ? '\n' + history : ''));
+if (!NO_TABLE) writeFileSync(file, intro + section + (history ? '\n' + history : ''));
 log('\n' + section);
