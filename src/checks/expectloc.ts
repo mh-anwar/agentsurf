@@ -14,6 +14,7 @@
 
 import type { Step } from '../dsl.ts';
 import { VERBS as DSL_VERBS } from '../dsl.ts';
+import { waitForChange } from '../eventwait.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
 import { STATE_KEYS } from './keys.ts';
@@ -40,6 +41,15 @@ export function wantsLocator(o: Record<string, unknown>, rec: { within?: string 
   if (STATE_KEYS.some((k) => o[k] !== undefined) || o.value !== undefined || o.attr !== undefined || o.text !== undefined || o.exact !== undefined) return true;
   // inside within(...), text and headings are looked for in the scope
   return !!rec.within;
+}
+
+/**
+ * Wait for the page to change (at most `intervalMs`, the old poll timer), then run the locator: on a live chrome
+ * page both happen in one round trip (src/eventwait.ts); otherwise a sleep and a locate, as before.
+ */
+async function locateAfterChange(rc: RunCtx, spec: LocSpec, attempt: number, end: number, intervalMs = 200): Promise<LocResult> {
+  const w = await waitForChange(rc, { intervalMs, attempt, end, locate: spec });
+  return w.loc ?? (await locate(rc, spec));
 }
 
 /** Run the in-page locator once. */
@@ -196,14 +206,15 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   const textOnly2 = textOnly && !spec.text;
   if (!spec.role && !spec.label && !spec.testid && !spec.css && !spec.text && spec.name === undefined && !spec.within) throw new AwError('bad_request', "expect needs something to find: role='button', name='Save', label='Email', testid='…' or css='…'");
   const timeoutMs = o.timeout === undefined ? 5000 : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
-  for (const end = Date.now() + timeoutMs; ; ) {
-    let why: string | undefined;
-    if (textOnly2 && spec.within) why = scopeText(await locate(rc, { within: spec.within, roots: true }), spec.within, own, o.not !== undefined ? String(o.not) : undefined);
-    else why = judge(step, spec, await locate(rc, spec), own);
+  const inScope = textOnly2 && !!spec.within;
+  const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
+  let r = await locate(rc, look);
+  for (let attempt = 0, end = Date.now() + timeoutMs; ; attempt++) {
+    const why = inScope ? scopeText(r, spec.within!, own, o.not !== undefined ? String(o.not) : undefined) : judge(step, spec, r, own);
     if (!why) return;
     if (Date.now() >= end || rc.ctx.signal?.aborted) throw new AwError('bad_request', why);
     tag('poll:expectloc');
-    await span('wait', () => new Promise((r) => setTimeout(r, 200)));
+    r = await span('wait', () => locateAfterChange(rc, look, attempt, end));
   }
 }
 
@@ -264,7 +275,7 @@ export async function locateTarget(rc: RunCtx, step: Step, opts: { actionable?: 
     spec.actionable = true;
   }
   const end = Date.now() + (opts.must ? 5000 : 0);
-  for (;;) {
+  for (let attempt = 0; ; attempt++) {
     let r = await locate(rc, spec);
     let vis = r.matches.filter((m) => m.visible && !m.disabled);
     if (!vis.length && spec.actionable && target !== undefined) {
@@ -304,6 +315,6 @@ export async function locateTarget(rc: RunCtx, step: Step, opts: { actionable?: 
       throw new AwError('bad_request', hiddenOnes.length ? `${desc(hiddenOnes[0])} is on the page but not visible` : r.matches.some((m) => m.disabled) ? `${desc(r.matches[0])} is disabled` : `no ${what(spec)} on the page${r.near.length ? ` (${spec.role ?? 'elements'} here: ${r.near.slice(0, 6).map((x) => `'${clip(x.name, 40)}'`).join(', ')})` : ''}`);
     }
     tag('poll:locate');
-    await span('wait', () => new Promise((res) => setTimeout(res, 200)));
+    await span('wait', () => waitForChange(rc, { intervalMs: 200, attempt, end }));
   }
 }

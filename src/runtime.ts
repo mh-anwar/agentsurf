@@ -10,6 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
@@ -556,6 +557,7 @@ export class RunCtx {
   async liveOn(step: Step, build: (n: number, act: Act) => Action): Promise<void> {
     await this.ensureLive();
     const enabledBy = Date.now() + 5000;
+    let waits = 0;
     for (let attempt = 0; ; attempt++) {
       const r = this.resolve(step);
       if ('portable' in r) return this.navigate({ url: r.portable.href!, referer: this.page.url });
@@ -565,7 +567,7 @@ export class RunCtx {
         if (!this.page.stats.scripts) throw new AwError('bad_request', `[${r.act.l}] is disabled and this page has no script to enable it`);
         if (eng.snapshot && Date.now() < enabledBy && !this.ctx.signal?.aborted) {
           tag('poll:enabled');
-          await span('wait', () => sleep(100));
+          await span('wait', () => waitForChange(this, { intervalMs: 100, attempt: waits++, end: enabledBy }));
           this.setPage(await this.toPage(await eng.snapshot(this.ctx), this.page.tier), { push: false });
           attempt--;
           continue;
@@ -1152,12 +1154,19 @@ const VERBS: Record<string, VerbHandler> = {
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
     const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
-    // on a script engine the page may still be rendering: look again until it holds or the time is up
+    // on a script engine the page may still be rendering: look again until it holds or the time is up.
+    // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
+    // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
+    const hintText = own && not === undefined && url === undefined && title === undefined && nWant === undefined && !heading ? own : undefined;
+    let attempt = 0;
+    let stale = false;
+    let lastRead = Date.now();
     for (const end = Date.now() + timeoutMs; ; ) {
       try {
         return checkExpect(rc.page, { own, not, url, title, nWant, heading });
       } catch (e) {
-        if (!(e instanceof AwError) || Date.now() >= end || rc.ctx.signal?.aborted) throw e;
+        if (!(e instanceof AwError) || rc.ctx.signal?.aborted) throw e;
+        if (Date.now() >= end && !stale) throw e;
         // a page fetched without scripts that has scripts may be about to say it: move it to a script engine
         const pg = rc.page;
         if (!rc.isLive() && pg.stats.scripts && pg.method === 'GET' && /^https?:/.test(pg.url)) {
@@ -1170,11 +1179,19 @@ const VERBS: Record<string, VerbHandler> = {
         if (!rc.isLive()) throw e;
       }
       tag('poll:expect');
-      await span('wait', () => sleep(250));
+      if (!stale || Date.now() < end) {
+        const w = await span('wait', () => waitForChange(rc, { intervalMs: 250, attempt: attempt++, end, text: hintText }));
+        if (w.hint === false && Date.now() < end && Date.now() - lastRead < FULL_READ_MS) {
+          stale = true;
+          continue;
+        }
+      }
+      stale = false;
       await rc.ensureLive();
       const p = rc.page;
       const eng = rc.engine(p.tier);
       if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), p.tier), { push: false });
+      lastRead = Date.now();
     }
   },
 
@@ -2135,9 +2152,10 @@ export class RuntimeImpl implements Runtime {
       };
       // in a test run a step waits for its target to appear, as an assertion does (AGENTWEB_SETTLE=test)
       const waitMs = rc.isLive() ? rc.rt.opts.targetWaitMs : 0;
+      let waits = 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
         tag('poll:target');
-        await span('wait', () => sleep(200));
+        await span('wait', () => waitForChange(rc, { intervalMs: 200, attempt: waits++, end }));
         const eng = rc.engine(rc.page.tier);
         if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), rc.page.tier), { push: false });
         try {
