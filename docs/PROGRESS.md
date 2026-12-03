@@ -14,21 +14,48 @@ fixture run, build or scoreboard ran against these commits.** The next session's
 - `cd bench/vs-playwright && npm install` (node_modules was missing; without axe-core the design sweep fails with
   "axe-core is not installed here").
 
-### Scoreboard plan (from the benchmark advisor)
-1. Paired wall-time A/B, same session, alternating builds, 4 rounds each:
-   `AGENTWEB_CLI=$PWD/../../.bench-before/dist/agentweb.mjs node run.mjs --runs 2 --mutants none --benign none` and
-   `node run.mjs --runs 2 --mutants none --benign none`. NOTE: journeys.aw now uses `audit='target24'` and
-   `# after-open:`, which the old build does not know: for the A/B, check out the old journeys.aw
-   (`git show 91509aa:bench/vs-playwright/agentweb/journeys.aw`) for the old build's rounds, or A/B only the
-   speed flags (AGENTWEB_TEST_PREWARM / LOOKAHEAD / LAZY = 0 vs 1) on the new build. Call it a win only if faster in
-   ≥6 of 8 rounds. `git checkout -- RESULTS.md` after each (run.mjs prepends a section).
-2. Official table: plain `node run.mjs` (5 runs, 2 workers, all 24 mutants and 5 benign), started with load recorded
-   (`cat /proc/loadavg`) before and after; no taskset, no nice. Expect bugs caught 24/24 (tap-small now caught),
-   false alarms 0/5. Any "caught" without the cause named, or any benign failure, may be a load timeout: rerun once
-   and report both.
-3. Disclose in RESULTS.md: the strict rule `target24` was added because of the miss; the suite edits (target24,
-   `# after-open:`; test code 3966 → 3409 chars); Playwright's `trace: retain-on-failure` setting; the sampler
-   under-counting short-lived setup processes (favours agentweb CPU).
+### Scoreboard plan (Fable benchmark advisor, second round; run.mjs already has the flags it needs)
+
+Gate: load1 < 1.5 before every timed block (`cat /proc/loadavg`); redo a round if load1 > 3 or a run takes > 1.4× its
+arm's median; never time while `npm test` runs. `run.mjs` now takes `--label NAME`, `--no-table` (no RESULTS.md
+write) and env `AW_SUITE=<folder>`, and records the arm (CLI, suite, `AGENTWEB_*` env) and load averages in the raw JSON.
+
+1. **Setup (5 min):** `npm run build && npx tsc --noEmit`; `(cd bench/vs-playwright && npm install)`.
+2. **Tests (25 min, background):** `npm test`; rerun failing files once; check the two old failures in test/checks.test.ts.
+3. **Smoke (5 min):** `node dist/agentweb.mjs test --check bench/vs-playwright/agentweb`;
+   `node run.mjs --runs 1 --mutants tap-small --benign jitter --no-table` (9/9, caught and named, no false alarm);
+   one `AGENTWEB_TEST_TRACE=1` run: a `prewarm` line, every first `open` < 1 s.
+4. **Old suite:** committed as `bench/vs-playwright/agentweb-91509aa/journeys.aw`. Check one run resolves `app/…` paths.
+5. **Ablation (25 min):** new build + new suite, 11 arms × 10 rounds, arm order shuffled per round
+   (`--only aw --runs 1 --mutants none --benign none --no-table --label r$r-$arm`):
+   `def`; leave-one-out `-P` (`AGENTWEB_TEST_PREWARM=0`), `-L` (`AGENTWEB_TEST_LOOKAHEAD=0`), `-E`
+   (`AGENTWEB_TEST_EVENTWAIT=0`); `off` (all three 0); add-one-in `+P`, `+L`, `+E`; opt-ins on `def`: `lazy`
+   (`AGENTWEB_TEST_LAZY=1`), `order` (`AGENTWEB_TEST_ORDER=longest`, after one fill run), `lazy+order`.
+   Leave-one-out is primary (paired `def − arm` per round); add-one-in shows overlap.
+   `jq -r '[.label,.clean.aw[0].wall,.clean.aw[0].cpu,.clean.aw[0].peakMB,.clean.aw[0].ok]|@tsv' results/raw/*-r*.json`
+6. **Old vs new (8 min), 8 shuffled rounds:** A0 `AGENTWEB_CLI=$PWD/../../.bench-before/dist/agentweb.mjs
+   AW_SUITE=agentweb-91509aa`; A2 new build `AW_SUITE=agentweb-91509aa`; A3 new build new suite; `--only pw`.
+   A0→A2 = product gain on an unchanged suite; A2→A3 = suite edits. The old build never runs the new suite.
+7. **Official table (25 min):** `rm -f node_modules/.cache/agentweb/durations.json; cat /proc/loadavg; node run.mjs;
+   cat /proc/loadavg`. Pure defaults: no `--lazy`, no `--order`.
+8. **Lazy check (12 min, only if lazy won step 5):** `AGENTWEB_TEST_LAZY=1 node run.mjs --only aw --runs 3 --no-table
+   --label lazy-full`, then `--benign jitter` ×5.
+9. **Write RESULTS.md.**
+
+**Decision rules (fixed in advance):** an effect is real if it has the same sign in ≥ 9 of 10 rounds and a median
+paired difference ≥ 0.2 s. A switch stays default-on with a real leave-one-out cost, 9/9 in every round, and peak memory
+and CPU within +10%. No real effect → opt-in or dropped (prewarm goes opt-in if > 10% memory for < 3% wall). Lazy
+becomes default only with ≥ 5% wall, 24/24, 0/5 false alarms, jitter clean ×5, `AGENTWEB_TEST_LAZY=1 npm test` green
+and Clockwork confirming; < 2% → delete it. Any switch tied to a lost catch or a false alarm reproducing 2 in 3 → off
+until fixed. One rerun for a failure with no cause named; report both.
+
+**Disclose in RESULTS.md:** suite edits (`target` → `target24`, added because of the tap-small miss and slightly
+stricter than the harness on crowded inline links; `# after-open:` → the code-size drop; in-process `# setup: import`,
+as Playwright already did); Playwright suite and config unchanged (incl. `trace: retain-on-failure`); the A0/A2/A3 split;
+the per-switch table with null results and n/10 signs; defaults in force, `AGENTWEB_TEST_MEMORY=0`, 2 workers; opt-in
+numbers (`--lazy`, `--order longest`, which reads a durations file from an earlier run) in a separate table, never the
+headline; load before/after; the sampler under-counting spawned setups (A0/A2 CPU); failure output now includes
+`rerun:` and evidence lines.
 
 ### Changes and how to test each
 
