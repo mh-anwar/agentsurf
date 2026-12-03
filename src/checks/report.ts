@@ -20,7 +20,7 @@ export const RULES: Record<string, { sc: string; what: string }> = {
   tabindex: { sc: '2.4.3', what: 'positive tabindex (it overrides the natural tab order)' },
   contrast: { sc: '1.4.3', what: 'text contrast below AA: 4.5:1, or 3:1 for large text; elements over an image or gradient are skipped and counted' },
   target: { sc: '2.5.8', what: 'actionable elements under 24x24 px, unless inline in a sentence or with enough space around them' },
-  target24: { sc: '2.5.8 (strict)', what: 'opt-in: ANY actionable element under 24x24 px, with no spacing exception (only inline links and controls inside a 24 px label pass)' },
+  target24: { sc: '2.5.8 (strict)', what: 'opt-in: any actionable element under 24x24 px, with no spacing exception; inline links pass unless plain target flags them, and so do controls inside a 24 px label' },
   'aria-hidden': { sc: '4.1.2', what: 'aria-hidden elements that contain focusable elements' },
 };
 

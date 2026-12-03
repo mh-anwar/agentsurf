@@ -501,11 +501,14 @@ export function pageChecks(win: any): any {
       for (const b of small) {
         // WCAG 2.5.8 exceptions: a link inside a sentence, and a target with enough space around it
         const el = b.el;
-        // only a link inside a sentence is exempt from both rules, so everything `target` flags (and every control
-        // counted as passing on spacing) is also flagged by target24: it is a superset of target
-        const inSentence = tagOf(el) === 'a' && low(cs(el).display) === 'inline' && el.parentElement && squash(el.parentElement.textContent).length > squash(el.textContent).length + 12;
-        if (strict) {
-          if (!inSentence) add('target24', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px, needs 24x24`);
+        // target24 is the strict rule of the Playwright harness (bench/vs-playwright/playwright/harness.ts): anything
+        // under 24 px fails except an inline link; and, so that it is a superset of target, whatever target flags
+        // (a crowded inline link that is not inside a sentence) fails it too
+        const inlineLink = tagOf(el) === 'a' && low(cs(el).display) === 'inline';
+        const inSentence = inlineLink && el.parentElement && squash(el.parentElement.textContent).length > squash(el.textContent).length + 12;
+        const size = `${Math.round(b.r.width)}x${Math.round(b.r.height)} px`;
+        if (strict && !inlineLink) {
+          add('target24', el, `${size}, needs 24x24`);
           if (!want.has('target')) continue;
         }
         if (inSentence) continue;
@@ -525,8 +528,10 @@ export function pageChecks(win: any): any {
           // an undersized neighbour's own 24 px circle also counts, centre to centre
           for (const o of small) if (o !== b && Math.hypot(o.r.left + o.r.width / 2 - cx, o.r.top + o.r.height / 2 - cy) < 24) crowded = true;
         }
-        if (crowded) add('target', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px`);
-        else spaced++;
+        if (crowded) {
+          if (want.has('target')) add('target', el, size);
+          if (strict && inlineLink) add('target24', el, `${size}, needs 24x24`);
+        } else if (!inlineLink) spaced++; // passes target only on spacing; target24 fails it
       }
       rep.spaced = spaced;
     }

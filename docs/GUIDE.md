@@ -357,7 +357,7 @@ some (rule ids, or the groups `names` = labels, placeholder, buttons, links; `fo
 | `tabindex` | 2.4.3 | positive `tabindex` |
 | `contrast` | 1.4.3 | text below 4.5:1 (3:1 for large text: 24 px, or 18.66 px bold), from resolved colours composited over the background; elements whose background is an image or gradient are skipped and counted in the header line |
 | `target` | 2.5.8 | actionable elements under 24x24 px, except links inside a sentence and targets with 24 px of space around them (the criterion's own exceptions) |
-| `target24` | 2.5.8 (strict) | opt-in, never in the default set or `all`: ANY actionable element under 24x24 px, with no spacing exception; only links inside a sentence and small controls inside a label of 24 px or more pass, so it flags everything plain `target` flags and more. Plain `target` notes how many controls pass only on spacing |
+| `target24` | 2.5.8 (strict) | opt-in, never in the default set or `all`: any actionable element under 24x24 px, with no spacing exception. Inline links pass unless plain `target` flags them (crowded and not inside a sentence), and so do small controls inside a label of 24 px or more: it flags everything `target` flags and more. Plain `target` notes how many controls pass only on spacing |
 | `aria-hidden` | 4.1.2 | `aria-hidden` elements that contain focusable elements |
 
 ```
