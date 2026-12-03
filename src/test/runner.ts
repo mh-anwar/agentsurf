@@ -13,6 +13,8 @@ import { isBrowser, type RuntimeImpl } from '../runtime.ts';
 import type { Tier } from '../types.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
+import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
+import { problemLines } from '../checks/index.ts';
 
 export interface RunOptions {
   /** overrides every test's own `# base:` */
@@ -353,6 +355,7 @@ function lineDiff(want: string, got: string, max = 6): string {
  * `shared`); without it the lines run here, first thing.
  */
 export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shared: Record<string, string> = {}, prepared?: Promise<CaseHooks>, run?: RunState): Promise<TestResult> {
+  rt.keepCap = PROBLEM_CAP; // a test run keeps every closed page's console, for `# console: clean` and all=1
   const t0 = performance.now();
   const res: TestResult = { file: tc.file, name: tc.name, line: tc.line, ok: true, ms: 0, steps: 0 };
   if (tc.skip) {
@@ -699,11 +702,23 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         if (other === cur) continue;
         const rec2 = await rt.deps.store.get<SessionRecord>(SESSION_NS, other).catch(() => undefined);
         if (!rec2?.page || (rec2.page.tier === 'wire' && !rec2.earlier?.length)) continue;
-        const r2 = await rt.run(other, src, { budget: o.excerptTokens, signal: deadline });
-        if (r2.ok) continue;
         const who = other === sid ? 'first user' : `as('${other.slice(sid.length + 1)}')`;
+        let text: string | undefined;
+        const chromeEng = rt.deps.engines.chrome;
+        if (!chromeEng?.live?.(other)) {
+          // no live browser page left for this user (released, or a script-engine page): count what its closed pages
+          // logged, in memory; running expect would re-open the page and count the same lines twice
+          const kept = mergeProblems(rec2.earlier ?? [], chromeEng?.takeGone?.(other) ?? []);
+          const allowList = (tc.console.allow ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+          const { total, lines } = problemLines(kept, { kind: 'console', warn: !!tc.console.warn, allow: allowList, doc: undefined, url: rec2.page.url });
+          if (total) text = `console has ${total} ${tc.console.warn ? 'errors or warnings' : total === 1 ? 'error' : 'errors'} in this test:\n  ${lines.join('\n  ')}`;
+        } else {
+          const r2 = await rt.run(other, src, { budget: o.excerptTokens, signal: deadline });
+          if (!r2.ok) text = firstError(r2.text, src);
+        }
+        if (!text) continue;
         // the name once, on the first line of that user's block; the rest indented under it
-        found.push(firstError(r2.text, src).split('\n').map((l, i) => (i ? ' '.repeat(who.length + 2) + l : `${who}: ${l}`)).join('\n'));
+        found.push(text.split('\n').map((l, i) => (i ? ' '.repeat(who.length + 2) + l : `${who}: ${l}`)).join('\n'));
       }
       if (found.length) await fail({ line: tc.line, src: `# console: clean${tc.console.warn ? ', warn' : ''}${tc.console.allow ? ', allow=' + tc.console.allow : ''}` }, found.join('\n'), '');
     }

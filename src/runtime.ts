@@ -538,7 +538,7 @@ export class RunCtx {
   keepGone(): void {
     const eng = this.rt.deps.engines.chrome;
     const got = eng?.takeGone?.(this.rec.id);
-    if (got?.length) this.rec.earlier = mergeProblems(this.rec.earlier ?? [], got);
+    if (got?.length) this.rec.earlier = mergeProblems(this.rec.earlier ?? [], got, this.rt.keepCap);
   }
 
   /** Run another verb from inside a verb (verb packs use this). */
@@ -558,6 +558,7 @@ export class RunCtx {
       if (r.act.dis) {
         // a control that is disabled until the page's scripts are ready (a form before hydration): wait for it
         const eng = this.engine(this.page.tier);
+        if (!this.page.stats.scripts) throw new AwError('bad_request', `[${r.act.l}] is disabled and this page has no script to enable it`);
         if (eng.snapshot && Date.now() < enabledBy && !this.ctx.signal?.aborted) {
           await new Promise((res) => setTimeout(res, 100));
           this.setPage(await this.toPage(await eng.snapshot(this.ctx), this.page.tier), { push: false });
@@ -1199,8 +1200,27 @@ const VERBS: Record<string, VerbHandler> = {
     if (act.dis) {
       if (!page0.stats.scripts) throw new AwError('bad_request', `[${act.l}] is disabled and this page has no script to enable it`);
       // the page has scripts that may enable it: a script engine runs them, then wait for it
-      await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
-      return liveClick(rc, retarget(step, act));
+      const origin = originOf(page0.url);
+      const hk = hintKey(page0.url);
+      const hadTier = rc.rec.tiers?.[origin];
+      const hadHint = rc.rt.tierHints.get(hk);
+      // an attempt that ends with the control still disabled must not teach later opens of this origin to start in a script engine
+      const undo = () => {
+        if (rc.rec.tiers) hadTier ? (rc.rec.tiers[origin] = hadTier) : delete rc.rec.tiers[origin];
+        hadHint ? rc.rt.tierHints.set(hk, hadHint) : rc.rt.tierHints.delete(hk);
+      };
+      try {
+        await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
+      } catch {
+        undo();
+        throw new AwError('bad_request', `[${act.l}] is disabled`);
+      }
+      try {
+        return await liveClick(rc, retarget(step, act));
+      } catch (e) {
+        if (e instanceof AwError && /disabled/.test(e.message)) undo();
+        throw e;
+      }
     }
     const page = rc.page;
     if (act.k === 'link' && act.href) {
@@ -1966,6 +1986,8 @@ export class RuntimeImpl implements Runtime {
   readonly ladder: Tier[];
   /** page (origin + path) -> the engine it needed, shared by the sessions of this process that opt in (test runs) */
   readonly tierHints = new Map<string, Tier>();
+  /** how many problems of closed pages a session keeps: few for an agent's long session, the full buffer in a test run (set by the runner) */
+  keepCap = 40;
   /** the sessions that start from those hints */
   readonly hinted = new Set<string>();
 

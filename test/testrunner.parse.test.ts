@@ -24,6 +24,13 @@ test('# after-open: runs after every open() and reload(), on the open line', () 
   assert.deepEqual(h[3].steps.map((s) => s.src), ["open('/1')", 'expect(axe=0)', "expect(role='heading')", 'expect(requests=0)']);
 });
 
+test('# each: values reach # viewport: and # engine:; an each without values is an error', () => {
+  const c = parseTestFile("## w ${w}\n# each: w in 390, 1440\n# viewport: ${w}x800\nopen('/')\n", 'f.aw');
+  assert.deepEqual(c.map((x) => x.viewport), ['390x800', '1440x800']);
+  assert.throws(() => parseTestFile("# each: w in ,\nopen('/')\n", 'f.aw'), /has no values/);
+  assert.throws(() => parseTestFile("# each: w in\nopen('/')\n", 'f.aw'), /is not "name in value/);
+});
+
 test("hook steps are tagged 'after-open'; a test's own # each: merges by name with the file's", () => {
   const h = parseTestFile("# after-open: expect('ok')\nopen('/x')\n", 'f.aw');
   assert.deepEqual(h[0].steps.map((s) => s.hook), [undefined, 'after-open']);

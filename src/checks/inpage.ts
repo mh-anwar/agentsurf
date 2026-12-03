@@ -501,12 +501,14 @@ export function pageChecks(win: any): any {
       for (const b of small) {
         // WCAG 2.5.8 exceptions: a link inside a sentence, and a target with enough space around it
         const el = b.el;
+        // only a link inside a sentence is exempt from both rules, so everything `target` flags (and every control
+        // counted as passing on spacing) is also flagged by target24: it is a superset of target
+        const inSentence = tagOf(el) === 'a' && low(cs(el).display) === 'inline' && el.parentElement && squash(el.parentElement.textContent).length > squash(el.textContent).length + 12;
         if (strict) {
-          // target24: every control under 24 px fails; only an inline link is exempt (the Playwright harness's rule)
-          if (!(tagOf(el) === 'a' && low(cs(el).display) === 'inline')) add('target24', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px, needs 24x24`);
+          if (!inSentence) add('target24', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px, needs 24x24`);
           if (!want.has('target')) continue;
         }
-        if (tagOf(el) === 'a' && low(cs(el).display) === 'inline' && el.parentElement && squash(el.parentElement.textContent).length > squash(el.textContent).length + 12) continue;
+        if (inSentence) continue;
         const cx = b.r.left + b.r.width / 2;
         const cy = b.r.top + b.r.height / 2;
         let crowded = false;

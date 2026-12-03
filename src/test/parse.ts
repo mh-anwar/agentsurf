@@ -111,6 +111,7 @@ function applyHeader(m: Meta, key: string, value: string) {
       const e = /^([A-Za-z_]\w*)\s+in\s+(.*)$/.exec(value);
       if (!e) throw new Error(`"# each: ${value}" is not "name in value, value, …"`);
       const values = e[2].split(',').map((v) => v.trim()).filter(Boolean);
+      if (!values.length) throw new Error(`"# each: ${value}" has no values: write "${e[1]} in a, b"`);
       // several names are a cross product: `# each: width in 390, 1440` and `# each: path in /a, /b` make four tests
       const dim = m.each?.find((d) => d.name === e[1]);
       if (dim) dim.values.push(...values);
@@ -168,7 +169,7 @@ export function parseTestFile(text: string, file: string): TestCase[] {
         for (const combo of combos) {
           const put = (text: string | undefined) => (text === undefined ? undefined : combo.reduce((t, [n, v]) => t.split('${' + n + '}').join(v), text));
           const unnamed = combo.filter(([n]) => !one.name.includes('${' + n + '}')).map(([, v]) => v);
-          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
+          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), viewport: put(one.viewport), engine: put(one.engine), setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
         }
       }
     }
