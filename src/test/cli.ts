@@ -3,6 +3,7 @@
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createAgentweb } from '../index.ts';
+import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
 import { parseTestFile, type TestCase } from './parse.ts';
 import { formatReport, htmlReport, summarize, testLine } from './report.ts';
@@ -50,6 +51,9 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
   agentweb test --record out.aw "open('/'); click('Sign in'); expect('Welcome')" [--base URL] [--profile NAME]
                                     run the program; if it passes (and passes again in a fresh session), write it as a test
                                     with numbered targets replaced by their visible labels
+  agentweb test --from-playwright tests/login.spec.ts [-o tests/login.aw]
+                                    translate a Playwright Test spec into a test file (stdout without -o); what it
+                                    cannot translate is kept as "# TODO: <the statement>" lines
 
   CI:          --reporter junit[=FILE]|github  also write JUnit XML (default junit.xml, in --output-dir DIR if given) and/or print
                                     GitHub Actions ::error annotations (comma-separate: --reporter junit=r.xml,github)
@@ -88,7 +92,7 @@ interface TestFlags {
 }
 
 const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
-const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
+const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -102,6 +106,7 @@ export function parseTestArgs(argv: string[]): TestFlags {
       else if (i + 1 < argv.length) f.str[name] = argv[++i];
       else f.bool.add(name);
     } else if (a === '-v') f.bool.add('verbose');
+    else if (a === '-o' && i + 1 < argv.length) f.str.out = argv[++i];
     else f.paths.push(a);
   }
   return f;
@@ -143,6 +148,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     io.err(`agentweb test: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => '--' + k).join(', ')} (agentweb test --help lists them)`);
     return 2;
   }
+  if (f.str['from-playwright'] !== undefined) return fromPlaywright(f, io);
   const env = process.env;
   // --lazy: actions return once dispatched and the next step catches up (experimental; docs/research/LAZY-ACTIONS.md)
   if (f.bool.has('lazy')) env.AGENTWEB_TEST_LAZY = '1';
@@ -399,4 +405,41 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (annotations.length) io.out(annotations.join('\n'));
   io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + (opts.report ? `\nreport: ${join(opts.report, 'index.html')}` : ''));
   return s.ok ? 0 : 1;
+}
+
+/** agentweb test --from-playwright spec.ts [-o out.aw] */
+function fromPlaywright(f: TestFlags, io: { out: (s: string) => void; err: (s: string) => void }): number {
+  const spec = f.str['from-playwright'];
+  if (!spec || f.paths.length) {
+    io.err('usage: agentweb test --from-playwright tests/login.spec.ts [-o tests/login.aw]');
+    return 2;
+  }
+  let source: string;
+  try {
+    source = readFileSync(spec, 'utf8');
+  } catch (e) {
+    io.err(`agentweb test: cannot read ${spec}: ${(e as Error).message}`);
+    return 2;
+  }
+  let r: ReturnType<typeof convertPlaywright>;
+  try {
+    r = convertPlaywright(source, { file: spec });
+  } catch (e) {
+    io.err(`agentweb test: ${(e as Error).message}`);
+    return 2;
+  }
+  const summary = `converted ${r.steps} step${r.steps === 1 ? '' : 's'} in ${r.tests} test${r.tests === 1 ? '' : 's'}, ${r.todos} TODO${r.todos ? ' (lines starting "# TODO:" keep what was not converted)' : ''}`;
+  if (f.str.out) {
+    try {
+      writeFileSync(f.str.out, r.text);
+    } catch (e) {
+      io.err(`agentweb test: cannot write ${f.str.out}: ${(e as Error).message}`);
+      return 2;
+    }
+    io.out(`${summary}\nwrote ${f.str.out}`);
+  } else {
+    io.out(r.text.replace(/\n$/, ''));
+    io.err(summary);
+  }
+  return 0;
 }
