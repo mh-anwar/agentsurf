@@ -4,7 +4,8 @@
 
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve as resolvePath } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
@@ -137,6 +138,78 @@ export function varsFrom(out: string): Record<string, string> {
   return vars;
 }
 
+/** The scalar fields of an object as `${name}` values (what a JSON object printed by a hook gives). */
+function scalarVars(obj: unknown): Record<string, string> {
+  const vars: Record<string, string> = {};
+  if (obj && typeof obj === 'object') for (const [k, v] of Object.entries(obj as Record<string, unknown>)) if (v !== null && v !== undefined && typeof v !== 'object' && typeof v !== 'function') vars[k] = String(v);
+  return vars;
+}
+
+/**
+ * `import app/world.mjs` or `import app/world.mjs#makeWorld`: a hook that runs in the runner's own process instead
+ * of a shell. The module (path relative to the working directory, like a command's) is loaded once per run; its
+ * default export, or the named one, is called with (base, { file, name, vars, worker }) and what it returns (an
+ * object, or name=value text) becomes `${name}` values. A command that merely starts with "import" (ImageMagick's)
+ * is still a command: the form is exactly `import <file>.mjs|.js|.cjs|.ts|.mts[#export]`.
+ */
+export const IMPORT_HOOK = /^import\s+(\S+?\.(?:mjs|cjs|js|mts|ts))(?:#([A-Za-z_$][\w$]*))?$/;
+
+const hookModules = new Map<string, Promise<Record<string, unknown>>>();
+
+export interface HookContext {
+  base: string;
+  file?: string;
+  name?: string;
+  vars: Record<string, string>;
+}
+
+/** What one hook gave: the values it set, or why it failed (one line). */
+export interface HookResult {
+  ok: boolean;
+  vars: Record<string, string>;
+  why: string;
+}
+
+async function runImportHook(path: string, exportName: string | undefined, ctx: HookContext, timeoutMs: number, signal?: AbortSignal): Promise<HookResult> {
+  const url = pathToFileURL(resolvePath(process.cwd(), path)).href;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  try {
+    let mod = hookModules.get(url);
+    if (!mod) hookModules.set(url, (mod = import(url) as Promise<Record<string, unknown>>));
+    const m = await mod;
+    const fn = exportName ? m[exportName] : m.default;
+    if (typeof fn !== 'function') {
+      const has = Object.keys(m).filter((k) => typeof m[k] === 'function');
+      return { ok: false, vars: {}, why: `${path} has no ${exportName ? `function '${exportName}'` : 'default export function'}${has.length ? ` (it exports ${has.filter((k) => k !== 'default').join(', ') || 'default'}: use import ${path}#${has.find((k) => k !== 'default') ?? 'name'})` : ''}` };
+    }
+    const limit = new Promise<never>((_ok, no) => {
+      timer = setTimeout(() => no(new Error(`still running after ${Math.round(timeoutMs / 1000)} s`)), timeoutMs);
+      if (signal) {
+        onAbort = () => no(new Error('the test ran out of time'));
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+    const got = await Promise.race([Promise.resolve((fn as (base: string, ctx: Omit<HookContext, 'base'>) => unknown)(ctx.base, { file: ctx.file, name: ctx.name, vars: { ...ctx.vars }, worker: ctx.vars.worker } as Omit<HookContext, 'base'>)), limit]);
+    return { ok: true, vars: typeof got === 'string' ? varsFrom(got) : scalarVars(got), why: '' };
+  } catch (e) {
+    const err = e as Error;
+    return { ok: false, vars: {}, why: `${err?.name && err.name !== 'Error' ? err.name + ': ' : ''}${err?.message ?? String(e)}`.split('\n')[0].slice(0, 300) };
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** One `# setup:` / `# teardown:` / --setup line: a shell command, or an in-process `import file#export`. */
+export async function runHook(cmd: string, env: Record<string, string | undefined>, ctx: HookContext, timeoutMs: number, signal?: AbortSignal): Promise<HookResult> {
+  const imp = IMPORT_HOOK.exec(cmd.trim());
+  if (imp) return runImportHook(imp[1], imp[2], ctx, timeoutMs, signal);
+  const r = await runShell(cmd, env, timeoutMs, signal);
+  return r.ok ? { ok: true, vars: varsFrom(r.out), why: '' } : { ok: false, vars: {}, why: whyFailed(r) };
+}
+
 /** Steps that only a real browser can run (layout, accessibility, console, uploads, elements by role or state, emulation). */
 export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|route|init|shot|overflow|audit)\s*\(|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
 
@@ -169,6 +242,43 @@ const hookEnv = (tc: TestCase, base: string | undefined, vars: Record<string, st
   AGENTWEB_TEST_NAME: tc.name,
   ...Object.fromEntries(Object.entries(vars).map(([k, v]) => ['AW_' + k.toUpperCase(), v])),
 });
+
+/** What a test's own `# setup:` (or `# teardown:`) lines gave: the values they set, or the line that failed and why. */
+export interface CaseHooks {
+  ok: boolean;
+  vars: Record<string, string>;
+  failure?: { src: string; message: string; /** --no-exec: reported even when the test already failed */ refused?: boolean };
+}
+
+/** The values a test starts with: the run's and file's shared ones, and ${base}. */
+function startVars(shared: Record<string, string>, base: string | undefined): Record<string, string> {
+  const vars: Record<string, string> = { ...shared };
+  // ${base}: the address tests run against (for an api='${base}/…' or a command)
+  if (base && vars.base === undefined) vars.base = base.replace(/\/+$/, '');
+  return vars;
+}
+
+async function runCaseHooks(cmds: string[] | undefined, what: 'setup' | 'teardown', tc: TestCase, o: RunOptions, base: string | undefined, vars: Record<string, string>, signal?: AbortSignal): Promise<CaseHooks> {
+  const now = { ...vars };
+  const got: Record<string, string> = {};
+  for (const cmd of cmds ?? []) {
+    if (o.exec === false) return { ok: false, vars: got, failure: { src: `# ${what}: ${cmd}`, message: `${what} commands are switched off (--no-exec)`, refused: true } };
+    const r = await runHook(cmd, hookEnv(tc, base, now), { base: base ?? '', file: tc.file, name: tc.name, vars: now }, 120_000, signal);
+    if (!r.ok) return { ok: false, vars: got, failure: { src: `# ${what}: ${cmd}`, message: `${what} failed: ${r.why}` } };
+    Object.assign(now, r.vars);
+    Object.assign(got, r.vars);
+  }
+  return { ok: true, vars: got };
+}
+
+/**
+ * A test's own `# setup:` lines, run ahead of the test (the runner's lookahead): `shared` must be exactly what runCase
+ * will get. The outcome is handed to runCase, which reports it as if it had run the lines itself. Never rejects.
+ */
+export function prepareSetup(tc: TestCase, o: RunOptions, shared: Record<string, string>): Promise<CaseHooks> {
+  const base = o.base ?? tc.base;
+  return runCaseHooks(tc.setup, 'setup', tc, o, base, startVars(shared, base)).catch((e) => ({ ok: false, vars: {}, failure: { src: `# setup: ${tc.setup?.[0] ?? ''}`, message: `setup failed: ${(e as Error).message}` } }));
+}
 
 let sessionCounter = 0;
 
@@ -226,7 +336,11 @@ function lineDiff(want: string, got: string, max = 6): string {
   return shown.join('\n');
 }
 
-export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shared: Record<string, string> = {}): Promise<TestResult> {
+/**
+ * `prepared`: the outcome of this test's `# setup:` lines, already started by the runner (prepareSetup with the same
+ * `shared`); without it the lines run here, first thing.
+ */
+export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shared: Record<string, string> = {}, prepared?: Promise<CaseHooks>): Promise<TestResult> {
   const t0 = performance.now();
   const res: TestResult = { file: tc.file, name: tc.name, line: tc.line, ok: true, ms: 0, steps: 0 };
   if (tc.skip) {
@@ -244,9 +358,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   const origins = new Set<string>();
   if (base) try { origins.add(new URL(base).origin); } catch {}
 
-  const vars: Record<string, string> = { ...shared };
-  // ${base}: the address tests run against (for an api='${base}/…' or a command)
-  if (base && vars.base === undefined) vars.base = base.replace(/\/+$/, '');
+  const vars = startVars(shared, base);
   const tiers: string[] = [];
   const engine = o.engine ?? tc.engine;
   const steps: TestStep[] = [];
@@ -271,24 +383,15 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     res.failure = { line: st.line, step: st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
   };
 
-  const hook = async (cmds: string[] | undefined, what: string): Promise<boolean> => {
-    for (const cmd of cmds ?? []) {
-      if (o.exec === false) {
-        await fail({ line: tc.line, src: `# ${what}: ${cmd}` }, `${what} commands are switched off (--no-exec)`, '');
-        return false;
-      }
-      const r = await runShell(cmd, hookEnv(tc, base, vars), 120_000, deadline);
-      if (!r.ok) {
-        if (res.ok) await fail({ line: tc.line, src: `# ${what}: ${cmd}` }, `${what} failed: ${whyFailed(r)}`, '');
-        return false;
-      }
-      Object.assign(vars, varsFrom(r.out));
-    }
-    return true;
+  const hook = async (cmds: string[] | undefined, what: 'setup' | 'teardown', ready?: Promise<CaseHooks>): Promise<boolean> => {
+    const h = ready ? await ready : await runCaseHooks(cmds, what, tc, o, base, vars, deadline);
+    Object.assign(vars, h.vars);
+    if (h.failure && (h.failure.refused || res.ok)) await fail({ line: tc.line, src: h.failure.src }, h.failure.message, '');
+    return h.ok;
   };
 
   try {
-    if (!(await hook(tc.setup, 'setup'))) return res;
+    if (!(await hook(tc.setup, 'setup', prepared))) return res;
     for (const st0 of steps) {
       let st = st0;
       let step: Step;
@@ -755,6 +858,31 @@ async function pageExcerpt(rt: RuntimeImpl, sid: string, tokens: number): Promis
 
 // ───────────────────────────── many tests ─────────────────────────────
 
+/**
+ * Lookahead (a test's own `# setup:` started while the test before it runs on the same worker): on by default with
+ * two or more workers, where setups already overlap other tests; AGENTWEB_TEST_LOOKAHEAD=0 switches it off, =1 also
+ * turns it on with one worker.
+ */
+export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec'>, env: Record<string, string | undefined> = process.env): boolean {
+  if (o.exec === false) return false;
+  const v = env.AGENTWEB_TEST_LOOKAHEAD;
+  if (v !== undefined && v !== '') return !/^(0|false|no|off)$/i.test(v);
+  return o.workers > 1;
+}
+
+/**
+ * Whether `nxt`'s own setup may start while `cur` runs: it has one, both are in the same file (so they share the
+ * file's values and nothing of the file is torn down in between), neither declares its own teardown (the order of
+ * a teardown and the next setup is kept), and the setup does not name ${worker} (a per-worker reset would pull the
+ * data from under the running test).
+ */
+export function canLookAhead(cur: TestCase, nxt: TestCase, o: Pick<RunOptions, 'exec'>): boolean {
+  if (o.exec === false || nxt.skip || !nxt.setup?.length) return false;
+  if (nxt.file !== cur.file) return false;
+  if (cur.teardown?.length || nxt.teardown?.length) return false;
+  return !nxt.setup.some((c) => /\$\{worker\}|AW_WORKER/.test(c));
+}
+
 export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, onResult?: (r: TestResult) => void): Promise<TestResult[]> {
   const results: TestResult[] = new Array(cases.length);
   let next = 0;
@@ -771,9 +899,10 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
         const vars: Record<string, string> = {};
         for (const cmd of tc.fileSetup ?? []) {
           if (o.exec === false) return { ok: false, vars, message: 'setup commands are switched off (--no-exec)' };
-          const r = await runShell(cmd, hookEnv(tc, o.base ?? tc.base, { ...world, ...vars }), 300_000);
-          if (!r.ok) return { ok: false, vars, message: `setup failed (${cmd}): ${whyFailed(r)}` };
-          Object.assign(vars, varsFrom(r.out));
+          const now = { ...world, ...vars };
+          const r = await runHook(cmd, hookEnv(tc, o.base ?? tc.base, now), { base: o.base ?? tc.base ?? '', file: tc.file, vars: now }, 300_000);
+          if (!r.ok) return { ok: false, vars, message: `setup failed (${cmd}): ${r.why}` };
+          Object.assign(vars, r.vars);
         }
         return { ok: true, vars, message: '' };
       })();
@@ -786,27 +915,43 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
     left.set(tc.file, n);
     if (n > 0 || !tc.fileTeardown?.length || o.exec === false) return;
     const vars = (await setups.get(tc.file))?.vars ?? {};
-    for (const cmd of tc.fileTeardown) await runShell(cmd, hookEnv(tc, o.base ?? tc.base, vars), 300_000);
+    for (const cmd of tc.fileTeardown) await runHook(cmd, hookEnv(tc, o.base ?? tc.base, vars), { base: o.base ?? tc.base ?? '', file: tc.file, vars }, 300_000);
   };
   // --setup: once for the whole run, before any test; what it prints is shared by every file
   const world: Record<string, string> = {};
   const runEnv = { ...process.env, AGENTWEB_BASE: o.base ?? '', AW_WORKERS: String(Math.max(1, Math.min(o.workers, cases.length || 1))) };
+  const runTeardown = async () => {
+    for (const cmd of o.runTeardown ?? []) if (o.exec !== false) await runHook(cmd, { ...runEnv, ...Object.fromEntries(Object.entries(world).map(([k, v]) => ['AW_' + k.toUpperCase(), v])) }, { base: o.base ?? '', vars: { ...world } }, 600_000);
+  };
   for (const cmd of o.runSetup ?? []) {
-    const r = o.exec === false ? { ok: false, out: '', err: 'setup commands are switched off (--no-exec)' } : await runShell(cmd, runEnv, 600_000);
+    const r = o.exec === false ? { ok: false, vars: {}, why: 'setup commands are switched off (--no-exec)' } : await runHook(cmd, runEnv, { base: o.base ?? '', vars: { ...world } }, 600_000);
     if (!r.ok) {
-      const message = `run setup failed (${cmd}): ${whyFailed(r)}`;
-      for (const cmd2 of o.runTeardown ?? []) if (o.exec !== false) await runShell(cmd2, { ...runEnv, ...Object.fromEntries(Object.entries(world).map(([k, v]) => ['AW_' + k.toUpperCase(), v])) }, 600_000);
+      const message = `run setup failed (${cmd}): ${r.why}`;
+      await runTeardown();
       return cases.map((c) => ({ file: c.file, name: c.name, line: c.line, ok: !!c.skip, skipped: c.skip || undefined, ms: 0, steps: 0, failure: c.skip ? undefined : { line: 1, step: '', message, excerpt: '' } }));
     }
-    Object.assign(world, varsFrom(r.out));
+    Object.assign(world, r.vars);
   }
+  const workers = Math.max(1, Math.min(o.workers, cases.length || 1));
+  const ahead = lookaheadOn(o);
+  // setups started ahead that no test took (--bail stopped the run): the run's teardown waits for them
+  const held = new Set<Promise<CaseHooks>>();
   const worker = async (index: number) => {
     // ${worker} is 0..N-1: each worker can keep to its own data (AW_WORKER in commands)
     const mine = { ...world, worker: String(index) };
+    // the test this worker claimed while running the one before, and its setup, already under way
+    let claimed: { i: number; ready: Promise<CaseHooks> } | undefined;
     for (;;) {
       if (stop) return;
-      const i = next++;
-      if (i >= cases.length) return;
+      let i: number;
+      let ready: Promise<CaseHooks> | undefined;
+      if (claimed) {
+        ({ i, ready } = claimed);
+        claimed = undefined;
+      } else {
+        i = next++;
+        if (i >= cases.length) return;
+      }
       let r: TestResult;
       try {
         const tc = cases[i];
@@ -814,7 +959,20 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
         else {
           const su = await fileSetup(tc);
           try {
-            r = su.ok ? await runCase(rt, tc, o, { ...mine, ...su.vars }) : { file: tc.file, name: tc.name, line: tc.line, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: su.message, excerpt: '' } };
+            if (su.ok) {
+              const shared = { ...mine, ...su.vars };
+              // lookahead: the next test's own setup runs while this test does. Only within the file (same shared
+              // values), never past a teardown, and not for the last few tests (an idle worker would wait on it)
+              const j = next;
+              if (ahead && j < cases.length && cases.length - j >= workers && canLookAhead(tc, cases[j], o)) {
+                next++;
+                const p = prepareSetup(cases[j], o, shared);
+                claimed = { i: j, ready: p };
+                held.add(p);
+                void p.then(() => held.delete(p));
+              }
+              r = await runCase(rt, tc, o, shared, ready);
+            } else r = { file: tc.file, name: tc.name, line: tc.line, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: su.message, excerpt: '' } };
           } finally {
             await fileDone(tc);
           }
@@ -828,9 +986,10 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, cases.length || 1)) }, (_x, i) => worker(i)));
+    await Promise.all(Array.from({ length: workers }, (_x, i) => worker(i)));
   } finally {
-    for (const cmd of o.runTeardown ?? []) if (o.exec !== false) await runShell(cmd, { ...runEnv, ...Object.fromEntries(Object.entries(world).map(([k, v]) => ['AW_' + k.toUpperCase(), v])) }, 600_000);
+    await Promise.all([...held]);
+    await runTeardown();
   }
   settleSame(results);
   return results.filter(Boolean);
