@@ -179,14 +179,19 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   run (`node_modules/.cache/agentweb/engines.json`, entries kept a week; `AGENTWEB_TEST_MEMORY=0` switches the file
   off, `AGENTWEB_TEST_MEMORY=path` moves it). Tests that compare a stored view (`snapshot`, `screenshot`) never use it.
 * **Same site, same engine.** When a test of the run needs a real browser on a site (`# console: clean`, a check
-  only a browser can make, `# engine: chrome`, an `engine('chrome')` step), or a test had to climb to one there, the
-  other automatic tests on that site (same `# base:` origin) start in the browser too, instead of loading each page
-  without scripts, then in `ghost`, then in the browser. Their summary label says `chrome`. Tests with a stored
-  view, tests with their own `engine(...)` step and `# engine: auto` keep the climb.
+  only a browser can make, `# engine: chrome`, an `engine('chrome')` step), the other automatic tests on that site
+  (same `# base:` origin) start in the browser too, instead of loading each page without scripts, then in `ghost`,
+  then in the browser. Their summary label says `chrome`. Tests with a stored view, tests with their own
+  `engine(...)` step and `# engine: auto` keep the climb. This is decided from the test files before the run, so it
+  is the same whatever `--order` and `--workers` say. `AGENTWEB_TEST_PIN=dynamic` also pins a site once a test of
+  the run had to climb to the browser there (which later tests that reaches depends on the order);
+  `AGENTWEB_TEST_PIN=off` switches pinning off. It is per site, not per path: the choice is made as a test starts,
+  before it has loaded anything, and most of a test's pages are reached by clicking; the memory of which engine each
+  page needed (above) is per path.
 * **Start-up ahead.** Before the first test, while the run's `--setup` and file `# setup:` commands run, the runner
   starts the engines the tests will need: the browser with one blank page per worker that will use it, and a
   `ghost` page process. Nothing is loaded in them; an engine started but not used is closed with the run.
-  `AGENTWEB_TEST_PREWARM=0` switches this and the same-site rule off (`AGENTWEB_TEST_TRACE=1` prints how long the
+  `AGENTWEB_TEST_PREWARM=0` switches this off (`AGENTWEB_TEST_PIN` is the same-site rule's switch; `AGENTWEB_TEST_TRACE=1` prints how long the
   start-up took).
 * **Real-browser cost.** One browser serves the whole run; each test gets its own isolated context, closed the
   moment the test ends, so a suite holds as many pages as it has workers. `--verbose` and `--json` report the CPU

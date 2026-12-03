@@ -43,20 +43,27 @@ export interface RunOptions {
   runTeardown?: string[];
   /** --report dir: a full-page screenshot of where each test ended is saved there (tests that ran in a real browser) */
   report?: string;
-  /**
-   * Start the engines the run will need before its first test, and start a test in the real browser when another test
-   * of the run on the same site needs one (default on; AGENTWEB_TEST_PREWARM=0 switches both off)
-   */
+  /** Start the engines the run will need before its first test (default on; AGENTWEB_TEST_PREWARM=0 switches it off) */
   prewarm?: boolean;
+  /**
+   * Same-site pinning (AGENTWEB_TEST_PIN): `static` (default) starts an automatic test in the real browser when another
+   * test of the run on its site needs one, as read from the parsed tests before any runs; `dynamic` also when a test
+   * of the run had to climb to the browser there; `off` never.
+   */
+  pin?: PinMode;
   /** --retries N: a failed test runs again in a fresh session (with its own setup), up to N more times */
   retries?: number;
 }
 
 /** What the tests of one run share while it goes on. */
 export interface RunState {
-  /** sites (origins) where a test of this run needed a real browser: the other tests there start in one */
+  /** sites (origins) where a test of this run needs a real browser: the other tests there start in one */
   browserOrigins: Set<string>;
+  /** static: browserOrigins is planRun's and never changes during the run; dynamic: tests that climbed add to it */
+  pin: PinMode;
 }
+
+export type PinMode = 'static' | 'dynamic' | 'off';
 
 export interface Failure {
   /** 1-based line of the failing step in the test file */
@@ -451,13 +458,13 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // run in a real browser: starting there saves re-opening the page halfway through the test
   const needs = needsBrowser(tc, undefined);
   if (needs && !engine) steps.push({ line: tc.line, src: 'engine("chrome")' });
-  // Another test of this run on the same site needs a real browser (or had to climb to one): this one starts there
+  // Another test of this run on the same site needs a real browser (with AGENTWEB_TEST_PIN=dynamic: or had to climb to one): this one starts there
   // too, instead of trying the page without scripts, then in the script engine, then in the browser, each a full
   // load. A test with a stored view (snapshot) keeps its own climb; `# engine: auto` opts out.
   const site = originOf(base);
   const top = topBrowser(rt);
   let pinned = needs || !!engine;
-  if (!pinned && hinted && !choosesEngine(tc) && run && top && site && run.browserOrigins.has(site) && prewarmOn(o)) {
+  if (!pinned && hinted && !choosesEngine(tc) && run && run.pin !== 'off' && top && site && run.browserOrigins.has(site)) {
     steps.push({ line: tc.line, src: `engine(${JSON.stringify(top)})` });
     pinned = true;
   }
@@ -730,8 +737,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         if (o.verbose || tracing()) process.stderr.write(`  ${tc.name} :: ${st.src.slice(0, 60)} → ${val.slice(0, 400) || '(empty)'}\n`);
       }
       res.steps++;
-      // this test climbed to a real browser on its own: the run's later tests on that site start there
-      if (run && !pinned && hinted && step.verb === 'open' && isBrowser(r.stats.tier as Tier) && typeof step.args[0] === 'string' && prewarmOn(o)) {
+      // this test climbed to a real browser on its own: with AGENTWEB_TEST_PIN=dynamic the run's later tests on that
+      // site start there (which tests that is depends on --order and the workers; static pinning does not)
+      if (run?.pin === 'dynamic' && !pinned && hinted && step.verb === 'open' && isBrowser(r.stats.tier as Tier) && typeof step.args[0] === 'string') {
         const at = originOf(step.args[0]);
         if (at) run.browserOrigins.add(at);
       }
@@ -1034,7 +1042,21 @@ export function canLookAhead(cur: TestCase, nxt: TestCase, o: Pick<RunOptions, '
   return !nxt.setup.some((c) => /\$\{worker\}|AW_WORKER/.test(c));
 }
 
-/** AGENTWEB_TEST_PREWARM=0 (or RunOptions.prewarm=false): no engines started ahead, no sharing of what a site needs. */
+/**
+ * AGENTWEB_TEST_PIN (or RunOptions.pin): static (default), dynamic, or off (also 0/false/no). Pinning is per site
+ * (the origin of the test's base), not per path: the decision is made as a test starts, before it has loaded anything,
+ * and a test reaches most of its pages by clicking, so the path of its first open() says little about the rest. The
+ * per-page memory (rt.tierHints, keyed by origin + path) still spares a climb per page after the first.
+ */
+export function pinMode(o: Pick<RunOptions, 'pin'>, env: Record<string, string | undefined> = process.env): PinMode {
+  if (o.pin) return o.pin;
+  const v = (env.AGENTWEB_TEST_PIN ?? '').trim().toLowerCase();
+  if (v === 'dynamic') return 'dynamic';
+  if (/^(off|0|false|no)$/.test(v)) return 'off';
+  return 'static';
+}
+
+/** AGENTWEB_TEST_PREWARM=0 (or RunOptions.prewarm=false): no engines started ahead of the first test. */
 export function prewarmOn(o: Pick<RunOptions, 'prewarm'>, env: Record<string, string | undefined> = process.env): boolean {
   if (o.prewarm !== undefined) return o.prewarm;
   return !/^(0|false|no|off)$/i.test(env.AGENTWEB_TEST_PREWARM ?? '');
@@ -1087,13 +1109,14 @@ export interface RunPlan {
 
 /**
  * Which engines a run will need, read from its tests before any runs: `# engine:` headers (or --engine), engine()
- * steps, steps only a real browser can run, and — unless prewarming is off — the tests that will start in the
- * browser because another test on their site needs it. Nothing is started here.
+ * steps, steps only a real browser can run, and — unless pinning is off — the tests that will start in the browser
+ * because another test on their site needs it. Nothing is started here. Depends only on the set of tests, never on
+ * their order or the number of workers (the sites are collected over all tests before any test is judged).
  */
-export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base' | 'prewarm'>, browserAvailable = true): RunPlan {
+export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base' | 'pin'>, browserAvailable = true): RunPlan {
   const plan: RunPlan = { browserOrigins: new Set(), browser: 0, ghost: 0, climb: 0 };
   const live = cases.filter((c) => !c.skip);
-  const share = prewarmOn(o);
+  const share = pinMode(o) !== 'off';
   for (const tc of live) {
     const engine = o.engine ?? tc.engine;
     const named = namedEngines(tc);
@@ -1144,7 +1167,8 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
   const nWorkers = Math.max(1, Math.min(o.workers, cases.length || 1));
   // the engines' start-up runs alongside the run's own setup commands, never in front of the first test
   const plan = planRun(cases, o, !!topBrowser(rt));
-  const run: RunState = { browserOrigins: plan.browserOrigins };
+  // a copy: with dynamic pinning tests that climbed add to it, and the plan stays what the parsed tests said
+  const run: RunState = { browserOrigins: new Set(plan.browserOrigins), pin: pinMode(o) };
   if (prewarmOn(o)) {
     const t = performance.now();
     void prewarmEngines(rt, plan, nWorkers).then(() => {

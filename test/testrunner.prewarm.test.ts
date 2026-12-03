@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseTestFile } from '../src/test/parse.ts';
-import { ghostPages, planRun, prewarmOn } from '../src/test/runner.ts';
+import { ghostPages, pinMode, planRun, prewarmOn } from '../src/test/runner.ts';
 
 const cases = (text: string, file = 't.aw') => parseTestFile(text, file);
 
@@ -65,13 +65,13 @@ describe('agentweb test prewarm plan', () => {
     assert.deepEqual([wire.browser, wire.ghost, wire.climb], [1, 1, 0]);
   });
 
-  it('switched off (AGENTWEB_TEST_PREWARM=0 or prewarm: false): no site is pinned, nothing extra starts in the browser', () => {
+  it('pinning switched off (AGENTWEB_TEST_PIN=off or pin: off): no site is pinned, nothing extra starts in the browser', () => {
     const t = cases("# base: http://a.test\n## b\nopen('/'); expect(console=0)\n## plain\nopen('/x')\n");
     assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: '0' }), false);
     assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: 'off' }), false);
     assert.equal(prewarmOn({}, {}), true);
     assert.equal(prewarmOn({ prewarm: true }, { AGENTWEB_TEST_PREWARM: '0' }), true);
-    const off = planRun(t, { prewarm: false }, true);
+    const off = planRun(t, { pin: 'off' }, true);
     assert.equal(off.browserOrigins.size, 0);
     assert.equal(off.browser, 1);
     assert.equal(off.climb, 1);
@@ -79,5 +79,35 @@ describe('agentweb test prewarm plan', () => {
     const none = planRun(t, {}, false);
     assert.equal(none.browser, 1);
     assert.equal(none.climb, 1);
+  });
+
+  it('AGENTWEB_TEST_PIN: static by default, dynamic, off; its own switch, apart from AGENTWEB_TEST_PREWARM', () => {
+    assert.equal(pinMode({}, {}), 'static');
+    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'dynamic' }), 'dynamic');
+    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'off' }), 'off');
+    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: '0' }), 'off');
+    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'nonsense' }), 'static');
+    assert.equal(pinMode({ pin: 'dynamic' }, { AGENTWEB_TEST_PIN: 'off' }), 'dynamic');
+    // prewarm off no longer switches pinning off
+    const t = cases("# base: http://a.test\n## b\nopen('/'); expect(console=0)\n## plain\nopen('/x')\n");
+    const prev = process.env.AGENTWEB_TEST_PREWARM;
+    process.env.AGENTWEB_TEST_PREWARM = '0';
+    try {
+      assert.deepEqual([...planRun(t, {}, true).browserOrigins], ['http://a.test']);
+    } finally {
+      if (prev === undefined) delete process.env.AGENTWEB_TEST_PREWARM;
+      else process.env.AGENTWEB_TEST_PREWARM = prev;
+    }
+  });
+
+  it('the static plan is the same whatever order the tests come in', () => {
+    const t = [
+      ...cases("# base: http://a.test\n## plain one\nopen('/x')\n## needs\nopen('/'); expect(console=0)\n## plain two\nopen('/y')\n", 'a.aw'),
+      ...cases("# base: http://b.test\n## b plain\nopen('/')\n", 'b.aw'),
+    ];
+    const key = (p: ReturnType<typeof planRun>) => JSON.stringify([[...p.browserOrigins].sort(), p.browser, p.ghost, p.climb]);
+    const want = key(planRun(t, {}, true));
+    assert.equal(want, JSON.stringify([['http://a.test'], 3, 0, 1]));
+    for (const perm of [[...t].reverse(), [t[2], t[0], t[3], t[1]], [t[1], t[3], t[2], t[0]]]) assert.equal(key(planRun(perm, {}, true)), want);
   });
 });
