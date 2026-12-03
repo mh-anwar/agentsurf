@@ -929,7 +929,7 @@ function originOf(url: string | undefined): string {
 
 /** The real browser the climb ends in (chrome, or what --browser chose), if this runtime has one. */
 function topBrowser(rt: RuntimeImpl): string | undefined {
-  const t = rt.ladder[rt.ladder.length - 1];
+  const t = rt.ladder?.[rt.ladder.length - 1];
   return isBrowser(t) ? t : undefined;
 }
 
