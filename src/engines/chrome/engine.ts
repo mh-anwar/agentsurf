@@ -5,7 +5,7 @@
 import { accessSync, constants, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { Action, Engine, Loaded, NavRequest, SessionCtx } from '../../types.ts';
+import type { Action, ActOptions, Engine, Loaded, NavRequest, SessionCtx, SnapshotOptions } from '../../types.ts';
 import { AwError } from '../../types.ts';
 import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
@@ -34,8 +34,8 @@ export interface ChromeEngineOptions extends PoolOptions {
 }
 
 export interface ChromeEngine extends Engine {
-  act(ctx: SessionCtx, action: Action): Promise<Loaded>;
-  snapshot(ctx: SessionCtx): Promise<Loaded>;
+  act(ctx: SessionCtx, action: Action, o?: ActOptions): Promise<Loaded>;
+  snapshot(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded>;
   live(sessionId: string): boolean;
   stats(): Record<string, number>;
   prewarm(pages: number): Promise<void>;
@@ -56,6 +56,8 @@ interface Out {
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
+/** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
+const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
 export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine {
   const hosts = opts.blockHosts === false ? [] : [...TRACKER_HOSTS, ...(opts.blockHosts ?? [])];
@@ -668,6 +670,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return serve(ctx, async (slot, fresh, deadline) => {
         const d = slot.data;
         const bytes0 = d.bytes;
+        d.pending = undefined; // a new page: whatever a lazy action set off on the old one is over
         if (fresh) await hydrate(d, ctx);
         else {
           await span('sync', async () => {
@@ -685,7 +688,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       });
     },
 
-    async act(ctx: SessionCtx, action: Action): Promise<Loaded> {
+    async act(ctx: SessionCtx, action: Action, o?: ActOptions): Promise<Loaded> {
       const t0 = performance.now();
       if (!pool.live(ctx.id) && !ctx.url) throw new AwError('gone', 'this session has no live page', 'open a URL first');
       n.acts++;
@@ -705,12 +708,29 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if (action.do === 'probe' && !fresh) {
           const out: Out = {};
+          // never look at the old document of a navigation a lazy action already started ('activity' asks only whether
+          // anything happened, and must not wait)
+          if (d.pending && action.what !== 'activity') await d.land(settleBy(deadline));
           await span(action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value };
         }
         d.setActing(true);
         const since = Date.now();
         const out: Out = {};
+        if (o?.lazy && LAZY[action.do]) {
+          // Lazy: dispatch, wait only for a navigation it started to commit, and leave settling and reading to the
+          // caller's next step (which catches up: RunCtx.catchUp in src/runtime.ts). Events stay queued for that read.
+          const mark = d.mark();
+          await span('act', () => perform(slot, action, deadline, out));
+          await span('land', () => d.land(settleBy(deadline), mark));
+          d.pending = mark;
+          if (d.policy) {
+            d.pending = undefined;
+            throw new AwError('policy', d.policy.reason);
+          }
+          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: Math.max(0, Math.round(d.bytes - bytes0)), ms: Math.round(performance.now() - t0), lazy: true };
+        }
+        d.pending = undefined;
         const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out));
         const light = LIGHT[action.do];
         await d.settle({
@@ -724,7 +744,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       });
     },
 
-    async snapshot(ctx: SessionCtx): Promise<Loaded> {
+    async snapshot(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded> {
       const t0 = performance.now();
       if (!pool.live(ctx.id) && !ctx.url) throw new AwError('gone', 'this session has no live page', 'open a URL first');
       n.snapshots++;
@@ -740,7 +760,18 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             await d.begin(ctx);
             await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
           });
-          await d.settle({ deadline: settleBy(deadline) });
+          if (o?.settle === false) {
+            // the page as it is now; only a navigation already under way is waited for (it stays pending)
+            await span('land', () => d.land(settleBy(deadline)));
+          } else {
+            // catching up with a lazy action settles as the action itself would have: quiet windows from its start,
+            // popups it opened followed
+            const lazy = !!d.pending;
+            d.pending = undefined;
+            if (lazy) d.setActing(true);
+            await d.settle({ deadline: settleBy(deadline), since: o?.since });
+            d.setActing(false);
+          }
         }
         return finish(d, ctx, t0, bytes0, deadline);
       });

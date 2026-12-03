@@ -165,6 +165,22 @@ export interface Loaded {
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
   value?: string;
+  /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
+  lazy?: boolean;
+}
+
+/** How an action is carried out (see docs/research/LAZY-ACTIONS.md). */
+export interface ActOptions {
+  /** return once the action's events are dispatched (and a navigation it started has committed): no settling, no page read */
+  lazy?: boolean;
+}
+
+/** How a live page is re-read. */
+export interface SnapshotOptions {
+  /** false: read the page as it is now (after a navigation in progress commits), without waiting for it to go quiet */
+  settle?: boolean;
+  /** quiet windows start here (the time of a lazy action whose effects this read catches up with) */
+  since?: number;
 }
 
 /** What a session pretends to be: persisted in the session record, applied by browser engines. */
@@ -257,8 +273,8 @@ export type Action =
       /** draw these element numbers (live node id -> the number the text view shows) onto the picture */
       labels?: { n: number; num: number }[];
     }
-  /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts) */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed'; args?: Record<string, unknown> }
+  /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
+  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }
@@ -318,9 +334,9 @@ export interface Engine {
   available(): Promise<boolean>;
   open(ctx: SessionCtx, req: NavRequest): Promise<Loaded>;
   /** stateful tiers only: perform one action on the live page, settle, return the new document */
-  act?(ctx: SessionCtx, action: Action): Promise<Loaded>;
+  act?(ctx: SessionCtx, action: Action, o?: ActOptions): Promise<Loaded>;
   /** stateful tiers only: re-read the live page */
-  snapshot?(ctx: SessionCtx): Promise<Loaded>;
+  snapshot?(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded>;
   /** does a live page exist for this session right now? */
   live?(sessionId: string): boolean;
   /** console errors and failed requests of this session's pages the engine closed since the last call (evicted, tab closed); handed over once */
@@ -492,6 +508,11 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** where the program comes from (a test's "line 12"): named in console failures with the step that was running */
   label?: string;
+  /**
+   * The test runner's lazy mode (AGENTWEB_TEST_LAZY=1): a one-step program may end with its action dispatched but the page
+   * not yet settled or read, because the caller's next step catches up. Without it a run always ends caught up.
+   */
+  lazy?: boolean;
 }
 
 export interface RunStats {

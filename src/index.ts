@@ -131,8 +131,8 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
         tier: 'chrome',
         available: () => isolated.available(),
         open: (ctx, req) => pick(ctx).open(ctx, req),
-        act: (ctx, action) => pick(ctx).act!(ctx, action),
-        snapshot: (ctx) => pick(ctx).snapshot!(ctx),
+        act: (ctx, action, o) => pick(ctx).act!(ctx, action, o),
+        snapshot: (ctx, o) => pick(ctx).snapshot!(ctx, o),
         live: (id) => !!isolated.live?.(id) || !!own?.live?.(id),
         // only the user's own browser has tabs to take over
         targets: async (ctx) => (viaExtension || ctx.own ? (await pick(ctx).targets?.(ctx)) ?? [] : []),

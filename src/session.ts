@@ -63,6 +63,11 @@ export interface SessionRecord {
   last?: { p: string; ok: boolean; tier?: string; head?: string };
   /** At most four bounded semantic collection baselines, private to this session. */
   collections?: [string, import('./extract/compare.ts').CollectionSnapshot][];
+  /**
+   * A lazy action (RunOptions.lazy) was dispatched at `at` and the page has not settled since. `light`: it only edited a
+   * field (fill, select, check, hover). `unread`: `page` is still the page from before it.
+   */
+  lazy?: { at: number; light: boolean; unread: boolean };
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */

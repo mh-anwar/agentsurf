@@ -91,7 +91,7 @@ export function tag(name: string): void {
 }
 
 /** Phases in the order the trace line prints them; anything else follows in name order. */
-const ORDER = ['launch', 'prewarm-wait', 'context', 'ghost-spawn', 'store', 'sync', 'nav', 'fetch', 'ghost', 'act', 'settle', 'extract', 'webmcp', 'compile', 'render', 'locate', 'checks', 'wait'];
+const ORDER = ['launch', 'prewarm-wait', 'context', 'ghost-spawn', 'store', 'sync', 'nav', 'fetch', 'ghost', 'act', 'land', 'settle', 'extract', 'webmcp', 'compile', 'render', 'locate', 'checks', 'wait'];
 
 /** `[act 35 settle 180(dom) extract 90 … other 87]` for a step that took `total` ms. */
 export function formatBucket(b: TraceBucket, total: number): string {

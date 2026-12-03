@@ -57,7 +57,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -80,6 +80,16 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
     }
     case 'problems':
       return JSON.stringify({ doc: d.docSeq, url: d.url, problems: d.problems });
+    case 'activity':
+      // after a lazy action: did anything happen since? (driver state and one look at the DOM; never waits)
+      return JSON.stringify(await d.quietSince());
+    case 'witness': {
+      // a cheap look for a lazy expect (src/runtime.ts lazyExpect): the address, the title, and whether the text is anywhere
+      // in the document (all text, hidden too, shadow roots included): a superset of what the page view shows
+      const text = typeof args.text === 'string' && args.text ? args.text : undefined;
+      const r = await d.run<{ title: string; hit: boolean }>(`({title:String(document.title||''),hit:${text ? `!!__awh.probe(${JSON.stringify({ any: [text] })}).ok` : 'true'}})`, { timeoutMs: 3000 });
+      return JSON.stringify({ url: d.url, title: r?.title ?? '', hit: !!r?.hit });
+    }
     case 'imgdiff':
       return JSON.stringify(await d.run(inPage(`C.imgdiff(${JSON.stringify(args.a)},${JSON.stringify(args.b)})`), { awaitPromise: true, timeoutMs: 30_000 }));
     default:

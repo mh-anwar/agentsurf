@@ -41,6 +41,16 @@ export interface DriverOptions {
   maxDownloadBytes?: number;
 }
 
+/** Where the page stood when a lazy action began (PageDriver.mark). */
+export interface LazyMark {
+  at: number;
+  nav: number;
+  asked: number;
+  doc: number;
+  within: number;
+  req: number;
+}
+
 export interface SettleOptions {
   /** absolute time (ms) by which we must return whatever is there */
   deadline: number;
@@ -175,6 +185,13 @@ export class PageDriver {
   loading = false;
   navSeq = 0;
   docSeq = 0;
+  /** main-frame navigations asked for (Page.frameRequestedNavigation) and same-document navigations */
+  navAsked = 0;
+  withinSeq = 0;
+  /** navSeq of the load that stopped last */
+  private stoppedNav = -1;
+  /** a lazy action was dispatched and the page has not settled since (see docs/research/LAZY-ACTIONS.md) */
+  pending: LazyMark | undefined;
   dclAt = 0;
   loadAt = 0;
   doc: DocInfo = { status: 0, mime: '', headers: {}, method: 'GET', requestId: '' };
@@ -319,7 +336,12 @@ export class PageDriver {
       this.loadAt = 0;
     });
     s.on('Page.frameStoppedLoading', (p) => {
-      if (main(p.frameId)) this.loading = false;
+      if (!main(p.frameId)) return;
+      this.loading = false;
+      this.stoppedNav = this.navSeq;
+    });
+    s.on('Page.frameRequestedNavigation', (p) => {
+      if (main(p.frameId)) this.navAsked++;
     });
     s.on('Page.frameNavigated', (p) => {
       const f = p.frame;
@@ -354,10 +376,10 @@ export class PageDriver {
       }
     });
     s.on('Page.navigatedWithinDocument', (p) => {
-      if (main(p.frameId)) {
-        this.url = String(p.url ?? this.url);
-        this.pokeChange(); // pushState / a #fragment: no mutation needs to come with it
-      }
+      if (!main(p.frameId)) return;
+      this.url = String(p.url ?? this.url);
+      this.withinSeq++;
+      this.pokeChange(); // pushState / a #fragment: no mutation needs to come with it
     });
     s.on('Page.domContentEventFired', () => {
       this.dclAt = Date.now();
@@ -380,7 +402,8 @@ export class PageDriver {
       const url = String(p.url ?? '');
       if (!/^https?:/i.test(url)) return;
       // Popups opened by the agent's own action are followed in this page; others are just reported.
-      if (p.userGesture || this.acting) this.popupUrl = url;
+      // (a lazy action's popup may open after the call returned: it is followed by the read that catches up)
+      if (p.userGesture || this.acting || this.pending) this.popupUrl = url;
       else this.note(`the page tried to open a new window: ${clip(url, 160)}`);
     });
     s.on('Page.downloadWillBegin', (p) => {
@@ -683,10 +706,13 @@ export class PageDriver {
   /** Start serving one engine call. */
   async begin(ctx: SessionCtx): Promise<void> {
     this.ctx = ctx;
-    this.policy = undefined;
-    this.download = undefined;
-    this.navError = '';
-    this.popupUrl = '';
+    // what a lazy action set off belongs to the call that catches up with it: a refused navigation, a popup to follow
+    if (!this.pending) {
+      this.policy = undefined;
+      this.download = undefined;
+      this.navError = '';
+      this.popupUrl = '';
+    }
     this.pageErrors = 0;
     // headers('Accept-Language: …') of the session wins: the user-agent override below would otherwise overrule the header
     const asked = Object.entries(ctx.net?.headers ?? {}).find(([k]) => k.toLowerCase() === 'accept-language')?.[1];
@@ -1007,6 +1033,65 @@ export class PageDriver {
       if (code === 'ERR_ABORTED') throw new AwError('net', `${hostOf(url)} answered without a document (navigation aborted)`);
       throw new AwError('net', `could not load ${clip(url, 120)}: ${code}`);
     }
+  }
+
+  // ───────────────────────────── lazy actions ─────────────────────────────
+
+  /** Counters at the start of an action, to tell later what it set off. */
+  mark(): LazyMark {
+    return { at: Date.now(), nav: this.navSeq, asked: this.navAsked, doc: this.docSeq, within: this.withinSeq, req: this.counters.requests };
+  }
+
+  /** Did a navigation start (or get asked for) since the mark? */
+  navSince(m: LazyMark): boolean {
+    return this.navAsked !== m.asked || this.navSeq !== m.nav || this.docSeq !== m.doc;
+  }
+
+  /**
+   * After a lazy action: make sure what it set off has been reported, follow a popup it opened, and if it started a
+   * main-frame navigation wait until the new document commits (or the navigation ends without one). Never waits past
+   * `deadline`. Reading or acting after this never sees the old document of a navigation that had already started.
+   */
+  async land(deadline: number, m: LazyMark | undefined = this.pending): Promise<void> {
+    // one round trip to the renderer: events the action caused (a navigation asked for, a request) arrive before its answer
+    await this.s.send('Runtime.evaluate', { expression: '0', returnByValue: true }, 2000).catch(noop);
+    if (this.popupUrl) await this.followPopup(deadline);
+    if (!m || !this.navSince(m)) return;
+    const t0 = Date.now();
+    while (Date.now() < deadline) {
+      if (this.crashed) throw new AwError('gone', this.crashed);
+      if (this.cdp.closed) throw new AwError('gone', 'the browser went away');
+      if (this.docSeq !== m.doc) return; // the new document is in
+      if (this.withinSeq !== m.within) return; // pushState or a #fragment: the document stays
+      // a load that began after the action ended without a new document (204, a download, cancelled)
+      if (this.navSeq !== m.nav && this.stoppedNav === this.navSeq && !this.loading) return;
+      if (this.navError || this.policy) return;
+      // asked for but never started (cancelled before it began): a load starts within milliseconds of being asked for
+      if (this.navSeq === m.nav && Date.now() - t0 > 1000) return;
+      await sleep(10);
+    }
+  }
+
+  /**
+   * Has anything happened since the lazy action other than what it did to its own control? Nothing means: no request,
+   * no navigation (asked, started or same-document), no popup, no refusal, no download, the page is not loading, and
+   * the DOM has not changed since the action. Then the page as read before the action still describes this document.
+   */
+  async quietSince(m: LazyMark | undefined = this.pending): Promise<{ quiet: boolean; why?: string }> {
+    if (!m) return { quiet: true };
+    if (this.counters.requests !== m.req) return { quiet: false, why: 'request' };
+    if (this.navSince(m) || this.withinSeq !== m.within || this.loading) return { quiet: false, why: 'navigation' };
+    if (this.popupUrl || this.policy || this.download || this.crashed) return { quiet: false, why: 'event' };
+    const elapsed = Date.now() - m.at;
+    let idle = -1;
+    try {
+      idle = Number(await this.run<number>('(self.__awq?performance.now()-self.__awq.last:-1)', { timeoutMs: 2000 }));
+    } catch {
+      return { quiet: false, why: 'page' };
+    }
+    // a mutation after the action (with 5 ms for the two clocks being read at different moments)
+    if (!(idle >= 0) || idle + 5 < elapsed) return { quiet: false, why: 'dom' };
+    return { quiet: true };
   }
 
   // ───────────────────────────── settling ─────────────────────────────
