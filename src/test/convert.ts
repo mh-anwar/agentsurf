@@ -1085,10 +1085,13 @@ function argOf(v: Val, what = 'value'): Arg {
 /** a text as a name: plain, a regex that is plain text, or '/re/flags' (allowed only where agentweb takes patterns) */
 function nameArg(t: Text, patterns: boolean): string {
   if (!t.re) return t.s;
-  const plain = t.flags.replace(/[gimsuyd]/g, '') === '' ? reLiteral(t.src) : undefined;
-  if (plain !== undefined && !t.flags.includes('i')) return plain;
-  if (plain !== undefined) return plain; // agentweb names match case-insensitively already
+  // agentweb names match a substring, case-insensitively: /Showing their code/i is 'Showing their code'
+  const plain = reLiteral(t.src);
+  if (plain !== undefined) return plain;
   if (patterns) return `/${t.src}/${t.flags.replace(/[gy]/g, '')}`;
+  // where no pattern is taken (the target of an action), /^Delete/ is taken as the text 'Delete'
+  const loose = reLiteral(t.src, { anchors: true });
+  if (loose !== undefined) return loose;
   return no(`the pattern /${t.src}/`);
 }
 
@@ -1503,7 +1506,10 @@ class Translator {
 
   action(p: string, loc: Loc, a: Val[], n: Node): Line[] | undefined {
     const S = (text: string): Line[] => [{ k: 'step', text }];
-    const t = actionTarget(loc);
+    const valued = ['fill', 'pressSequentially', 'type', 'clear', 'selectOption', 'setInputFiles', 'press'].includes(p);
+    if (valued && loc.by === 'role' && !loc.name) return no(`${p}() on a role without a name`);
+    // a control answers to its test id as plain text: fill('qty', '2') (testid= takes no value)
+    const t = valued && loc.by === 'testid' && !loc.scope ? { ...actionTarget({ ...loc, by: 'text' }), opts: actionTarget(loc).opts.filter(([k]) => k !== 'testid') } : actionTarget(loc);
     const target: Arg[] = t.pos !== undefined ? [t.pos] : [];
     const opts = (i: number) => {
       const o = a[i];
