@@ -61,7 +61,7 @@ const HELP = `agentweb ${VERSION} - a browser for agents
         --workers N              processes (default 1)
         --keys k1=tenant1,k2=…   bearer API keys (also AGENTWEB_KEYS)
         --schedules              also run the programs set with 'agentweb schedule add'
-  agentweb test [paths] [--base URL] [--json] [--update] [--record out.aw "program"]   end-to-end tests (agentweb test --help)
+  agentweb test [paths] [--base URL] [--json] [--update] [--record out.aw "program"] [--from-playwright x.spec.ts -o x.aw]   end-to-end tests (agentweb test --help)
   agentweb program list|show|save|run|delete   saved programs you can run again (agentweb program --help)
   agentweb schedule add|list|run|log|remove|daemon   programs on a timetable (agentweb schedule --help)
   agentweb extension             where the browser extension is and how to load it (lets agents use your own Chrome)

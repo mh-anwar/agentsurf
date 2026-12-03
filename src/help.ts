@@ -100,7 +100,7 @@ snapshot('name') compares the page's text with a saved baseline (--update accept
 Many pages, one body: # each: path in /home, /help  then  ## \${path} loads / open('\${path}'). # soft: on (or expect(…, soft=1)) reports every failed expect of a test together. # expect-timeout: 5 is the wait of one assertion.
 More assertions: expect(role='heading', level=1) · expect(axe=0, tags='wcag2a,wcag2aa', impact='serious') · expect(requests=0, allow_status='401') · expect(same='menu', of='nav a') equal across the run's tests.
 A sign-in made by setup: the command prints profile=/path/state.json, the file says # profile: \${profile}. --report DIR writes an HTML page with a screenshot per test.
-agentweb test --record out.aw "program" saves a passing program as a test.`,
+agentweb test --record out.aw "program" saves a passing program as a test. agentweb test --from-playwright x.spec.ts -o x.aw translates a Playwright spec (what it cannot translate stays as # TODO lines).`,
   },
   bug: {
     about: 'report a bug in this tool',

@@ -139,6 +139,7 @@ another 7,125). Measurements and method: [docs/research/TESTING.md](research/TES
 agentweb test                          # ./tests/**/*.aw, 3 tests in parallel
 agentweb test tests/shop.aw --base http://localhost:3000 --grep cart --bail --json
 agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); expect('Welcome')" --base http://localhost:3000
+agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Playwright spec as a test file (see below)
 ```
 
 * **Files.** `*.aw` / `*.awtest`; steps one per line or `;`-separated; `## name` starts a test; headers `# base:`,
@@ -309,6 +310,60 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
 * **Offline and dialogs.** `emulate(offline=1)` / `emulate(offline=0)`; `dialog('accept')` before the step that opens
   a confirm.
 * **Exit code** 0 all passed, 1 a failure, 2 bad usage.
+
+### Converting a Playwright spec
+
+`agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw` translates a Playwright Test file into a test
+file (without `-o` it prints it, and the summary goes to stderr): `converted 70 steps in 9 tests, 31 TODO`. Nothing is
+dropped without a trace: a statement it cannot translate is kept as `# TODO: <the statement as written>`, in its place.
+It reads the spec with its own small parser (no TypeScript compiler needed) and never runs it.
+
+```ts
+test('report a problem', async ({ page }) => {
+  await page.goto('/students');
+  const dialog = page.getByRole('dialog', { name: 'Report a problem' });
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await dialog.getByRole('textbox', { name: 'What went wrong' }).fill('It froze');
+  await expect(page.getByText('Your report was sent.')).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+```
+
+```
+## report a problem
+open('/students')
+click('Report a problem', role='button')
+fill('What went wrong', 'It froze', role='textbox', in='dialog:Report a problem')
+expect('Your report was sent.')
+expect(role='dialog', name='Report a problem', hidden=1)
+```
+
+| Playwright | agentweb |
+|:--|:--|
+| `test.describe('a', …)` · `test('b', …)` · `test.skip` / `test.fixme` | `## a › b` · `# skip: on` |
+| `test.beforeEach` / `test.afterEach` | their steps at the start / end of every test in scope |
+| `test.use({ baseURL, storageState })` | `# base:` · `# profile:` (the storageState file) |
+| `test.use({ viewport, locale, timezoneId, colorScheme, ...devices['iPhone 13'] })` · `extraHTTPHeaders` · `httpCredentials` | `emulate(390, 844, locale=…, tz=…, dark=1)` · `emulate('iPhone 13')` · `headers('K: v')` · `auth(…)` |
+| `for (const path of ['/a', '/b']) test(…)` (also `.forEach`) | `# each: path in /a, /b`; tuples and objects: one test per value |
+| a `for…of` inside a test | written out once per value |
+| `page.goto` · `reload` · `goBack` · `setViewportSize` · `keyboard.press` · `page.on('dialog', d => d.accept())` | `open` · `reload` · `back` · `emulate(w, h)` · `press` · `dialog('accept')` |
+| `getByRole('button', { name })` · `getByLabel` · `getByText` · `getByPlaceholder` · `getByTestId` · `locator(css)` | `click('Name', role='button')` · `fill('Label', v)` · `click('Text')` · `fill('Placeholder', v)` · `click(testid=…)` · `click(css=…)` |
+| `dialog.getByRole(…)` · `getByRole('row').filter({ hasText: 'Ada' }).getByRole(…)` · `.first()` / `.nth(i)` | `in='dialog:Name'` · `in='row:Ada'` · `nth=1` / `nth=i+1` |
+| `.click` (`dblclick`, `button: 'right'`) · `.fill` · `.check` · `.uncheck` · `.selectOption` · `.press` · `.setInputFiles` · `.hover` · `.clear` | `click` (`double=1`, `button='right'`) · `fill` · `check` · `uncheck` · `select` · `press(key, target)` · `upload` · `hover` · `fill(t, '')` |
+| `toBeVisible` · `toBeHidden` · `toHaveText` / `toContainText` · `toHaveValue` · `toBeChecked` · `toBeDisabled` / `toBeEnabled` · `toBeFocused` · `toHaveCount` · `toBeEmpty` · `toHaveAttribute` | the locator's keywords plus `hidden=1` · `text=` · `value=` · `checked=1` · `disabled=1` / `enabled=1` · `focused=1` · `n=` · `empty=1` · `attr='k=v'`; on plain text: `expect('x')`, `expect(not='x')` |
+| `expect(page).toHaveURL(/\/login/)` · `toHaveTitle` · `toHaveScreenshot('home.png')` · `expect.soft` · `{ timeout: 10000 }` | `expect(url='/login')` (`\d+`, `.*`, `[^/]+` become `*`) · `expect(title=…)` · `screenshot('home')` · `soft=1` · `timeout=10` |
+| a custom fixture's `world.email` · `baseURL` · a `const` in the spec | `${email}` (a file-level TODO says which names a `# setup:` command must print) · `${base}` · its value |
+
+What stays a TODO: the spec's own helper functions (`signInAs(...)`), `page.evaluate`, `context.*` (cookies),
+`page.route`, `if`/`try`, values computed at run time (`Date.now()`, a mail's code), `test.beforeAll`/`afterAll`,
+assertions on plain values (`expect(x).toEqual(…)`), Playwright-only selectors (`:has-text()`, `>>`, XPath) and
+patterns agentweb cannot hold where it needs plain text (the name of a control to click). Most have an agentweb
+form worth writing by hand: a sign-in helper is `# profile:` with a setup command, `watchErrors` is
+`expect(console=0, requests=0)`, an emailed code is `mail(...)` and `${mail.code}`, a design check is
+`# after-open: expect(overflow=0, axe=0)`. Differences to know: `toHaveText('x')` becomes `text='x'`, which is a
+"contains" check; `.first()`/`.last()` on plain text are dropped, since agentweb's `expect('x')` holds when one
+visible match does; a regex name such as `/Showing their code/` becomes the text it spells (agentweb names match a
+substring, case-insensitively), and an anchored one on a control to click (`/^Delete/`) becomes `'Delete'`.
 
 ### Layout, accessibility, console and screenshot checks
 
