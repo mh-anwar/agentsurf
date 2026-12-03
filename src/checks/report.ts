@@ -3,7 +3,7 @@
 import { renderAct, type Refs } from '../render.ts';
 import type { Act } from '../types.ts';
 import { AwError } from '../types.ts';
-import { RULE_IDS, type AuditReport, type Hit, type OverflowReport } from './inpage.ts';
+import { OPT_IN_RULES, RULE_IDS, type AuditReport, type Hit, type OverflowReport } from './inpage.ts';
 
 /** The built-in rules: the WCAG 2.2 success criterion each one relates to. This is not axe-core. */
 export const RULES: Record<string, { sc: string; what: string }> = {
@@ -20,6 +20,7 @@ export const RULES: Record<string, { sc: string; what: string }> = {
   tabindex: { sc: '2.4.3', what: 'positive tabindex (it overrides the natural tab order)' },
   contrast: { sc: '1.4.3', what: 'text contrast below AA: 4.5:1, or 3:1 for large text; elements over an image or gradient are skipped and counted' },
   target: { sc: '2.5.8', what: 'actionable elements under 24x24 px, unless inline in a sentence or with enough space around them' },
+  target24: { sc: '2.5.8 (strict)', what: 'opt-in: ANY actionable element under 24x24 px, with no spacing exception (only inline links and controls inside a 24 px label pass)' },
   'aria-hidden': { sc: '4.1.2', what: 'aria-hidden elements that contain focusable elements' },
 };
 
@@ -32,13 +33,15 @@ export const GROUPS: Record<string, string[]> = {
   colour: ['contrast'],
   targets: ['target'],
   touch: ['target'],
+  tap: ['target24'],
   language: ['lang'],
   heading: ['headings'],
   aria: ['aria-hidden'],
   structure: ['lang', 'title', 'headings', 'main', 'ids'],
-  all: [...RULE_IDS],
+  all: RULE_IDS.filter((id) => !OPT_IN_RULES.includes(id)),
 };
 
+const DEFAULT_RULES: string[] = RULE_IDS.filter((id) => !OPT_IN_RULES.includes(id));
 export const RULE_LIST = [...RULE_IDS].join(', ');
 
 /** `contrast,names` -> rule ids. Empty or 'all' means every rule. */
@@ -51,7 +54,7 @@ export function parseRules(spec: unknown): string[] {
     if (!ids) throw new AwError('bad_request', `unknown audit rule '${raw}'`, `rules: ${RULE_LIST}; groups: ${Object.keys(GROUPS).filter((g) => g !== 'colour').join(', ')}`);
     for (const id of ids) if (!want.includes(id)) want.push(id);
   }
-  return want.length ? RULE_IDS.filter((id) => want.includes(id)) : [...RULE_IDS];
+  return want.length ? RULE_IDS.filter((id) => want.includes(id)) : [...DEFAULT_RULES];
 }
 
 /** A hit as one short phrase, with the page view's own notation when the element is actionable: `<a.btn>[Book now]12`. */
@@ -100,9 +103,10 @@ const MAX_LINES = 12;
  */
 export function auditLines(r: AuditReport, ran: string[], acts: Map<number, Act>, refs: Refs | null): string[] {
   const failed = ran.filter((id) => r.rules[id]?.count);
-  const what = ran.length === RULE_IDS.length ? `${ran.length} rules` : `rules ${ran.join(', ')}`;
+  const what = ran.length === DEFAULT_RULES.length && !ran.some((id) => OPT_IN_RULES.includes(id)) ? `${ran.length} rules` : `rules ${ran.join(', ')}`;
   const tail: string[] = [];
   if (ran.includes('contrast')) tail.push(`contrast: ${r.checkedText} text elements checked${r.skipped ? `, ${r.skipped} skipped (background is an image or gradient)` : ''}`);
+  if (ran.includes('target') && !ran.includes('target24') && r.spaced) tail.push(`${r.spaced} control${r.spaced === 1 ? '' : 's'} under 24 px pass${r.spaced === 1 ? 'es' : ''} on spacing; audit('target24') fails ${r.spaced === 1 ? 'it' : 'them'}`);
   const note = `built-in WCAG 2.2 AA subset, not axe-core${tail.length ? '; ' + tail.join('; ') : ''}`;
   if (!failed.length) return [`audit: no violations in ${what} (${note})`];
   const lines = [`audit: ${failed.length} of ${ran.length} rules failed, ${violations(r)} elements (${note})`];

@@ -102,6 +102,8 @@ describe('pure helpers', () => {
     assert.deepEqual(parseRules('contrast,names'), ['placeholder', 'buttons', 'links', 'contrast'].concat([]).sort((a, b) => 0) && parseRules('contrast,names'));
     assert.ok(parseRules('names').includes('labels') && parseRules('names').includes('links'));
     assert.equal(parseRules(undefined).length, 14);
+    assert.ok(!parseRules(undefined).includes('target24') && !parseRules('all').includes('target24'), 'target24 is opt-in');
+    assert.deepEqual(parseRules('tap'), ['target24']);
     assert.throws(() => parseRules('nonsense'), /unknown audit rule/);
   });
 
@@ -201,11 +203,16 @@ describe('audit()', { concurrency: false }, () => {
     // the two crowded buttons fail; the 10x10 px link with 30 px of space around it is within WCAG 2.5.8's spacing exception
     assert.match(rest, /^target \(2\.5\.8\) ×2: <button>\[unlabeled button\]\d+ 16x6 px · <button>\[x\]\d+ 23x21 px$/m, rest);
     assert.match(rest, /^aria-hidden \(4\.1\.2\) ×1: .*hides 1 focusable/m);
+    // plain target says what its spacing exception let through; target24 (alias tap) has no such exception
+    assert.match((await run('au1', "audit('target')")).text, /\d+ controls? under 24 px pass(es)? on spacing; audit\('target24'\) fails (it|them)/);
+    const strict = (await run('au1', "audit('tap')")).text;
+    assert.match(strict, /^target24 \(2\.5\.8 \(strict\)\) ×\d+: .*\d+x\d+ px, needs 24x24/m, strict);
+    assert.doesNotMatch(strict, /^target \(/m);
   });
 
   it('a clean page passes, and audit(rules) runs only those', async () => {
     const t = (await at('/clean', 'au2', 'audit()')).text;
-    assert.match(t, /^audit: no violations in 14 rules \(built-in WCAG 2\.2 AA subset, not axe-core; contrast: \d+ text elements checked\)$/m, t);
+    assert.match(t, /^audit: no violations in 14 rules \(built-in WCAG 2\.2 AA subset, not axe-core; contrast: \d+ text elements checked(; \d+ controls? under 24 px pass(es)? on spacing; audit\(.target24.\) fails (it|them))?\)$/m, t);
     const only = (await at('/a11y', 'au3', "audit('contrast,names')")).text;
     assert.doesNotMatch(only, /^alt |^lang /m);
     assert.match(only, /^contrast /m);

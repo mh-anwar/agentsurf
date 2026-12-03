@@ -230,7 +230,7 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   27`). `role="heading"` with `aria-level` counts as a heading everywhere. `--grep-test TEXT` selects tests whose
   `## ` title as written, or whose name with the `# each:` value (`page [/a]`), contains TEXT; with no match it lists
   the first 20 test names. A failure ends with `rerun: agentweb test <file> --grep-test "<name>"`. A small control inside a label of at least 24 px passes the
-  tap-target rule (`expect(audit='target')`).
+  tap-target rule (`expect(audit='target')` and the strict `audit='target24'`).
 * **Elements by role, name and state** (what Playwright's `getByRole(...)` + `toBeVisible/toBeChecked/...` do).
   `expect(role='button', name='Send report')` is a visible button with that accessible name (aria-label, label,
   text; a substring, `name='/^Send/i'` a pattern, `exact=1` the whole name). Add a state: `checked=1` (`0` for not),
@@ -323,6 +323,7 @@ some (rule ids, or the groups `names` = labels, placeholder, buttons, links; `fo
 | `tabindex` | 2.4.3 | positive `tabindex` |
 | `contrast` | 1.4.3 | text below 4.5:1 (3:1 for large text: 24 px, or 18.66 px bold), from resolved colours composited over the background; elements whose background is an image or gradient are skipped and counted in the header line |
 | `target` | 2.5.8 | actionable elements under 24x24 px, except links inside a sentence and targets with 24 px of space around them (the criterion's own exceptions) |
+| `target24` (alias `tap`) | 2.5.8 (strict) | opt-in, never in the default set or `all`: ANY actionable element under 24x24 px, with no spacing exception; only inline links and small controls inside a label of 24 px or more pass. The rule the Playwright harness in bench/vs-playwright applies. Plain `target` notes how many controls pass only on spacing |
 | `aria-hidden` | 4.1.2 | `aria-hidden` elements that contain focusable elements |
 
 ```

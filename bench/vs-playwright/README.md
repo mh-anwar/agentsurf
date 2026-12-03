@@ -21,6 +21,8 @@ AGENTWEB_CLI=~/.local/share/agentweb/current/dist/agentweb.mjs node run.mjs   # 
   `e2e/` style (role locators, a `checkDesign` helper with axe, overflow, tap targets, console and failed requests);
   `agentweb/journeys.aw` uses the built-in equivalents. Shared infrastructure (`app/world.mjs`: a fresh center and
   two signed-in users per test) is used by both and not counted in either's size.
+- **Tap targets**: both suites use the same strict rule, any control under 24x24 px fails (inline links and controls
+  inside a 24 px label excepted): `audit='target24'` in agentweb, the `checkDesign` size check in Playwright.
 - **Planted bugs** (`mutants.mjs`, 24): each is one realistic defect, switched on with `MUTANT=name`: security
   (wrong password accepted, sign-out keeps the session, staff can open an instructor page), behaviour (no toast,
   dialog stays open, report not saved, no validation, count off by one, not persisted, API 500 hidden by an

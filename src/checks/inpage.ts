@@ -55,10 +55,15 @@ export interface AuditReport {
   skipped: number;
   /** contrast: elements that were checked */
   checkedText: number;
+  /** target: small controls plain `target` passed only because of the spacing exception */
+  spaced?: number;
 }
 
 /** The ids of every rule, in report order. Kept next to the code that implements them. */
-export const RULE_IDS = ['alt', 'labels', 'placeholder', 'buttons', 'links', 'lang', 'title', 'ids', 'headings', 'main', 'tabindex', 'contrast', 'target', 'aria-hidden'] as const;
+export const RULE_IDS = ['alt', 'labels', 'placeholder', 'buttons', 'links', 'lang', 'title', 'ids', 'headings', 'main', 'tabindex', 'contrast', 'target', 'target24', 'aria-hidden'] as const;
+
+/** Rules that only run when asked for by name: not in the default set, nor in `all`. */
+export const OPT_IN_RULES: readonly string[] = ['target24'];
 
 export function pageChecks(win: any): any {
   const doc = win.document;
@@ -470,7 +475,9 @@ export function pageChecks(win: any): any {
       }
     }
 
-    if (want.has('target')) {
+    if (want.has('target') || want.has('target24')) {
+      const strict = want.has('target24');
+      let spaced = 0;
       const els = all(ACTIONABLE).filter((el: any) => rendered(el));
       const boxes: { el: any; r: any; small: boolean }[] = [];
       for (const el of els) {
@@ -494,6 +501,11 @@ export function pageChecks(win: any): any {
       for (const b of small) {
         // WCAG 2.5.8 exceptions: a link inside a sentence, and a target with enough space around it
         const el = b.el;
+        if (strict) {
+          // target24: every control under 24 px fails; only an inline link is exempt (the Playwright harness's rule)
+          if (!(tagOf(el) === 'a' && low(cs(el).display) === 'inline')) add('target24', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px, needs 24x24`);
+          if (!want.has('target')) continue;
+        }
         if (tagOf(el) === 'a' && low(cs(el).display) === 'inline' && el.parentElement && squash(el.parentElement.textContent).length > squash(el.textContent).length + 12) continue;
         const cx = b.r.left + b.r.width / 2;
         const cy = b.r.top + b.r.height / 2;
@@ -512,7 +524,9 @@ export function pageChecks(win: any): any {
           for (const o of small) if (o !== b && Math.hypot(o.r.left + o.r.width / 2 - cx, o.r.top + o.r.height / 2 - cy) < 24) crowded = true;
         }
         if (crowded) add('target', el, `${Math.round(b.r.width)}x${Math.round(b.r.height)} px`);
+        else spaced++;
       }
+      rep.spaced = spaced;
     }
 
     if (want.has('aria-hidden')) {
