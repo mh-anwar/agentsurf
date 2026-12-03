@@ -319,3 +319,20 @@ test('actionFrom: a pending lazy action stays the action a failure is measured f
   assert.deepEqual(actionFrom("click('Next')", lazy, 200), lazy);
   assert.deepEqual(actionFrom("click('Next')", undefined, 200), { src: "click('Next')", at: 200 });
 });
+
+test('a poll inside a step (a control still disabled) reads through reread: it catches up with the pending action', async () => {
+  const { rt, chrome, run } = setup(`<html><head><title>App</title><script>1</script></head><body><main><h1>Home</h1>
+<label>Email <input name="email"></label><button disabled>Go</button></main></body></html>`);
+  const sid = 'lazy-poll';
+  await rt.run(sid, "open('http://app.test/')");
+  await rt.run(sid, "fill('Email', 'a@b.co')", { lazy: true });
+  // the page's script enables Go a moment after the field is filled
+  chrome.onChanged = (g) => void (g.html = g.html.replace('<button disabled>Go</button>', '<button>Go</button>'));
+  chrome.log = [];
+  const r = await rt.run(sid, "click('Go')", { lazy: true });
+  assert.equal(r.ok, true, r.text);
+  // nothing happened since the fill (quiet), so the click may use the page as read; the poll's read then settles
+  // from the fill (catch-up), not with a plain read that would leave the fill pending in the session record
+  assert.ok(chrome.log.includes('read:catchup'), chrome.log.join(' '));
+  assert.ok(!chrome.log.includes('read'), chrome.log.join(' '));
+});

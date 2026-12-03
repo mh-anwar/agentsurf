@@ -481,6 +481,9 @@ export class RunCtx {
     this.ctx.url = p.url;
     const loaded = eng.snapshot ? await eng.snapshot(this.ctx) : await eng.open(this.ctx, { url: p.url });
     this.fetches++;
+    // a page opened again: whatever a lazy action set off on the old one is over
+    this.rec.lazy = undefined;
+    this.rt.prePages.delete(this.ctx.id);
     this.setPage(await this.toPage(loaded, p.tier), { push: false });
   }
 
@@ -642,7 +645,8 @@ export class RunCtx {
         if (eng.snapshot && Date.now() < enabledBy && !this.ctx.signal?.aborted) {
           tag('poll:enabled');
           await span('wait', () => waitForChange(this, { intervalMs: 100, attempt: waits++, end: enabledBy }));
-          this.setPage(await this.toPage(await eng.snapshot(this.ctx), this.page.tier), { push: false });
+          // through reread: a settled read also catches up with a lazy action still pending (and clears it)
+          await this.reread();
           attempt--;
           continue;
         }
@@ -654,9 +658,7 @@ export class RunCtx {
         return;
       } catch (e) {
         if (e instanceof AwError && e.code === 'stale' && attempt === 0) {
-          const eng = this.engine(this.page.tier);
-          const loaded = await eng.snapshot!(this.ctx);
-          this.setPage(await this.toPage(loaded, this.page.tier), { push: false });
+          await this.reread();
           continue;
         }
         throw e;
@@ -1391,9 +1393,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
       stale = false;
       await rc.ensureLive();
-      const p = rc.page;
-      const eng = rc.engine(p.tier);
-      if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), p.tier), { push: false });
+      await rc.reread();
       lastRead = Date.now();
     }
   },
@@ -2147,8 +2147,7 @@ const AIMED = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', '
 
 /** Run a step on live node `n` found by the locator: through the page view's control when it has one (all the verb's rules apply), else directly. */
 async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number): Promise<void> {
-  const eng = rc.engine(rc.page.tier);
-  if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), rc.page.tier), { push: false });
+  await rc.reread();
   const hit = allActs(rc.page).find((x) => x.act.n === n);
   const { in: _in, label: _label, role: _role, name: _name, nth: _nth, testid: _t, test_id: _t2, css: _css, ...rest } = step.opts;
   if (hit) {
@@ -2384,8 +2383,7 @@ export class RuntimeImpl implements Runtime {
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
         tag('poll:target');
         await span('wait', () => waitForChange(rc, { intervalMs: 200, attempt: waits++, end }));
-        const eng = rc.engine(rc.page.tier);
-        if (eng.snapshot) rc.setPage(await rc.toPage(await eng.snapshot(rc.ctx), rc.page.tier), { push: false });
+        await rc.reread();
         try {
           return await handler(rc, step);
         } catch (e3) {
