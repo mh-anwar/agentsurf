@@ -34,6 +34,8 @@ before(async () => {
     if (u.pathname === '/me') return send(page('Account', /sid=ok/.test(req.headers.cookie ?? '') ? '<p>Signed in as Maya.</p>' : '<p>Signed out.</p>'));
     if (u.pathname === '/api401') return res.writeHead(401, { 'content-type': 'application/json' }).end('{}');
     if (u.pathname === '/with401') return send(page('Probe', '<p id="o">…</p><script>fetch("/api401").then(function(r){document.getElementById("o").textContent="answered "+r.status})</script>'));
+    if (u.pathname === '/dis-plain') return send(page('Plain', '<button disabled>Send</button>'));
+    if (u.pathname === '/dis-script') return send(page('Late', '<button id="b" disabled>Send</button><p id="o">idle</p><script>setTimeout(function(){var b=document.getElementById("b");b.disabled=false;b.onclick=function(){document.getElementById("o").textContent="sent"}},700)</script>'));
     send(page('Not found', ''), 404);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -198,4 +200,25 @@ test("mail(to=…): the newest message of a local mailbox; its link and code are
   }
   const off = await run({ 'mail.aw': "# base: $BASE\nopen('/a'); mail(to='a@b.co')\n" });
   assert.match(off.out, /no mailbox is configured: set AGENTWEB_MAILPIT=/);
+});
+
+test('--grep-test also matches the expanded name; no match lists the names; a failure says how to rerun it', async () => {
+  const body = "# base: $BASE\n## page\n# each: path in /a, /b\nopen('${path}'); expect('Alpha')\n";
+  const one = await run({ 'e.aw': body }, ['--grep-test', 'page [/a]', '--json']);
+  assert.equal(one.code, 0, one.out);
+  assert.deepEqual(JSON.parse(one.out).tests.map((t: { name: string }) => t.name), ['page [/a]']);
+  const none = await run({ 'e.aw': body }, ['--grep-test', 'nothing like it']);
+  assert.match(none.out, /no tests match --grep-test "nothing like it"; available: "page \[\/a\]", "page \[\/b\]"/);
+  const bad = await run({ 'e.aw': body });
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /\n  rerun: agentweb test e\.aw --grep-test "page \[\/b\]"/);
+  assert.equal(bad.out.match(/rerun:/g)!.length, 1);
+});
+
+test('a disabled control: no script on the page fails at once; with scripts it waits for them to enable it', async () => {
+  const plain = await run({ 'd.aw': "# base: $BASE\nopen('/dis-plain'); click('Send')\n" });
+  assert.equal(plain.code, 1);
+  assert.match(plain.out, /\[Send\] is disabled and this page has no script to enable it/);
+  const late = await run({ 'd.aw': "# base: $BASE\nopen('/dis-script'); click('Send'); expect('sent')\n" });
+  assert.equal(late.code, 0, late.out);
 });

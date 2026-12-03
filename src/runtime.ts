@@ -1178,7 +1178,13 @@ const VERBS: Record<string, VerbHandler> = {
       return rc.navigate({ url: r.portable.href! });
     }
     const { act, block } = r;
-    if (act.dis) throw new AwError('bad_request', `[${act.l}] is disabled`);
+    const page0 = rc.page;
+    if (act.dis) {
+      if (!page0.stats.scripts) throw new AwError('bad_request', `[${act.l}] is disabled and this page has no script to enable it`);
+      // the page has scripts that may enable it: a script engine runs them, then wait for it
+      await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
+      return liveClick(rc, retarget(step, act));
+    }
     const page = rc.page;
     if (act.k === 'link' && act.href) {
       const u = new URL(act.href);
