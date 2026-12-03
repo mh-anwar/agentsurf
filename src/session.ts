@@ -65,9 +65,10 @@ export interface SessionRecord {
   collections?: [string, import('./extract/compare.ts').CollectionSnapshot][];
   /**
    * A lazy action (RunOptions.lazy) was dispatched at `at` and the page has not settled since. `light`: it only edited a
-   * field (fill, select, check, hover). `unread`: `page` is still the page from before it.
+   * field (fill, select, check, hover). `unread`: `page` is still the page from before it. `step`: the step that
+   * dispatched it ("line 12: click('Pay')"): console errors and failed requests logged while it is pending are its own.
    */
-  lazy?: { at: number; light: boolean; unread: boolean };
+  lazy?: { at: number; light: boolean; unread: boolean; step?: string };
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */

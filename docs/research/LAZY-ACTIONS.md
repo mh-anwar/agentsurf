@@ -140,6 +140,11 @@ catches up before it resolves its target.
 16. **CPU.** Witness looks are one evaluate of the page text every 50 ms, only while an expect waits for something
     that was not there; full reads only when the witness fires (at most one per 150 ms). Catching up costs the same
     as the old settle. Expected effect on CPU: lower (no render or read after most actions).
+17. **Whose problem is it.** A console error or failed request the lazy action sets off arrives while a later step
+    runs. Problems are stamped with the pending action's step (`rec.lazy.step`; `ctx.step` names it until the next
+    step dispatches its own action or the action is caught up with), and a failure's evidence ("since click(…)")
+    stays measured from the lazy action (`actionFrom` in src/test/evidence.ts) until an acting step runs without
+    lazy=. A chain of lazy actions is measured from its first action: a wider window, never a missed one.
 
 ## The in-page locator for step targets (looked at, not changed)
 

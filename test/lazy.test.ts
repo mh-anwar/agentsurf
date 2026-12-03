@@ -10,6 +10,7 @@ import { MemoryStore } from '../src/store/index.ts';
 import { parseHtml } from '../src/parse.ts';
 import { parseProgram } from '../src/dsl.ts';
 import { lazyNext } from '../src/test/runner.ts';
+import { actionFrom } from '../src/test/evidence.ts';
 import type { Action, ActOptions, Engine, Loaded, SessionCtx, SnapshotOptions } from '../src/types.ts';
 import type { LNode } from '../src/tree.ts';
 import { PageDriver } from '../src/engines/chrome/page.ts';
@@ -60,7 +61,8 @@ class FakeChrome implements Engine {
     return this.loaded();
   }
 
-  async act(_ctx: SessionCtx, a: Action, o?: ActOptions): Promise<Loaded> {
+  async act(ctx: SessionCtx, a: Action, o?: ActOptions): Promise<Loaded> {
+    this.steps.push(`${a.do === 'probe' ? `probe:${a.what}` : a.do} ${ctx.step ?? ''}`);
     if (a.do === 'probe') {
       this.log.push(`probe:${a.what}`);
       if (a.what === 'activity') return { url: this.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 0, value: JSON.stringify({ quiet: this.quiet }) };
@@ -91,8 +93,12 @@ class FakeChrome implements Engine {
     return this.loaded();
   }
 
-  async snapshot(_ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded> {
+  /** ctx.step of each call: what the page's console errors and failed requests would be stamped with */
+  steps: string[] = [];
+
+  async snapshot(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded> {
     this.log.push(o?.settle === false ? 'read:now' : o?.since !== undefined ? 'read:catchup' : 'read');
+    this.steps.push(`${this.log[this.log.length - 1]} ${ctx.step ?? ''}`);
     if (o?.since !== undefined && this.onCatchup) {
       const f = this.onCatchup;
       this.onCatchup = undefined;
@@ -102,7 +108,7 @@ class FakeChrome implements Engine {
   }
 }
 
-function setup(html: string): { rt: RuntimeImpl; chrome: FakeChrome; run: (src: string, lazy?: boolean) => Promise<{ ok: boolean; text: string }> } {
+function setup(html: string): { rt: RuntimeImpl; chrome: FakeChrome; run: (src: string, lazy?: boolean, label?: string) => Promise<{ ok: boolean; text: string }> } {
   const chrome = new FakeChrome();
   chrome.html = html;
   const policy = defaultPolicy('local');
@@ -115,7 +121,7 @@ function setup(html: string): { rt: RuntimeImpl; chrome: FakeChrome; run: (src: 
     options: { defaultEngine: 'chrome' },
   });
   const sid = 'lazy-' + Math.random().toString(36).slice(2);
-  return { rt, chrome, run: (src, lazy) => rt.run(sid, src, { lazy }) };
+  return { rt, chrome, run: (src, lazy, label?: string) => rt.run(sid, src, { lazy, label }) };
 }
 
 const PAGE = `<html><head><title>App</title></head><body><main><h1>Home</h1>
@@ -291,4 +297,25 @@ test('a locator expect after a lazy action passes once caught up when the effect
   const r = await run("expect(role='status', name='Saved')", true);
   assert.equal(r.ok, true, r.text);
   assert.ok(chrome.log.includes('read:catchup'), chrome.log.join(' '));
+});
+
+test('while a lazy action is pending, what the page logs is stamped with that action\'s step, until the next one acts', async () => {
+  const { chrome, run } = setup(PAGE);
+  await run("open('http://app.test/')", false, 'line 1');
+  await run("click('Save')", true, 'line 2');
+  chrome.steps = [];
+  // an expect that catches up: the settled read is still the click's
+  await run("expect('Home')", true, 'line 3');
+  assert.deepEqual(chrome.steps, ["read:catchup line 2: click('Save')"]);
+  // the next action: catching up is the pending click's, its own dispatch is its own
+  await run("click('Next')", true, 'line 4');
+  chrome.steps = [];
+  await run("click('Save')", true, 'line 5');
+  assert.deepEqual(chrome.steps, ["read:catchup line 4: click('Next')", "click line 5: click('Save')"]);
+});
+
+test('actionFrom: a pending lazy action stays the action a failure is measured from', () => {
+  const lazy = { src: "click('Save')", at: 100 };
+  assert.deepEqual(actionFrom("click('Next')", lazy, 200), lazy);
+  assert.deepEqual(actionFrom("click('Next')", undefined, 200), { src: "click('Next')", at: 200 });
 });

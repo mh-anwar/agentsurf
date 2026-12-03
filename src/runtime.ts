@@ -199,6 +199,8 @@ export class RunCtx {
   lazyOk = false;
   /** lazyGate let this step act on the page as last read (nothing happened since the light lazy action before it) */
   lazyPass = false;
+  /** this step's own name for problems ("line 12: click('Pay')"); ctx.step names the pending lazy action until this one acts */
+  stepOwn?: string;
 
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
@@ -493,6 +495,8 @@ export class RunCtx {
     const eng = this.engine(p.tier);
     if (!eng.act) throw new AwError('unsupported', `the ${p.tier} engine cannot act on pages`);
     lazy = lazy && p.tier === 'chrome';
+    // this step acts now: what the page logs from here on is this step's, not the lazy action's before it
+    if (action.do !== 'probe' && this.stepOwn !== undefined) this.ctx.step = this.stepOwn;
     const at = Date.now();
     const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : undefined);
     this.lastBytes = loaded.bytes;
@@ -500,7 +504,7 @@ export class RunCtx {
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
       this.rt.rememberPrePage(this.ctx.id, p);
-      this.rec.lazy = { at, light: LIGHT_DO.has(action.do), unread: true };
+      this.rec.lazy = { at, light: LIGHT_DO.has(action.do), unread: true, ...(this.ctx.step ? { step: this.ctx.step } : {}) };
       return loaded;
     }
     if (loaded.doc || loaded.body) this.setPage(await this.toPage(loaded, p.tier));
@@ -2325,8 +2329,11 @@ export class RuntimeImpl implements Runtime {
   async execStep(rc: RunCtx, step: Step): Promise<void> {
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
-    // named on console errors logged while this step runs
-    rc.ctx.step = (rc.label ? `${rc.label}: ` : '') + (step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src);
+    // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
+    // that action's (it set it off), until this step acts or catches up
+    const own = (rc.label ? `${rc.label}: ` : '') + (step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src);
+    rc.stepOwn = own;
+    rc.ctx.step = rc.rec.lazy?.step ?? own;
     // submit(confirm='token') is how agents naturally write it: approve, then run the step
     if (step.verb !== 'confirm') {
       let tok = step.opts.confirm;
@@ -2340,6 +2347,7 @@ export class RuntimeImpl implements Runtime {
     }
     // a lazy action is pending: catch up with it unless this step can work from where the page stands
     if (rc.rec.lazy) await lazyGate(rc, step);
+    if (!rc.rec.lazy) rc.ctx.step = own;
     // a step inside within(...), with in='…', or aimed by label=: found by the in-page locator
     if (AIMED.has(step.verb) && rc.rec.page && (step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
       const n = (await locateTarget(rc, step, { must: true }))!;

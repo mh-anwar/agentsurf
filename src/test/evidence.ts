@@ -12,6 +12,15 @@ export interface LastAction {
   at: number;
 }
 
+/**
+ * The action a failure is measured from once an acting step starts. A lazy action dispatched before it and not known
+ * to be over (AGENTWEB_TEST_LAZY) keeps that place: what it set off can still arrive while this step catches up with
+ * it, and is that action's doing. A chain of lazy actions is measured from the first of them.
+ */
+export function actionFrom(src: string, pendingLazy: LastAction | undefined, at = Date.now()): LastAction {
+  return pendingLazy ?? { src, at };
+}
+
 /** Steps that only look: problems after them still belong to the action before. */
 export const PASSIVE_VERBS = new Set(['expect', 'view', 'find', 'shot', 'console', 'network', 'help', 'read', 'text', 'links', 'wait', 'snapshot', 'screenshot']);
 

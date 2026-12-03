@@ -16,7 +16,7 @@ import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
-import { PASSIVE_VERBS, readEvidence, type LastAction } from './evidence.ts';
+import { actionFrom, PASSIVE_VERBS, readEvidence, type LastAction } from './evidence.ts';
 import { withRetries } from './retry.ts';
 
 export interface RunOptions {
@@ -471,6 +471,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   let cur = sid;
   // the last step that acted on the page: a failure says what went wrong since then (read only when a step fails)
   let lastAct: LastAction = { src: 'the start', at: Date.now() };
+  // the acting step last dispatched lazily, until an acting step runs without lazy= (it catches up first)
+  let lazyAct: LastAction | undefined;
   const fail = async (st: TestStep, message: string, excerpt?: string) => {
     res.ok = false;
     res.failure = { line: st.line, step: st.hook ? `${st.hook}: ${st.src}` : st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
@@ -699,10 +701,12 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         continue;
       }
       const tStep = performance.now();
-      if (!snap && !PASSIVE_VERBS.has(step.verb)) lastAct = { src: st.src, at: Date.now() };
+      const acting = !snap && !PASSIVE_VERBS.has(step.verb);
+      if (acting) lastAct = actionFrom(st.src, lazyAct);
       const src = snap ? 'view()' : stepToSource(step);
       // AGENTWEB_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
+      if (acting) lazyAct = lazy ? lastAct : undefined;
       const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy });
       // AGENTWEB_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
