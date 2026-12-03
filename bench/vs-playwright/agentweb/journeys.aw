@@ -60,13 +60,14 @@ open('/kiosk'); upload('Card photo', 'app/card.png'); expect('Photo received: ca
 # setup: node app/world.mjs
 # profile: ${profile}
 # console: clean
+# after-open: expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
 emulate(${width}, 900)
-open('/home'); expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
+open('/home')
 expect(same='menu', of='nav [data-menu]')
-open('/students'); expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
+open('/students')
 expect(same='menu', of='nav [data-menu]')
-open('/settings'); expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
+open('/settings')
 expect(same='menu', of='nav [data-menu]')
-open('/kiosk'); expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
+open('/kiosk')
 expect(same='menu', of='nav [data-menu]')
-profile(file='${admin_profile}'); open('/admin/reports'); expect(role='heading', level=1); expect(overflow=0, requests=0, console=0, axe=0, impact='serious', disable='color-contrast', audit='target24')
+profile(file='${admin_profile}'); open('/admin/reports')
