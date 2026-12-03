@@ -14,6 +14,7 @@ import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
+import { CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
@@ -1132,7 +1133,7 @@ const VERBS: Record<string, VerbHandler> = {
       if (!own && not === undefined && url === undefined && title === undefined && o.role === undefined) return;
     }
     // expect(role='button', name='Save', disabled=1), expect(checked='Kiosk'), expect('Saved', in='dialog'): src/checks/expectloc.ts
-    const locKeys = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude'];
+    const locKeys: readonly string[] = CHECK_KEYS;
     const locOpts = Object.fromEntries(Object.entries(o).filter(([k]) => !locKeys.includes(k)));
     if (wantsLocator(locOpts, rc.rec) && (own || not !== undefined || Object.keys(locOpts).some((k) => !['url', 'title', 'timeout', 'n', 'count'].includes(k)))) {
       const { url: _u, title: _t, ...lo } = locOpts;

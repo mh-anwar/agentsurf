@@ -3,6 +3,7 @@
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createAgentweb } from '../index.ts';
+import { lintFiles } from './lint.ts';
 import { parseTestFile, type TestCase } from './parse.ts';
 import { formatReport, htmlReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
@@ -31,6 +32,8 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
         --engine NAME               load every page in chrome | ghost | wire | firefox | webkit (overrides "# engine:")
         --no-ghost  --no-chrome     switch an engine off     --browser chrome|firefox|webkit   the real browser to use
         --images                    load page images (on by itself when a test takes screenshots or checks layout, accessibility or requests)
+        --check                     only check the files (unknown verbs and expect() options, \${names} nothing sets, bad "#" headers):
+                                    no browser starts; a normal run does this check first and stops on a problem
         --no-exec                   refuse "# setup:", "# teardown:" and exec() commands
         --timeout SEC               per-test limit (default 60)
         --excerpt N                 tokens of page shown with a failure (default 200)
@@ -72,7 +75,7 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server']);
+const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check']);
 const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'server', 'wait-url', 'server-timeout']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
@@ -211,6 +214,16 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   }
   const cwd = process.cwd();
   const rel = (p: string) => (p.startsWith(cwd + '/') ? p.slice(cwd.length + 1) : p);
+  // the static check first: a typo fails here in milliseconds, with every problem named as file:line, not after a browser start
+  const problems = lintFiles(files.map((file) => ({ file: rel(file), text: readFileSync(file, 'utf8') })), { externalSetup: !!f.str.setup });
+  if (problems.length) {
+    io.out(`${problems.length} problem${problems.length > 1 ? 's' : ''} in the test files (nothing was run):\n${problems.join('\n')}`);
+    return 2;
+  }
+  if (f.bool.has('check')) {
+    io.out(`${files.length} file${files.length === 1 ? '' : 's'} ok`);
+    return 0;
+  }
   let cases: TestCase[] = [];
   const bad: TestResult[] = [];
   for (const file of files) {

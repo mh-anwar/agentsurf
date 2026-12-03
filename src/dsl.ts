@@ -355,7 +355,7 @@ function toRef(a: Arg): Arg {
   return a;
 }
 
-function canonical(name: string): string {
+export function canonical(name: string): string {
   const n = name.toLowerCase().replace(/[^a-z_$]/g, '');
   return ALIAS[n] ?? n;
 }
@@ -504,7 +504,7 @@ function hintFor(verb?: string): string {
   return h;
 }
 
-function distance(a: string, b: string): number {
+export function distance(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return 9;
   const dp = Array.from({ length: a.length + 1 }, (_, i) => i);
   for (let j = 1; j <= b.length; j++) {

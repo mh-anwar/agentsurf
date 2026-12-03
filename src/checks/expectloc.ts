@@ -16,10 +16,9 @@ import type { Step } from '../dsl.ts';
 import { VERBS as DSL_VERBS } from '../dsl.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
+import { STATE_KEYS } from './keys.ts';
 import type { LocMatch, LocResult, LocSpec } from './locate.ts';
 
-const STATE_KEYS = ['checked', 'unchecked', 'disabled', 'enabled', 'focused', 'selected', 'expanded', 'collapsed', 'pressed', 'hidden', 'visible', 'empty'] as const;
-const LOCATOR_KEYS = ['role', 'label', 'testid', 'test_id', 'css', 'in', 'name'] as const;
 
 const yes = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(0|no|false|off)$/i.test(String(v));
 /** a state given as a name: expect(checked='Kiosk') */

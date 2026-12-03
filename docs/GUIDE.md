@@ -144,6 +144,14 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
 * **Files.** `*.aw` / `*.awtest`; steps one per line or `;`-separated; `## name` starts a test; headers `# base:`,
   `# profile:`, `# timeout:`, `# skip:` (file level, or per test after its `##`). Relative `open('/x')` resolves
   against `--base` / `AGENTWEB_BASE` / `# base:` (in that order).
+* **Typos fail first.** Before any browser starts, `agentweb test` checks every file and prints all problems at once as
+  `file:line: message`, then exits 2 with nothing run: unknown verbs (`clik` - did you mean click?), unknown options (every
+  `expect(...)` key; also `exec`, `request`, `as`, `mail`), `${name}` that nothing sets (not an `# each:` name, an earlier
+  step's `as=`, `${base}`, `${worker}`, `${today+N}`, `${mail.*}`, `${download.*}`, `${response.*}`), and `#` headers that are
+  misspelled, malformed (`# base http://…` without the colon), or placed after a step (where they are ignored).
+  A file with any `# setup:` (or a `--setup` run) may print any `${name}`, so those are not reported.
+  `agentweb test --check [paths]` does only this check: milliseconds, no browser. The expect() key list is
+  `src/checks/keys.ts`, the one list the code that reads the keys and the check share.
 * **Isolation.** Every test starts from an empty session (no cookies, no history; a `profile` is loaded first).
   Pages are never served from the shared cache.
 * **Assertions.** `expect('text')`, `expect('Item', n=3)`, `expect(not='Error')`, `expect(url='/dashboard')`

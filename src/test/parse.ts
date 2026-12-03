@@ -74,9 +74,9 @@ export function parseConsoleRule(value: string): ConsoleRule | undefined {
   return rule;
 }
 
-const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|setup|teardown)\s*:\s*(.*?)\s*$/i;
+export const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|setup|teardown)\s*:\s*(.*?)\s*$/i;
 const OPENS = /^\s*(?:await\s+)?(?:open|reload)\s*\(/;
-const COMMENT = /^(#|\/\/)/;
+export const COMMENT = /^(#|\/\/)/;
 
 interface Meta {
   name?: string;
