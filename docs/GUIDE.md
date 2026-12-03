@@ -453,6 +453,14 @@ agentweb test --last-failed                   rerun only what failed last time
 - `--shard i/n` runs the i-th of n slices. The split is deterministic (tests sorted by file and name, dealt round-robin
   by file and test), so n machines running `1/n` ... `n/n` cover every test exactly once. A file with file-level
   `# setup:` / `# teardown:` is never split: those run once per file.
+- `--order longest|file` (or `AGENTWEB_TEST_ORDER`) picks which test starts first. `longest` starts the slowest known
+  tests first, from each test's last duration (file + expanded name) in `node_modules/.cache/agentweb/durations.json`, beside
+  `engines.json`; unknown tests count as the median, ties keep file order, and a run with nothing recorded is in file order. A
+  file with file-level `# setup:` / `# teardown:` stays one block (ordered by its total, tests in file order); a test's own
+  `# setup:` runs inside that test, so it does not tie the test to its neighbours. Default: `longest` while the memory is on, `file` with
+  `AGENTWEB_TEST_MEMORY=0`; an explicit `--order longest` uses the durations file even then (and updates it). With
+  `--shard` the slice is chosen first (by name, unaffected by timings), then ordered within the shard. Reports always list
+  tests in file order. It only changes who starts when: results do not depend on it, but with 2 workers it shortens the tail.
 - `--last-failed` keeps the tests that failed in the previous run (in `node_modules/.cache/agentweb/last-failed.json`, or beside
   `AGENTWEB_TEST_MEMORY` if set; `AGENTWEB_TEST_MEMORY=0` turns it off). Tests that did not run keep their old entry. With
   nothing failed it runs nothing and exits 0.

@@ -9,6 +9,7 @@ import { formatReport, htmlReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
 import { watchResources } from './resources.ts';
 import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
+import { durationKey, durationsPath, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
 import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, writeLastFailed } from './shard.ts';
 import { startServer, type RunningServer } from './server.ts';
 
@@ -44,6 +45,8 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
   CI:          --reporter junit[=FILE]|github  also write JUnit XML (default junit.xml, in --output-dir DIR if given) and/or print
                                     GitHub Actions ::error annotations (comma-separate: --reporter junit=r.xml,github)
         --shard i/n                 run the i-th of n deterministic slices of the tests (a file with file-level # setup:/# teardown: stays whole)
+        --order longest|file        longest known test first (default while the memory is on; durations in node_modules/.cache/agentweb/durations.json)
+                                    or file order (default with AGENTWEB_TEST_MEMORY=0); AGENTWEB_TEST_ORDER. Reports stay in file order
         --last-failed               run only the tests that failed in the previous run (stored in node_modules/.cache/agentweb/last-failed.json)
         --server CMD --wait-url URL start CMD (own process group), wait until URL answers, stop it after the run; an already-answering
                                     URL is reused unless --no-reuse-server;  --server-timeout SEC (default 60)
@@ -76,7 +79,7 @@ interface TestFlags {
 }
 
 const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check']);
-const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'server', 'wait-url', 'server-timeout']);
+const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -154,6 +157,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   try {
     reporters = parseReporters(f.str.reporter, f.str['output-dir']);
     shard = f.str.shard ? parseShard(f.str.shard) : undefined;
+    if (f.str.order && !/^(longest|file)$/i.test(f.str.order)) throw new Error(`--order wants longest or file (got "${f.str.order}")`);
     if (f.str.server && !f.str['wait-url']) throw new Error('--server needs --wait-url URL (what to wait for)');
   } catch (e) {
     io.err(`agentweb test: ${(e as Error).message}`);
@@ -270,6 +274,11 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     return files.length && !grep ? 0 : 1;
   }
 
+  // longest-first, applied after the shard (the shard partition is by name, so it never depends on past timings)
+  const order = resolveOrder(f.str.order, env);
+  const durFile = order.mode === 'longest' ? durationsPath(cwd, env, order.explicit) : undefined;
+  const fileOrder = cases;
+  if (durFile && cases.length > 1) cases = orderLongestFirst(cases, readDurations(durFile), (c) => durationKey(rel(c.file), c.name));
   if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record)\s*\(|\b(?:requests|console|overflow|no_overflow|audit|axe)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
   let server: RunningServer | undefined;
@@ -310,11 +319,14 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const beat = f.bool.has('quiet') || live ? undefined : setInterval(() => io.err(`… ${done}/${cases.length} done${failedSoFar ? `, ${failedSoFar} failed` : ''} (${Math.round((performance.now() - t0) / 1000)}s)`), 15_000);
   beat?.unref();
   try {
-    results = await runAll(rt, cases, opts, (r) => {
+    const ran = await runAll(rt, cases, opts, (r) => {
       done++;
       if (!r.ok) failedSoFar++;
       if (live) io.out(testLine({ ...r, file: rel(r.file) }));
     });
+    // the report keeps file order whatever order the tests ran in
+    const at = new Map(cases.map((c, i) => [c, i] as const));
+    results = fileOrder.map((c) => ran[at.get(c)!]);
   } finally {
     if (beat) clearInterval(beat);
     // measured before the browser is closed: after that its processes are gone from the tree
@@ -328,6 +340,9 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     await rt.close();
     await server?.stop();
   }
+  if (durFile && results) try {
+    writeDurations(durFile, results.filter((r) => !r.skipped && r.ms > 0).map((r) => ({ key: durationKey(rel(r.file), r.name), ms: r.ms })));
+  } catch {}
   results = [...bad, ...results].map((r) => ({ ...r, file: rel(r.file) }));
   const ms = Math.round(performance.now() - t0);
   const s = summarize(results, ms);
