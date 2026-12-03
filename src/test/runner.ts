@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
-import type { RuntimeImpl } from '../runtime.ts';
+import { isBrowser, type RuntimeImpl } from '../runtime.ts';
+import type { Tier } from '../types.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
 
@@ -37,6 +38,17 @@ export interface RunOptions {
   runTeardown?: string[];
   /** --report dir: a full-page screenshot of where each test ended is saved there (tests that ran in a real browser) */
   report?: string;
+  /**
+   * Start the engines the run will need before its first test, and start a test in the real browser when another test
+   * of the run on the same site needs one (default on; AGENTWEB_TEST_PREWARM=0 switches both off)
+   */
+  prewarm?: boolean;
+}
+
+/** What the tests of one run share while it goes on. */
+export interface RunState {
+  /** sites (origins) where a test of this run needed a real browser: the other tests there start in one */
+  browserOrigins: Set<string>;
 }
 
 export interface Failure {
@@ -340,7 +352,7 @@ function lineDiff(want: string, got: string, max = 6): string {
  * `prepared`: the outcome of this test's `# setup:` lines, already started by the runner (prepareSetup with the same
  * `shared`); without it the lines run here, first thing.
  */
-export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shared: Record<string, string> = {}, prepared?: Promise<CaseHooks>): Promise<TestResult> {
+export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shared: Record<string, string> = {}, prepared?: Promise<CaseHooks>, run?: RunState): Promise<TestResult> {
   const t0 = performance.now();
   const res: TestResult = { file: tc.file, name: tc.name, line: tc.line, ok: true, ms: 0, steps: 0 };
   if (tc.skip) {
@@ -365,11 +377,22 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // The engine a page needed is remembered for the tests after this one (and, on disk, for the next run), so the climb
   // wire -> ghost -> browser is paid once per page. A test that compares a stored view keeps the plain climb, so its
   // view never depends on which test ran before it.
-  const hinted = !engine && !tc.console && !tc.steps.some((st) => /\b(?:snapshot|screenshot)\s*\(/.test(st.src));
+  const hinted = followsHints(tc, engine);
   if (hinted) rt.hinted.add(sid);
   // `# console: clean` needs the browser's own console from the first page on; so does a test whose steps can only
   // run in a real browser: starting there saves re-opening the page halfway through the test
-  if ((tc.console || tc.steps.some((st) => NEEDS_BROWSER.test(st.src))) && !engine) steps.push({ line: tc.line, src: 'engine("chrome")' });
+  const needs = needsBrowser(tc, undefined);
+  if (needs && !engine) steps.push({ line: tc.line, src: 'engine("chrome")' });
+  // Another test of this run on the same site needs a real browser (or had to climb to one): this one starts there
+  // too, instead of trying the page without scripts, then in the script engine, then in the browser, each a full
+  // load. A test with a stored view (snapshot) keeps its own climb; `# engine: auto` opts out.
+  const site = originOf(base);
+  const top = topBrowser(rt);
+  let pinned = needs || !!engine;
+  if (!pinned && hinted && !choosesEngine(tc) && run && top && site && run.browserOrigins.has(site) && prewarmOn(o)) {
+    steps.push({ line: tc.line, src: `engine(${JSON.stringify(top)})` });
+    pinned = true;
+  }
   if (engine && engine !== 'auto') steps.push({ line: tc.line, src: `engine(${JSON.stringify(engine)})` });
   if (tc.profile) steps.push({ line: tc.line, src: `profile(${JSON.stringify(tc.profile)})` });
   if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
@@ -607,6 +630,11 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         if (o.verbose || process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`  ${tc.name} :: ${st.src.slice(0, 60)} → ${val.slice(0, 400) || '(empty)'}\n`);
       }
       res.steps++;
+      // this test climbed to a real browser on its own: the run's later tests on that site start there
+      if (run && !pinned && hinted && step.verb === 'open' && isBrowser(r.stats.tier as Tier) && typeof step.args[0] === 'string' && prewarmOn(o)) {
+        const at = originOf(step.args[0]);
+        if (at) run.browserOrigins.add(at);
+      }
       if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
       for (const m of r.text.matchAll(/^note: (profile '.*' has no cookies for .*)$/gm)) (res.warnings ??= []).push(m[1]);
       // a step that downloaded a file: ${download.name}, ${download.path}, ${download.bytes}; expect(download='…') checks it
@@ -883,10 +911,119 @@ export function canLookAhead(cur: TestCase, nxt: TestCase, o: Pick<RunOptions, '
   return !nxt.setup.some((c) => /\$\{worker\}|AW_WORKER/.test(c));
 }
 
+/** AGENTWEB_TEST_PREWARM=0 (or RunOptions.prewarm=false): no engines started ahead, no sharing of what a site needs. */
+export function prewarmOn(o: Pick<RunOptions, 'prewarm'>, env: Record<string, string | undefined> = process.env): boolean {
+  if (o.prewarm !== undefined) return o.prewarm;
+  return !/^(0|false|no|off)$/i.test(env.AGENTWEB_TEST_PREWARM ?? '');
+}
+
+function originOf(url: string | undefined): string {
+  if (!url) return '';
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+/** The real browser the climb ends in (chrome, or what --browser chose), if this runtime has one. */
+function topBrowser(rt: RuntimeImpl): string | undefined {
+  const t = rt.ladder[rt.ladder.length - 1];
+  return isBrowser(t) ? t : undefined;
+}
+
+/** A test that starts from what earlier tests of the run learned (no pinned engine, no console check, no stored view). */
+function followsHints(tc: TestCase, engine: string | undefined): boolean {
+  return !engine && !tc.console && !tc.steps.some((st) => /\b(?:snapshot|screenshot)\s*\(/.test(st.src));
+}
+
+const ENGINE_STEP = /\bengine\s*\(\s*['"](\w+)['"]/g;
+
+/** the engines a test's own engine('…') steps switch to */
+const namedEngines = (tc: TestCase) => tc.steps.flatMap((st) => [...st.src.matchAll(ENGINE_STEP)].map((m) => m[1].toLowerCase()));
+
+/** a test that switches engines itself is left to do so */
+const choosesEngine = (tc: TestCase) => tc.steps.some((st) => /\bengine\s*\(/.test(st.src));
+
+/** Does this test need a real browser from its first page on (`engine` given: the engine it is pinned to)? */
+function needsBrowser(tc: TestCase, engine: string | undefined): boolean {
+  if (engine) return isBrowser(engine as Tier);
+  return !!tc.console || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
+}
+
+export interface RunPlan {
+  /** sites where some test of the run needs a real browser */
+  browserOrigins: Set<string>;
+  /** tests that will start in (or switch to) the real browser */
+  browser: number;
+  /** tests pinned to the script engine (ghost), and tests that climb wire -> ghost -> browser and may stop at ghost */
+  ghost: number;
+  climb: number;
+}
+
+/**
+ * Which engines a run will need, read from its tests before any runs: `# engine:` headers (or --engine), engine()
+ * steps, steps only a real browser can run, and — unless prewarming is off — the tests that will start in the
+ * browser because another test on their site needs it. Nothing is started here.
+ */
+export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base' | 'prewarm'>, browserAvailable = true): RunPlan {
+  const plan: RunPlan = { browserOrigins: new Set(), browser: 0, ghost: 0, climb: 0 };
+  const live = cases.filter((c) => !c.skip);
+  const share = prewarmOn(o);
+  for (const tc of live) {
+    const engine = o.engine ?? tc.engine;
+    const named = namedEngines(tc);
+    const site = originOf(o.base ?? tc.base);
+    if (site && share && (needsBrowser(tc, engine) || named.some((e) => isBrowser(e as Tier)))) plan.browserOrigins.add(site);
+  }
+  for (const tc of live) {
+    const engine = o.engine ?? tc.engine;
+    const named = namedEngines(tc);
+    const site = originOf(o.base ?? tc.base);
+    const first = needsBrowser(tc, engine) || (browserAvailable && share && followsHints(tc, engine) && !choosesEngine(tc) && !!site && plan.browserOrigins.has(site));
+    if (first) plan.browser++;
+    else if (engine === 'ghost' || named.includes('ghost')) plan.ghost++;
+    else if (!engine || engine === 'auto') plan.climb++;
+    // a test that switches to the browser partway still wants it warm
+    if (!first && named.some((e) => isBrowser(e as Tier))) plan.browser++;
+  }
+  return plan;
+}
+
+/** Page processes to start: one per worker for tests pinned to ghost; one for climbing tests (most stop at wire). */
+export function ghostPages(plan: RunPlan, workers: number): number {
+  return Math.max(Math.min(workers, plan.ghost), plan.climb > 0 ? 1 : 0);
+}
+
+/**
+ * Start what the run will need, in the background: the browser with a blank page per worker that will use it, the
+ * script engine's page processes. Errors are dropped: the test that needs the engine meets them itself.
+ */
+export function prewarmEngines(rt: RuntimeImpl, plan: RunPlan, workers: number): Promise<void> {
+  const jobs: Promise<unknown>[] = [];
+  const browser = topBrowser(rt);
+  const e = browser ? rt.deps.engines[browser as Tier] : undefined;
+  if (e?.prewarm && plan.browser > 0) jobs.push(rt.available(browser as Tier).then((ok) => (ok ? e.prewarm!(Math.min(workers, plan.browser)) : undefined)).catch(() => {}));
+  const g = rt.deps.engines.ghost;
+  if (g?.prewarm && ghostPages(plan, workers) > 0) jobs.push(rt.available('ghost').then((ok) => (ok ? g.prewarm!(ghostPages(plan, workers)) : undefined)).catch(() => {}));
+  return Promise.all(jobs).then(() => {});
+}
+
 export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, onResult?: (r: TestResult) => void): Promise<TestResult[]> {
   const results: TestResult[] = new Array(cases.length);
   let next = 0;
   let stop = false;
+  const nWorkers = Math.max(1, Math.min(o.workers, cases.length || 1));
+  // the engines' start-up runs alongside the run's own setup commands, never in front of the first test
+  const plan = planRun(cases, o, !!topBrowser(rt));
+  const run: RunState = { browserOrigins: plan.browserOrigins };
+  if (prewarmOn(o)) {
+    const t = performance.now();
+    void prewarmEngines(rt, plan, nWorkers).then(() => {
+      if (process.env.AGENTWEB_TEST_TRACE) process.stderr.write(`trace ${Math.round(performance.now() - t)}ms prewarm (browser pages ${Math.min(nWorkers, plan.browser)}, ghost ${ghostPages(plan, nWorkers)}, browser sites ${[...plan.browserOrigins].join(' ') || '-'})\n`);
+    });
+  }
   // file-level hooks: setup once before the file's first test (its printed name=value lines are shared by
   // the file's tests), teardown once after its last
   const left = new Map<string, number>();
@@ -971,7 +1108,7 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
                 held.add(p);
                 void p.then(() => held.delete(p));
               }
-              r = await runCase(rt, tc, o, shared, ready);
+              r = await runCase(rt, tc, o, shared, ready, run);
             } else r = { file: tc.file, name: tc.name, line: tc.line, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: su.message, excerpt: '' } };
           } finally {
             await fileDone(tc);
