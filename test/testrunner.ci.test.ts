@@ -60,6 +60,29 @@ describe('reporters', () => {
   });
 });
 
+describe('flaky tests in reporters', () => {
+  const flaky: TestResult = { file: 'tests/f.aw', name: 'sometimes', line: 2, ok: true, flaky: true, attempts: 2, ms: 50, steps: 2, firstFailure: { line: 5, step: "expect('Ada')", message: "'Ada' is not on the page", excerpt: 'List' } };
+  it('JUnit: a passed testcase with <flakyFailure>; a failure with --fail-on-flaky', () => {
+    const x = junitXml(summarize([flaky], 10));
+    assert.match(x, /failures="0"/);
+    assert.match(x, /<flakyFailure message="&apos;Ada&apos; is not on the page|<flakyFailure message="'Ada' is not on the page" type="AssertionError">step: expect/);
+    assert.match(x, /<system-out>flaky \(passed on attempt 2\)/);
+    assert.doesNotMatch(x, /<failure/);
+    const y = junitXml(summarize([flaky], 10, { failOnFlaky: true }));
+    assert.match(y, /<testsuites [^>]*failures="1"/);
+    assert.match(y, /<testsuite [^>]*failures="1"/);
+    assert.match(y, /<failure message="[^"]*" type="FlakyTest">flaky \(passed on attempt 2\)/);
+    assert.doesNotMatch(y, /<flakyFailure/);
+  });
+  it('GitHub: ::warning for flaky, ::error with --fail-on-flaky', () => {
+    const w = githubAnnotations(summarize([flaky], 10));
+    assert.equal(w.length, 1);
+    assert.match(w[0], /^::warning file=tests\/f.aw,line=5,title=sometimes \(flaky\)::flaky \(passed on attempt 2\)/);
+    const e = githubAnnotations(summarize([flaky], 10, { failOnFlaky: true }));
+    assert.match(e[0], /^::error file=tests\/f.aw,line=5,title=sometimes \(flaky\)::/);
+  });
+});
+
 describe('shard', () => {
   const mk = (file: string, name: string, line: number, setup = false) => ({ file, name, line, fileSetup: setup ? ['seed'] : undefined, fileTeardown: undefined });
   const cases = [

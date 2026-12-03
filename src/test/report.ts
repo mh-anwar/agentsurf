@@ -17,6 +17,8 @@ export interface Summary {
   skipped: number;
   /** failed and then passed (--retries, --repeat); not in `passed`. With --fail-on-flaky they make the run fail */
   flaky?: number;
+  /** --fail-on-flaky was given: reporters list flaky tests as failures */
+  failOnFlaky?: boolean;
   ms: number;
   tests: TestResult[];
 }
@@ -27,7 +29,7 @@ export function summarize(tests: TestResult[], ms: number, o: { failOnFlaky?: bo
   const flaky = tests.filter((t) => t.ok && t.flaky).length;
   const engines: Record<string, number> = {};
   for (const t of tests) if (t.engine && !t.skipped) engines[t.engine] = (engines[t.engine] ?? 0) + 1;
-  return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentweb: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ms, tests };
+  return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentweb: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ...(o.failOnFlaky ? { failOnFlaky: true } : {}), ms, tests };
 }
 
 const secs = (ms: number) => (ms < 950 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);

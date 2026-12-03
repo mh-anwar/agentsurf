@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { Summary } from './report.ts';
 import type { TestResult } from './runner.ts';
+import { flakyNote } from './retry.ts';
 
 export interface ReporterSpec {
   name: 'text' | 'junit' | 'github';
@@ -35,8 +36,7 @@ const xml = (x: string) =>
     .replace(/"/g, '&quot;');
 const sec = (ms: number) => (ms / 1000).toFixed(3);
 
-function failureText(t: TestResult): string {
-  const f = t.failure!;
+function failureText(t: TestResult, f = t.failure!): string {
   return [f.step ? `step: ${f.step}` : '', `error: ${f.message}`, f.excerpt.trim() ? `page:\n${f.excerpt.trim()}` : ''].filter(Boolean).join('\n');
 }
 
@@ -49,14 +49,22 @@ export function junitXml(s: Summary): string {
       const head = `<testcase classname="${xml(file)}" name="${xml(t.name)}" file="${xml(file)}"${t.failure?.line ? ` line="${t.failure.line}"` : ''} time="${sec(t.ms)}"`;
       if (t.skipped) return `    ${head}><skipped/></testcase>`;
       if (!t.ok) return `    ${head}>\n      <failure message="${xml(t.failure!.message.split('\n')[0].slice(0, 300))}" type="AssertionError">${xml(failureText(t))}</failure>\n    </testcase>`;
+      if (t.flaky && t.firstFailure) {
+        const ff = t.firstFailure;
+        const msg = xml(ff.message.split('\n')[0].slice(0, 300));
+        // --fail-on-flaky: a failure; otherwise the Surefire convention, a passed testcase with a <flakyFailure>
+        if (s.failOnFlaky) return `${head}>\n      <failure message="${msg}" type="FlakyTest">${xml(flakyNote(t) + '\n' + failureText(t, ff))}</failure>\n    </testcase>`;
+        const warn = (t.warnings ?? []).join('\n');
+        return `${head}>\n      <flakyFailure message="${msg}" type="AssertionError">${xml(failureText(t, ff))}</flakyFailure>\n      <system-out>${xml([flakyNote(t), warn].filter(Boolean).join('\n'))}</system-out>\n    </testcase>`;
+      }
       const warn = (t.warnings ?? []).join('\n');
       return warn ? `    ${head}>\n      <system-out>${xml(warn)}</system-out>\n    </testcase>` : `    ${head}/>`;
     });
-    const fail = ts.filter((t) => !t.ok && !t.skipped).length;
+    const fail = ts.filter((t) => (!t.ok && !t.skipped) || (s.failOnFlaky && t.ok && t.flaky)).length;
     const skip = ts.filter((t) => t.skipped).length;
     return `  <testsuite name="${xml(file)}" tests="${ts.length}" failures="${fail}" errors="0" skipped="${skip}" time="${sec(ts.reduce((a, t) => a + t.ms, 0))}">\n${cases.join('\n')}\n  </testsuite>`;
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="agentweb" tests="${s.tests.length}" failures="${s.failed}" errors="0" skipped="${s.skipped}" time="${sec(s.ms)}">\n${suites.join('\n')}\n</testsuites>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="agentweb" tests="${s.tests.length}" failures="${s.failed + (s.failOnFlaky ? (s.flaky ?? 0) : 0)}" errors="0" skipped="${s.skipped}" time="${sec(s.ms)}">\n${suites.join('\n')}\n</testsuites>\n`;
 }
 
 export function writeJunit(s: Summary, path: string): void {
@@ -78,6 +86,11 @@ export function githubAnnotations(s: Summary): string[] {
       const line = f.line || t.line || 1;
       const msg = [f.step ? `step: ${f.step}` : '', f.message].filter(Boolean).join('\n');
       out.push(`::error file=${prop(t.file)},line=${line},title=${prop(t.name)}::${data(msg)}`);
+    }
+    if (t.ok && t.flaky) {
+      const f = t.firstFailure;
+      const msg = [flakyNote(t), f?.step ? `step: ${f.step}` : ''].filter(Boolean).join('\n');
+      out.push(`::${s.failOnFlaky ? 'error' : 'warning'} file=${prop(t.file)},line=${f?.line || t.line || 1},title=${prop(t.name + ' (flaky)')}::${data(msg)}`);
     }
     for (const w of t.warnings ?? []) out.push(`::warning file=${prop(t.file)},line=${t.line || 1},title=${prop(t.name)}::${data(w)}`);
   }
