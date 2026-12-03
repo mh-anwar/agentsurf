@@ -1204,7 +1204,8 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
     // ${worker} is 0..N-1: each worker can keep to its own data (AW_WORKER in commands)
     const mine = { ...world, worker: String(index) };
     // the test this worker claimed while running the one before, and its setup, already under way
-    let claimed: { i: number; ready: Promise<CaseHooks> } | undefined;
+    // (ready undefined: the claim stands but the setup looked ahead was given up; the test runs its own in line)
+    let claimed: { i: number; ready?: Promise<CaseHooks> } | undefined;
     for (;;) {
       if (stop) return;
       let i: number;
@@ -1235,9 +1236,22 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
                 held.add(p);
                 void p.then(() => held.delete(p));
               }
-              // --retries: a failed test runs again in a fresh session; its own setup runs again (not the one looked ahead)
+              // --retries: a failed test runs again in a fresh session; its own setup runs again (not the one looked ahead).
+              // The next test's setup, looked ahead, already ran before this retry's setup: it is given up (waited for,
+              // then dropped) and that test runs its own setup in line, after this one, as without lookahead.
               let attempt = 0;
-              r = await withRetries(() => runCase(rt, tc, o, shared, attempt++ ? undefined : ready, run), o.retries ?? 0, () => stop);
+              r = await withRetries(
+                async () => {
+                  if (attempt++ === 0) return runCase(rt, tc, o, shared, ready, run);
+                  if (claimed?.ready) {
+                    await claimed.ready.catch(() => {});
+                    claimed = { i: claimed.i };
+                  }
+                  return runCase(rt, tc, o, shared, undefined, run);
+                },
+                o.retries ?? 0,
+                () => stop,
+              );
             } else r = { file: tc.file, name: tc.name, line: tc.line, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: su.message, excerpt: '' } };
           } finally {
             await fileDone(tc);

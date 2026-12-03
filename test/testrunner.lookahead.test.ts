@@ -202,6 +202,24 @@ describe('agentweb test: lookahead', () => {
     assert.ok(rs.every((r) => r.ok));
     assert.ok(at('setup:start', 'b') > at('step:stop', 'a'));
   });
+
+  it("--retries: a retried test's setup runs again before the next test's, whose looked-ahead setup is given up", async () => {
+    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    // flip.mjs FILE: fails the first time (FILE absent), passes after
+    const flip = join(dir, 'flip.mjs');
+    const mark = join(dir, 'flip.mark');
+    rmSync(mark, { force: true });
+    writeFileSync(flip, `import { existsSync, writeFileSync } from 'node:fs';\nif (!existsSync(process.argv[2])) { writeFileSync(process.argv[2], '1'); process.exit(1); }\n`);
+    const text = `## a\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\nexec('node ${flip} ${mark}')\n## b\n# setup: ${L('setup')}\nexec('${L('step')}')\nexec('echo \${who}', expect='b')\n`;
+    const rs = await run(text, { retries: 1 });
+    assert.deepEqual(rs.map((r) => [r.name, r.ok, r.flaky]), [['a', true, true], ['b', true, undefined]]);
+    const ev = events();
+    const last = (e: string, name: string) => Math.max(...ev.filter((x) => x.ev === e && x.name === name).map((x) => x.t));
+    assert.equal(ev.filter((x) => x.ev === 'setup:start' && x.name === 'a').length, 2, "a's setup ran again for the retry");
+    assert.equal(ev.filter((x) => x.ev === 'setup:start' && x.name === 'b').length, 2, "b's setup: once ahead (given up), once in line");
+    assert.ok(last('setup:start', 'b') >= last('setup:stop', 'a'), "b's own setup ran after a's retry's setup");
+    assert.ok(last('setup:start', 'b') >= last('step:stop', 'a'), "and after a's retry ended (in line)");
+  });
 });
 
 describe('agentweb test: in-process setup (import file#export)', () => {

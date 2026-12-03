@@ -231,7 +231,9 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   before the next setup) and the setup does not name `${worker}`. A setup that resets data the test before it is
   still using (a per-worker reset that reads `AW_WORKER` inside the script) needs `AGENTWEB_TEST_LOOKAHEAD=0`;
   `AGENTWEB_TEST_LOOKAHEAD=1` turns it on with one worker as well. A failing setup is reported on its own test as
-  before. With `--bail` a setup started ahead may run for a test that then never does.
+  before. With `--bail` a setup started ahead may run for a test that then never does. With `--retries`, a test that
+  is retried runs its own setup again; the next test's setup, if it was started ahead, is given up and that test
+  runs its setup again in line after the retry (so setups still run in test order).
 * **Tables of cases.** `# each: path in /home, /help, /settings` (top of the file, or under one `## ` test) runs the
   test once per value; `${path}` stands for the value in the steps, the headers and the name (`## ${path} loads`).
   Several names are a cross product: `# each: width in 390, 1440` with `# each: path in /home, /students` makes four
