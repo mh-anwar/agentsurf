@@ -1,5 +1,54 @@
 # Agentweb progress
 
+## Ultra session 2026-12-03 (branch `t3/ultra-dec3`, not pushed): TESTING PLAN
+
+Everything below was written while the machine was overloaded (load 50–100 on 8 cores), under the owner's order
+"develop now, test in the next session". **Only `npx tsc --noEmit` and a few parser/unit tests ran. No browser test,
+fixture run, build or scoreboard ran against these commits.** The next session's job is mostly to run this plan.
+
+### Step 0: before anything
+- `npm run build` (dist/ is stale), `npx tsc --noEmit`, then `npm test` (full suite, ~two workers; run in the
+  background). Compare failures against `91509aa` (a frozen build of it is in `.bench-before/dist/`, untracked) to
+  separate new breakage from old flakes. Agents reported `record()` GIF and a console-errors test failing in
+  test/checks.test.ts on the *old* base too: confirm.
+- `cd bench/vs-playwright && npm install` (node_modules was missing; without axe-core the design sweep fails with
+  "axe-core is not installed here").
+
+### Scoreboard plan (from the benchmark advisor)
+1. Paired wall-time A/B, same session, alternating builds, 4 rounds each:
+   `AGENTWEB_CLI=$PWD/../../.bench-before/dist/agentweb.mjs node run.mjs --runs 2 --mutants none --benign none` and
+   `node run.mjs --runs 2 --mutants none --benign none`. NOTE: journeys.aw now uses `audit='target24'` and
+   `# after-open:`, which the old build does not know: for the A/B, check out the old journeys.aw
+   (`git show 91509aa:bench/vs-playwright/agentweb/journeys.aw`) for the old build's rounds, or A/B only the
+   speed flags (AGENTWEB_TEST_PREWARM / LOOKAHEAD / LAZY = 0 vs 1) on the new build. Call it a win only if faster in
+   ≥6 of 8 rounds. `git checkout -- RESULTS.md` after each (run.mjs prepends a section).
+2. Official table: plain `node run.mjs` (5 runs, 2 workers, all 24 mutants and 5 benign), started with load recorded
+   (`cat /proc/loadavg`) before and after; no taskset, no nice. Expect bugs caught 24/24 (tap-small now caught),
+   false alarms 0/5. Any "caught" without the cause named, or any benign failure, may be a load timeout: rerun once
+   and report both.
+3. Disclose in RESULTS.md: the strict rule `target24` was added because of the miss; the suite edits (target24,
+   `# after-open:`; test code 3966 → 3409 chars); Playwright's `trace: retain-on-failure` setting; the sampler
+   under-counting short-lived setup processes (favours agentweb CPU).
+
+### Changes and how to test each
+
+| Commit | Change | Test |
+|:--|:--|:--|
+| c3dba98 | `--grep-test` matches the written title **or** the expanded `# each:` name; no match lists up to 20 names | `node --test test/testrunner.sweep.test.ts` (new test: `--grep-test 'page [/a]'` selects one; a miss prints `available: "page [/a]", "page [/b]"`). Edge: the older grep test (`employee`, `widths`, `widths [390]`) may now match more. |
+| 41e020e | One `rerun: agentweb test <file> --grep-test "<name>"` line under each failure (skipped for names > 80 chars) | Same sweep test (exactly one `rerun:` line). Check quoting with `"`/`$` in names. Adds ~100 chars per failure to the scored failure-output size: compare the scoreboard's "failure output" median before/after; drop it if it costs the win. |
+| 5942a84 | Disabled control on a wire-tier (no JS) page: no `<script>` → fails at once with `[Send] is disabled and this page has no script to enable it`; with scripts → climbs to a script engine and uses the existing 5 s hydration wait in `liveOn` | Sweep test `/dis-plain` (fails at once, that message) and `/dis-script` (enabled after 700 ms, `click('Send'); expect('sent')` passes). Risk: escalation on a POST-result page throws `unsupported`. The wire `fill` path for a disabled input is unchanged. (The agent's own duplicate 250 ms wait in liveOn was dropped in favour of 7dafa57's.) |
+| 1475d15 | Opt-in strict tap-target rule `audit='target24'` (alias `tap`): anything under 24×24 px fails, exempting only inline links and controls inside a ≥24 px label (same as playwright/harness.ts); not in the default set or `all`. Plain `target` now says how many controls pass only on spacing. Suite uses it. | `node --test test/checks.test.ts` (new assertions; one assertion was loosened unrun; agent saw "groups violations by rule…" fail and did not find out why: look first). Fixture: `MUTANT=tap-small node app/server.mjs <port>` + `node ../../dist/agentweb.mjs test agentweb --base … --workers 2` → design sweep fails naming the 18 px control; without MUTANT all 9 pass. Risk: 23.5 vs 24 px threshold difference from the harness. |
+| 3f14e22 | `# console: clean` keeps console errors/failed requests of pages that `profile()`/`engine()` closed (stored on the session as `earlier`, read once at the switch) and checks every `as('name')` user too (lines prefixed `as('bob'):`) | `node --test --test-name-pattern=console test/testrunner.checks.test.ts`: con7 (error before profile() is caught), con8 (plain `console=0` ignores closed pages), con10/11 (other users), con12 (clean). Regexes in con10/11 may need adjusting. Not covered: pages closed by pool eviction or closeTab; `engine('mine')` path. Scoreboard: a copy of the console journey with only an end-of-test `# console: clean` must catch `console-error`. |
+| aa803cf | `# after-open: <steps>` runs steps after every top-level `open()`/`reload()` (expanded at parse time; failures report the open's line); `# each:` with different names is a cross product | `node --test test/testrunner.parse.test.ts` (passes). Then the design sweep end to end; plant an overflow on `/students` and check the reported line. Edge: `open()` inside `as('x', …)` or `js()` gets no hook; hooks count as steps; `--record` includes them; NEEDS_BROWSER sees hook text (axe/audit → chrome, intended). |
+| 8d00f18 | axe-core source read once per process (was: resolve + 500 KB read per expect); check bundle stringified once | `node --test --test-name-pattern="axeSource cache\|AGENTWEB_AXE names" test/checks.test.ts`. Trace the design sweep before/after (`AGENTWEB_TEST_TRACE=1`). Per-document injection of axe is unchanged. |
+| 34bc82e | journeys.aw design sweep uses `# after-open:` and `target24` | Covered by the scoreboard run. |
+
+### Still unverified / open
+- Everything above that needs a browser.
+- Wall time: work in progress in this session (prewarm/climb pinning, setup lookahead + in-process setup, lazy
+  settle/read after actions behind `AGENTWEB_TEST_LAZY=1`, per-phase trace). See the rows added below as they merge.
+
+
 ## Beat Playwright (from 2026-11-12, branch `t3/beat-playwright`)
 
 Owner's goal: Clockwork moves its browser tests to agentweb only once agentweb is measurably better than
