@@ -738,7 +738,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     takeGone(sessionId: string): Problem[] {
       const out: Problem[] = [];
       for (const [id, list] of gone) {
-        if (id !== sessionId && !id.startsWith(sessionId + '~')) continue;
+        // this session's tabs are `sid~N`; as('name') users have their own ids (`sid~name`) and keep their own problems
+        if (id !== sessionId && !(id.startsWith(sessionId + '~') && /^\d+$/.test(id.slice(sessionId.length + 1)))) continue;
         out.push(...list);
         gone.delete(id);
       }
