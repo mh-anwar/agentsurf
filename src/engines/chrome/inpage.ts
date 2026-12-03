@@ -283,6 +283,7 @@ export function installHelpers(win: any): void {
     q.mo = new win.MutationObserver((recs: any[]) => {
       q.last = win.performance.now();
       q.n += recs.length;
+      if (q.wake) q.wake(); // waiters of __awc.changed (waiter.ts)
     });
     watch(doc);
   }
@@ -316,6 +317,9 @@ export function installHelpers(win: any): void {
   };
 
   win.__awh = {
+    /** observe shadow roots and same-origin frames that appeared since the last look */
+    watchDeep,
+
     /** resolves when the DOM has not changed for `quietMs` (true) or `maxMs` has passed (false) */
     quiet(quietMs: number, maxMs: number): Promise<boolean> {
       watchDeep();

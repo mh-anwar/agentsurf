@@ -14,6 +14,7 @@ import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse
 import { addProblem, type Problem } from './problems.ts';
 import { span, tag, tracing } from '../../trace.ts';
 import { installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
+import { installWaiter } from './waiter.ts';
 
 export const WORLD = 'agentweb';
 
@@ -193,6 +194,8 @@ export class PageDriver {
   private isoCtx = 0;
   private boot: string;
   private probeName: string;
+  /** steps waiting for the page to change (waitChange): woken by navigations the page itself cannot report */
+  private changeWaiters = new Set<() => void>();
 
   // per-call state
   events: string[] = [];
@@ -259,6 +262,7 @@ export class PageDriver {
       `(()=>{var __name=(f)=>f;` +
       `if(!self.__aw)self.__aw={ids:new WeakMap(),nodes:new Map(),next:(1+Math.floor(Math.random()*4e6))*1e6+1};` +
       `(${installHelpers.toString()})(self);` +
+      `(${installWaiter.toString()})(self);` +
       `self.__awx=${extractPage.toString()};` +
       `self.__awn=${nodeById.toString()};})()`;
     this.wire();
@@ -310,6 +314,7 @@ export class PageDriver {
       if (!main(p.frameId)) return;
       this.loading = true;
       this.navSeq++;
+      this.pokeChange();
       this.dclAt = 0;
       this.loadAt = 0;
     });
@@ -340,6 +345,7 @@ export class PageDriver {
       this.forcedPost.clear();
       for (const [id, r] of this.inflight) if (r.loader !== f.loaderId) this.inflight.delete(id);
       this.lastNet = Date.now();
+      this.pokeChange();
       // this origin's saved localStorage has just been put back by the seed script: once is enough
       const origin = originOf(this.url);
       if (origin && this.seeds[origin]) {
@@ -348,7 +354,10 @@ export class PageDriver {
       }
     });
     s.on('Page.navigatedWithinDocument', (p) => {
-      if (main(p.frameId)) this.url = String(p.url ?? this.url);
+      if (main(p.frameId)) {
+        this.url = String(p.url ?? this.url);
+        this.pokeChange(); // pushState / a #fragment: no mutation needs to come with it
+      }
     });
     s.on('Page.domContentEventFired', () => {
       this.dclAt = Date.now();
@@ -1165,6 +1174,35 @@ export class PageDriver {
     }
   }
 
+  private pokeChange(): void {
+    for (const f of [...this.changeWaiters]) f();
+  }
+
+  /**
+   * Evaluate a waiting expression (`__awc.changed(…)`, waiter.ts) that resolves when the page changes or after
+   * `maxMs`. A navigation of the main frame ends the wait at once ('nav'): it destroys the document the wait runs
+   * in, or (pushState) changes the address without a mutation. 'lost': the document went away mid-wait. 'busy':
+   * the page's main thread did not answer in time. All three mean "look again".
+   */
+  async waitChange<T>(expr: string, maxMs: number): Promise<T | 'nav' | 'lost' | 'busy'> {
+    let off = (): void => {};
+    const nav = new Promise<'nav'>((res) => {
+      const f = () => res('nav');
+      this.changeWaiters.add(f);
+      off = () => void this.changeWaiters.delete(f);
+    });
+    const inPage = this.run<T>(expr, { awaitPromise: true, timeoutMs: maxMs + 2000 }).catch((e): 'lost' | 'busy' => {
+      if (isContextLost(e)) return 'lost';
+      if (e instanceof AwError && e.code === 'timeout') return 'busy';
+      throw e;
+    });
+    try {
+      return await Promise.race([inPage, nav]);
+    } finally {
+      off();
+    }
+  }
+
   /** Call a helper from `__awh`. `{ err }` results become AwErrors. Retries when the document changes. */
   async call<T = any>(name: string, ...args: unknown[]): Promise<T> {
     const expr = `__awh.${name}(${args.map((a) => JSON.stringify(a ?? null)).join(',')})`;
@@ -1188,7 +1226,7 @@ export class PageDriver {
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {
-        const r = await this.run<Extracted>(`__awx(window,${opts})`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
+        const r = await this.run<Extracted>(`(self.__awc&&__awc.mark(),__awx(window,${opts}))`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
         if (r && r.root) return r;
         last = new AwError('internal', 'the page returned no document');
       } catch (e) {

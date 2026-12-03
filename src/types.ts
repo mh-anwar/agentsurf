@@ -257,8 +257,8 @@ export type Action =
       /** draw these element numbers (live node id -> the number the text view shows) onto the picture */
       labels?: { n: number; num: number }[];
     }
-  /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate'; args?: Record<string, unknown> }
+  /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts) */
+  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }

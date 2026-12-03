@@ -5,6 +5,9 @@ import { pageChecks } from '../../checks/inpage.ts';
 import { locator } from '../../checks/locate.ts';
 import { AwError } from '../../types.ts';
 import type { PageDriver } from './page.ts';
+import type { ChangedOpts, ChangedResult } from './waiter.ts';
+
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -54,7 +57,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -66,7 +69,15 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
       if (typeof args.axe === 'string') return JSON.stringify(await runAxe(d, args.axe, args as { tags?: string[]; disable?: string[]; exclude?: string[] }));
       return JSON.stringify(await d.run(inPage(`C.audit(${JSON.stringify({ rules: args.rules ?? [] })})`), { timeoutMs: 30_000 }));
     case 'locate':
-      return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+      return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;self.__awc&&__awc.mark();return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+    case 'changed': {
+      // wait for the page to change (src/eventwait.ts); with locate, run the element search right after, in the same round trip
+      const o: ChangedOpts = { minMs: num(args.minMs), maxMs: num(args.maxMs), quietMs: num(args.quietMs), capMs: num(args.capMs) };
+      if (typeof args.text === 'string') o.text = args.text;
+      const then = args.locate ? `.then(function(r){r.loc=(${locator.toString()})(self).query(${JSON.stringify(args.locate)});return r})` : '';
+      const r = await d.waitChange<ChangedResult & { loc?: unknown }>(`(()=>{var __name=(f)=>f;return __awc.changed(${JSON.stringify(o)})${then}})()`, o.maxMs);
+      return JSON.stringify(typeof r === 'string' ? { c: 1, ms: 0, why: r } : { ...r, why: r.c ? 'dom' : 'time' });
+    }
     case 'problems':
       return JSON.stringify({ doc: d.docSeq, url: d.url, problems: d.problems });
     case 'imgdiff':
