@@ -14,7 +14,7 @@ import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
 import { durationKey, durationsPath, inFileOrder, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
 import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, writeLastFailed } from './shard.ts';
 import { startServer, type RunningServer } from './server.ts';
-import { mergeRepeats } from './retry.ts';
+import { expandRepeats, mergeRepeats } from './retry.ts';
 
 export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
 
@@ -300,7 +300,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     return files.length && !grep ? 0 : 1;
   }
   // --repeat N: each test N times, next to each other (a file's tests stay together for its setup); merged after the run
-  if (repeat > 1) cases = cases.flatMap((c) => Array.from({ length: repeat }, () => c));
+  // (each repeat its own copy: results are put back in file order by object)
+  if (repeat > 1) cases = expandRepeats(cases, repeat);
 
   // longest-first, applied after the shard (the shard partition is by name, so it never depends on past timings)
   const order = resolveOrder(f.str.order, env);

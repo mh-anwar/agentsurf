@@ -24,6 +24,14 @@ export async function withRetries(run: () => Promise<TestResult>, retries: numbe
   return out;
 }
 
+/**
+ * --repeat N: each test N times, next to each other. Every repeat is its own (shallow) copy, so the run's results can
+ * be told apart by object (the same object N times would map every repeat to the last run's result).
+ */
+export function expandRepeats<T extends object>(cases: T[], n: number): T[] {
+  return n > 1 ? cases.flatMap((c) => Array.from({ length: n }, () => ({ ...c }))) : cases;
+}
+
 const key = (t: TestResult) => `${t.file}\0${t.line}\0${t.name}`;
 
 /**

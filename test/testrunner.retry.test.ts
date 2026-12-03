@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseTestFile } from '../src/test/parse.ts';
 import { runAll, type RunOptions, type TestResult } from '../src/test/runner.ts';
-import { flakyNote, mergeRepeats, withRetries } from '../src/test/retry.ts';
+import { expandRepeats, flakyNote, mergeRepeats, withRetries } from '../src/test/retry.ts';
 import { inFileOrder } from '../src/test/order.ts';
 import { formatReport, summarize, testLine } from '../src/test/report.ts';
 import { testCommand } from '../src/test/cli.ts';
@@ -178,6 +178,20 @@ console.log('n=' + n);
     assert.equal(r.ok, false);
     assert.equal(r.attempts, undefined);
     assert.equal(readFileSync(c, 'utf8'), '1');
+  });
+
+  it('--repeat 3 with runs fail, fail, pass: every run reported, flaky with failedRuns 2', async () => {
+    const c = join(dir, 'repeat.count');
+    const cases = file('repeat.aw', `## third time lucky\n# setup: node ${join(dir, 'count.mjs')} ${c}\nexec('node -e "process.exit(\${n} < 3 ? 1 : 0)"')\n`);
+    const ran = expandRepeats(cases, 3);
+    assert.equal(new Set(ran).size, 3);
+    const rs = await runAll(rt, ran, opts());
+    const [r] = mergeRepeats(inFileOrder(ran, ran, rs));
+    assert.equal(r.ok, true);
+    assert.equal(r.flaky, true);
+    assert.equal(r.runs, 3);
+    assert.equal(r.failedRuns, 2);
+    assert.equal(readFileSync(c, 'utf8'), '3');
   });
 
   it('a test that always fails stops after 1 + N attempts', async () => {
