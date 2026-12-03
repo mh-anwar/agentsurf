@@ -13,6 +13,7 @@ import { lazyNext } from '../src/test/runner.ts';
 import type { Action, ActOptions, Engine, Loaded, SessionCtx, SnapshotOptions } from '../src/types.ts';
 import type { LNode } from '../src/tree.ts';
 import { PageDriver } from '../src/engines/chrome/page.ts';
+import { register as registerLoc } from '../src/checks/expectloc.ts';
 
 /** A page that lives in memory. `effects[label]` runs when the button or field with that text is used. */
 class FakeChrome implements Engine {
@@ -23,6 +24,9 @@ class FakeChrome implements Engine {
   /** what the activity probe answers */
   quiet = true;
   labels = new Map<number, string>();
+  /** run on the next 'changed' probe (the page changed while a step waited) and on the next settled read */
+  onChanged?: (f: FakeChrome) => void;
+  onCatchup?: (f: FakeChrome) => void;
   effects: Record<string, (f: FakeChrome) => void> = {};
 
   async available() {
@@ -65,6 +69,19 @@ class FakeChrome implements Engine {
         const body = this.html.replace(/<[^>]+>/g, ' ').toLowerCase();
         return { url: this.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 0, value: JSON.stringify({ url: this.url, title: '', hit: !t || body.includes(t) }) };
       }
+      if (a.what === 'locate') {
+        // role=status elements only: <p role="status">text</p>, by name (exact, as the in-page locator would match here)
+        const name = a.args?.name === undefined ? undefined : String(a.args.name);
+        const matches = [...this.html.matchAll(/<p role="status">([^<]*)<\/p>/g)].filter((m) => name === undefined || m[1] === name).map((m, i) => ({ n: 900 + i, role: 'status', name: m[1], text: m[1], visible: true, disabled: false, focused: false, tag: 'p', attrs: {} }));
+        return { url: this.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 0, value: JSON.stringify({ matches, near: [] }) };
+      }
+      if (a.what === 'changed') {
+        const f = this.onChanged;
+        this.onChanged = undefined;
+        f?.(this);
+        if (!f) await new Promise((r) => setTimeout(r, 20));
+        return { url: this.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 0, value: JSON.stringify({ c: f ? 1 : 0, why: f ? 'dom' : 'time' }) };
+      }
       throw new Error('unexpected probe ' + a.what);
     }
     this.log.push(`${a.do}${o?.lazy ? ':lazy' : ''}`);
@@ -76,6 +93,11 @@ class FakeChrome implements Engine {
 
   async snapshot(_ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded> {
     this.log.push(o?.settle === false ? 'read:now' : o?.since !== undefined ? 'read:catchup' : 'read');
+    if (o?.since !== undefined && this.onCatchup) {
+      const f = this.onCatchup;
+      this.onCatchup = undefined;
+      f(this);
+    }
     return this.loaded();
   }
 }
@@ -240,4 +262,33 @@ test('PageDriver.quietSince compares the page\'s mutation count with the one rea
   const m2 = d.mark();
   await d.markDom(m2);
   assert.deepEqual(await d.quietSince(m2), { quiet: false, why: 'dom' });
+});
+
+test('a locator expect after a lazy action catches up before accepting a pass, even one after a failed look', async () => {
+  const { rt, chrome, run } = setup(PAGE);
+  registerLoc(rt);
+  // an optimistic "Saved" shows while the step waits; the server's answer (the settled read) rolls it back
+  chrome.effects.Save = (f) => {
+    f.onChanged = (g) => void (g.html = g.html.replace('<h1>Home</h1>', '<h1>Home</h1><p role="status">Saved</p>'));
+    f.onCatchup = (g) => void (g.html = g.html.replace('<p role="status">Saved</p>', '<p role="status">Could not save</p>'));
+  };
+  await run("open('http://app.test/')");
+  await run("click('Save')", true);
+  chrome.log = [];
+  const r = await run("expect(role='status', name='Saved', timeout=0.4)", true);
+  assert.equal(r.ok, false, 'the rolled-back optimistic update must not pass');
+  assert.ok(chrome.log.includes('read:catchup'), chrome.log.join(' '));
+  assert.ok(chrome.log.indexOf('probe:changed') < chrome.log.indexOf('read:catchup'), chrome.log.join(' '));
+});
+
+test('a locator expect after a lazy action passes once caught up when the effect stays', async () => {
+  const { rt, chrome, run } = setup(PAGE);
+  registerLoc(rt);
+  chrome.effects.Save = (f) => void (f.onChanged = (g) => void (g.html = g.html.replace('<h1>Home</h1>', '<h1>Home</h1><p role="status">Saved</p>')));
+  await run("open('http://app.test/')");
+  await run("click('Save')", true);
+  chrome.log = [];
+  const r = await run("expect(role='status', name='Saved')", true);
+  assert.equal(r.ok, true, r.text);
+  assert.ok(chrome.log.includes('read:catchup'), chrome.log.join(' '));
 });

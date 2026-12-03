@@ -30,7 +30,7 @@ pending ends caught up, so nothing outside the runner's lazy steps ever sees a p
 | Runtime action | `RunCtx.live` | engine actions `click fill select check press hover` on the chrome tier go lazy when `lazyOk`. Any other action (and any lazy-capable action not cleared by the gate) catches up first. Probes never do |
 | Runtime step gate | `lazyGate` (called at the top of `execStep`) | a positive expect: let it look for itself. A step in `LAZY_STEPS` after a *light* action (fill/select/check/hover) when the `activity` probe says nothing at all happened since: act on the page as last read. Everything else: catch up |
 | Expect (text) | `lazyExpect` | see below |
-| Expect (locator) | src/checks/expectloc.ts `expectLoc` | a pass on the very first look while pending: catch up and look again; a pass after a failed look stands |
+| Expect (locator) | src/checks/expectloc.ts `expectLoc` | a pass while pending (first look or later) is accepted only after catching up and looking again |
 | Engine | src/engines/chrome/engine.ts `act(…, {lazy})`, `snapshot(…, {settle:false} / {since})` | dispatch + `land`; reads with or without settling; probes `land` first while pending |
 | Driver | src/engines/chrome/page.ts `mark`, `land`, `quietSince`, `pending` | counters at the action's start; waits for a started navigation to commit; "did anything happen since?" |
 
@@ -63,8 +63,11 @@ should not change) would be missed. The rule here:
   up and continue with the normal loop until the expect's own timeout, so a witness that never fires (text only in
   an iframe) costs time, never a false alarm.
 - **locator expects** (role=, label=, in=, state keys…; `expectLoc`): there is no "before" to evaluate a locator on,
-  so the first look decides: a pass on the first look may predate the effects, so catch up and look again (the old
-  behaviour); a failed first look followed by a pass is a transition caused after the action and stands.
+  and the looks between are event-driven (each wakes at the next DOM change), so "failed, then passed" proves only
+  that something changed, not that the action is done: an optimistic update that the server's 500 rolls back a moment
+  later would pass. So a locator expect never accepts a pass while the action is pending: it catches up (settles and
+  reads, quiet windows counted from the action) and looks again; only that look's pass stands. A failed look still
+  waits for changes cheaply, so the saving is the settle the old path paid on every action, not on this expect.
 - **not=, n=/count=, page checks** (console, requests, overflow, audit, axe), `same=`, `download=`, and locator expects
   combined with url=/title=: always catch up first (`lazyKind` returns undefined). Absence and counts can only be
   judged on a settled page.
@@ -120,6 +123,10 @@ catches up before it resolves its target.
     state that a later effect undoes (optimistic UI rolled back after a 500). The old path checked after the page
     was quiet and could see the rollback. Playwright has the same semantics. Measured by the planted bugs
     (`api-500-swallowed` is also caught by `requests=0`); if a bug is lost, drop `lazyExpect` and keep the rest.
+    Locator expects no longer take this risk (they always catch up before a pass stands); text expects
+    (`lazyExpect`) still do: its witness looks are also driven by changes, so an optimistic text that a later
+    answer rolls back can pass the same way. Kept for now because it is where the lazy saving is; the next
+    scoreboard run should check the rollback bugs with it on and off.
 13. **A first look that is unrepresentative.** The "held before" test uses the page the action was aimed on; in a
     light chain (fill, fill, click without reads) that page is from before the first fill. Something a fill made
     true counts as "did not hold before", so a later expect of it passes without settling the click. It is true at
