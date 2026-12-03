@@ -401,9 +401,25 @@ export interface StepInfo {
   text?: string;
 }
 
+/**
+ * Guards that allow everything (permissiveGuard(), tests), by identity: engines may skip per-subresource checks for
+ * them. A registry rather than a property, so a wrapper (`{ ...guard, checkUrl }`) that may check more is never
+ * taken for permissive by accident: only the very object that was marked is.
+ */
+const PERMISSIVE_GUARDS = new WeakSet<object>();
+
+/** Mark `g` as allowing everything (only for guards that really check nothing). */
+export function markPermissive<G extends object>(g: G): G {
+  PERMISSIVE_GUARDS.add(g);
+  return g;
+}
+
+/** Was this exact guard object marked by markPermissive()? Anything else, wrappers included, counts as enforcing. */
+export function isPermissive(g: object | undefined): boolean {
+  return !!g && PERMISSIVE_GUARDS.has(g);
+}
+
 export interface Guard {
-  /** true for a guard that allows everything (tests): engines may skip per-subresource checks */
-  readonly permissive?: boolean;
   /** SSRF + allow/deny lists. Engines call this for the navigation URL and every redirect hop. */
   checkUrl(url: string, why: 'open' | 'redirect' | 'sub' | 'submit'): Promise<Verdict>;
   /** called by the runtime before each mutating step */

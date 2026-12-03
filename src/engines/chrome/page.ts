@@ -9,7 +9,7 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { fetchPatterns, hasExoticHosts, trackerBlockPatterns } from './intercept.ts';
+import { ALL_REQUESTS, blockedUrls, fetchPatterns, hasExoticHosts } from './intercept.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
 import { addProblem, type Problem } from './problems.ts';
 import { span, tag, tracing } from '../../trace.ts';
@@ -305,7 +305,7 @@ export class PageDriver {
       // keep the response buffers small: bodies are only read for non-HTML documents
       s.send('Network.enable', { maxTotalBufferSize: 6_000_000, maxResourceBufferSize: 3_000_000 }),
       // everything is paused until begin() knows the session's guard and routes and narrows the patterns
-      s.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }], handleAuthRequests: true }),
+      s.send('Fetch.enable', { patterns: ALL_REQUESTS, handleAuthRequests: true }),
       s.send('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: false }),
       s.send('Emulation.setFocusEmulationEnabled', { enabled: true }),
       s.send('Page.setInterceptFileChooserDialog', { enabled: true }).catch(noop),
@@ -759,23 +759,24 @@ export class PageDriver {
     }
   }
 
-  private icpSig = '*';
-  private blockSig = '';
+  // what init() set: full interception, no block list (so the first begin() re-sends only what differs)
+  private icpSig = JSON.stringify(ALL_REQUESTS);
+  private blockSig = '[]';
 
   /**
    * Pause only what must be paused (see intercept.ts): re-issued when the session's routes, auth or guard change.
-   * Tracker hosts go to the browser's block list while no route could need to answer them.
+   * Tracker hosts go to the browser's block list only in the narrowed mode; under full interception Node refuses them.
    */
   private async syncInterception(ctx: SessionCtx): Promise<void> {
     const hosts = this.opts.trackerHosts ?? [];
-    const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: hasExoticHosts(hosts) };
+    const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: hasExoticHosts(hosts), trackers: hosts };
     const patterns = fetchPatterns(needs);
     const sig = JSON.stringify(patterns);
     if (sig !== this.icpSig) {
       await this.s.send('Fetch.enable', { patterns, handleAuthRequests: true });
       this.icpSig = sig;
     }
-    const urls = ctx.net?.routes?.length || !this.opts.trackerHosts ? [] : trackerBlockPatterns(hosts);
+    const urls = blockedUrls(needs, hosts);
     const bsig = JSON.stringify(urls);
     if (bsig !== this.blockSig) {
       await this.s.send('Network.setBlockedURLs', { urls });

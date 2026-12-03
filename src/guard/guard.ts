@@ -1,7 +1,7 @@
 // The Guard: composes URL policy + SSRF, secret handles, the data-flow check and the step gate
 // behind the `Guard` interface every engine and the runtime use.
 
-import type { Guard, StepInfo, Verdict } from '../types.ts';
+import { markPermissive, type Guard, type StepInfo, type Verdict } from '../types.ts';
 import { StepGate, type GateState } from './actions.ts';
 import { FlowTracker, type FlowHit, type FlowState } from './flow.ts';
 import { listVerdict, type Policy } from './policy.ts';
@@ -123,8 +123,7 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
 
 /** A guard that allows everything and remembers nothing. For other modules' tests. */
 export function permissiveGuard(): Guard {
-  return {
-    permissive: true,
+  return markPermissive<Guard>({
     checkUrl: async () => ({ ok: true }),
     checkStep: async () => ({ ok: true }),
     reveal: (text) => text,
@@ -132,5 +131,5 @@ export function permissiveGuard(): Guard {
     observe: () => {},
     checkOutflow: () => ({ ok: true }),
     state: () => null,
-  };
+  });
 }

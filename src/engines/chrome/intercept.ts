@@ -2,7 +2,7 @@
 // Pausing costs a CDP round trip per request, so the patterns are as narrow as the active features allow.
 // Pure functions: see docs/research/INTERCEPTION.md for the reasons and the security argument.
 
-import type { Guard, NetControl } from '../../types.ts';
+import { isPermissive, type Guard, type NetControl } from '../../types.ts';
 
 export interface FetchPattern {
   urlPattern?: string;
@@ -13,9 +13,15 @@ export interface FetchPattern {
 /** Resource types the engine refuses outright (fonts, media, pings...); Image joins them when images are off. */
 export const DROPPED_TYPES: readonly string[] = ['Font', 'Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch'];
 
-/** A guard that enforces anything. permissiveGuard() (tests) says so; an unknown guard is assumed to enforce. */
+/** Full interception: what a page starts with (init) and what any enforcing guard keeps. */
+export const ALL_REQUESTS: readonly FetchPattern[] = [{ urlPattern: '*', requestStage: 'Request' }];
+
+/**
+ * A guard that enforces anything. Only the guard object permissiveGuard() made (marked, src/types.ts isPermissive)
+ * does not; an unknown guard, or a wrapper around a permissive one, is assumed to enforce.
+ */
 export function guardChecksSubresources(guard: Guard | undefined): boolean {
-  return !!guard && !guard.permissive;
+  return !!guard && !isPermissive(guard);
 }
 
 export interface InterceptNeeds {
@@ -24,6 +30,8 @@ export interface InterceptNeeds {
   net: Pick<NetControl, 'routes' | 'auth'> | undefined;
   /** tracker hosts the browser-side block list cannot express (they need the in-Node check on every request) */
   exoticTrackers?: boolean;
+  /** the tracker host list (plain domain names): their subdomains are paused and matched by host in Node */
+  trackers?: readonly string[];
 }
 
 /**
@@ -36,9 +44,23 @@ export function interceptAll(n: InterceptNeeds): boolean {
 }
 
 export function fetchPatterns(n: InterceptNeeds): FetchPattern[] {
-  if (interceptAll(n)) return [{ urlPattern: '*', requestStage: 'Request' }];
+  if (interceptAll(n)) return [...ALL_REQUESTS];
   const types = ['Document', ...DROPPED_TYPES, ...(n.images ? [] : ['Image'])];
-  return types.map((resourceType) => ({ resourceType, requestStage: 'Request' as const }));
+  const out: FetchPattern[] = types.map((resourceType) => ({ resourceType, requestStage: 'Request' as const }));
+  // a tracker's subdomains: a glob cannot be anchored to the host (`*://*.h/*` also matches a URL that only names
+  // the host in its path or query), so they are paused and Node decides by the parsed host (a false match continues)
+  for (const urlPattern of trackerSubdomainPatterns(n.trackers ?? [])) out.push({ urlPattern, requestStage: 'Request' });
+  return out;
+}
+
+/** Fetch patterns that catch every request to a subdomain of the hosts (and some others, which Node lets through). */
+export function trackerSubdomainPatterns(hosts: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const raw of hosts) {
+    const h = plain(raw);
+    if (h) out.add(`*://*.${h}/*`);
+  }
+  return [...out];
 }
 
 /** true when some host is not a plain domain name, so trackerBlockPatterns() skips it */
@@ -52,16 +74,28 @@ function plain(raw: string): string {
 }
 
 /**
- * Network.setBlockedURLs patterns for tracker hosts: the browser refuses them without asking Node. Only valid while
- * no route() exists (a route must be able to answer a tracker URL); it also refuses top-level navigations to them.
+ * Network.setBlockedURLs patterns for tracker hosts: the browser refuses them without asking Node. Used only in the
+ * narrowed mode (no enforcing guard, no route() or auth(): see blockedUrls). Anchored to the host: each pattern starts
+ * with the scheme and the exact host, so a URL that merely carries a tracker host in its path or query
+ * (`https://site/r?u=https://tracker/`) is not refused. Subdomains are left to trackerSubdomainPatterns (paused, then
+ * matched by host in Node). It also refuses a top-level navigation to the exact host (narrowed mode only).
  */
 export function trackerBlockPatterns(hosts: readonly string[]): string[] {
   const out = new Set<string>();
   for (const raw of hosts) {
     const h = plain(raw);
     if (!h) continue;
-    out.add(`*://${h}/*`);
-    out.add(`*://*.${h}/*`);
+    out.add(`http://${h}/*`);
+    out.add(`https://${h}/*`);
   }
   return [...out];
+}
+
+/**
+ * The browser-side block list for this page: tracker hosts in the narrowed mode only. Under full interception (an
+ * enforcing guard, a route(), auth(), odd tracker hosts) it is empty and Node refuses trackers on each paused request
+ * as before, a top-level navigation to a tracker host included in what it lets through.
+ */
+export function blockedUrls(n: InterceptNeeds, hosts: readonly string[]): string[] {
+  return interceptAll(n) ? [] : trackerBlockPatterns(hosts);
 }

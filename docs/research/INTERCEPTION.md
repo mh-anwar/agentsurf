@@ -11,7 +11,7 @@ page in Node (one CDP round trip each, ~0.05-0.25 s per suite, plus CPU).
 | 2 | Navigation reshaping (`navOverride`: POST body, headers) | Yes, Document | Same pattern |
 | 3 | Subresource guard: `checkUrl(sub)` once per origin (allow/deny lists, scheme, credentials, internal names, DNS to private/metadata addresses) | Yes, every type (an `<img>` or `fetch()` to 169.254.169.254 is a blind request). The verdict needs DNS, so a static `Network.setBlockedURLs` list cannot replace it; Network events fire after the request is sent | **No** while a real guard is attached |
 | 4 | Dropped types: Font, Media, TextTrack, Ping, CSPViolationReport, Prefetch, Image when images are off | Yes (no browser-side switch per type) | Pattern per `resourceType` |
-| 5 | Tracker hosts (`TRACKER_HOSTS`, `blockHosts`) | No: pure host match | `Network.setBlockedURLs` (`*://host/*`, `*://*.host/*`), no Node round trip |
+| 5 | Tracker hosts (`TRACKER_HOSTS`, `blockHosts`) | No: pure host match | In the narrowed mode only: `Network.setBlockedURLs` for the exact host (`http://host/*`, `https://host/*`, anchored), and a Fetch pattern `*://*.host/*` for subdomains (paused, matched by the parsed host in Node). Under full interception: in Node as before |
 | 6 | `route()` mocks / aborts / delays | Yes, any URL a pattern may match | Full interception while a route exists |
 | 7 | `auth()` basic-auth answers (`Fetch.authRequired`, `handleAuthRequests`) | Yes | Full interception while `net.auth` is set (we do not rely on patterns scoping `authRequired`) |
 | 8 | Downloads | No (`Browser.setDownloadBehavior` + `Page.downloadWillBegin`) | n/a |
@@ -24,22 +24,30 @@ page in Node (one CDP round trip each, ~0.05-0.25 s per suite, plus CPU).
 New `src/engines/chrome/intercept.ts` (pure): `fetchPatterns`, `interceptAll`, `trackerBlockPatterns`, `hasExoticHosts`.
 `ChromePage.begin()` now calls `syncInterception(ctx)` on every call (cheap when nothing changed; re-issues
 `Fetch.enable` / `Network.setBlockedURLs` only when the signature differs, so route()/auth() added mid-session take
-effect on the next call). `init()` still starts with `*`, so nothing loads un-narrowed before the session's guard is known.
+effect on the next call). `init()` still starts with `*` (`ALL_REQUESTS`), so nothing loads un-narrowed before the
+session's guard is known; the page's remembered signature starts as that same list, so a page under a real guard
+never re-sends `Fetch.enable`.
 
 Modes:
-- Real guard attached (always, in production: `createGuard`): `*` as before. **Security is unchanged by design**: the
-  per-origin subresource SSRF/deny check cannot be moved off the request path. Gain in this mode: tracker requests are
-  refused by the browser (never reach Node) while no route exists.
-- Guard with `permissive: true` (`permissiveGuard()`, tests; new optional `Guard.permissive` flag, any other guard is
-  assumed to enforce) and no routes/auth: only Document + dropped types are paused. This is where the round trips
-  disappear.
+- Real guard attached (always, in production: `createGuard`): `*` as before, and trackers refused in Node as before
+  (no browser block list: it would also refuse a top-level navigation to a tracker host, which this mode lets
+  through). **Security is unchanged by design**: the per-origin subresource SSRF/deny check cannot be moved off the
+  request path.
+- The guard object `permissiveGuard()` made (tests; marked by identity, `markPermissive` / `isPermissive` in
+  src/types.ts, so a wrapper such as `{ ...guard, checkUrl }` that may check more counts as enforcing) and no
+  routes/auth: only Document + dropped types are paused, plus `*://*.tracker/*` for tracker subdomains; the exact
+  tracker hosts go to the browser's block list. This is where the round trips disappear.
 - Any `route()`, `auth()` or a tracker host that is not a plain domain: `*`, tracker blocking in Node as before.
 
 ## Behaviour changes
 
 - Guard: none. Every check that ran still runs; permissive guards allowed everything anyway.
-- Tracker block list now also refuses a top-level navigation to a tracker host (`net::ERR_BLOCKED_BY_CLIENT`) in
-  route-less sessions; previously main documents were exempt from the tracker rule. Fails closed.
+- Narrowed mode only: the tracker block list also refuses a top-level navigation to an exact tracker host
+  (`net::ERR_BLOCKED_BY_CLIENT`); previously main documents were exempt from the tracker rule. A navigation to a
+  tracker subdomain is paused and let through, as before. With a real guard nothing changed.
+- Block patterns are anchored (scheme + exact host at the start of the URL): a glob such as `*://*.host/*` would also
+  refuse `https://site/r?u=https://x.host/`, since CDP's `*` spans `/`. Subdomains are therefore paused instead, and a
+  URL that only names a tracker in its path is let through by Node's host check.
 - `counters.trackers` no longer counts browser-refused requests (it is only ever incremented, nothing reads it).
 - Playwright engine untouched.
 
