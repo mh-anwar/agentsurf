@@ -273,6 +273,10 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
 * **One test.** `--grep-test NAME` runs the test with that exact name, else those whose `## ` title or name with the
   `# each:` value (`page [/a]`) contains it; no match exits 1 and lists the first 20 names. A failure's
   `rerun: --grep-test "<name>"` is what to add to the command (shown only when the run held several tests).
+* **Evidence.** When the page had failed requests or console errors since the step that last acted on it, the failure
+  says so in at most two lines under the error, `since click('Add student'): POST /api/students → 500` and
+  `console: TypeError: …` (real browser pages; read only when a step fails; nothing the error or excerpt already shows;
+  `failure.evidence` in `--json`).
 * **Elements by role, name and state** (what Playwright's `getByRole(...)` + `toBeVisible/toBeChecked/...` do).
   `expect(role='button', name='Send report')` is a visible button with that accessible name (aria-label, label,
   text; a substring, `name='/^Send/i'` a pattern, `exact=1` the whole name). Add a state: `checked=1` (`0` for not),
@@ -468,6 +472,13 @@ agentweb test --last-failed                   rerun only what failed last time
   anything below 500, runs the tests and stops CMD and everything it started (its whole process group) afterwards, also when
   the run fails. A URL that already answers is reused and left running; `--no-reuse-server` makes that an error instead.
   If CMD exits first or never answers, the run fails with the command's last output.
+- `--retries N` runs a failed test again, in a fresh session with its own `# setup:` run again (a file-level setup is
+  not repeated), up to N more times. A test that fails and then passes is flaky: it gets one line,
+  `~ name  file:line flaky (passed on attempt 2): <step> — <first error>`, and the summary counts it apart
+  (`✓ 41 passed, 1 flaky`). `--repeat N` runs every test N times to find flaky ones: some runs failing is
+  `flaky (failed 2 of 10 runs)`, all failing is a failure. Each `# each:` instance counts on its own.
+  `--fail-on-flaky` makes a flaky test fail the run (exit 1). `--json` carries `attempts`, `flaky` and the
+  `firstFailure` of each such test, and with `--repeat` its `runs` and `failedRuns`.
 
 ## Controlling the network (mock, headers, credentials, throttle)
 

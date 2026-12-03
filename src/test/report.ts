@@ -2,6 +2,7 @@
 
 import { BUILD } from '../version.ts';
 import type { TestResult } from './runner.ts';
+import { flakyNote } from './retry.ts';
 
 export interface Summary {
   ok: boolean;
@@ -14,16 +15,19 @@ export interface Summary {
   passed: number;
   failed: number;
   skipped: number;
+  /** failed and then passed (--retries, --repeat); not in `passed`. With --fail-on-flaky they make the run fail */
+  flaky?: number;
   ms: number;
   tests: TestResult[];
 }
 
-export function summarize(tests: TestResult[], ms: number): Summary {
+export function summarize(tests: TestResult[], ms: number, o: { failOnFlaky?: boolean } = {}): Summary {
   const failed = tests.filter((t) => !t.ok).length;
   const skipped = tests.filter((t) => t.skipped).length;
+  const flaky = tests.filter((t) => t.ok && t.flaky).length;
   const engines: Record<string, number> = {};
   for (const t of tests) if (t.engine && !t.skipped) engines[t.engine] = (engines[t.engine] ?? 0) + 1;
-  return { ok: failed === 0, agentweb: BUILD, engines, passed: tests.length - failed - skipped, failed, skipped, ms, tests };
+  return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentweb: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ms, tests };
 }
 
 const secs = (ms: number) => (ms < 950 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
@@ -41,6 +45,7 @@ const how = (t: TestResult) => (t.engine ? ` [${(t.engines ?? [t.engine]).join('
 /** One test, one line: what --verbose prints, as the test ends. */
 export function testLine(t: TestResult): string {
   if (!t.ok) return `✗ ${t.name}  ${t.file}${t.failure?.line ? ':' + t.failure.line : ''} (${secs(t.ms)})${how(t)}`;
+  if (t.flaky) return `~ ${t.name}  ${t.file} (${secs(t.ms)})${how(t)} ${flakyNote(t).replace(/:.*$/s, '')}`;
   return `${t.skipped ? '-' : '✓'} ${t.name}  ${t.file} (${secs(t.ms)})${how(t)}${t.wrote?.length ? ` [snapshot written: ${t.wrote.join(', ')}]` : ''}`;
 }
 
@@ -50,6 +55,8 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
   // said once however many tests met it
   for (const w of new Set(s.tests.flatMap((t) => t.warnings ?? []))) out.push(`! ${w}`);
   for (const t of s.tests) {
+    // a flaky test: one line, what failed the first time
+    if (t.ok && t.flaky) out.push(`~ ${t.name}  ${t.file}${t.firstFailure?.line ? ':' + t.firstFailure.line : ''} ${flakyNote(t)}`);
     if (t.ok) continue;
     const f = t.failure!;
     out.push(`✗ ${t.name}  ${t.file}${f.line ? ':' + f.line : ''}${how(t)}`);
@@ -67,12 +74,13 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
   const wrote = s.tests.flatMap((t) => t.wrote ?? []);
   const parts = [`${s.passed} passed`];
   if (s.failed) parts.unshift(`${s.failed} failed`);
+  if (s.flaky) parts.push(`${s.flaky} flaky${!s.ok && !s.failed ? ' (--fail-on-flaky)' : ''}`);
   if (s.skipped) parts.push(`${s.skipped} skipped`);
   // which engine checked each test: a pass without a real browser is a weaker check than one in Chrome
   const tally = new Map<string, number>();
   for (const t of s.tests) if (t.engine && !t.skipped) tally.set(t.engine, (tally.get(t.engine) ?? 0) + 1);
   const engines = [...tally].sort((a, b) => b[1] - a[1]).map(([e, n]) => `${e} ${n}`).join(', ');
-  out.push(`${s.failed ? '✗' : '✓'} ${parts.join(', ')} (${secs(s.ms)}${engines ? '; ' + engines : ''})${wrote.length ? `; ${wrote.length} snapshot${wrote.length > 1 ? 's' : ''} written` : ''}`);
+  out.push(`${s.ok ? '✓' : '✗'} ${parts.join(', ')} (${secs(s.ms)}${engines ? '; ' + engines : ''})${wrote.length ? `; ${wrote.length} snapshot${wrote.length > 1 ? 's' : ''} written` : ''}`);
   return out.join('\n');
 }
 
@@ -82,7 +90,7 @@ const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function htmlReport(s: Summary): string {
   const rows = s.tests.map((t) => {
     const f = t.failure;
-    return `<section class="${t.skipped ? 'skip' : t.ok ? 'ok' : 'bad'}"><h2>${t.skipped ? '–' : t.ok ? '✓' : '✗'} ${esc(t.name)}</h2>
+    return `<section class="${t.skipped ? 'skip' : t.ok ? 'ok' : 'bad'}"><h2>${t.skipped ? '–' : t.flaky && t.ok ? '~' : t.ok ? '✓' : '✗'} ${esc(t.name)}</h2>${t.flaky && t.ok ? `<p class="warn">${esc(flakyNote(t))}</p>` : ''}
 <p class="meta">${esc(t.file)}${f?.line ? ':' + f.line : ''} · ${secs(t.ms)}${t.engine ? ' · ' + esc((t.engines ?? [t.engine]).join('→')) : ''}${t.emulation ? ' · ' + esc(t.emulation) : ''}</p>
 ${(t.warnings ?? []).map((w) => `<p class="warn">! ${esc(w)}</p>`).join('')}${f ? `<pre>${esc((f.step ? 'step:  ' + f.step + '\n' : '') + 'error: ' + f.message + (f.evidence?.length ? '\n' + f.evidence.join('\n') : ''))}</pre>` : ''}
 ${(t.shots ?? []).map((x) => `<figure><figcaption>${esc(x.label)}</figcaption><a href="${esc(x.file)}"><img loading="lazy" src="${esc(x.file)}" alt="${esc(x.label)}"></a></figure>`).join('')}${t.shot ? `<a href="${esc(t.shot)}"><img loading="lazy" src="${esc(t.shot)}" alt="where ${esc(t.name)} ended"></a>` : t.skipped ? '' : '<p class="meta">no screenshot: this test did not end in a real browser</p>'}</section>`;

@@ -17,6 +17,7 @@ import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
 import { PASSIVE_VERBS, readEvidence, type LastAction } from './evidence.ts';
+import { withRetries } from './retry.ts';
 
 export interface RunOptions {
   /** overrides every test's own `# base:` */
@@ -47,6 +48,8 @@ export interface RunOptions {
    * of the run on the same site needs one (default on; AGENTWEB_TEST_PREWARM=0 switches both off)
    */
   prewarm?: boolean;
+  /** --retries N: a failed test runs again in a fresh session (with its own setup), up to N more times */
+  retries?: number;
 }
 
 /** What the tests of one run share while it goes on. */
@@ -91,6 +94,15 @@ export interface TestResult {
   same?: { name: string; text: string; line: number; step: string }[];
   /** --report: screenshots the test asked for with shot(attach='label') */
   shots?: { label: string; file: string }[];
+  /** --retries / --repeat: how many times the test ran in all (absent when once) */
+  attempts?: number;
+  /** it failed and then passed (a retry, or another --repeat run) */
+  flaky?: boolean;
+  /** the failure of a flaky test's first failing run */
+  firstFailure?: Failure;
+  /** --repeat N: the runs of this test, and how many of them failed */
+  runs?: number;
+  failedRuns?: number;
 }
 
 // ───────────────────────────── hooks ─────────────────────────────
@@ -1188,7 +1200,9 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
                 held.add(p);
                 void p.then(() => held.delete(p));
               }
-              r = await runCase(rt, tc, o, shared, ready, run);
+              // --retries: a failed test runs again in a fresh session; its own setup runs again (not the one looked ahead)
+              let attempt = 0;
+              r = await withRetries(() => runCase(rt, tc, o, shared, attempt++ ? undefined : ready, run), o.retries ?? 0, () => stop);
             } else r = { file: tc.file, name: tc.name, line: tc.line, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: su.message, excerpt: '' } };
           } finally {
             await fileDone(tc);

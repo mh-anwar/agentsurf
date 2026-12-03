@@ -13,6 +13,7 @@ import { githubAnnotations, parseReporters, writeJunit } from './reporters.ts';
 import { durationKey, durationsPath, orderLongestFirst, readDurations, resolveOrder, writeDurations } from './order.ts';
 import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, writeLastFailed } from './shard.ts';
 import { startServer, type RunningServer } from './server.ts';
+import { mergeRepeats } from './retry.ts';
 
 export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
 
@@ -24,9 +25,14 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
         --setup CMD  --teardown CMD shell commands run once for the whole run; name=value lines setup prints are \${name} in
                                     every test of every file. \${worker} is the worker's number, 0 to N-1 (AW_WORKER in commands)
         --bail                      stop after the first failure
+        --retries N                 rerun a failed test in a fresh session (its own # setup: again), up to N more times; one that
+                                    then passes is reported as "~ flaky (passed on attempt 2): <first error>"
+        --repeat N                  run every test N times (flake hunting); some runs failing = flaky, all failing = failed
+        --fail-on-flaky             a flaky test fails the run (exit 1); the summary counts flaky tests apart either way
         --update                    accept new or changed snapshot('name') baselines
         --ci                        a missing snapshot baseline fails instead of being written
-        --json                      machine-readable result (each test: engine, engines, emulation, ms, failure)
+        --json                      machine-readable result (each test: engine, engines, emulation, ms, failure, evidence;
+                                    with --retries/--repeat: attempts, flaky, firstFailure, runs, failedRuns)
         --verbose                   one line per test, with the engine that ran it, printed as each test ends
         --report DIR                write DIR/index.html: every test's result with a full-page screenshot of where it ended
                                     (and of every shot(full=1, attach='label') step in between)
@@ -79,8 +85,8 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check']);
-const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout']);
+const BOOL = new Set(['quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
+const VALUE = new Set(['grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
 
 export function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -155,7 +161,16 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
 
   let reporters: ReturnType<typeof parseReporters>;
   let shard: { index: number; total: number } | undefined;
+  let repeat = 1;
   try {
+    const count = (name: string, min: number) => {
+      const v = f.str[name];
+      if (v === undefined) return undefined;
+      if (!/^\d+$/.test(v) || Number(v) < min) throw new Error(`--${name} takes a whole number${min ? ` of at least ${min}` : ''}, not '${v}'`);
+      return Number(v);
+    };
+    opts.retries = count('retries', 0);
+    repeat = count('repeat', 1) ?? 1;
     reporters = parseReporters(f.str.reporter, f.str['output-dir']);
     shard = f.str.shard ? parseShard(f.str.shard) : undefined;
     if (f.str.order && !/^(longest|file)$/i.test(f.str.order)) throw new Error(`--order wants longest or file (got "${f.str.order}")`);
@@ -274,6 +289,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     io.out(files.length ? 'no tests match' : 'no test files found (*.aw, *.awtest)');
     return files.length && !grep ? 0 : 1;
   }
+  // --repeat N: each test N times, next to each other (a file's tests stay together for its setup); merged after the run
+  if (repeat > 1) cases = cases.flatMap((c) => Array.from({ length: repeat }, () => c));
 
   // longest-first, applied after the shard (the shard partition is by name, so it never depends on past timings)
   const order = resolveOrder(f.str.order, env);
@@ -342,6 +359,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     await rt.close();
     await server?.stop();
   }
+  if (repeat > 1) results = mergeRepeats(results);
   if (durFile && results) try {
     writeDurations(durFile, results.filter((r) => !r.skipped && r.ms > 0).map((r) => ({ key: durationKey(rel(r.file), r.name), ms: r.ms })));
   } catch {}
@@ -349,7 +367,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (tracing()) process.stderr.write(formatTotals());
   results = [...bad, ...results].map((r) => ({ ...r, file: rel(r.file) }));
   const ms = Math.round(performance.now() - t0);
-  const s = summarize(results, ms);
+  const failOnFlaky = f.bool.has('fail-on-flaky');
+  const s = summarize(results, ms, { failOnFlaky });
   if (resources) s.resources = resources;
   if (opts.report) {
     try {
@@ -360,7 +379,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     }
   }
   if (failedStore) try {
-    writeLastFailed(failedStore, results.map((r) => lastFailedKey(r.file, r.name)), results.filter((r) => !r.ok).map((r) => lastFailedKey(r.file, r.name)));
+    writeLastFailed(failedStore, results.map((r) => lastFailedKey(r.file, r.name)), results.filter((r) => !r.ok || (failOnFlaky && r.flaky)).map((r) => lastFailedKey(r.file, r.name)));
   } catch {}
   for (const r of reporters) {
     if (r.name === 'junit') {
@@ -375,5 +394,5 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const annotations = reporters.some((r) => r.name === 'github') ? githubAnnotations(s) : [];
   if (annotations.length) io.out(annotations.join('\n'));
   io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + (opts.report ? `\nreport: ${join(opts.report, 'index.html')}` : ''));
-  return s.failed ? 1 : 0;
+  return s.ok ? 0 : 1;
 }
