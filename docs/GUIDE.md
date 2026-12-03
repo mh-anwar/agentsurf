@@ -197,6 +197,22 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   `AGENTWEB_TEST_NAME` and every variable as `AW_<NAME>`. A failing command fails the test with its last lines.
   They exist only in `agentweb test` (files you wrote); the agent tool has no way to run a command, and
   `--no-exec` refuses them.
+* **Setup in the runner's process.** `# setup: import app/world.mjs#makeWorld` (or `import app/world.mjs` for the
+  default export) loads that module once per run, path relative to the working directory like a command's, and
+  calls the function with `(base, { file, name, vars, worker })`. What it returns, an object (its plain values) or
+  `name=value` text, becomes `${name}`, as with what a command prints. It saves starting a process per test (a
+  `node` start is 0.25 to 0.35 s); a function that throws fails the test with its message. It works for
+  `# teardown:`, file-level hooks and `--setup` too. Only the exact form `import <file>.mjs|.js|.cjs|.ts|.mts[#name]`
+  counts; anything else is a shell command. The code runs inside `agentweb test` itself, with its permissions and
+  memory: a module that hangs, leaks or calls `process.exit` takes the run with it (a command cannot), so import
+  only your own test code. `--no-exec` refuses it like a command.
+* **Setup ahead of the test.** With two or more workers, while a test runs its worker already starts the `# setup:`
+  of the test it will run next, so a per-test setup (a fresh world, a seeded account) is mostly off the clock. This
+  only happens between two tests of the same file, when neither has its own `# teardown:` (a teardown still runs
+  before the next setup) and the setup does not name `${worker}`. A setup that resets data the test before it is
+  still using (a per-worker reset that reads `AW_WORKER` inside the script) needs `AGENTWEB_TEST_LOOKAHEAD=0`;
+  `AGENTWEB_TEST_LOOKAHEAD=1` turns it on with one worker as well. A failing setup is reported on its own test as
+  before. With `--bail` a setup started ahead may run for a test that then never does.
 * **Tables of cases.** `# each: path in /home, /help, /settings` (top of the file, or under one `## ` test) runs the
   test once per value; `${path}` stands for the value in the steps, the headers and the name (`## ${path} loads`).
   Several names are a cross product: `# each: width in 390, 1440` with `# each: path in /home, /students` makes four

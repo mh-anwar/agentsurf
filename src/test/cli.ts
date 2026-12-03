@@ -42,6 +42,7 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
                # profile: \${profile}              a sign-in file that a setup command wrote and printed as profile=/path.json
                # setup: node scripts/seed.mjs      shell commands; name=value lines they print become \${name}
                # teardown: node scripts/clean.mjs  (top of file: once per file; under a ## test: for that test)
+               # setup: import app/world.mjs#makeWorld   in-process: called with (base, {name, vars}); returns the values
                ## sign in works
                open('/login'); fill('Email','a@b.co'); submit(); expect('Welcome'); expect(url='/dashboard')
   Commands:    exec('node scripts/otp.mjs', as='otp', retry=10); fill('Code', '\${otp}')
