@@ -14,7 +14,7 @@ export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs,
         --base URL                  resolve relative open('/x') against it (also AGENTWEB_BASE; overrides "# base:")
         --workers N                 tests in parallel (default 3)
         --grep TEXT                 only tests whose "file name" contains TEXT (the name after # each: values: --grep /admin/home picks one page)
-        --grep-test TEXT            only tests whose "## " title contains TEXT (the title as written, before "# each:" values)
+        --grep-test TEXT            only tests whose "## " title as written, or its name with the "# each:" value ("page [/a]"), contains TEXT
         --setup CMD  --teardown CMD shell commands run once for the whole run; name=value lines setup prints are \${name} in
                                     every test of every file. \${worker} is the worker's number, 0 to N-1 (AW_WORKER in commands)
         --bail                      stop after the first failure
@@ -203,7 +203,15 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const grep = f.str.grep?.toLowerCase();
   if (grep) cases = cases.filter((c) => `${rel(c.file)} ${c.name}`.toLowerCase().includes(grep));
   const grepTest = f.str['grep-test']?.toLowerCase();
-  if (grepTest) cases = cases.filter((c) => (c.title ?? c.name).toLowerCase().includes(grepTest));
+  if (grepTest) {
+    const all = cases;
+    cases = cases.filter((c) => [c.title ?? c.name, c.name].some((t) => t.toLowerCase().includes(grepTest)));
+    if (!cases.length && !bad.length) {
+      const names = [...new Set(all.map((c) => c.name))];
+      io.out(`no tests match --grep-test "${f.str['grep-test']}"${names.length ? '; available: ' + names.slice(0, 20).map((n) => `"${n}"`).join(', ') + (names.length > 20 ? `, … ${names.length - 20} more` : '') : ''}`);
+      return files.length && !grep ? 0 : 1;
+    }
+  }
   if (!cases.length && !bad.length) {
     io.out(files.length ? 'no tests match' : 'no test files found (*.aw, *.awtest)');
     return files.length && !grep ? 0 : 1;

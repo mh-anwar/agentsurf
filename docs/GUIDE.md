@@ -227,8 +227,9 @@ agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); 
   and `${mail.text}`; `as='invite'` changes the prefix. Then `open('${mail.link}')`.
 * **Shared views.** `expect(same='menu', of='css selector')` is settled when the run ends: what most tests saw is the
   reference, and each test that saw something else fails with its difference (`2 of 29 tests differ from the other
-  27`). `role="heading"` with `aria-level` counts as a heading everywhere. `--grep-test TEXT` selects tests by their
-  `## ` title as written, before `# each:` values. A small control inside a label of at least 24 px passes the
+  27`). `role="heading"` with `aria-level` counts as a heading everywhere. `--grep-test TEXT` selects tests whose
+  `## ` title as written, or whose name with the `# each:` value (`page [/a]`), contains TEXT; with no match it lists
+  the first 20 test names. A failure ends with `rerun: agentweb test <file> --grep-test "<name>"`. A small control inside a label of at least 24 px passes the
   tap-target rule (`expect(audit='target')`).
 * **Elements by role, name and state** (what Playwright's `getByRole(...)` + `toBeVisible/toBeChecked/...` do).
   `expect(role='button', name='Send report')` is a visible button with that accessible name (aria-label, label,
