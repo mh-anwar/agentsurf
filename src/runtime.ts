@@ -1084,6 +1084,41 @@ async function lazyExpect(rc: RunCtx, c: Parameters<typeof checkExpect>[1], end:
   }
 }
 
+/**
+ * A wire-tier control that is disabled: with no script on the page nothing can enable it (fail at once); with scripts,
+ * escalate to a script engine so they can run. Returns an undo for the tier hint: call it when the control stays disabled,
+ * so later opens of this origin do not start in a script engine for nothing.
+ */
+async function escalateDisabled(rc: RunCtx, act: Act): Promise<() => void> {
+  const page0 = rc.page;
+  if (!page0.stats.scripts) throw new AwError('bad_request', `[${act.l}] is disabled and this page has no script to enable it`);
+  const origin = originOf(page0.url);
+  const hk = hintKey(page0.url);
+  const hadTier = rc.rec.tiers?.[origin];
+  const hadHint = rc.rt.tierHints.get(hk);
+  const undo = () => {
+    if (rc.rec.tiers) hadTier ? (rc.rec.tiers[origin] = hadTier) : delete rc.rec.tiers[origin];
+    hadHint ? rc.rt.tierHints.set(hk, hadHint) : rc.rt.tierHints.delete(hk);
+  };
+  try {
+    await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
+  } catch {
+    undo();
+    throw new AwError('bad_request', `[${act.l}] is disabled`);
+  }
+  return undo;
+}
+
+/** Run a live action after escalateDisabled; if it ends with the control still disabled, undo the tier hint. */
+async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch (e) {
+    if (e instanceof AwError && /disabled/.test(e.message)) undo();
+    throw e;
+  }
+}
+
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
@@ -1385,23 +1420,7 @@ const VERBS: Record<string, VerbHandler> = {
     const { act, block } = r;
     const page0 = rc.page;
     if (act.dis) {
-      if (!page0.stats.scripts) throw new AwError('bad_request', `[${act.l}] is disabled and this page has no script to enable it`);
-      // the page has scripts that may enable it: a script engine runs them, then wait for it
-      const origin = originOf(page0.url);
-      const hk = hintKey(page0.url);
-      const hadTier = rc.rec.tiers?.[origin];
-      const hadHint = rc.rt.tierHints.get(hk);
-      // an attempt that ends with the control still disabled must not teach later opens of this origin to start in a script engine
-      const undo = () => {
-        if (rc.rec.tiers) hadTier ? (rc.rec.tiers[origin] = hadTier) : delete rc.rec.tiers[origin];
-        hadHint ? rc.rt.tierHints.set(hk, hadHint) : rc.rt.tierHints.delete(hk);
-      };
-      try {
-        await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
-      } catch {
-        undo();
-        throw new AwError('bad_request', `[${act.l}] is disabled`);
-      }
+      const undo = await escalateDisabled(rc, act);
       try {
         return await liveClick(rc, retarget(step, act));
       } catch (e) {
@@ -1432,6 +1451,10 @@ const VERBS: Record<string, VerbHandler> = {
       if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page, not a field`);
       const { act, block } = r;
       if (act.k === 'select') return VERBS.select(rc, step);
+      if (act.dis) {
+        const undo = await escalateDisabled(rc, act);
+        return undoIfDisabled(undo, () => VERBS.fill(rc, retarget(step, act)));
+      }
       const f = fieldOf(rc.page, act);
       if (f && !act.js) {
         rc.outflow(value, originOf(rc.page.forms[act.form!].action));
@@ -1466,6 +1489,10 @@ const VERBS: Record<string, VerbHandler> = {
     const r = rc.resolve(step);
     if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page`);
     const { act, block } = r;
+    if (act.dis) {
+      const undo = await escalateDisabled(rc, act);
+      return undoIfDisabled(undo, () => VERBS.select(rc, retarget(step, act)));
+    }
     if (act.k === 'radio') return void setChecked(rc, act, block, true);
     const f = fieldOf(rc.page, act);
     if (!f || act.js || !f.options) {
@@ -1490,6 +1517,11 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) return rc.liveOn(step, (n) => ({ do: 'check', n, on }));
     const r = rc.resolve(step);
     if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page`);
+    if (r.act.dis) {
+      const act = r.act;
+      const undo = await escalateDisabled(rc, act);
+      return undoIfDisabled(undo, () => VERBS.check(rc, retarget(step, act)));
+    }
     if (r.act.js || !fieldOf(rc.page, r.act)) {
       await rc.escalate(`{${r.act.l}} is driven by JavaScript`);
       return rc.liveOn(retarget(step, r.act), (n) => ({ do: 'check', n, on }));
