@@ -69,7 +69,7 @@ export const VERBS = new Set([
   'click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'hover', 'scroll', 'upload', 'wait',
   'expect', 'engine', 'confirm', 'js', 'console', 'network', 'dialog', 'emulate', 'forward', 'drag',
   'extract', 'each', 'fork', 'watch', 'cookies', 'profile', 'login', 'tab', 'tabs', 'newtab', 'bug', 'help', 'handoff',
-  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within',
+  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek',
 ]);
 
 /** Playwright locator builders: the string they carry is the target. */
@@ -376,7 +376,7 @@ function parseStatement(src: string): Step | undefined {
     p.i = 1;
     const raw = first.v.split('.').pop() ?? first.v;
     const verb = canonical(raw);
-    if (verb === 'js' || (verb === 'init' && !/^\s*\S+\s+off\b/.test(src))) return jsStep(src, verb);
+    if (verb === 'js' || verb === 'peek' || (verb === 'init' && !/^\s*\S+\s+off\b/.test(src))) return jsStep(src, verb);
     const { args, opts } = p.args(null);
     return shape(verb, joinShell(verb, args), opts, src, raw);
   }
@@ -397,7 +397,7 @@ function parseStatement(src: string): Step | undefined {
   }
   const action = chain[actionIx];
   const verb = canonical(action.name);
-  if ((verb === 'js' || verb === 'init') && actionIx === 0 && !(verb === 'init' && /^\s*(?:await\s+)?[\w.$]+\s*\(\s*(?:off\b|\))/.test(src))) return jsStep(src, verb);
+  if ((verb === 'js' || verb === 'peek' || verb === 'init') && actionIx === 0 && !(verb === 'init' && /^\s*(?:await\s+)?[\w.$]+\s*\(\s*(?:off\b|\))/.test(src))) return jsStep(src, verb);
   const before = chain.slice(0, actionIx).filter((c) => LOCATORS.has(c.name.toLowerCase()) || c.args.length);
   const target = before.length ? carried(before) : undefined;
   const args = [...action.args];

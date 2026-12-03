@@ -1642,6 +1642,19 @@ const VERBS: Record<string, VerbHandler> = {
     rc.stale = true; // the script may have changed the page: show what changed
   },
 
+  /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
+  async peek(rc, step) {
+    const code = str(step.args[0]);
+    if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
+    const p = rc.rec.page;
+    const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
+    if (!v.ok) throw new AwError('policy', v.reason);
+    await needChrome(rc, 'peek() runs in a real browser page');
+    await rc.ensureLive();
+    const res = await rc.live({ do: 'js', code, ro: true });
+    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
+  },
+
   /** tools(): the tools this page published for agents (WebMCP), with their parameters */
   async tools(rc) {
     await needChrome(rc, 'page tools live in a real browser page');

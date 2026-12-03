@@ -255,7 +255,8 @@ export type Action =
   | { do: 'back' }
   | { do: 'forward' }
   | { do: 'drag'; n: number; to: number }
-  | { do: 'js'; code: string }
+  /** ro: the code only reads (peek()): no settling, no page read afterwards */
+  | { do: 'js'; code: string; ro?: boolean }
   | { do: 'log'; kind: 'console' | 'network'; match?: string; failed?: boolean; body?: boolean; n?: number }
   | { do: 'dialog'; accept: boolean; text?: string }
   /** ask the person at the browser to do something in this tab, and wait until the page changes (or waitMs passes) */

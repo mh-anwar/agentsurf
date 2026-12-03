@@ -534,7 +534,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await drag(d, action.n, action.to);
         return;
       case 'js':
-        slot.committed = true;
+        if (!action.ro) slot.committed = true;
         out.value = await d.evalJs(action.code);
         return;
       case 'log':
@@ -706,12 +706,12 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           });
         }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
-        if (action.do === 'probe' && !fresh) {
+        if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {
           const out: Out = {};
           // never look at the old document of a navigation a lazy action already started ('activity' asks only whether
           // anything happened, and must not wait)
-          if (d.pending && action.what !== 'activity') await d.land(settleBy(deadline));
-          await span(action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
+          if (d.pending && !(action.do === 'probe' && action.what === 'activity')) await d.land(settleBy(deadline));
+          await span(action.do === 'js' ? 'act' : action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value };
         }
         d.setActing(true);

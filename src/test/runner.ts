@@ -914,7 +914,8 @@ async function sameAcross(rt: RuntimeImpl, sid: string, step: Step, signal: Abor
   if (!of) return { failure: "expect(same='name', of='css selector') needs of=: which elements to compare" };
   // the selector travels percent-encoded: whatever quotes and backslashes it has, none of them meet the script's own
   const code = `JSON.stringify([...document.querySelectorAll(decodeURIComponent("${encodeURIComponent(of).replace(/'/g, '%27')}"))].filter(e=>e.getClientRects().length).map(e=>(e.innerText||e.textContent||"").replace(/\\s+/g," ").trim()).filter(Boolean))`;
-  const r = await rt.run(sid, `js('${code}')`, { budget: 4000, signal });
+  // peek(): js that only reads, so no settling and no page read after it
+  const r = await rt.run(sid, `peek('${code}')`, { budget: 4000, signal });
   if (!r.ok) return { failure: firstError(r.text, step.src), tier: r.stats.tier };
   let items: string[] = [];
   try {
