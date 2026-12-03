@@ -114,6 +114,29 @@ describe('agentweb test: lookahead', () => {
     assert.equal(lookaheadOn({ workers: 3, exec: false }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
   });
 
+  it('is off when the tests run longest first on two or more workers (a claim would hold the next longest back)', () => {
+    assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, {}), false);
+    assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
+    assert.equal(lookaheadOn({ workers: 3, order: 'file' }, {}), true);
+    // one worker: the next test is that worker's anyway
+    assert.equal(lookaheadOn({ workers: 1, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
+  });
+
+  it('runAll with order longest and two workers starts no setup ahead', async () => {
+    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    const names = [1, 2, 3, 4, 5, 6].map((n) => `t${n}`);
+    const text = names.map((n) => `## ${n}\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\n`).join('');
+    const rs = await run(text, { workers: 2, order: 'longest' });
+    assert.ok(rs.every((r) => r.ok));
+    // the k-th test (from 0) starts only when a worker frees up: at least k-1 tests have ended by then
+    const stops = events().filter((e) => e.ev === 'step:stop').map((e) => e.t);
+    names.forEach((n, k) => {
+      if (k < 2) return;
+      const t = at('setup:start', n);
+      assert.ok(stops.filter((x) => x <= t).length >= k - 1, `${n}'s setup started ahead`);
+    });
+  });
+
   it('only looks ahead within a file, past no teardown, to a test with a setup that does not name ${worker}', () => {
     const [a, b, c, d, e] = parseTestFile('## a\nexec("true")\n## b\n# setup: x\nexec("true")\n## c\n# setup: y\n# teardown: z\nexec("true")\n## d\n# setup: seed ${worker}\nexec("true")\n## e\n# skip: yes\n# setup: q\nexec("true")\n', 'one.aw');
     const [other] = parseTestFile('## f\n# setup: x\nexec("true")\n', 'two.aw');

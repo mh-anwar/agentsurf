@@ -308,6 +308,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const durFile = order.mode === 'longest' ? durationsPath(cwd, env, order.explicit) : undefined;
   const fileOrder = cases;
   if (durFile && cases.length > 1) cases = orderLongestFirst(cases, readDurations(durFile), (c) => durationKey(rel(c.file), c.name));
+  // reordered: no setup lookahead with several workers (runner.ts lookaheadOn); the same order as the files: it stays
+  opts.order = cases.some((c, i) => c !== fileOrder[i]) ? 'longest' : 'file';
   if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record)\s*\(|\b(?:requests|console|overflow|no_overflow|audit|axe)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
   if (tracing()) resetTotals();

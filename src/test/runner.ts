@@ -51,6 +51,11 @@ export interface RunOptions {
    * of the run had to climb to the browser there; `off` never.
    */
   pin?: PinMode;
+  /**
+   * The order `cases` come in: 'longest' when --order longest actually reordered them (longest first). Lookahead is
+   * then off with two or more workers (see lookaheadOn).
+   */
+  order?: 'longest' | 'file';
   /** --retries N: a failed test runs again in a fresh session (with its own setup), up to N more times */
   retries?: number;
 }
@@ -1022,8 +1027,13 @@ async function pageExcerpt(rt: RuntimeImpl, sid: string, tokens: number): Promis
  * two or more workers, where setups already overlap other tests; AGENTWEB_TEST_LOOKAHEAD=0 switches it off, =1 also
  * turns it on with one worker.
  */
-export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec'>, env: Record<string, string | undefined> = process.env): boolean {
+export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec' | 'order'>, env: Record<string, string | undefined> = process.env): boolean {
   if (o.exec === false) return false;
+  // Longest first, several workers: a worker that claims the next test while it runs a long one keeps that test (the
+  // next longest) waiting behind it, while another worker that frees up takes a shorter one: the long tests end up
+  // late, which is what the order is for. Which worker would take the next test anyway cannot be known ahead, so
+  // there is no lookahead then (AGENTWEB_TEST_LOOKAHEAD=1 does not override it; --order file brings it back).
+  if (o.order === 'longest' && o.workers > 1) return false;
   const v = env.AGENTWEB_TEST_LOOKAHEAD;
   if (v !== undefined && v !== '') return !/^(0|false|no|off)$/i.test(v);
   return o.workers > 1;

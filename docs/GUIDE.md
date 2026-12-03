@@ -238,7 +238,8 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   `AGENTWEB_TEST_LOOKAHEAD=1` turns it on with one worker as well. A failing setup is reported on its own test as
   before. With `--bail` a setup started ahead may run for a test that then never does. With `--retries`, a test that
   is retried runs its own setup again; the next test's setup, if it was started ahead, is given up and that test
-  runs its setup again in line after the retry (so setups still run in test order).
+  runs its setup again in line after the retry (so setups still run in test order). With `--order longest` (the
+  default once durations are known) and two or more workers there is no lookahead (see `--order` below).
 * **Tables of cases.** `# each: path in /home, /help, /settings` (top of the file, or under one `## ` test) runs the
   test once per value; `${path}` stands for the value in the steps, the headers and the name (`## ${path} loads`).
   Several names are a cross product: `# each: width in 390, 1440` with `# each: path in /home, /students` makes four
@@ -527,6 +528,8 @@ agentweb test --last-failed                   rerun only what failed last time
   `AGENTWEB_TEST_MEMORY=0`; an explicit `--order longest` uses the durations file even then (and updates it). With
   `--shard` the slice is chosen first (by name, unaffected by timings), then ordered within the shard. Reports always list
   tests in file order. It only changes who starts when: results do not depend on it, but with 2 workers it shortens the tail.
+  When it does reorder the tests and there are two or more workers, the setup lookahead (above) is off: a worker that
+  claimed its next test while running a long one would hold the next longest back behind it.
 - `--last-failed` keeps the tests that failed in the previous run (in `node_modules/.cache/agentweb/last-failed.json`, or beside
   `AGENTWEB_TEST_MEMORY` if set; `AGENTWEB_TEST_MEMORY=0` turns it off). Tests that did not run keep their old entry. With
   nothing failed it runs nothing and exits 0.
