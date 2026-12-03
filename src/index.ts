@@ -134,6 +134,10 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
         act: (ctx, action, o) => pick(ctx).act!(ctx, action, o),
         snapshot: (ctx, o) => pick(ctx).snapshot!(ctx, o),
         live: (id) => !!isolated.live?.(id) || !!own?.live?.(id),
+        // console errors and failed requests: the isolated browser's first, then the user's own (evidence on a failure,
+        // and what closed pages collected)
+        problems: (id) => isolated.problems?.(id) ?? own?.problems?.(id),
+        takeGone: (id) => [...(isolated.takeGone?.(id) ?? []), ...(own?.takeGone?.(id) ?? [])],
         // only the user's own browser has tabs to take over
         targets: async (ctx) => (viaExtension || ctx.own ? (await pick(ctx).targets?.(ctx)) ?? [] : []),
         adopt: (ctx, targetId) => {

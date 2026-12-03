@@ -41,3 +41,20 @@ describe('problem buffer', () => {
     assert.equal(a[0].n, 2, 'inputs are not changed');
   });
 });
+
+describe('createAgentweb: the chrome engine wrapper', () => {
+  it('forwards problems() and takeGone() (evidence and closed pages reach real runs); nothing is launched', async () => {
+    const { createAgentweb } = await import('../src/index.ts');
+    const rt = await createAgentweb({ store: 'memory:', ghost: false, firefox: false, webkit: false, atlas: false, env: {} });
+    try {
+      const chrome = rt.deps.engines.chrome;
+      if (!chrome) return; // no chrome engine in this build
+      assert.equal(typeof chrome.problems, 'function');
+      assert.equal(typeof chrome.takeGone, 'function');
+      assert.equal(chrome.problems!('no-such-session'), undefined);
+      assert.deepEqual(chrome.takeGone!('no-such-session'), []);
+    } finally {
+      await rt.close();
+    }
+  });
+});
