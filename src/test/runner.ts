@@ -482,7 +482,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   const others = new Set<string>();
   let cur = sid;
   // the last step that acted on the page: a failure says what went wrong since then (read only when a step fails)
-  let lastAct: LastAction = { src: 'the start', at: Date.now() };
+  const started = Date.now();
+  let lastAct: LastAction = { src: 'the start', at: started };
   // the acting step last dispatched lazily, until an acting step runs without lazy= (it catches up first)
   let lazyAct: LastAction | undefined;
   const fail = async (st: TestStep, message: string, excerpt?: string) => {
@@ -490,7 +491,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     res.failure = { line: st.line, step: st.hook ? `${st.hook}: ${st.src}` : st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
     // not for hooks and `# console:` (no page step), nor a check that already lists console errors or requests
     if (!st.src.startsWith('#') && !/\b(?:console|requests)\s*=/.test(st.src)) {
-      const ev = await readEvidence(rt, cur, lastAct, res.failure.message + '\n' + res.failure.excerpt);
+      const ev = await readEvidence(rt, cur, lastAct, res.failure.message + '\n' + res.failure.excerpt, started);
       if (ev.length) res.failure.evidence = ev;
     }
   };

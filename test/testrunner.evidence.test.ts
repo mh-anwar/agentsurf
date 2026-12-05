@@ -51,6 +51,16 @@ describe('evidenceLines', () => {
     assert.match(lines[0], /^since click\('Add student'\): GET \/api\/item\/0\//);
   });
 
+  it('nothing since the action but something earlier in the test: one line naming the step it happened during', () => {
+    const save = { ...p('request', 'POST 500 http://127.0.0.1:4000/api/students', 600), step: "line 33: click('Add student')" };
+    const afterReload = { src: 'reload()', at: 1000 };
+    assert.deepEqual(evidenceLines([save], { since: afterReload, url, shown: '', start: 100 }), ["earlier, during line 33: click('Add student'): POST /api/students → 500"]);
+    // before the test started: not this test's doing
+    assert.deepEqual(evidenceLines([save], { since: afterReload, url, shown: '', start: 700 }), []);
+    // something since the action wins and the earlier one is not added
+    assert.deepEqual(evidenceLines([save, p('request', 'GET 503 http://127.0.0.1:4000/api/poll', 1100)], { since: afterReload, url, shown: '', start: 100 }), ['since reload(): GET /api/poll → 503']);
+  });
+
   it('a problem without a time (an older record) is not shown', () => {
     const { at: _at, ...old } = p('request', 'POST 500 http://127.0.0.1:4000/api', 0);
     assert.deepEqual(evidenceLines([old as Problem], { since, url, shown: '' }), []);
