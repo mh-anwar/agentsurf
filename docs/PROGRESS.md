@@ -1,6 +1,49 @@
 # Agentweb progress
 
-## Ultra session 2026-12-03 (branch `t3/ultra-dec3`, not pushed): TESTING PLAN
+## 2026-12-05: the testing plan below was run (branch `t3/finish-fable-advisors`, not pushed)
+
+Every step of the Dec 3 plan ran on sietchtabr. Timed blocks waited for load1 < 1.5. Untimed correctness checks ran on
+minastirith, giedi-prime and nar-shaddaa (a copy in `~/aw-check`). The full numbers are in
+bench/vs-playwright/RESULTS.md.
+
+- **Official table** (5 runs, defaults): agentweb **4.6 s vs Playwright 6.0 s wall**, CPU 3.9 vs 11.7 s, memory 738 vs
+  1790 MB. Both caught **24/24** bugs with 0/5 false alarms. The cause was named 23/24 (24/24 after 33c4f6a) vs
+  22/24. Failure output was 1369 vs 2960 chars, and the tests are 64 vs 214 lines. On Nov 13 agentweb lost wall time
+  (8.4 vs 6.6 s) and missed tap-small.
+- **Old vs new on the unchanged old suite:** 7.28 → 4.72 s (8/8 rounds). The suite edits save 0.14 s more.
+- **Per switch:** event waits +1.79 s and pinning +0.47 s are real (10/10 rounds each). Pinning also halves CPU.
+  Prewarm (+0.03 s) and lookahead (+0.01 s; +0.17 s with spawned setups) are not, so **both are now opt-in**
+  (25dc613). `--order longest` is slightly worse (+0.08 s) and stays opt-in. `--lazy` gains 0.31 s (10/10). It passes
+  24/24 (all with the cause named) with 0/5 false alarms, 4.4 s wall on the full run, jitter is clean 5 out of 5 times, and `AGENTWEB_TEST_LAZY=1 npm test` is green. It
+  **stays opt-in until Clockwork confirms it** (plan rule).
+- **Tests:**
+  - `npm test`: 1441 pass and 5 failures. All 5 were stale expectations of the Dec 3 changes; two of those tests could
+    never fail (the `/b` page has "Alpha" in its menu). Fixed in 138f79b; minastirith is green after the default flips.
+  - The two old test/checks.test.ts failures (`record()` GIF, console errors) did not reproduce.
+- **Fleet** (minastirith, wire only, 3 runs):
+  - 1 worker: 0 failures up to 1000 sessions, and memory per session falls from 4 MB to 0.6–0.7 MB. Throughput tops
+    out at about 63 sessions/s, and p99 grows to 9–11 s at N=1000 (one process saturates).
+  - `--workers 4|8`: about 120 sessions/s and p99 3–4.6 s at N=1000, 0 failures.
+  - Mixed (10% ghost, 2% chrome) to N=200: 0 failures, 19–29 MB per session, p99 about 10 s at N=200.
+  - The harness used to fail **every multi-worker step after open()** ("no page is open"). Its `memory:` store is per
+    process, while sessions live in the store between steps. Fixed in 9d7a865: a shared sqlite store, fewer sessions
+    per tenant (the 32-run cap is split across workers), and `serve` now warns about `--workers` with an in-memory
+    store.
+- **CI kit end to end** (giedi-prime):
+  - Shards 1/2 and 2/2 cover 5 + 4 = 9 tests, and the JUnit files have 9 testcases.
+  - `--server` leaves nothing running.
+  - `--last-failed` reruns only the failed test.
+- **New fix:** evidence falls back to errors earlier in the test (33c4f6a). This was the only cause not named.
+
+**Waiting on the owner:**
+- Push or merge.
+- Ask Clockwork to try `--lazy` and send their numbers; lazy becomes the default only then.
+- Optional work:
+  - A sqlite-vs-redis fleet run.
+  - Why multi-worker throughput plateaus at about 120 sessions/s: the generator or sqlite.
+  - Converting the Playwright spec with `--from-playwright` and filling its TODOs.
+
+## Ultra session 2026-12-03 (branch `t3/ultra-dec3`, not pushed): TESTING PLAN (run on 2026-12-05, see above)
 
 Everything below was written while the machine was overloaded (load 50–100 on 8 cores), under the owner's order
 "develop now, test in the next session". **Only `npx tsc --noEmit` and a few parser/unit tests ran. No browser test,
