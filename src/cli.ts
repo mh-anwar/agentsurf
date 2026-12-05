@@ -255,6 +255,9 @@ async function main() {
     const keys = keysArg ? Object.fromEntries(keysArg.split(',').map((kv) => kv.split('=').map((x) => x.trim()) as [string, string])) : undefined;
     const port = Number(f.port ?? process.env.PORT ?? 4455);
     const host = typeof f.host === 'string' ? f.host : '127.0.0.1';
+    const storeUrl = String(f.store ?? process.env.AGENTWEB_STORE ?? '');
+    if (Number(f.workers) > 1 && /^(memory:|sqlite::memory:|sqlite:\/\/:memory:)/.test(storeUrl))
+      console.error(`agentweb: warning: --workers ${f.workers} with an in-memory store (${storeUrl}): each worker keeps its own sessions, so a session's next step can land on a worker that has no page open. Use a shared store (sqlite:/path, file:/dir or redis://host).`);
     const server = createHttpServer(rt, { keys, secret: process.env.AGENTWEB_SECRET, workers: f.workers ? Number(f.workers) : undefined } as never);
     const { url } = await server.listen(port, host);
     console.error(`agentweb listening on ${url}  (MCP: ${url}/mcp  REST: ${url}/v1/run  metrics: ${url}/metrics)`);

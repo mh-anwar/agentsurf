@@ -170,7 +170,9 @@ const originTotal = (s: { misc: { requests: Record<string, number> } }) => Objec
 
 // agentweb stage
 async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
-  const tenants = Math.max(1, Math.ceil(n / 16));
+  // the per-tenant cap (32 runs) is split across workers, so with W workers put fewer sessions on each tenant
+  const perTenant = Number(WORKERS) > 1 ? Math.max(1, Math.floor(16 / Number(WORKERS))) : 16;
+  const tenants = Math.max(1, Math.ceil(n / perTenant));
   const keys = Array.from({ length: tenants }, (_, k) => `fleetkey${k}=t${k}`).join(',');
   const home = mkdtempSync(join(tmpdir(), 'aw-fleet-'));
   const port = await freePort();
@@ -179,7 +181,8 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
     cwd: REPO,
     detached: true,
     stdio: ['ignore', 'ignore', 'pipe'],
-    env: { ...process.env, AGENTWEB_STORE: 'memory:', AGENTWEB_HOME: home, AGENTWEB_KEYS: keys, AGENTWEB_SECRET: 'fleet-secret-0123456789abcdef', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' },
+    // with several workers a session lives in the store between steps, so it must be one they all share
+    env: { ...process.env, AGENTWEB_STORE: WORKERS && Number(WORKERS) !== 1 ? `sqlite:${join(home, 'fleet.db')}` : 'memory:', AGENTWEB_HOME: home, AGENTWEB_KEYS: keys, AGENTWEB_SECRET: 'fleet-secret-0123456789abcdef', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' },
   });
   let stderr = '';
   child.stderr!.on('data', (d) => {
