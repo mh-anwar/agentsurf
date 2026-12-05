@@ -43,7 +43,7 @@ export interface RunOptions {
   runTeardown?: string[];
   /** --report dir: a full-page screenshot of where each test ended is saved there (tests that ran in a real browser) */
   report?: string;
-  /** Start the engines the run will need before its first test (default on; AGENTWEB_TEST_PREWARM=0 switches it off) */
+  /** Start the engines the run will need before its first test (opt-in: AGENTWEB_TEST_PREWARM=1; measured no gain on the scoreboard, Dec 5) */
   prewarm?: boolean;
   /**
    * Same-site pinning (AGENTWEB_TEST_PIN): `static` (default) starts an automatic test in the real browser when another
@@ -1023,9 +1023,10 @@ async function pageExcerpt(rt: RuntimeImpl, sid: string, tokens: number): Promis
 // ───────────────────────────── many tests ─────────────────────────────
 
 /**
- * Lookahead (a test's own `# setup:` started while the test before it runs on the same worker): on by default with
- * two or more workers, where setups already overlap other tests; AGENTWEB_TEST_LOOKAHEAD=0 switches it off, =1 also
- * turns it on with one worker.
+ * Lookahead (a test's own `# setup:` started while the test before it runs on the same worker): opt-in,
+ * AGENTWEB_TEST_LOOKAHEAD=1 (with any number of workers). Off by default since the Dec 5 measurement: 0.17 s on a
+ * 4.7 s run with spawned setups, under the 0.2 s bar, and a per-worker reset script could pull data from under the
+ * running test.
  */
 export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec' | 'order'>, env: Record<string, string | undefined> = process.env): boolean {
   if (o.exec === false) return false;
@@ -1035,8 +1036,7 @@ export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec' | 'order'>, e
   // there is no lookahead then (AGENTWEB_TEST_LOOKAHEAD=1 does not override it; --order file brings it back).
   if (o.order === 'longest' && o.workers > 1) return false;
   const v = env.AGENTWEB_TEST_LOOKAHEAD;
-  if (v !== undefined && v !== '') return !/^(0|false|no|off)$/i.test(v);
-  return o.workers > 1;
+  return v !== undefined && /^(1|true|yes|on)$/i.test(v.trim());
 }
 
 /**
@@ -1066,10 +1066,10 @@ export function pinMode(o: Pick<RunOptions, 'pin'>, env: Record<string, string |
   return 'static';
 }
 
-/** AGENTWEB_TEST_PREWARM=0 (or RunOptions.prewarm=false): no engines started ahead of the first test. */
+/** AGENTWEB_TEST_PREWARM=1 (or RunOptions.prewarm=true): engines started ahead of the first test. Off by default. */
 export function prewarmOn(o: Pick<RunOptions, 'prewarm'>, env: Record<string, string | undefined> = process.env): boolean {
   if (o.prewarm !== undefined) return o.prewarm;
-  return !/^(0|false|no|off)$/i.test(env.AGENTWEB_TEST_PREWARM ?? '');
+  return /^(1|true|yes|on)$/i.test((env.AGENTWEB_TEST_PREWARM ?? '').trim());
 }
 
 function originOf(url: string | undefined): string {

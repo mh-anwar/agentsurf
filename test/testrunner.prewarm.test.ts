@@ -69,7 +69,8 @@ describe('agentweb test prewarm plan', () => {
     const t = cases("# base: http://a.test\n## b\nopen('/'); expect(console=0)\n## plain\nopen('/x')\n");
     assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: '0' }), false);
     assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: 'off' }), false);
-    assert.equal(prewarmOn({}, {}), true);
+    assert.equal(prewarmOn({}, {}), false, 'opt-in since the Dec 5 measurement');
+    assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: '1' }), true);
     assert.equal(prewarmOn({ prewarm: true }, { AGENTWEB_TEST_PREWARM: '0' }), true);
     const off = planRun(t, { pin: 'off' }, true);
     assert.equal(off.browserOrigins.size, 0);

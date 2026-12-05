@@ -106,9 +106,10 @@ exec('echo \${who}', expect='c')
 `;
 
 describe('agentweb test: lookahead', () => {
-  it('is on with two or more workers, off with one, and AGENTWEB_TEST_LOOKAHEAD decides when set', () => {
+  it('is opt-in: off unless AGENTWEB_TEST_LOOKAHEAD=1, with any number of workers', () => {
     assert.equal(lookaheadOn({ workers: 1 }, {}), false);
-    assert.equal(lookaheadOn({ workers: 3 }, {}), true);
+    assert.equal(lookaheadOn({ workers: 3 }, {}), false);
+    assert.equal(lookaheadOn({ workers: 3 }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
     assert.equal(lookaheadOn({ workers: 3 }, { AGENTWEB_TEST_LOOKAHEAD: '0' }), false);
     assert.equal(lookaheadOn({ workers: 1 }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
     assert.equal(lookaheadOn({ workers: 3, exec: false }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
@@ -117,7 +118,7 @@ describe('agentweb test: lookahead', () => {
   it('is off when the tests run longest first on two or more workers (a claim would hold the next longest back)', () => {
     assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, {}), false);
     assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
-    assert.equal(lookaheadOn({ workers: 3, order: 'file' }, {}), true);
+    assert.equal(lookaheadOn({ workers: 3, order: 'file' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
     // one worker: the next test is that worker's anyway
     assert.equal(lookaheadOn({ workers: 1, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
   });

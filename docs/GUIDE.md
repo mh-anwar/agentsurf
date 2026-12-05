@@ -188,11 +188,11 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   `AGENTWEB_TEST_PIN=off` switches pinning off. It is per site, not per path: the choice is made as a test starts,
   before it has loaded anything, and most of a test's pages are reached by clicking; the memory of which engine each
   page needed (above) is per path.
-* **Start-up ahead.** Before the first test, while the run's `--setup` and file `# setup:` commands run, the runner
+* **Start-up ahead (opt-in, `AGENTWEB_TEST_PREWARM=1`).** Before the first test, while the run's `--setup` and file `# setup:` commands run, the runner
   starts the engines the tests will need: the browser with one blank page per worker that will use it, and a
   `ghost` page process. Nothing is loaded in them; an engine started but not used is closed with the run.
-  `AGENTWEB_TEST_PREWARM=0` switches this off (`AGENTWEB_TEST_PIN` is the same-site rule's switch; `AGENTWEB_TEST_TRACE=1` prints how long the
-  start-up took).
+  It is off by default: on the scoreboard it saved nothing measurable once same-site pinning was on (`AGENTWEB_TEST_PIN`
+  is the same-site rule's switch; `AGENTWEB_TEST_TRACE=1` prints how long the start-up took).
 * **Real-browser cost.** One browser serves the whole run; each test gets its own isolated context, closed the
   moment the test ends, so a suite holds as many pages as it has workers. `--verbose` and `--json` report the CPU
   and peak memory of the whole process tree (runner, browser, renderers), sampled from `/proc` on Linux; a
@@ -230,12 +230,12 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   counts; anything else is a shell command. The code runs inside `agentweb test` itself, with its permissions and
   memory: a module that hangs, leaks or calls `process.exit` takes the run with it (a command cannot), so import
   only your own test code. `--no-exec` refuses it like a command.
-* **Setup ahead of the test.** With two or more workers, while a test runs its worker already starts the `# setup:`
+* **Setup ahead of the test (opt-in, `AGENTWEB_TEST_LOOKAHEAD=1`).** While a test runs its worker already starts the `# setup:`
   of the test it will run next, so a per-test setup (a fresh world, a seeded account) is mostly off the clock. This
   only happens between two tests of the same file, when neither has its own `# teardown:` (a teardown still runs
   before the next setup) and the setup does not name `${worker}`. A setup that resets data the test before it is
-  still using (a per-worker reset that reads `AW_WORKER` inside the script) needs `AGENTWEB_TEST_LOOKAHEAD=0`;
-  `AGENTWEB_TEST_LOOKAHEAD=1` turns it on with one worker as well. A failing setup is reported on its own test as
+  still using (a per-worker reset that reads `AW_WORKER` inside the script) must leave it off. Measured gain on the
+  scoreboard's spawned setups: about 0.17 s of 4.7 s, so it is off by default. A failing setup is reported on its own test as
   before. With `--bail` a setup started ahead may run for a test that then never does. With `--retries`, a test that
   is retried runs its own setup again; the next test's setup, if it was started ahead, is given up and that test
   runs its setup again in line after the retry (so setups still run in test order). With `--order longest` (the
