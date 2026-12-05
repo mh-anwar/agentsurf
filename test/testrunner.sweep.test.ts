@@ -60,7 +60,7 @@ async function run(files: Record<string, string>, args: string[] = []) {
 
 test('# each: one body, one test per value, the value in the name and the steps', async () => {
   const cases = parseTestFile("# each: path in /a, /b\n## page ${path} loads\nopen('${path}'); expect(role='heading', level=1)\n## other\n# each: who in x\nopen('/a')\n", 'f.aw');
-  assert.deepEqual(cases.map((c) => c.name), ['page /a loads', 'page /b loads', 'other [/a]', 'other [/b]'].slice(0, 2).concat(['other [x]']));
+  assert.deepEqual(cases.map((c) => c.name), ['page /a loads', 'page /b loads', 'other [/a, x]', 'other [/b, x]']);
   assert.equal(cases[1].steps[0].src, "open('/b')");
   const r = await run({ 'each.aw': "# base: $BASE\n# each: path in /a, /b, /delete-account\n## ${path} is a page\nopen('${path}'); expect(not='Not found'); expect(role='heading', level=1)\n" }, ['--verbose']);
   assert.equal(r.code, 0, r.out);
@@ -149,7 +149,8 @@ test('a heading by ARIA is a heading: role="heading" with aria-level (level 2 wh
 
 test('--grep-test selects by the title as written; # each: feeds numbers into steps', async () => {
   const body = "# base: $BASE\n## employee pages\n# each: path in /a, /b\nopen('${path}'); expect(not='Not found')\n## instructor pages\n# each: path in /a/employees\nopen('/a'); expect('Alpha')\n## widths\n# each: width in 390, 768\nemulate(${width}, 900); open('/a'); expect('Alpha')\n";
-  const r = await run({ 'g.aw': body }, ['--grep-test', 'employee', '--verbose']);
+  // 'employee' alone would also match "instructor pages [/a/employees]": the expanded name is searched too
+  const r = await run({ 'g.aw': body }, ['--grep-test', 'employee pages', '--verbose']);
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /✓ 2 passed/);
   assert.doesNotMatch(r.out, /instructor/);
@@ -203,7 +204,7 @@ test("mail(to=…): the newest message of a local mailbox; its link and code are
 });
 
 test('--grep-test also matches the expanded name; no match lists the names; a failure says how to rerun it', async () => {
-  const body = "# base: $BASE\n## page\n# each: path in /a, /b\nopen('${path}'); expect('Alpha')\n";
+  const body = "# base: $BASE\n## page\n# each: path in /a, /b\nopen('${path}'); expect('First page.')\n";
   const one = await run({ 'e.aw': body }, ['--grep-test', 'page [/a]', '--json']);
   assert.equal(one.code, 0, one.out);
   assert.deepEqual(JSON.parse(one.out).tests.map((t: { name: string }) => t.name), ['page [/a]']);

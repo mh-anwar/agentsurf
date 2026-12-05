@@ -71,7 +71,7 @@ describe('# console: clean', { concurrency: false }, () => {
     const bad = await run('con2.aw', "# console: clean\n## noisy\nopen('/noisy'); expect('Noisy')\n");
     assert.equal(bad.code, 1);
     assert.match(bad.out, /step:  # console: clean/);
-    assert.match(bad.out, /error: console has 2 errors in this test:\n {9}error: checkout exploded \[\/noisy\]\n {9}error: Failed to load resource: the server responded with a status of 404 \(Not Found\) \(\/api\/missing\) \[\/noisy\]/, bad.out);
+    assert.match(bad.out, /error: console has 2 errors in this test:\n {9}error: checkout exploded \[\/noisy\] \(during line 3: open\([^)]*\)\)\n {9}error: Failed to load resource: the server responded with a status of 404 \(Not Found\) \(\/api\/missing\) \[\/noisy\]/, bad.out);
     const allowed = await run('con3.aw', "# console: clean, allow=exploded,missing\n## noisy\nopen('/noisy'); expect('Noisy')\n");
     assert.equal(allowed.code, 0, allowed.out);
     const off = await run('con4.aw', "# console: clean\n## noisy but fine here\n# console: off\nopen('/noisy'); expect('Noisy')\n## still checked\nopen('/noisy')\n");

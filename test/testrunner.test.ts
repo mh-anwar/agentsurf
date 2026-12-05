@@ -210,7 +210,8 @@ test('--grep, --bail, skip, --json', async () => {
 
 test('a bad verb fails at its own line, with a short message', async () => {
   const r = await run({ 'v.aw': `# base: $BASE\nopen('/')\nclikc('x')\n` });
-  assert.equal(r.code, 1);
+  // caught by the static check before any engine starts: exit 2, like any other unusable test file
+  assert.equal(r.code, 2, r.out);
   assert.match(r.out, /v\.aw:3/);
   assert.match(r.out, /unknown verb/);
 });
