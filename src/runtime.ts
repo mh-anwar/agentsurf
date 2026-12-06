@@ -23,7 +23,7 @@ import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, s
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
-import { isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
+import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -170,6 +170,33 @@ export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
 
 const DEFAULT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
+export function pauseMs(step: Step): number | undefined {
+  const a = step.args[0];
+  const o = step.opts;
+  const n = (v: Arg | undefined) => (v === undefined || v === '' || !Number.isFinite(Number(v)) ? undefined : Math.max(0, Number(v)));
+  let ms: number | undefined;
+  if (typeof a === 'number') ms = a < 100 ? a * 1000 : a;
+  else if (n(o.ms) !== undefined || n(o.timeoutms) !== undefined) ms = n(o.ms) ?? n(o.timeoutms);
+  else if (n(o.seconds) !== undefined || n(o.s) !== undefined) ms = (n(o.seconds) ?? n(o.s))! * 1000;
+  else if (n(o.timeout) !== undefined) ms = n(o.timeout)! < 1000 ? n(o.timeout)! * 1000 : n(o.timeout);
+  return ms === undefined ? undefined : Math.min(ms, 30_000);
+}
+
+/** sleep that ends early when the run is cancelled */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const done = () => {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const t = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -228,6 +255,8 @@ export class RunCtx {
   lazyPass = false;
   /** this step's own name for problems ("line 12: click('Pay')"); ctx.step names the pending lazy action until this one acts */
   stepOwn?: string;
+  /** an agent's call, not a test step (RunOptions.interactive) */
+  interactive = false;
 
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
@@ -655,6 +684,7 @@ export class RunCtx {
     const rec = this.rec;
     const cur = rec.tab ?? 1;
     if (n === cur) return;
+    rec.opened = undefined;
     const parked = (rec.tabs ??= []);
     parked.push({ n: cur, page: rec.page, history: rec.history, forward: rec.forward, lastField: rec.lastField, dirty: rec.dirty });
     const at = parked.findIndex((t) => t.n === n);
@@ -781,7 +811,28 @@ export class RunCtx {
         }
       }
     }
-    return resolveTarget(this.page, this.refs, step.args.length ? step.args[0] : testid!, o);
+    const target = step.args.length ? step.args[0] : testid!;
+    if (typeof target !== 'number') return resolveTarget(this.page, this.refs, target, o);
+    // a number that is no control on this page: the agent may mean the text ("1" on a pager, a star rating). Quoted, any
+    // control the text names; bare, only one that reads exactly that.
+    const numbered = this.refs.get(target);
+    const live = !!numbered && !!actByFp(this.page, numbered.f);
+    // a link numbered on an earlier page still opens (numbers stay valid for the session), unless the digits were quoted
+    const portable = !!numbered?.href && (o.verb === 'click' || o.verb === 'open');
+    if (!live && (step.opts._quoted || !portable)) {
+      const label = String(target);
+      const exact = allActs(this.page).some((r) => r.act.l.trim() === label || r.act.al?.some((x) => x.trim() === label));
+      if (exact || step.opts._quoted) {
+        try {
+          const r = resolveTarget(this.page, this.refs, label, o);
+          this.note(`${label} is not a number on this page; took the control that reads "${'portable' in r ? r.portable.l : r.act.l}"`);
+          return r;
+        } catch {
+          // no control reads that either: the answer about the number stands
+        }
+      }
+    }
+    return resolveTarget(this.page, this.refs, target, o);
   }
 
   /**
@@ -1037,6 +1088,67 @@ async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): P
   return page;
 }
 
+/** How long after open() an agent's open() of the same address keeps the page instead of fetching it again. */
+export const KEEP_OPEN_MS = 60_000;
+
+/**
+ * open(url) of the page already showing, in an agent's call (never a test step: a test's open() starts fresh): keep it
+ * when it was opened by that address under a minute ago, by GET, loaded fine, and nothing was typed into it since.
+ * open(url, reload=1) always fetches.
+ */
+function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
+  const p = rc.rec.page;
+  const o = rc.rec.opened;
+  if (!rc.interactive || !p || !o || truthy(step.opts.reload) || truthy(step.opts.fresh)) return false;
+  if (p.method !== 'GET' || p.status >= 400 || p.url !== o.final || (url !== o.url && url !== o.final)) return false;
+  if (Date.now() - o.at > KEEP_OPEN_MS || rc.rec.lazy || rc.rec.lastField || Object.keys(rc.rec.dirty ?? {}).length) return false;
+  // a page that came back walled or incomplete is worth fetching again
+  return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
+}
+
+/** The page's own search box: a text field that says it searches (type=search, or its label, name or form says so). */
+export function searchBox(page: Page): Act | undefined {
+  let best: { act: Act; s: number } | undefined;
+  for (const { act } of allActs(page)) {
+    if (act.k !== 'input' || act.dis || (act.type && !/^(text|search)$/i.test(act.type))) continue;
+    let s = act.type?.toLowerCase() === 'search' ? 3 : 0;
+    const name = act.form !== undefined && act.fi !== undefined ? page.forms[act.form]?.fields[act.fi]?.name ?? '' : '';
+    if (/search|find|query|look ?up|keyword/i.test([act.l, ...(act.al ?? []), act.tid ?? '', name].join(' '))) s += 2;
+    if (act.form !== undefined && /search|find|query/i.test(page.forms[act.form]?.action ?? '')) s += 1;
+    if (s >= 2 && (!best || s > best.s)) best = { act, s };
+  }
+  return best?.act;
+}
+
+/** search() on a site whose search box gives no URL template: fill it and press Enter. False when there is none or it failed. */
+async function typeSearch(rc: RunCtx, q: string): Promise<boolean> {
+  const box = searchBox(rc.page);
+  if (!box) return false;
+  const n = rc.refs.of(box);
+  try {
+    await rc.verb('fill', [n, q]);
+    await rc.verb('press', ['Enter', n]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A same-origin link that reads "Search" (or "Advanced search"): fetch it without showing it and take its search form. */
+async function linkedSearchTemplate(rc: RunCtx, origin: string): Promise<string | undefined> {
+  const link = allActs(rc.page).find((r) => r.act.k === 'link' && r.act.href && /^(advanced )?search\b/i.test(r.act.l.trim()) && originOf(r.act.href) === origin && r.act.href !== rc.page.url)?.act;
+  if (!link) return undefined;
+  try {
+    const v = await rc.guard.checkUrl(link.href!, 'sub');
+    if (!v.ok) return undefined;
+    const probe = await rc.engine('wire').open(rc.ctx, { url: link.href!, referer: rc.page.url });
+    rc.fetches++;
+    return probe.doc ? searchTemplate(compile(probe.doc, probe.url, { tier: 'wire' }).forms, origin) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The query of a web-search results URL on a major engine (google, bing, duckduckgo), if this is one. */
 export function searchEngineQuery(u: URL): { engine: string; q: string } | undefined {
   const h = u.hostname.replace(/^(www|html|lite)\./, '');
@@ -1222,7 +1334,14 @@ const VERBS: Record<string, VerbHandler> = {
     const url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     const u = new URL(url);
     rc.outflow(u.pathname + u.search + u.hash, u.origin);
+    if (keepOpenPage(rc, step, url)) {
+      // agents re-open the page they are on at the start of each call; the page stays between calls
+      rc.note('already on this page; reload() fetches it again');
+      rc.stale = true;
+      return;
+    }
     await rc.navigate({ url });
+    rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     const pc = rc.rec.profileCheck;
     if (pc) {
       rc.rec.profileCheck = undefined;
@@ -1278,6 +1397,7 @@ const VERBS: Record<string, VerbHandler> = {
     const q = str(step.args[0]);
     if (!q) throw new AwError('bad_request', "search needs a query: search('words')");
     let query = q;
+    let noBox = '';
     // on a site with a search box, search() means that box unless site='web' says otherwise
     const siteArg = step.opts.site !== undefined ? str(step.opts.site) : undefined;
     if (siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
@@ -1288,6 +1408,19 @@ const VERBS: Record<string, VerbHandler> = {
         rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
         return;
       }
+      // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
+      if (await typeSearch(rc, q)) {
+        rc.note(`typed into this site's search box; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+        return;
+      }
+      // no box here, but a "Search" link to the site's search page: its form gives the template
+      const linked = await linkedSearchTemplate(rc, here);
+      if (linked) {
+        await rc.navigate({ url: linked.replace('{q}', encodeURIComponent(q)) });
+        rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+        return;
+      }
+      noBox = new URL(here).host.replace(/^www\./, '');
     }
     if (siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
@@ -1303,9 +1436,13 @@ const VERBS: Record<string, VerbHandler> = {
         await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
         return;
       }
+      if (rc.rec.page && originOf(rc.rec.page.url) === origin && (await typeSearch(rc, q))) return;
       query = `${q} site:${new URL(origin).host}`;
+      noBox = new URL(origin).host.replace(/^www\./, '');
     }
     rc.setPage(await webSearchPage(rc, query, q, typeof step.opts.n === 'number' ? step.opts.n : 8));
+    // never let web results pass for the site's own: the agent would go on shopping on the wrong site
+    if (noBox) rc.note(`no search box found on ${noBox}; these are web results${siteArg !== undefined ? ` (site:${noBox})` : ''}`);
   },
 
   async view(rc, step) {
@@ -1698,15 +1835,23 @@ const VERBS: Record<string, VerbHandler> = {
   async wait(rc, step) {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
-    const ms = typeof a === 'number' ? Math.min(a < 100 ? a * 1000 : a, 30000) : undefined;
     const text = typeof a === 'string' ? a : undefined;
+    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
+    const ms = text ? undefined : pauseMs(step);
+    if (ms !== undefined && rc.isLive()) {
+      await rc.ensureLive();
+      await pause(ms, rc.ctx.signal);
+      await rc.live({ do: 'wait', ms: 0 }); // read the page as it is now
+      return;
+    }
     // text that should appear on a page with scripts: wait for it in a script engine, not by reloading
     if (!rc.isLive() && text && rc.page.stats.scripts && rc.page.method === 'GET' && !rc.page.blocks.some((b) => lc(blockText(b)).includes(lc(text)))) {
       await rc.escalate(`waiting for '${text}' needs the page's scripts`);
     }
     if (rc.isLive()) {
       await rc.ensureLive();
-      await rc.live({ do: 'wait', ms, text });
+      // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
+      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined });
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -1721,7 +1866,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
       throw new AwError('timeout', `'${text}' did not appear after reloading the page 6 times`);
     }
-    await sleep(Math.min(ms ?? 1000, 8000));
+    await pause(ms ?? 1000, rc.ctx.signal);
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
   },
 
@@ -2520,12 +2665,13 @@ export class RuntimeImpl implements Runtime {
 
     const timeout = AbortSignal.timeout(this.opts.runTimeoutMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-    const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork));
+    const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
+    rc.interactive = !!opts.interactive;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;

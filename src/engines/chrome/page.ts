@@ -1106,6 +1106,20 @@ export class PageDriver {
    * no navigation (asked, started or same-document), no popup, no refusal, no download, the page is not loading, and
    * the DOM has not changed since the action. Then the page as read before the action still describes this document.
    */
+  /** How long the network has been quiet (0 while the page is loading or a request is young). */
+  netQuietFor(): number {
+    return this.loading ? 0 : this.netIdle(Date.now(), 0);
+  }
+
+  /** The page's count of DOM mutations so far (-1 when it cannot be read). */
+  async domCount(): Promise<number> {
+    try {
+      return Number(await this.run<number>(DOM_COUNT, { timeoutMs: 2000 }));
+    } catch {
+      return -1;
+    }
+  }
+
   async quietSince(m: LazyMark | undefined = this.pending): Promise<{ quiet: boolean; why?: string }> {
     if (!m) return { quiet: true };
     if (this.counters.requests !== m.req) return { quiet: false, why: 'request' };

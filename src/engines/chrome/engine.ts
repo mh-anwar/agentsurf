@@ -49,6 +49,7 @@ export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENT
 export const RESTORED = 'browser state restored from cookies; in-page state was reset';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const quote = (s: string) => `'${s.replace(/'/g, "\\'")}'`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const HTML_MIME = /^(text\/html|application\/xhtml\+xml)$/;
 
@@ -361,16 +362,37 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     return `The page shows ${d.url}: ${text ? `"${text}"` : '(no text)'}`;
   }
 
+  /**
+   * For waits on text: true once the page has been loaded, its network quiet and its DOM unchanged for `ms`. Text that
+   * has not appeared by then is not coming (a wrong word, a page that needs a click), so the wait can stop early.
+   */
+  function idleWatch(d: PageDriver, ms: number | undefined): () => Promise<boolean> {
+    if (!ms) return async () => false;
+    let dom = -2;
+    let changed = Date.now();
+    return async () => {
+      const n = await d.domCount();
+      const now = Date.now();
+      if (n !== dom) {
+        changed = now;
+        dom = n;
+      }
+      return now - changed >= ms && d.netQuietFor() >= ms;
+    };
+  }
+
   async function wait(d: PageDriver, a: Extract<Action, { do: 'wait' }>, deadline: number, out: Out): Promise<void> {
     const started = Date.now();
     const end = Math.min(settleBy(deadline), a.ms !== undefined ? started + Math.max(0, a.ms) : Infinity);
     const seconds = () => Math.max(1, Math.round((Date.now() - started) / 1000));
+    const idleSecs = Math.round((a.idleMs ?? 0) / 1000);
     if (a.any || a.gone || a.url || a.state) {
       // several conditions at once: look every 100 ms until all hold
       const urlOk = a.url ? urlMatcher(a.url) : () => true;
       const wantsPage = !!(a.any || a.gone || a.state);
+      const idle = idleWatch(d, a.any || a.gone ? a.idleMs : undefined);
       let st = '';
-      for (;;) {
+      for (let i = 0; ; i++) {
         let ok = urlOk(d.url);
         if (ok && wantsPage) {
           try {
@@ -387,6 +409,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (d.crashed) throw new AwError('gone', d.crashed);
         const left = end - Date.now();
         if (left <= 0) break;
+        if (i % 5 === 4 && (await idle())) break;
         await sleep(Math.min(100, left));
       }
       const asked = [
@@ -395,20 +418,28 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         a.url ? `the URL to match ${clip(a.url, 60)}` : '',
         a.state ? `[${a.n}] to be ${a.state}${st ? ` (it is ${st})` : ''}` : '',
       ].filter(Boolean).join(' and ');
-      throw new AwError('timeout', `waited ${seconds()} s for ${asked}. ${await glance(d)}`, 'read() shows the page; wait(timeout=30) waits longer');
+      const quiet = idleSecs && end - Date.now() > 0 ? `; the page has been idle for ${idleSecs} s` : '';
+      const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
+      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
     }
     if (!a.text) {
       if (a.ms) await sleep(Math.max(0, end - Date.now()));
       return;
     }
+    const idle = idleWatch(d, a.idleMs);
+    // with an idle limit, look in short slices so a page that has gone quiet is noticed
+    const slice = a.idleMs ? 1000 : 5000;
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) break;
       try {
-        if (await d.run<boolean>(`__awh.waitText(${JSON.stringify(a.text)},${Math.min(left, 5000)})`, { awaitPromise: true, timeoutMs: Math.min(left, 5000) + 2000 })) return;
+        if (await d.run<boolean>(`__awh.waitText(${JSON.stringify(a.text)},${Math.min(left, slice)})`, { awaitPromise: true, timeoutMs: Math.min(left, slice) + 2000 })) return;
       } catch (e) {
         if (!(e instanceof AwError) || (e.code !== 'internal' && e.code !== 'timeout')) throw e;
         await sleep(50); // the page navigated or was busy; keep looking until time is up
+      }
+      if (await idle()) {
+        throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear; the page has been idle for ${idleSecs} s. ${await glance(d)}`, `read() shows what is there instead; wait(${quote(clip(a.text, 40))}, timeout=30) waits the full time`);
       }
     }
     throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear within ${seconds()} s. ${await glance(d)}`, 'read the page to see what is there instead');

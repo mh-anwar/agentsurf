@@ -69,6 +69,8 @@ export interface SessionRecord {
    * dispatched it ("line 12: click('Pay')"): console errors and failed requests logged while it is pending are its own.
    */
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
+  /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
+  opened?: { url: string; final: string; at: number };
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */
@@ -95,11 +97,16 @@ export function newSession(id: string): SessionRecord {
   return { id, v: 1, created: now, touched: now, cookies: [], storage: {}, refs: [], view: { seq: 0, seen: {} }, history: [] };
 }
 
-export async function loadSession(store: Store, id: string, forkFrom?: string): Promise<SessionRecord> {
-  const rec = await store.get<SessionRecord>(SESSION_NS, id);
+/**
+ * The session `id`; a new one is a copy of `forkFrom` when given. `refork`: replace `id` with a fresh copy even if it
+ * exists, and start empty when `forkFrom` does not exist yet (a parallel call moved aside, see McpCore).
+ */
+export async function loadSession(store: Store, id: string, forkFrom?: string, refork = false): Promise<SessionRecord> {
+  const rec = refork ? undefined : await store.get<SessionRecord>(SESSION_NS, id);
   if (rec && rec.v === 1) return rec;
   if (forkFrom) {
     const src = await store.get<SessionRecord>(SESSION_NS, forkFrom);
+    if (!src && refork) return newSession(id);
     if (!src) throw new AwError('bad_request', `cannot fork: no session '${forkFrom}'`);
     // a fork is a copy of the record; a live script-engine page is not copied, it re-opens from cookies
     const copy: SessionRecord = structuredClone(src);
@@ -259,6 +266,37 @@ export interface ResolveOpts {
   role?: string;
 }
 
+/** query parameters that only track how a link was reached, never which page it opens */
+const TRACKING = /^(utm_.*|ref|ref_|_ref|gclid|fbclid|msclkid|mc_cid|mc_eid|spm|pd_rd_.*|pf_rd_.*|_encoding|qid|sr|dib|dib_tag|crid|sprefix|psc|smid|sp_csd|spc|sp_cr|trk)$/i;
+/** parameters of a redirect wrapper (/click?url=/the/page) that hold where it leads */
+const WRAPPED = /^(url|u|dest|destination|redirect|redirect_url|redirect_uri|target|to)$/i;
+
+/**
+ * Where a link leads, for telling apart candidates that share a label: a redirect wrapper's destination, path segments
+ * that carry parameters (/ref=sr_1_3) and tracking parameters dropped. Anything else that differs keeps links apart.
+ */
+export function destKey(href: string, depth = 0): string {
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return href;
+  }
+  if (depth < 2) {
+    for (const [k, v] of u.searchParams) {
+      if (!WRAPPED.test(k) || !/^(\/[^/]|https?:\/\/)/i.test(v)) continue;
+      try {
+        return destKey(new URL(v, u.origin).href, depth + 1);
+      } catch {
+        // not a URL after all
+      }
+    }
+  }
+  const path = u.pathname.split('/').filter((s) => s && !s.includes('=')).join('/');
+  const params = [...u.searchParams].filter(([k]) => !TRACKING.test(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return `${u.origin}/${path}${params.length ? '?' + new URLSearchParams(params).toString() : ''}`;
+}
+
 /** ARIA role -> the kinds of control agentweb gives that role. */
 const ROLE_KINDS: Record<string, ActKind[]> = {
   button: ['button', 'click'],
@@ -336,7 +374,8 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   const seen = new Set<string>();
   for (const x of scored) {
     if (x.s !== best) continue;
-    const key = x.r.act.k === 'link' && x.r.act.href ? 'L' + x.r.act.href : x.r.act.f;
+    // links that lead to the same page (a listing and its sponsored copy, tracking parameters aside) are one target
+    const key = x.r.act.k === 'link' && x.r.act.href ? 'L' + destKey(x.r.act.href) : x.r.act.f;
     if (seen.has(key)) continue;
     seen.add(key);
     top.push(x.r);
