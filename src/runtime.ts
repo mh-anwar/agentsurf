@@ -507,7 +507,8 @@ export class RunCtx {
       const failed = !!page.shell || !!loaded.escalate || hollow;
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
-      if (tier === 'ghost' && fallback) this.rt.ghostMisfit(originOf(req.url), originOf(loaded.url));
+      // only slowness is learned for the site: a page that needed more than ghost says nothing about its neighbours
+      if (slow) this.rt.ghostMisfit(originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
       let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
