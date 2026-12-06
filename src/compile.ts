@@ -200,6 +200,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const withTid = (act: Act, at: Record<string, string>): Act => {
     const tid = at['data-testid'] ?? at['data-test'] ?? at['data-test-id'] ?? at['data-cy'] ?? at['data-qa'];
     if (tid) act.tid = tid;
+    if (at['data-aw-hint'] && (act.k === 'link' || act.k === 'button' || act.k === 'click')) act.h = at['data-aw-hint'];
     return act;
   };
   const pushAct = (a: Act) => {
@@ -687,9 +688,19 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     tableG = saved;
   };
 
+  /** a table row that is itself the control (Google's `tr[aria-label][jsaction]`): its name stands in front of its cells */
+  const rowAct = (n: LNode): Act | undefined => {
+    const a = n.a;
+    if (!n.p || n.n === undefined || !a || !a['aria-label'] || containsInteractive(n) || wc(n) > 40) return undefined;
+    const l = clip(squash(a['aria-label']));
+    return l ? withTid(mkClick(n, a, l, 'click'), a) : undefined;
+  };
+
   const doRow = (n: LNode) => {
     if (flat || !tableG) {
       boundary();
+      const ra = rowAct(n);
+      if (ra) pushAct(ra);
       walkChildren(n);
       boundary();
       return;
@@ -717,6 +728,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
     }
     if (!any) return;
+    const ra = rowAct(n);
+    if (ra) line.unshift(ra, ' ');
     while (line.length && typeof line[line.length - 1] === 'string' && /^[\s|]*$/.test(line[line.length - 1] as string)) line.pop();
     const extra: Partial<Block> = { g: t.g };
     if (cells > 0 && (allTh || t.head)) extra.hd = true;
@@ -1099,7 +1112,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
           return void pushAct(withTid(act, a));
         }
       } else if (!containsInteractive(n) && wc(n) <= 40) {
-        const l = labelOf(n, a);
+        // a jsaction / aria-label + tabindex element is named by its aria-label ("1 stars, 112 reviews"), not by the bare "1" it shows
+        const l = (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : labelOf(n, a);
         if (l) {
           const k: Act['k'] = role === 'checkbox' || role === 'switch' || role === 'menuitemcheckbox' ? 'check' : role === 'radio' || role === 'menuitemradio' ? 'radio' : role === 'button' ? 'button' : 'click';
           if (BLOCK.has(tag)) boundary();

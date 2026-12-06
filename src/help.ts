@@ -10,11 +10,13 @@ By role, when a text names several kinds of control: click(role='button', name='
 click(t, double=1) · click(t, button='right') · hover(t) · drag(a, b) · press('Control+A') · press('Enter', 12)
 upload(t, 'path/to/file') · drop(t, 'path/to/file') (drop a file onto an element)
 dialog('accept') / dialog('dismiss') / dialog('accept', 'text for a prompt') - set BEFORE the step that opens the alert/confirm
-scroll('bottom') / scroll('top') / scroll(600) · forward() · reload()`,
+scroll('bottom') / scroll('top') / scroll(600) · forward() · reload()
+Canvas UIs (maps, editors) have nothing to number: click(x=420, y=310) presses that point of the visible page; scroll(dy=600, x=420, y=310) turns the mouse wheel there (negative dy goes up; x, y default to the middle). shot() shows the coordinates.
+select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Radix, MUI, React-Select …): it opens the list, clicks the option with that name and says what it chose. fill(t, 'text', keys=1) types key by key for autocomplete boxes (a role=combobox field is typed that way by itself).`,
   },
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
-    text: `wait('text') · wait(2) seconds · wait('Saved', 'Failed') whichever comes first (says which)
+    text: `wait('text') · wait(2) seconds · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
 wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)`,
   },

@@ -613,7 +613,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         return;
       case 'select':
         slot.committed = true;
-        await d.call('select', action.n, String(action.value ?? ''));
+        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
+        if (r && r.custom) throw new AwError('bad_request', `that is a ${r.tag}, not a select`, 'click it to open the list, then click the option (select() on custom dropdowns needs the chrome engine)');
         return;
       case 'check':
         slot.committed = true;

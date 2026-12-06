@@ -257,6 +257,8 @@ export interface ResolveOpts {
   testid?: string;
   /** only controls of this ARIA role: click(role='button', name='Save') */
   role?: string;
+  /** select only: undefined = try native selects, then (false/true) the buttons that open a custom list */
+  wide?: boolean;
 }
 
 /** ARIA role -> the kinds of control agentweb gives that role. */
@@ -280,7 +282,21 @@ const ROLE_KINDS: Record<string, ActKind[]> = {
  * Never guesses between distinct candidates: ambiguity is an error that lists them.
  */
 export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: ResolveOpts): Resolved | { portable: RefEntry; n: number } {
+  // select('Sort', 'Price') on a custom dropdown: no native select by that name, so look at the buttons that open one
+  if (o.verb === 'select' && !o.role && o.wide === undefined && typeof target === 'string') {
+    try {
+      return resolveTarget(page, refs, target, { ...o, wide: false });
+    } catch (e) {
+      if (!(e instanceof AwError) || !/^nothing /.test(e.message)) throw e;
+      try {
+        return resolveTarget(page, refs, target, { ...o, wide: true });
+      } catch {
+        throw e;
+      }
+    }
+  }
   let kinds = kindsFor(o.verb);
+  if (o.wide) kinds = new Set<ActKind>([...(kinds ?? []), 'click', 'button']);
   if (o.role) {
     const of = ROLE_KINDS[o.role.toLowerCase()];
     if (!of) throw new AwError('bad_request', `role='${o.role}' is not one agentweb knows: ${Object.keys(ROLE_KINDS).join(', ')}`);

@@ -247,6 +247,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** Real mouse events at the element's centre; a scripted click when something is in the way. */
   async function click(d: PageDriver, id: number, viaLabel = false, o: { count?: number; button?: 'left' | 'right' | 'middle' } = {}): Promise<void> {
+    // scroll into view and let it come to rest (smooth scrolling, sliding panels), then aim at where it ended up
+    await d.run(`__awh.settle(${JSON.stringify(id)})`, { awaitPromise: true, timeoutMs: 1500 }).catch(() => {});
     const a = await d.call<any>('aim', id, viaLabel);
     if (a.option) {
       const r = await d.call<any>('pickOption', id);
@@ -274,7 +276,48 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     for (const ev of chordEvents(parseChord(spec))) await d.s.send('Input.dispatchKeyEvent', ev);
   }
 
-  async function fill(d: PageDriver, id: number, value: string): Promise<void> {
+  /** One real key press per character, as a person types: autocomplete widgets listen for these, not for pasted text. */
+  async function typeKeys(d: PageDriver, text: string): Promise<void> {
+    for (const ch of Array.from(text)) await pressKeys(d, ch === '\n' ? 'Enter' : ch);
+  }
+
+  /** Custom dropdown (ARIA combobox / listbox: Radix, Headless UI, MUI, React-Select): open, find the option by name, click it, check. */
+  async function selectCustom(d: PageDriver, id: number, wanted: string, tag: string): Promise<void> {
+    const c = await d.call<any>('comboInfo', id);
+    if (c.disabled) throw new AwError('bad_request', 'that dropdown is disabled');
+    if (!c.open) await click(d, id);
+    const t0 = Date.now();
+    let typed = false;
+    let f: any;
+    for (;;) {
+      f = await d.call<any>('findOptions', c.t, wanted);
+      if (f.n || Date.now() - t0 > 1500) break;
+      // a searchable box lists nothing (or the wrong things) until something is typed
+      if (c.input && !typed && Date.now() - t0 > 250) {
+        typed = true;
+        await d.call('focus', c.t);
+        await typeKeys(d, wanted);
+        continue;
+      }
+      await sleep(60);
+    }
+    if (!f.n) {
+      if (!f.count) throw new AwError('bad_request', `that is a ${tag}, not a select, and clicking it opened no list of options`, 'click it and read the page to see what it does');
+      throw new AwError('bad_request', `no option "${clip(wanted, 60)}"`, `options: ${f.names.join(' | ')}${f.count > f.names.length ? ' | …' : ''}`);
+    }
+    if (f.disabled) throw new AwError('bad_request', `option "${clip(f.label, 60)}" is disabled`);
+    await click(d, f.n);
+    let v: any;
+    for (let i = 0; i < 6; i++) {
+      await sleep(i ? 60 : 30);
+      v = await d.call<any>('comboShows', c.t, f.n, f.label).catch(() => ({ ok: true }));
+      if (v.ok) break;
+    }
+    if (!v.ok) d.note(`clicked option "${clip(f.label, 60)}" but the control still reads "${clip(String(v.shows ?? ''), 60)}"; it may not have taken`);
+    else d.note(`chose option "${clip(f.label, 80)}"`);
+  }
+
+  async function fill(d: PageDriver, id: number, value: string, keys = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
     if (p.kind === 'select') {
@@ -287,7 +330,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     const want = p.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, '');
     // Typing replaces the selection made by prepFill, and fires the same events a keyboard would.
-    if (want) await d.s.send('Input.insertText', { text: want });
+    // keys=1, or an autocomplete box (role=combobox / aria-autocomplete): one key event per character
+    if (want && (keys || (p.combo && !p.secret && want.length <= 80))) await typeKeys(d, want);
+    else if (want) await d.s.send('Input.insertText', { text: want });
     else if (!p.empty) await pressKeys(d, 'Backspace');
     let got = String((await d.call<any>('fieldValue', id)).value ?? '');
     const same = (a: string, b: string) => a === b || a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
@@ -340,6 +385,13 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     await d.call('hoverSynth', id);
     if (a.by && a.by !== 'nothing') d.note(`the target was covered by ${a.by}; hover events were sent by script`);
+  }
+
+  /** A mouse-wheel turn at a point: what canvas UIs (maps, editors) listen to. Positive dy scrolls down. */
+  async function wheel(d: PageDriver, dy: number, x?: number, y?: number): Promise<void> {
+    const v = d.viewport;
+    await d.s.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: x ?? Math.round(v.width / 2), y: y ?? Math.round(v.height / 2), deltaX: 0, deltaY: dy, pointerType: 'mouse' });
+    await sleep(60); // let the page act on it (smooth scrolling, a zoom animation)
   }
 
   async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number): Promise<void> {
@@ -573,11 +625,19 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'fill':
         slot.committed = true;
-        await fill(d, action.n, action.value);
+        await fill(d, action.n, action.value, action.keys);
+        return;
+      case 'point':
+        slot.committed = true;
+        await mouseClick(d, action.x, action.y, { count: action.count, button: action.button });
+        return;
+      case 'wheel':
+        await wheel(d, action.dy, action.x, action.y);
         return;
       case 'select': {
         slot.committed = true;
-        await d.call('select', action.n, String(action.value ?? ''));
+        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
+        if (r && r.custom) await selectCustom(d, action.n, String(action.value ?? ''), r.tag);
         return;
       }
       case 'check':

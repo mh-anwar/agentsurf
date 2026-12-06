@@ -73,6 +73,7 @@ other case: the agent gave up on agentweb for a task and used another browser.
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
 | `tabs()` · `tab('new', url)` · `tab(2)` · `tab('close')` · `tab('close', 2)` | several pages open in one session; they share its cookies, each keeps its own page, history and live state (at most 8) |
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
+| `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
 | `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
 | `tools()` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents (`navigator.modelContext`). A page that has some says so when it opens in a real browser; `call` runs one and shows its result and what changed |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
@@ -81,6 +82,32 @@ other case: the agent gave up on agentweb for a task and used another browser.
 In the view, `[label]12` is clickable, `{label="value"}13` is fillable, `{label: *A|B}14` is a select and
 `{[x] label}15` is a checkbox. Numbers stay valid for the whole session. Calling again on the same page shows only
 what changed.
+
+### Widgets that are not plain HTML
+
+* **Custom dropdowns.** `select('Country', 'france')` also works when the control is an ARIA combobox or listbox (Radix, Headless
+  UI, MUI, React-Select). If the list is closed, agentweb clicks the control, waits up to 1.5 s for `role=option` items (also
+  ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text
+  (exact, then ignoring case, then a substring). A searchable box that lists nothing yet gets the text typed into it. A note says
+  which option was chosen; if the control does not show it afterwards, the note says so. A missing option lists what is on offer.
+  A target that opens no list is reported as "not a select". (Chrome engine only.)
+* **Divs that are controls.** An element with a `jsaction` attribute, or an `aria-label` and a `tabindex` of 0 or more, is numbered
+  as clickable and named by its `aria-label` (Google Maps' `tr[aria-label="1 stars, 112 reviews"]`). So are elements with the
+  pointer cursor or a click listener, as before.
+* **Same name, different thing.** When several buttons or links on a page show the same name (or an icon-only button has only a
+  generic one), the view adds a few words in brackets: `[Remove (USB hub $12)]7`. The words come from a `data-testid` / `name` / `id`,
+  an inner image's alt text or file name, an svg title or `<use>` id, or the text of the row or card around it, whichever tells
+  them all apart. The name itself is unchanged: `click('Remove', near='USB hub')` still works.
+* **Typing key by key.** `fill(t, 'text', keys=1)` (alias `slowly=1`) sends one real key event per character instead of inserting
+  the text at once. Fields with `role=combobox` or `aria-autocomplete` are typed this way without being asked (up to 80 characters;
+  never passwords).
+* **Clicking.** Before a click the element is scrolled into view and agentweb waits until it stops moving (smooth scrolling, a
+  sliding panel; at most 0.3 s), then presses its centre, checking that the element is what is at that point. When something
+  covers it, the click is scripted and says so.
+* **Canvas and map UIs.** `click(x=420, y=310)` presses that point of the visible page (CSS pixels; `double=1`, `button='right'`
+  work); `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
+  Chrome engine.
+* **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
 What saves calls, without being asked:
 

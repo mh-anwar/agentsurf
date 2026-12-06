@@ -12,9 +12,9 @@ records('words', pages=3) - matching list items/rows, following Next; words must
 collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; field rules: text, link, url, money, number. Check coverage.complete
 each('link words', find='words', n=8) - open matching links at once; shows the matching lines of each
 read() - full text from where the view stopped; read('Section name'); read(url)
-click(target) · fill(target, 'text') · select(target, 'option') · check(target) · uncheck(target) · submit() · press('Enter')
+click(target) or click(x=,y=) · fill(target, 'text', keys=1 to type key by key) · select(target, 'option'; custom dropdowns too) · check(target) · uncheck(target) · submit() · press('Enter')
 expect('text') - stop here unless the page contains it
-wait('text') - wait until the page shows it (content that appears late); also wait(url='/x'), wait(gone='text')
+wait('text') - wait until the page shows it (content that appears late); also wait('a', or='b') (says which), wait(url='/x'), wait(gone='text')
 view() - the whole page again · links('words') - URLs · shot() - screenshot (full=1, pdf=1)
 js('code') - run JavaScript · console() · network('words', failed=1) - page log
 tabs() · tab('new', url) · tab(2) - several pages in this session · profile('name') - a saved sign-in · engine('mine') - the user's own signed-in browser

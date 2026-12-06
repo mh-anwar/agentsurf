@@ -50,7 +50,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   for (const k of ('href src alt title name value type placeholder action method enctype for id role aria-label aria-level ' +
     'aria-labelledby aria-checked aria-selected aria-expanded aria-current aria-disabled aria-pressed checked ' +
     'selected disabled readonly multiple colspan label open onclick contenteditable class target data-testid data-test data-test-id data-cy data-qa ' +
-    'required maxlength form formaction formmethod tabindex datetime min max pattern draggable ondrop').split(' ')) ATTRS[k] = 1;
+    'required maxlength form formaction formmethod tabindex datetime min max pattern draggable ondrop jsaction').split(' ')) ATTRS[k] = 1;
   const SKIP: Record<string, 1> = { script: 1, style: 1, noscript: 1, template: 1, link: 1, meta: 1, head: 1, object: 1, embed: 1, param: 1, source: 1, track: 1 };
   const NATIVE: Record<string, 1> = { a: 1, button: 1, input: 1, select: 1, textarea: 1, option: 1, label: 1, summary: 1 };
   const URL_ATTR: Record<string, 1> = { src: 1, action: 1, formaction: 1 };
@@ -307,7 +307,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         if (type !== 'password' && type !== 'file') node.v = String(el.value ?? '').slice(0, 20000);
         else if (type === 'password') node.v = el.value ? '••••' : '';
       } catch {}
-    } else if (NATIVE[tag] || (a && (role || a.onclick || a.tabindex || a.contenteditable || a.draggable === 'true' || a.ondrop !== undefined))) {
+    } else if (NATIVE[tag] || (a && (role || a.onclick || a.tabindex || a.contenteditable || a.jsaction !== undefined || a.draggable === 'true' || a.ondrop !== undefined))) {
       node.n = idOf(el);
     }
     if (a && !NATIVE[tag] && (a.draggable === 'true' || a.ondrop !== undefined)) node.p = 1;
@@ -324,6 +324,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       }
       down |= F_POINTER;
     } else down &= ~F_POINTER;
+    // Google-style widgets: `jsaction` names the handler, and aria-label + tabindex is how a div says "I am a control"
+    if (!node.p && a && !root && !NATIVE[tag] && !(flags & F_NATIVE) && !(role && !PRESSABLE[role]) && (a.jsaction !== undefined || (a['aria-label'] && a.tabindex !== undefined && Number(a.tabindex) >= 0))) {
+      node.p = 1;
+      node.n = idOf(el);
+    }
     if (!node.p && !node.n && !root && !(flags & F_NATIVE) && probe && listens(el)) {
       // A listener on a big container is delegation ("clicks anywhere in here"), not a button.
       let size = 0;
@@ -401,7 +406,72 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const name = iconName(el, a);
       if (name) (node.a ||= {})['aria-label'] = name;
     }
+    if (node.n && pressables.length < 1500 && (tag === 'button' || tag === 'a' || tag === 'summary' || node.p || (role && PRESSABLE[role]))) pressables.push({ el, node });
     return node;
+  };
+
+  // ── hints for controls that share a name (idea from agent-browser's snapshot.rs hint_collision_groups; own implementation)
+  const squashWs = (s: string): string => String(s || '').replace(/\s+/g, ' ').trim();
+  const pressables: { el: any; node: LNode }[] = [];
+  /** a few words of the row or card the control sits in, without the control's own text */
+  const rowHint = (el: any, own: string): string => {
+    let cur = el.parentElement;
+    for (let i = 0; cur && i < 6 && cur !== doc.body; i++, cur = cur.parentElement) {
+      const t = squashWs(cur.textContent);
+      if (t.length > 300) return '';
+      const rest = own ? squashWs(t.replace(own, ' ')) : t;
+      if (rest.length >= 3) return rest.split(' ').slice(0, 5).join(' ').slice(0, 32);
+    }
+    return '';
+  };
+  const attrHint = (el: any): string => {
+    for (const k of ['data-testid', 'name', 'id']) {
+      const v = el.getAttribute && el.getAttribute(k);
+      if (v && /^[a-z][a-z0-9 _.:-]{2,38}$/i.test(v) && !/\d{3,}/.test(v)) return words(v);
+    }
+    return '';
+  };
+  const innerHint = (el: any): string => {
+    const img = el.querySelector && el.querySelector('img');
+    if (img) {
+      const alt = squashWs(img.getAttribute('alt'));
+      if (alt) return alt.slice(0, 32);
+      const f = (img.getAttribute('src') || '').split(/[?#]/)[0].split('/').pop() || '';
+      const stem = words(f.replace(/\.[a-z0-9]+$/i, ''));
+      if (stem && stem.length < 32 && !/\d{4,}/.test(stem)) return stem;
+    }
+    const t = el.querySelector && el.querySelector('svg title');
+    if (t && squashWs(t.textContent)) return squashWs(t.textContent).slice(0, 32);
+    const use = el.querySelector && el.querySelector('use');
+    const href = use ? use.getAttribute('href') || use.getAttribute('xlink:href') || '' : '';
+    return href.indexOf('#') >= 0 ? words(href.slice(href.lastIndexOf('#') + 1)).slice(0, 32) : '';
+  };
+  const addHints = (): void => {
+    const groups = new Map<string, { el: any; node: LNode; own: string }[]>();
+    for (const p of pressables) {
+      let own = '';
+      try {
+        own = squashWs(p.el.textContent || (p.node.a && p.node.a['aria-label'])).slice(0, 60);
+      } catch {}
+      if (!own) continue;
+      const key = (p.el.localName || '') + '\n' + own.toLowerCase();
+      const g = groups.get(key);
+      if (g) g.push({ ...p, own });
+      else groups.set(key, [{ ...p, own }]);
+    }
+    groups.forEach((g) => {
+      if (g.length < 2 || g.length > 40) return;
+      for (const source of [attrHint, innerHint, (el: any) => rowHint(el, g[0].own)]) {
+        let hints: string[] = [];
+        try {
+          hints = g.map((m) => source(m.el));
+        } catch {}
+        if (hints.every((h) => h) && new Set(hints).size === hints.length) {
+          g.forEach((m, i) => ((m.node.a ||= {})['data-aw-hint'] = hints[i]));
+          return;
+        }
+      }
+    });
   };
 
   const meta: DocMeta = { title: '', scripts: 0, json: [], links: [], noscript: '' };
@@ -444,6 +514,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const b = conv(doc.body, 0, 0);
     if (b) root.c!.push(b);
   }
+  addHints();
   let url = '';
   try {
     url = String(win.location.href);

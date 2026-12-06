@@ -50,7 +50,7 @@ export function renderAct(a: Act, refs: Refs | null): string {
     case 'link':
     case 'button':
     case 'click':
-      return '[' + a.l + (a.on ? ' ✓' : '') + (a.dis ? ' (disabled)' : '') + ']' + n;
+      return '[' + a.l + (a.h ? ' (' + a.h + ')' : '') + (a.on ? ' ✓' : '') + (a.dis ? ' (disabled)' : '') + ']' + n;
     case 'input':
     case 'textarea':
       return '{' + (a.type && a.type !== 'search' && a.type !== 'email' && a.type !== 'tel' && a.type !== 'url' ? a.type + ' ' : '') + a.l + (a.val ? '="' + a.val + '"' : '') + (a.dis ? ' (disabled)' : '') + '}' + n;

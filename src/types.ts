@@ -50,6 +50,8 @@ export interface Act {
   dis?: boolean;
   /** other names the control answers to: placeholder, aria-label, title (when not the label) */
   al?: string[];
+  /** a few words telling apart controls that share a name (the row they sit in, an icon's name); live pages only */
+  h?: string;
   /** test id (data-testid, data-test, data-cy, data-qa) */
   tid?: string;
   /** needs a script-capable engine: acting on it from the wire tier triggers escalation */
@@ -245,7 +247,11 @@ export interface NetControl {
 
 export type Action =
   | { do: 'click'; n: number; count?: number; button?: 'left' | 'right' | 'middle' }
-  | { do: 'fill'; n: number; value: string }
+  /** keys: type one key event per character (autocomplete widgets), not one insertText */
+  | { do: 'fill'; n: number; value: string; keys?: boolean }
+  /** canvas UIs: a click at viewport coordinates, and a mouse-wheel turn at a point (default: the middle of the view) */
+  | { do: 'point'; x: number; y: number; count?: number; button?: 'left' | 'right' | 'middle' }
+  | { do: 'wheel'; dy: number; x?: number; y?: number }
   | { do: 'select'; n: number; value: string }
   | { do: 'check'; n: number; on: boolean }
   | { do: 'press'; key: string; n?: number }

@@ -1,0 +1,14 @@
+agentweb
+Copyright the agentweb authors.
+
+This product includes ideas, and in places small adaptations of code, from:
+
+* agent-browser (Vercel, Apache-2.0), https://github.com/vercel-labs/agent-browser
+  - select() on custom ARIA comboboxes/listboxes (cli/src/native/forms.rs, SELECT_JS): src/engines/chrome/inpage.ts, engine.ts
+  - hints for same-named controls (cli/src/native/snapshot.rs, hint_collision_groups): src/inpage/extract.ts
+  - scroll, settle, then click the settled point (cli/src/native/scroll_settle.rs, click_point.rs): src/engines/chrome/inpage.ts
+
+* Playwright (Microsoft, Apache-2.0), https://github.com/microsoft/playwright
+  - typing key by key for autocomplete fields (browser_type "slowly"): src/engines/chrome/engine.ts
+
+The re-implementations are written in agentweb's own style; the Apache License 2.0 applies to the originals.

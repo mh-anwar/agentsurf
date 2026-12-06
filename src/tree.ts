@@ -50,7 +50,7 @@ export const ATTRS = new Set([
   'for', 'id', 'role', 'aria-label', 'aria-level', 'aria-labelledby', 'aria-checked', 'aria-selected', 'aria-expanded',
   'aria-current', 'aria-disabled', 'aria-pressed', 'checked', 'selected', 'disabled', 'readonly', 'multiple',
   'colspan', 'label', 'open', 'onclick', 'contenteditable', 'class', 'target', 'data-testid', 'data-test', 'data-test-id', 'data-cy', 'data-qa', 'required',
-  'maxlength', 'form', 'formaction', 'formmethod', 'tabindex', 'datetime', 'srcdoc', 'min', 'max', 'pattern', 'hreflang',
+  'maxlength', 'form', 'formaction', 'formmethod', 'tabindex', 'datetime', 'srcdoc', 'min', 'max', 'pattern', 'hreflang', 'jsaction',
 ]);
 
 export function text(n: LNode): string {
