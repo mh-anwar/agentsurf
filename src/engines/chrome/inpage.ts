@@ -19,6 +19,18 @@ export function installHelpers(win: any): void {
   };
   const STALE = { err: 'stale', msg: 'that element is no longer on the page' };
 
+  /** an id for an element that the last read did not number (a portaled option), valid like the others */
+  const regId = (el: any): number => {
+    const reg = win.__aw;
+    let id = reg.ids.get(el);
+    if (!id) {
+      id = reg.next++;
+      reg.ids.set(el, id);
+    }
+    if (!reg.nodes.has(id)) reg.nodes.set(id, typeof win.WeakRef === 'function' ? new win.WeakRef(el) : el);
+    return id;
+  };
+
   const viewOf = (el: any): any => (el.ownerDocument && el.ownerDocument.defaultView) || win;
   const tagOf = (el: any): string => (el.localName || '').toLowerCase();
 
@@ -336,6 +348,61 @@ export function installHelpers(win: any): void {
       });
     },
 
+    /**
+     * Scroll the element into view and wait until its box has stopped moving (smooth scrolling, sliding drawers,
+     * sticky headers settling): the point a click aims at is then the point it lands on. At most ~300 ms.
+     * The idea follows agent-browser's scroll_settle.rs (Apache-2.0); this is our own version.
+     */
+    settle(id: number): Promise<boolean> {
+      const el = node(id);
+      if (!el) return Promise.resolve(false);
+      const animating = (): boolean => {
+        try {
+          let e = el;
+          for (let i = 0; e && i < 4; i++, e = e.parentElement) if (e.getAnimations && e.getAnimations().some((x: any) => x.playState === 'running')) return true;
+        } catch {}
+        return false;
+      };
+      const box = (): string => {
+        try {
+          const r = el.getBoundingClientRect();
+          return Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + ',' + Math.round(r.height) + ',' + Math.round(win.scrollX) + ',' + Math.round(win.scrollY);
+        } catch {
+          return '';
+        }
+      };
+      const before = box();
+      scrollTo(el);
+      // nothing scrolled and nothing is moving: the box is already where it will be
+      if (box() === before && !animating()) return Promise.resolve(true);
+      return new Promise((resolve) => {
+        const t0 = win.performance.now();
+        let last = box();
+        let still = 0;
+        const frame = (f: () => void): void => {
+          let done = false;
+          const go = () => {
+            if (!done) {
+              done = true;
+              f();
+            }
+          };
+          if (typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(go);
+          win.setTimeout(go, 40); // a hidden tab runs no frames
+        };
+        const tick = (): void => {
+          const now = box();
+          still = now === last ? still + 1 : 0;
+          last = now;
+          // two quiet frames: motion that a scroll sets off (a sticky bar, a sliding panel) starts a frame late
+          if (still >= 2 && !animating()) return resolve(true);
+          if (win.performance.now() - t0 > 300) return resolve(false);
+          frame(tick);
+        };
+        frame(tick);
+      });
+    },
+
     /** click target: where to press, or why a real press cannot reach it */
     aim(id: number, viaLabel: boolean): any {
       const el = node(id);
@@ -437,7 +504,10 @@ export function installHelpers(win: any): void {
         try {
           focused = el.ownerDocument.activeElement === el || (el.getRootNode && el.getRootNode().activeElement === el);
         } catch {}
-        return { kind: 'type', type, secret, focused, empty: !el.value, max: el.maxLength > 0 ? el.maxLength : 0, multiline: tag === 'textarea', view: !!V };
+        const ac = String(el.getAttribute('aria-autocomplete') || '');
+        // an autocomplete box listens to key events, not to a pasted value
+        const combo = el.getAttribute('role') === 'combobox' || ac === 'list' || ac === 'both';
+        return { kind: 'type', type, secret, focused, empty: !el.value, max: el.maxLength > 0 ? el.maxLength : 0, multiline: tag === 'textarea', view: !!V, combo };
       }
       // contenteditable: the element itself, or the editing host it sits in
       let host = el;
@@ -491,7 +561,7 @@ export function installHelpers(win: any): void {
     select(id: number, wanted: string): any {
       const el = node(id);
       if (!el) return STALE;
-      if (tagOf(el) !== 'select') return { err: 'bad_request', msg: `that is a ${tagOf(el)}, not a select`, hint: 'click it to open the list, then click the option' };
+      if (tagOf(el) !== 'select') return { custom: true, tag: tagOf(el) }; // a custom dropdown: the engine opens it and clicks the option
       if (isDisabled(el)) return { err: 'bad_request', msg: 'that select is disabled' };
       const opts = el.options;
       const want = norm(wanted);
@@ -519,6 +589,82 @@ export function installHelpers(win: any): void {
         fire(el, 'change');
       }
       return { ok: true, label: String(hit.label || hit.textContent || '').replace(/\s+/g, ' ').trim(), value: el.value };
+    },
+
+    // ── custom dropdowns (Radix, Headless UI, MUI, React-Select …): ARIA comboboxes and listboxes.
+    // The idea of opening, waiting for role=option items wherever they are portaled and matching by accessible
+    // name follows agent-browser's SELECT_JS (cli/src/native/forms.rs, Apache-2.0); this version is our own.
+
+    /** the element that opens the list (the target, or the combobox in it or around it), and whether it is open */
+    comboInfo(id: number): any {
+      const el = node(id);
+      if (!el) return STALE;
+      const sel = '[role=combobox],[aria-haspopup]:not([aria-haspopup=false]),[aria-expanded]';
+      let t: any = el;
+      if (!(el.matches && el.matches(sel))) t = (el.querySelector && el.querySelector(sel)) || (el.closest && el.closest(sel)) || el;
+      const dis = t.getAttribute('aria-disabled') === 'true' || isDisabled(t);
+      const tag = tagOf(t);
+      return { t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input: tag === 'input' || tag === 'textarea', disabled: dis, tag: tagOf(el) };
+    },
+
+    /** the options on offer now, and the one that answers to `wanted` (exact, then ignoring case, then a substring) */
+    findOptions(id: number, wanted: string): any {
+      const t = node(id);
+      if (!t) return STALE;
+      const root = t.getRootNode ? t.getRootNode() : doc;
+      let scopes: any[] = [];
+      for (const attr of ['aria-controls', 'aria-owns']) {
+        for (const i of String(t.getAttribute(attr) || '').split(/\s+/)) {
+          const s = i && ((root.getElementById && root.getElementById(i)) || doc.getElementById(i));
+          if (s) scopes.push(s);
+        }
+      }
+      const OPT = '[role=option],[role=menuitemradio],[role=menuitem],[role=treeitem],option';
+      const shown = (e: any): boolean => {
+        try {
+          if (typeof e.checkVisibility === 'function' && !e.checkVisibility()) return false;
+        } catch {}
+        const r = e.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      let opts: any[] = [];
+      for (const s of scopes) {
+        if (s.matches && s.matches(OPT)) opts.push(s);
+        opts.push(...Array.prototype.slice.call(s.querySelectorAll(OPT)));
+      }
+      opts = opts.filter(shown);
+      if (!opts.length) {
+        // portaled lists carry no link back to their trigger: take the visible options of the page (the open lists are last)
+        opts = Array.prototype.slice.call(doc.querySelectorAll('[role=option]')).filter(shown);
+        if (!opts.length) opts = Array.prototype.slice.call(doc.querySelectorAll('[role=menuitem],[role=menuitemradio]')).filter(shown);
+      }
+      const nameOf = (e: any): string => String(e.getAttribute('aria-label') || e.textContent || '').replace(/\s+/g, ' ').trim();
+      const names = opts.map(nameOf);
+      const w = String(wanted).replace(/\s+/g, ' ').trim();
+      const wl = w.toLowerCase();
+      let at = names.findIndex((x) => x === w);
+      if (at < 0) at = names.findIndex((x) => x.toLowerCase() === wl);
+      if (at < 0) at = opts.findIndex((e: any) => String(e.getAttribute('data-value') || e.getAttribute('value') || '').toLowerCase() === wl);
+      if (at < 0) at = names.findIndex((x) => x.toLowerCase().includes(wl));
+      const disabled = at >= 0 && (opts[at].getAttribute('aria-disabled') === 'true' || opts[at].hasAttribute('data-disabled'));
+      return { count: opts.length, names: names.slice(0, 12), n: at >= 0 ? regId(opts[at]) : 0, label: at >= 0 ? names[at] : '', disabled };
+    },
+
+    /** after the option was clicked: does the control show it (or the option say it is chosen)? */
+    comboShows(id: number, opt: number, label: string): any {
+      const t = node(id);
+      if (!t) return STALE;
+      const o = node(opt);
+      const want = String(label).replace(/\s+/g, ' ').trim().toLowerCase();
+      const read = (e: any): string => (String(e.value ?? '') + ' ' + String(e.textContent || '')).replace(/\s+/g, ' ').toLowerCase();
+      let shows = '';
+      let cur: any = t;
+      for (let i = 0; cur && i < 3 && cur !== doc.body; i++, cur = cur.parentElement) {
+        shows = read(cur);
+        if (shows.includes(want)) return { ok: true };
+      }
+      const chosen = !!o && o.isConnected && (o.getAttribute('aria-selected') === 'true' || o.getAttribute('aria-checked') === 'true' || o.getAttribute('data-state') === 'checked' || o.hasAttribute('data-selected'));
+      return { ok: chosen, shows: read(t).trim().slice(0, 80) };
     },
 
     /** current state of something checkable */

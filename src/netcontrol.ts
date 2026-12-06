@@ -373,7 +373,7 @@ export const IDLE_MS = 3000;
 export function isAdvancedWait(step: Step): boolean {
   const o = step.opts;
   const strings = step.args.filter((a) => typeof a === 'string').length;
-  return o.url !== undefined || o.gone !== undefined || o.state !== undefined || strings > 1 || (strings === 1 && (o.timeout !== undefined || o.timeoutms !== undefined));
+  return o.url !== undefined || o.gone !== undefined || o.or !== undefined || o.any !== undefined || o.state !== undefined || strings > 1 || (strings === 1 && (o.timeout !== undefined || o.timeoutms !== undefined));
 }
 
 export function parseWait(step: Step): WaitSpec {
@@ -387,6 +387,10 @@ export function parseWait(step: Step): WaitSpec {
     spec.target = step.args[0];
   } else {
     const words = step.args.filter((a): a is string => typeof a === 'string' && a.trim() !== '');
+    // wait('Saved', or='Error'): the same as wait('Saved', 'Error'); the note says which one appeared
+    for (const o2 of [o.or, o.any]) {
+      if (typeof o2 === 'string' && o2.trim()) words.push(o2);
+    }
     if (words.length) spec.any = words;
   }
   if (o.gone !== undefined) spec.gone = str(o.gone);

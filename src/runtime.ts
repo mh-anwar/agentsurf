@@ -1629,6 +1629,15 @@ const VERBS: Record<string, VerbHandler> = {
   async click(rc, step) {
     const count = truthy(step.opts.double) ? 2 : undefined;
     const button = /^(right|context|secondary)/i.test(str(step.opts.button)) ? 'right' : /^middle/i.test(str(step.opts.button)) ? 'middle' : undefined;
+    // click(x=420, y=310): a canvas UI has no elements to number; the point is in the viewport's CSS pixels
+    if (!step.args.length && step.opts.x !== undefined && step.opts.y !== undefined) {
+      const x = Number(step.opts.x);
+      const y = Number(step.opts.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) throw new AwError('bad_request', 'click(x=, y=) needs two numbers, the point in the visible page in pixels', 'shot() shows the page; the top left is x=0, y=0');
+      await needChrome(rc, 'clicks at a point (x=, y=)');
+      await rc.live({ do: 'point', x, y, count, button });
+      return;
+    }
     if (count || button) {
       await rc.escalate(count ? 'double-click needs a script engine' : 'right-click needs a script engine');
       return rc.liveOn(step, (n) => ({ do: 'click', n, count, button }));
@@ -1705,7 +1714,8 @@ const VERBS: Record<string, VerbHandler> = {
     rc.outflow(value, origin);
     const actual = rc.guard.reveal(value, origin);
     let fp = '';
-    await rc.liveOn(step, (n, act) => ((fp = act.f), { do: 'fill', n, value: actual }));
+    const keys = truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined;
+    await rc.liveOn(step, (n, act) => ((fp = act.f), { do: 'fill', n, value: actual, keys }));
     rc.rec.lastField = fp;
   },
 
@@ -1822,6 +1832,16 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async scroll(rc, step) {
+    // scroll(dy=600): turn the mouse wheel (down is positive), at x=, y= or the middle of the view; for pages that scroll in a canvas
+    if (step.opts.dy !== undefined) {
+      const dy = Number(step.opts.dy);
+      if (!Number.isFinite(dy)) throw new AwError('bad_request', 'scroll(dy=) needs a number of pixels: scroll(dy=600) down, scroll(dy=-600) up');
+      await needChrome(rc, 'mouse-wheel scrolls (dy=)');
+      const x = step.opts.x !== undefined ? Number(step.opts.x) : undefined;
+      const y = step.opts.y !== undefined ? Number(step.opts.y) : undefined;
+      await rc.live({ do: 'wheel', dy, x: Number.isFinite(x) ? x : undefined, y: Number.isFinite(y) ? y : undefined });
+      return;
+    }
     if (!rc.isLive()) {
       // a static page holds everything already; one with scripts may load more as it scrolls
       if (!rc.page.stats.scripts || rc.page.method !== 'GET') return rc.note('nothing to scroll: the whole page is already available (read() pages through it)');
@@ -2405,7 +2425,7 @@ async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number
     case 'fill': {
       const origin = originOf(rc.page.url);
       rc.outflow(str(value), origin);
-      await rc.live({ do: 'fill', n, value: rc.guard.reveal(str(value), origin) });
+      await rc.live({ do: 'fill', n, value: rc.guard.reveal(str(value), origin), keys: truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined });
       return;
     }
     case 'select':
