@@ -29,6 +29,8 @@ export interface ChromeEngineOptions extends PoolOptions {
   netQuietMs?: number;
   domQuietMs?: number;
   settleCapMs?: number;
+  /** fast settle (DriverOptions.fastSettle); undefined = off */
+  fastSettle?: { noisyMs: number; gateMs: number };
   /** where files the page downloads are kept (default ~/.agentweb/downloads); false refuses downloads */
   downloadDir?: string | false;
 }
@@ -70,6 +72,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     netQuietMs: opts.netQuietMs ?? 300,
     domQuietMs: opts.domQuietMs ?? 200,
     settleCapMs: opts.settleCapMs ?? 3000,
+    fastSettle: opts.fastSettle,
     defaultUserAgent: '',
     shared: !!opts.shared && !!opts.endpoint,
     downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'downloads'),
@@ -732,11 +735,13 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: Math.max(0, Math.round(d.bytes - bytes0)), ms: Math.round(performance.now() - t0), lazy: true };
         }
         d.pending = undefined;
+        const before = d.mark();
         const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out));
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
           since,
+          mark: { req: before.req, nav: before.nav },
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });

@@ -30,6 +30,12 @@ export interface DriverOptions {
   domQuietMs: number;
   /** after the page has loaded, wait at most this long for it to go quiet */
   settleCapMs: number;
+  /**
+   * fast settle (AGENTWEB_FAST_SETTLE, src/index.ts fastSettle): `noisyMs` > 0 calls a page noisy once its DOM has
+   * changed without a pause for that long while the network is idle, instead of after the whole cap; `gateMs` > 0 ends an
+   * action's settle after a short DOM-quiet check once the action has started no request or navigation for that long
+   */
+  fastSettle?: { noisyMs: number; gateMs: number };
   defaultUserAgent: string;
   /** the browser's real full version ("156.0.8078.4"), for the client hints that go with the user agent */
   browserVersion?: string;
@@ -64,6 +70,8 @@ export interface SettleOptions {
   netQuietMs?: number;
   domQuietMs?: number;
   capMs?: number;
+  /** request and navigation counters before the action (PageDriver.mark): lets an action that started neither end early */
+  mark?: { req: number; nav: number };
 }
 
 interface NavOverride {
@@ -1161,6 +1169,13 @@ export class PageDriver {
     let loadedAt = 0;
     let loadedSeq = -1;
     const started = Date.now();
+    const fast = this.opts.fastSettle;
+    const noisyMs = fast?.noisyMs ?? 0;
+    const gateMs = fast?.gateMs ?? 0;
+    // since when the DOM has kept changing with the network idle (0: it has not, or the network was busy since)
+    let domBusyFrom = 0;
+    // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
+    const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     for (;;) {
       const now = Date.now();
       if (this.crashed) throw new AwError('gone', this.crashed);
@@ -1180,6 +1195,7 @@ export class PageDriver {
         // (re)start the quiet budget every time a new document finishes loading
         loadedSeq = this.navSeq;
         loadedAt = now;
+        domBusyFrom = 0;
         if (this.noisyDoc === this.docSeq) cap = Math.min(cap, 600);
       }
       // answers streamed over a socket can take several seconds; allow them, within the deadline
@@ -1194,16 +1210,22 @@ export class PageDriver {
         ended('cap');
         return;
       }
+      const gated = gateMs > 0 && now - since >= gateMs && untouched();
       const idle = this.netIdle(now, since);
-      if (idle < netQuiet) {
+      if (idle < netQuiet && !gated) {
+        domBusyFrom = 0;
         await sleep(Math.max(5, Math.min(netQuiet - idle, 50, end - now)));
         if (tr) waitNet += Date.now() - now;
         continue;
       }
       const seq = this.navSeq;
       let quiet = false;
+      const domWin = gated ? Math.min(domQuiet, 100) : domQuiet;
+      // a never-quiet DOM is found out within noisyMs, not at the cap
+      if (noisyMs > 0 && !domBusyFrom) domBusyFrom = now;
+      const probeEnd = noisyMs > 0 ? Math.min(end, domBusyFrom + noisyMs) : end;
       try {
-        quiet = await this.run<boolean>(`__awh.quiet(${domQuiet},${Math.max(10, end - now)})`, { awaitPromise: true, timeoutMs: end - now + 2000 });
+        quiet = await this.run<boolean>(`__awh.quiet(${domWin},${Math.max(10, probeEnd - now)})`, { awaitPromise: true, timeoutMs: probeEnd - now + 2000 });
         if (tr) waitDom += Date.now() - now;
       } catch (e) {
         if (isContextLost(e)) {
@@ -1213,10 +1235,23 @@ export class PageDriver {
         if (e instanceof AwError && e.code === 'timeout') continue; // main thread busy; the loop bounds it
         throw e;
       }
-      if (!quiet) continue;
+      if (!quiet) {
+        const t = Date.now();
+        // changing without a pause for noisyMs while nothing was loading: a ticker, a clock, an animation driven from script
+        if (noisyMs > 0 && domBusyFrom && t - domBusyFrom >= noisyMs && t < end && this.netIdle(t, since) >= netQuiet && seq === this.navSeq) {
+          if (this.noisyDoc !== this.docSeq) {
+            this.noisyDoc = this.docSeq;
+            this.note('the page keeps changing on its own; read it as a snapshot in time');
+          }
+          ended('noisy');
+          return;
+        }
+        continue;
+      }
+      domBusyFrom = 0;
       const after = Date.now();
-      if (seq === this.navSeq && this.loaded(after) && this.netIdle(after, since) >= netQuiet && !this.popupUrl) {
-        ended('quiet');
+      if (seq === this.navSeq && this.loaded(after) && (this.netIdle(after, since) >= netQuiet || (gated && untouched())) && !this.popupUrl) {
+        ended(gated ? 'gate' : 'quiet');
         return;
       }
     }

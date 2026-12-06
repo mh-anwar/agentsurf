@@ -52,6 +52,21 @@ export interface AgentwebConfig extends RuntimeOptions {
   env?: Record<string, string | undefined>;
 }
 
+/**
+ * AGENTWEB_FAST_SETTLE (chrome): `0` turns it off. On by default: a page whose DOM keeps changing for 1 s with the network
+ * idle is read as a snapshot then, not after the 3 s cap. AGENTWEB_FAST_SETTLE_NOISY_MS sets that 1 s;
+ * AGENTWEB_FAST_SETTLE_GATE_MS > 0 also ends an action's settle that long after it when it started no request or
+ * navigation (off by default: measured, a 150 ms gate saved ~150 ms per click but missed a fetch started by a 250 ms
+ * timer in 3 of 5 clicks, which the 300 ms network-quiet window catches).
+ */
+export function fastSettle(env: Record<string, string | undefined>): { noisyMs: number; gateMs: number } | undefined {
+  if (/^(0|false|no|off)$/i.test(env.AGENTWEB_FAST_SETTLE ?? '')) return undefined;
+  const num = (v: string | undefined, d: number) => (/^\d{1,5}$/.test(v ?? '') ? Number(v) : d);
+  const noisyMs = num(env.AGENTWEB_FAST_SETTLE_NOISY_MS, 1000);
+  const gateMs = num(env.AGENTWEB_FAST_SETTLE_GATE_MS, 0);
+  return noisyMs || gateMs ? { noisyMs, gateMs } : undefined;
+}
+
 export function defaultStoreUrl(env: Record<string, string | undefined> = process.env): string {
   if (env.AGENTWEB_STORE) return env.AGENTWEB_STORE;
   const dir = env.AGENTWEB_HOME ?? join(homedir(), '.agentweb');
@@ -117,6 +132,7 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
         // AGENTWEB_SETTLE_NET_MS / AGENTWEB_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
         ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTWEB_SETTLE_NET_MS) } : {}),
         ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTWEB_SETTLE_DOM_MS) } : {}),
+        fastSettle: fastSettle(env),
       };
       const isolated = mod.createChromeEngine({
         ...common,

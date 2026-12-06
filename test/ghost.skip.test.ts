@@ -44,7 +44,7 @@ function fake(tier: 'ghost' | 'chrome', behave?: (path: string) => Promise<void>
     },
     async act(ctx): Promise<Loaded> {
       const html = `<!doctype html><html><head><title>${tier}</title></head><body><main><h1>Acted in ${tier}</h1></main></body></html>`;
-      return { url: ctx.url, status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: html.length, ms: 5 };
+      return { url: ctx.url ?? '', status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: html.length, ms: 5 };
     },
     live: () => true,
     release: async () => {},

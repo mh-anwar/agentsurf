@@ -86,6 +86,19 @@ describe('chrome open', () => {
     assert.ok(r.events?.some((e) => /keeps changing/.test(e)), JSON.stringify(r.events));
   });
 
+  it('with fast settle, finds a never-quiet page out from a mutation probe, well before the cap', async () => {
+    const fast = createChromeEngine({ noSandbox: true, fastSettle: { noisyMs: 800, gateMs: 0 } });
+    try {
+      await fast.open(makeCtx('warm-fast'), { url: site.base + '/hidden' });
+      const t0 = Date.now();
+      const r = await fast.open(makeCtx('ticker-fast'), { url: site.base + '/ticker' });
+      assert.ok(Date.now() - t0 < 2500, `took ${Date.now() - t0} ms`);
+      assert.ok(r.events?.some((e) => /keeps changing/.test(e)), JSON.stringify(r.events));
+    } finally {
+      await fast.close();
+    }
+  });
+
   it('hands a JSON document over as a body, not a viewer DOM', async () => {
     const r = await engine.open(makeCtx('json'), { url: site.base + '/json' });
     assert.equal(r.contentType, 'application/json');
