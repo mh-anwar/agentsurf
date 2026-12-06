@@ -122,7 +122,8 @@ export interface Page {
   blocks: Block[];
   forms: FormDef[];
   notes: string[];
-  stats: { bytes: number; ms: number; hidden: number; scripts: number; words: number; acts: number };
+  /** js: characters of inline script in the document (set for pages read from HTML) */
+  stats: { bytes: number; ms: number; hidden: number; scripts: number; words: number; acts: number; js?: number };
   /** the document looks like an empty JS shell */
   shell?: boolean;
   meta?: Pick<DocMeta, 'description' | 'lang' | 'links'>;

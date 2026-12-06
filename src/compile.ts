@@ -1163,7 +1163,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     blocks: out,
     forms,
     notes,
-    stats: { bytes: o.bytes ?? 0, ms: o.ms ?? 0, hidden: hiddenChars, scripts: meta.scripts, words: wordCount, acts: actCount },
+    stats: { bytes: o.bytes ?? 0, ms: o.ms ?? 0, hidden: hiddenChars, scripts: meta.scripts, words: wordCount, acts: actCount, ...(meta.jsBytes ? { js: meta.jsBytes } : {}) },
   };
   if (meta.description || meta.lang || meta.links.length) page.meta = { description: meta.description, lang: meta.lang, links: meta.links };
   if (!live) page.shell = looksLikeShell(doc, wordCount, actCount) || asksForScripts(out, meta.scripts, wordCount);

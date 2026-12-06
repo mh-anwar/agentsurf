@@ -32,6 +32,8 @@ export interface DocMeta {
   refresh?: string;
   /** number of executable <script> tags */
   scripts: number;
+  /** characters of inline executable script (how much code the document itself carries) */
+  jsBytes?: number;
   /** embedded JSON blobs: JSON-LD, __NEXT_DATA__, application/json script tags */
   json: { id: string; type: string; text: string }[];
   /** <link rel=search|alternate ...> */

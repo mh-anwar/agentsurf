@@ -205,6 +205,10 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
       sessionTtlSec: config.sessionTtlSec,
       profileFiles: config.profileFiles,
       targetWaitMs: /^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? 5000 : 0,
+      // AGENTWEB_GHOST_TRY_MS: what the light script engine gets before the real browser is tried (0 = the whole call);
+      // AGENTWEB_GHOST_SKIP=0: always try it, however heavy the page looks
+      ghostTryMs: /^\d{1,6}$/.test(env.AGENTWEB_GHOST_TRY_MS ?? '') ? Number(env.AGENTWEB_GHOST_TRY_MS) : undefined,
+      ghostSkip: !/^(0|false|no|off)$/i.test(env.AGENTWEB_GHOST_SKIP ?? ''),
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
       browser,

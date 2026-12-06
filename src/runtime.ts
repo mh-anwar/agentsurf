@@ -105,6 +105,13 @@ export interface RuntimeOptions {
   fileRoots?: string[];
   /** a step waits this long for its target to appear (the test runner: AGENTWEB_SETTLE=test); 0 = an agent's step answers at once */
   targetWaitMs?: number;
+  /**
+   * the time the light script engine gets for a page when a real browser is there to fall back on (default 5000 ms, killed 1 s later;
+   * 0 = the call's whole timeout, as before). A pinned engine('ghost') always gets the whole timeout.
+   */
+  ghostTryMs?: number;
+  /** go straight to the real browser when the page's HTML says it is too heavy for the light script engine (default true) */
+  ghostSkip?: boolean;
 }
 
 export type BrowserTier = 'chrome' | 'firefox' | 'webkit';
@@ -137,6 +144,26 @@ function namesLink(page: Page, query: string): boolean {
 }
 
 export const isBrowser = (t: Tier | undefined): t is BrowserTier => t === 'chrome' || t === 'firefox' || t === 'webkit';
+
+/**
+ * Why the light script engine (ghost, jsdom) is unlikely to read this page in good time, judged from the page as fetched
+ * without scripts, or undefined when it is worth a try. Ghost is a clear win on small script-built pages; on a large
+ * application (hundreds of KB of inline code, dozens of scripts) or behind a script challenge it spends many seconds,
+ * or runs out of memory, before a real browser is tried anyway.
+ */
+export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefined {
+  const st = p.stats;
+  if (!st?.scripts) return undefined;
+  // 202 + scripts: an interstitial that computes a token and reloads (bot challenges); the real page behind it is unknown
+  if (p.status === 202) return 'a script challenge';
+  if (st.scripts >= 40) return `${st.scripts} scripts`;
+  if ((st.js ?? 0) >= 150_000) return `${Math.round((st.js ?? 0) / 1000)} KB of inline script`;
+  if (st.bytes >= 600_000 && st.scripts >= 8) return `a ${Math.round(st.bytes / 1000)} KB page with ${st.scripts} scripts`;
+  return undefined;
+}
+
+/** ghost took longer than this on a page while a real browser was there to fall back on: the browser is the better engine for it */
+const GHOST_SLOW_MS = 4500;
 const ENGINE_NAMES = 'auto, wire (HTTP only), ghost (JavaScript, no pixels), chrome, firefox, webkit (Safari\'s engine; alias safari), mine (the user\'s own browser, through the agentweb extension)';
 
 export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
@@ -339,6 +366,14 @@ export class RunCtx {
   async pickTier(url: string): Promise<Tier> {
     const forced = this.rec.engine ?? this.rt.opts.defaultEngine;
     if (forced && (await this.rt.available(forced))) return forced;
+    const t = await this.learnedTier(url);
+    // the light script engine already did badly on this site in this process: start in the real browser
+    if (t === 'ghost' && this.rt.ghostMisfits.has(originOf(url))) return (await this.nextTier('ghost')) ?? t;
+    return t;
+  }
+
+  /** where what this session, this process or the site atlas learned says a page of this site should start */
+  private async learnedTier(url: string): Promise<Tier> {
     // this session already needed scripts on this site: start there
     const known = this.rec.tiers?.[originOf(url)];
     if (known && (await this.rt.available(known))) return known;
@@ -351,6 +386,17 @@ export class RunCtx {
     const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : hint?.tier;
     if (rung && (hint!.tierConf ?? 0) >= 0.6 && (await this.rt.available(rung))) return rung;
     return 'wire';
+  }
+
+  /** The real browser to go to instead of ghost, when this wire page (or what this process learned of its site) says ghost is a poor bet. */
+  async skipGhost(page: Pick<Page, 'status' | 'stats'>, url: string): Promise<Tier | undefined> {
+    if (!this.rt.opts.ghostSkip) return undefined;
+    const origin = originOf(url);
+    if (!this.rt.ghostMisfits.has(origin) && !ghostUnfit(page)) return undefined;
+    const b = await this.nextTier('ghost');
+    if (!b) return undefined;
+    this.rt.ghostMisfit(origin);
+    return b;
   }
 
   async nextTier(t: Tier): Promise<Tier | undefined> {
@@ -368,14 +414,15 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; push?: boolean; checked?: boolean }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
       if (!v.ok) throw new AwError('policy', v.reason);
       if (v.warn) this.note(v.warn);
     }
-    let tier = o?.tier ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
+    // `tier` pins the engine; `from` only says where to start (escalation may still go further up)
+    let tier = o?.tier ?? o?.from ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
     const pinned = !!o?.tier || !!this.rec.engine;
     const before = this.rec.page?.tier;
     let page: Page;
@@ -384,17 +431,37 @@ export class RunCtx {
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
+      // the light script engine, with a real browser above it to fall back on, gets a few seconds, not the whole call
+      const fallback = tier === 'ghost' && method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      const fullMs = this.ctx.timeoutMs;
+      const outer = this.ctx.signal;
+      const tryMs = this.rt.opts.ghostTryMs;
+      let cut: AbortController | undefined;
+      let cutTimer: NodeJS.Timeout | undefined;
+      if (fallback && tryMs > 0 && fullMs > tryMs) {
+        // the engine's own budget, and a hard stop shortly after it (a page process mid-script answers only when killed)
+        this.ctx.timeoutMs = tryMs;
+        cut = new AbortController();
+        cutTimer = setTimeout(() => cut!.abort(), tryMs + 1000);
+        this.ctx.signal = outer ? AbortSignal.any([outer, cut.signal]) : cut.signal;
+      }
       try {
         const eng = this.engine(tier);
         loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
-        // the light script engine ran out of time on a heavy page: a real browser is the next try
-        const up = tier === 'ghost' && method === 'GET' && !pinned && e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large') && !this.ctx.signal?.aborted ? await this.nextTier(tier) : undefined;
+        // the light script engine ran out of time or memory on a heavy page: a real browser is the next try
+        const up = fallback && !outer?.aborted && (cut?.signal.aborted || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
+        this.rt.ghostMisfit(originOf(req.url));
         this.rt.count('escalations');
-        this.note(`${(e as AwError).message}; opened in ${up} instead`);
+        const msg = cut?.signal.aborted ? `the page did not finish in ${Math.round((tryMs + 1000) / 1000)} s in the light script engine` : (e as AwError).message;
+        this.note(`${msg}; opened in ${up} instead`);
         tier = up;
         continue;
+      } finally {
+        clearTimeout(cutTimer);
+        this.ctx.timeoutMs = fullMs;
+        if (cut) this.ctx.signal = outer;
       }
       this.fetches++;
       // A redirect written into the page (<meta http-equiv=refresh>; Next.js streams one when a server
@@ -434,13 +501,27 @@ export class RunCtx {
       // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop
       const ghostWall = tier === 'ghost' && method === 'GET' && !loaded.escalate ? browserWall(loaded) : undefined;
       if (ghostWall) loaded.escalate = `bot wall (${ghostWall})`;
+      // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
+      const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
+      if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       const failed = !!page.shell || !!loaded.escalate || hollow;
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
+      if (tier === 'ghost' && fallback) this.rt.ghostMisfit(originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
-      const up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
+      if (up === 'ghost') {
+        const skip = await this.skipGhost(page, req.url);
+        if (skip) {
+          up = skip;
+          this.rt.count('ghost_skips');
+        }
+      }
       if (up) {
         this.rt.count('escalations');
+        // a page process left behind on the way up would hold its memory until it idles out
+        if (tier === 'ghost' && before !== 'ghost') await this.engine(tier).release(this.ctx.id).catch(() => {});
         tier = up;
         continue;
       }
@@ -713,7 +794,16 @@ export class RunCtx {
     if (!up) throw new AwError('unsupported', `${reason}, and no script engine is available`, 'install Chrome or set AGENTWEB_CHROME to enable the browser engine');
     if (p.method !== 'GET') throw new AwError('unsupported', `${reason}, but this page is the result of a form POST and cannot be re-opened safely`, "go back to the form with engine('" + up + "') set, then repeat the steps");
     const dirty = this.rec.dirty ?? {};
-    await this.navigate({ url: p.url }, { tier: up, push: false });
+    let to: Tier = up;
+    if (up === 'ghost') {
+      const skip = await this.skipGhost(p, p.url);
+      if (skip) {
+        to = skip;
+        this.rt.count('ghost_skips');
+      }
+    }
+    // not pinned: if the light script engine cannot read it after all, the real browser is the next try
+    await this.navigate({ url: p.url }, { from: to, push: false });
     this.rt.count('escalations');
     for (const [fp, value] of Object.entries(dirty)) {
       const r = actByFp(this.page, fp);
@@ -721,7 +811,7 @@ export class RunCtx {
       const action: Action = r.act.k === 'select' ? { do: 'select', n: r.act.n, value } : r.act.k === 'check' || r.act.k === 'radio' ? { do: 'check', n: r.act.n, on: value === '1' } : { do: 'fill', n: r.act.n, value: this.guard.reveal(value, originOf(this.page.url)) };
       await this.live(action).catch(() => {});
     }
-    this.note(`page re-opened with the ${up} engine because ${reason}`);
+    this.note(`page re-opened with the ${this.page.tier} engine because ${reason}`);
   }
 
   outflow(text: string, dest: string) {
@@ -2225,6 +2315,17 @@ export class RuntimeImpl implements Runtime {
   keepCap = 40;
   /** the sessions that start from those hints */
   readonly hinted = new Set<string>();
+  /** origins the light script engine did badly on (slow, out of memory, too heavy to try): escalation skips it there (this process only) */
+  readonly ghostMisfits = new Map<string, number>();
+
+  ghostMisfit(...origins: string[]): void {
+    for (const o of new Set(origins)) {
+      if (!o) continue;
+      this.ghostMisfits.delete(o);
+      this.ghostMisfits.set(o, Date.now());
+    }
+    while (this.ghostMisfits.size > 2000) this.ghostMisfits.delete(this.ghostMisfits.keys().next().value!);
+  }
   /** live page id -> the page a pending lazy action was aimed on (what a lazy expect compares with; in memory only) */
   readonly prePages = new Map<string, Page>();
 
@@ -2254,6 +2355,8 @@ export class RuntimeImpl implements Runtime {
       userBrowser: !!o.userBrowser,
       profileFiles: !!o.profileFiles,
       targetWaitMs: o.targetWaitMs ?? 0,
+      ghostTryMs: o.ghostTryMs ?? 5000,
+      ghostSkip: o.ghostSkip ?? true,
     };
   }
 

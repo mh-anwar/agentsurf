@@ -112,7 +112,11 @@ export function parseHtml(html: string): Doc {
           if (t.length > 1 && t.length < 4_000_000) meta.json.push({ id, type, text: t });
         } else if (!type || type.includes('javascript') || type === 'module') {
           meta.scripts++;
-          if (!n.attribs?.src && meta.json.length < 12) inlineState(rawText(n), meta);
+          if (!n.attribs?.src) {
+            const js = rawText(n);
+            meta.jsBytes = (meta.jsBytes ?? 0) + js.length;
+            if (meta.json.length < 12) inlineState(js, meta);
+          }
         }
         continue;
       }
