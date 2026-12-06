@@ -76,6 +76,29 @@ test('search template from a GET query form, hidden fields kept', () => {
   assert.equal(t, `${O}/search?cat=all&q={q}`);
 });
 
+test('search template: a select is kept at its current value, and any search-like name is the query field', () => {
+  // a department dropdown beside a box named field-keywords (a big shop's search bar)
+  const shop = searchTemplate(
+    [
+      form(`${O}/s/ref=nb`, [
+        { name: 'url', type: 'select', value: 'search-alias=aps', options: [{ l: 'All', v: 'search-alias=aps', s: true }, { l: 'Books', v: 'search-alias=books' }] },
+        { name: 'field-keywords', type: 'text', value: '', label: 'Search Shop' },
+        { name: '', type: 'submit', value: 'Go' },
+      ]),
+    ],
+    O,
+  );
+  assert.equal(shop, `${O}/s/ref=nb?url=search-alias%3Daps&field-keywords={q}`);
+  // a select with nothing marked selected sends its first option, as a browser does
+  const papers = searchTemplate(
+    [form(`${O}/search`, [{ name: 'query', type: 'text', value: '' }, { name: 'searchtype', type: 'select', value: '', options: [{ l: 'All fields', v: 'all' }, { l: 'Title', v: 'title' }] }, { name: 'source', type: 'hidden', value: 'header' }])],
+    O,
+  );
+  assert.equal(papers, `${O}/search?searchtype=all&source=header&query={q}`);
+  // only a label that says so: still the query field
+  assert.equal(searchTemplate([form(`${O}/results`, [{ name: 'x1', type: 'text', value: '', label: 'Search products' }])], O), `${O}/results?x1={q}`);
+});
+
 test('no search template from logins, other origins, or ambiguous forms', () => {
   assert.equal(searchTemplate([form(`${O}/login`, [{ name: 'user', type: 'text', value: '' }, { name: 'pw', type: 'password', value: '' }])], O), undefined);
   assert.equal(searchTemplate([form('https://evil.example/s', [{ name: 'q', type: 'search', value: '' }])], O), undefined);

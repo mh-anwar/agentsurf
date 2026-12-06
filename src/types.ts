@@ -251,7 +251,8 @@ export type Action =
   | { do: 'press'; key: string; n?: number }
   | { do: 'hover'; n: number }
   | { do: 'scroll'; to: 'bottom' | 'top' | number }
-  | { do: 'wait'; ms?: number; text?: string; any?: string[]; gone?: string; url?: string; n?: number; state?: 'visible' | 'hidden' | 'enabled' }
+  /** idleMs: give up on text that has not appeared (or gone) once the page's network and DOM have been quiet this long */
+  | { do: 'wait'; ms?: number; text?: string; any?: string[]; gone?: string; url?: string; n?: number; state?: 'visible' | 'hidden' | 'enabled'; idleMs?: number }
   | { do: 'back' }
   | { do: 'forward' }
   | { do: 'drag'; n: number; to: number }
@@ -522,6 +523,8 @@ export interface RunOptions {
   tenant?: string;
   /** create the session as a copy of this one if it does not exist yet */
   fork?: string;
+  /** with fork: replace the session with a fresh copy even if it exists (empty if the source does not exist yet) */
+  refork?: boolean;
   signal?: AbortSignal;
   /** where the program comes from (a test's "line 12"): named in console failures with the step that was running */
   label?: string;
@@ -530,6 +533,11 @@ export interface RunOptions {
    * not yet settled or read, because the caller's next step catches up. Without it a run always ends caught up.
    */
   lazy?: boolean;
+  /**
+   * An agent's call (MCP, `agentweb run`, the REST API), not a test step: open() of the page already showing keeps
+   * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
+   */
+  interactive?: boolean;
 }
 
 export interface RunStats {

@@ -14,7 +14,7 @@ scroll('bottom') / scroll('top') / scroll(600) · forward() · reload()`,
   },
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
-    text: `wait('text') · wait(2) seconds · wait('Saved', 'Failed') whichever comes first (says which)
+    text: `wait('text') · wait(2) pauses 2 s (also timeout=2) · wait('Saved', 'Failed') whichever comes first (says which)
 wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)`,
   },

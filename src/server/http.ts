@@ -470,7 +470,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     const { run, session, budget, fork } = parsed.args;
     const sig = requestSignal(res);
     try {
-      const ro: RunOptions = { tenant, signal: sig.signal };
+      const ro: RunOptions = { tenant, signal: sig.signal, interactive: true };
       if (budget !== undefined) ro.budget = budget;
       if (fork !== undefined) ro.fork = forkRef(tenant, 'rest', fork);
       const r = await raceAbort(() => gated(tenant, 'rest', `${tenant}/rest/${session}`, run, ro), sig.signal);

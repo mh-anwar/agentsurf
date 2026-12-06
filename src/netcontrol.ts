@@ -366,6 +366,9 @@ export function urlMatcher(spec: string): (href: string) => boolean {
 
 const STATES = new Set(['visible', 'hidden', 'enabled']);
 
+/** how long a page must be quiet before an agent's wait for text stops early */
+export const IDLE_MS = 3000;
+
 /** Is this wait more than `wait('text')` / `wait(2)`? Those two keep their original path. */
 export function isAdvancedWait(step: Step): boolean {
   const o = step.opts;
@@ -443,7 +446,9 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
 
   if (rc.isLive() && rc.page.tier === 'chrome' && (!spec.state || target !== undefined)) {
     await rc.ensureLive();
-    const res = await rc.live({ do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs });
+    // an agent's wait for text gives up once the page has gone quiet, unless it asked for a timeout
+    const idleMs = rc.interactive && spec.timeoutMs === undefined && (spec.any || spec.gone) ? IDLE_MS : undefined;
+    const res = await rc.live({ do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs, idleMs });
     if (res.value && spec.any && spec.any.length > 1) rc.note(`wait: "${clip(res.value, 60)}" appeared`);
     return;
   }
@@ -485,7 +490,8 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
     } else break;
   }
   const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
-  throw new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`, "read() or view() shows the page; wait(timeout=30) waits longer");
+  const again = spec.any?.length === 1 ? `wait('${clip(spec.any[0], 40).replace(/'/g, "\\'")}', timeout=30)` : 'the same wait with timeout=30';
+  throw new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`, `read() or view() shows the page; ${again} waits longer`);
 }
 
 function isDisabled(rc: RunCtx, step: Step, spec: WaitSpec): boolean {

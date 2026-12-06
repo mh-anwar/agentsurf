@@ -218,7 +218,7 @@ async function main() {
     const rt = await createAgentweb(config(f));
     attachUsageLog(rt);
     try {
-      const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined });
+      const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true });
       if (f.json) console.log(JSON.stringify(r, null, 2));
       else {
         console.log(r.text);

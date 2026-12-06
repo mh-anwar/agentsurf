@@ -219,6 +219,8 @@ export class McpCore {
   #opts: McpOptions;
   #spec: ToolSpec | undefined;
   #inflight = new Map<string, AbortController>();
+  /** runtime session id -> tool calls running on it now */
+  #busy = new Map<string, number>();
 
   constructor(runtime: Runtime, opts: McpOptions = {}) {
     this.runtime = runtime;
@@ -333,7 +335,23 @@ export class McpCore {
     const parsed = parseToolArgs(params.arguments, spec);
     // Argument errors are tool errors, not protocol errors, so the model sees them and can fix the call.
     if (!parsed.ok) return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error (bad_request): ${parsed.message}` }], isError: true } };
-    const { run, session, budget, fork } = parsed.args;
+    const { run, budget, fork } = parsed.args;
+    let session = parsed.args.session;
+    // A call for a session that another call is still using (the model sent them in parallel): queueing it would let it
+    // replace the page under the first one, so it runs in a copy of the session under a free name, and says so.
+    let moved: string | undefined;
+    let sid = ctx.sessionId(session);
+    if (fork === undefined && (this.#busy.get(sid) ?? 0) > 0) {
+      for (let i = 2; i < 100; i++) {
+        const name = `${session.slice(0, 120)}-${i}`;
+        if ((this.#busy.get(ctx.sessionId(name)) ?? 0) > 0) continue;
+        moved = sid;
+        session = name;
+        sid = ctx.sessionId(name);
+        break;
+      }
+    }
+    this.#busy.set(sid, (this.#busy.get(sid) ?? 0) + 1);
 
     const key = `${ctx.conn ?? ''}\u0000${typeof id}:${id}`;
     const ac = new AbortController();
@@ -350,12 +368,21 @@ export class McpCore {
     };
     ac.signal.addEventListener('abort', onCancel, { once: true });
     try {
-      const opts: RunOptions = { signal: ac.signal };
+      const opts: RunOptions = { signal: ac.signal, interactive: true };
       if (budget !== undefined) opts.budget = budget;
       if (ctx.tenant !== undefined) opts.tenant = ctx.tenant;
       if (fork !== undefined) opts.fork = ctx.forkId(fork);
+      if (moved !== undefined) {
+        opts.fork = moved;
+        opts.refork = true;
+      }
       const runFn: RunFn = ctx.run ?? ((s, p, o) => this.runtime.run(s, p, o));
-      const result = await raceAbort(() => runFn(ctx.sessionId(session), run, opts), ac.signal);
+      const result = await raceAbort(() => runFn(sid, run, opts), ac.signal);
+      if (moved !== undefined) {
+        const was = parsed.args.session;
+        const note = `note: session '${was}' was busy with another call, so this ran in a copy of it, session='${session}' (pass it to continue there). Parallel calls need different session names`;
+        return { jsonrpc: '2.0', id, result: toCallResult({ ...result, text: `${note}\n${result.text}` }) };
+      }
       return { jsonrpc: '2.0', id, result: toCallResult(result) };
     } catch (e) {
       if (cancelled) return undefined; // cancelled requests get no response
@@ -364,6 +391,9 @@ export class McpCore {
     } finally {
       outer?.removeEventListener('abort', onOuter);
       if (this.#inflight.get(key) === ac) this.#inflight.delete(key);
+      const left = (this.#busy.get(sid) ?? 1) - 1;
+      if (left > 0) this.#busy.set(sid, left);
+      else this.#busy.delete(sid);
     }
   }
 

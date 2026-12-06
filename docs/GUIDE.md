@@ -89,7 +89,18 @@ What saves calls, without being asked:
   says so; `back()` returns). On a numbered feed that loads more as it scrolls, it scrolls for the entry.
 * `find()` shows only word-for-word lines when there are any, and counts the looser ones it left out.
 * A button's number works from another page of the session: `click(52)` goes back to the page 52 was on.
-* `click('2')` is the control that reads "2" (a page link) when there is one; `click(2)` is number 2.
+* `click('2')` is the control that reads "2" (a page link) when there is one; `click(2)` is number 2. A number that
+  is no control on this page and no link from an earlier one is tried as the text (`click('1')` on "Page 1").
+* Several links with the same label that lead to the same page (a listing and its sponsored copy; tracking parameters
+  and redirect wrappers aside) are one target: the first is clicked instead of a "matches 6 things" error.
+* `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
+  build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
+  Web results that stand in for a site with no search box say so (`note: no search box found on …`).
+* In an agent's call (MCP, `agentweb run`, REST), `open()` of the page already showing, opened by that address under a
+  minute ago with nothing typed into it since, keeps it (`note: already on this page`); `reload()` or
+  `open(url, reload=1)` fetches it. `agentweb test` steps always open fresh.
+* Two MCP calls sent at once for one session: the second runs in a copy of the session, `default-2` (its result says
+  so), instead of waiting and then replacing the first call's page.
 * `fill('username', …)` finds a field that has no label of its own by the words beside it.
 * A long JSON array is summarised over all its rows: `status: active 2500 · pending 1265 · archived 1235`.
 * `collect(rating='number', reviews='number')` picks the figure each field is named after on a row with several.
@@ -579,10 +590,13 @@ network(har='trace')                               # the page's network log as a
   for the password); `auth(user, pass, origin='https://x.example')` names the origin instead. The password may be a
   `{{secret:name}}` handle, revealed only for an origin the secret is bound to; it is never printed. A password typed
   literally is kept in the session record, so prefer a handle.
-* **Waiting.** `wait('text')` and `wait(2)` are unchanged. The variants hold until all their conditions do: the URL contains
-  the string (or matches it when it has a `*`), any one of several texts appears (the note says which), text is gone, a
-  numbered or named target is `visible`, `hidden` (absent counts) or `enabled`. `timeout=` (seconds) caps the wait. A timeout
-  names what was awaited and the start of what the page says instead.
+* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause of at most 30 s. The variants hold until
+  all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
+  (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
+  `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
+  agent's call (MCP, `agentweb run`, REST; never in `agentweb test`) a wait for text with no `timeout=` stops once the page's
+  network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
+  waits the full time.
 * **Emulation** adds `throttle` (`slow3g`, `fast4g`, `off`), `cpu` (slowdown factor 1 to 20), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
   profile with `AGENTWEB_CDP_SHARED`). They persist like the other `emulate()` options.

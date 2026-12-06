@@ -241,9 +241,9 @@ export function toInfo(rec: SiteRecord): SiteInfo {
 }
 
 /**
- * A site search URL template from a GET form on the page: one visible text field that looks like a
- * query box, any hidden fields kept, and an action on the same origin. Returns e.g.
- * "https://example.com/search?q={q}".
+ * A site search URL template from a GET form on the page: its one visible text field is the query box; what the
+ * form would send anyway (hidden fields, each select's current option, checked boxes) is kept fixed; the action is
+ * on the same origin. Returns e.g. "https://example.com/search?cat=all&q={q}".
  */
 export function searchTemplate(forms: FormDef[], origin: string): string | undefined {
   let best: { url: string; score: number } | undefined;
@@ -259,18 +259,28 @@ export function searchTemplate(forms: FormDef[], origin: string): string | undef
     const live = f.fields.filter((x) => !x.disabled && x.name);
     const texts = live.filter((x) => TEXT_TYPES.has(x.type.toLowerCase()));
     if (texts.length !== 1) continue;
-    // forms with passwords, choices or several inputs are not search boxes
-    if (live.some((x) => /^(password|email|tel|file|textarea|select|radio|checkbox)$/i.test(x.type))) continue;
+    // forms with passwords, free text or several text inputs are not search boxes; a select (a department, the field
+    // to search in) or a checked box is sent as the form shows it
+    if (live.some((x) => /^(password|email|tel|file|textarea)$/i.test(x.type))) continue;
     const q = texts[0];
+    const name = q.name.toLowerCase();
     let score = 0;
     if (q.type.toLowerCase() === 'search') score += 2;
-    if (SEARCH_NAMES.has(q.name.toLowerCase())) score += 2;
+    // field-keywords, search_text, query_string: the name says what it is
+    if (SEARCH_NAMES.has(name) || /search|query|keyword/.test(name)) score += 2;
     if (/search|find|query/i.test(`${q.label ?? ''} ${action.pathname}`)) score += 1;
-    if (score < 2) continue;
+    // the form's one text box, labelled or sent to a search path, is its query field
+    if (score < 1) continue;
     const params = new URLSearchParams();
     for (const x of live) {
       if (x === q) continue;
-      if (x.type.toLowerCase() === 'hidden') params.append(x.name, x.value);
+      const t = x.type.toLowerCase();
+      if (t === 'hidden') params.append(x.name, x.value);
+      else if (t === 'select') {
+        const chosen = x.options?.filter((o) => o.s) ?? [];
+        const v = chosen.length ? chosen : x.options?.length && !x.multiple ? [x.options[0]] : [];
+        for (const o of v) params.append(x.name, o.v);
+      } else if ((t === 'checkbox' || t === 'radio') && x.checked) params.append(x.name, x.value || 'on');
     }
     action.search = '';
     action.hash = '';
