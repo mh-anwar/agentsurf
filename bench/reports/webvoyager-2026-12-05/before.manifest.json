@@ -1,0 +1,119 @@
+{
+  "fixed": {
+    "sampleSha256": "fd9aab1542e4c928189cf83b727e0cb7d75eed221bd669667d2e9238b1da5f7c",
+    "model": "haiku",
+    "turns": 25,
+    "timeoutSec": 300,
+    "judgeModel": "sonnet"
+  },
+  "invocations": [
+    {
+      "at": "2026-12-06T01:18:18.722Z",
+      "gitHead": "49dbcae0c441fcfe80f88ef339df5e13ecd56e26",
+      "diffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "node": "v24.22.1",
+      "versions": {
+        "@playwright/mcp": "0.0.85",
+        "chrome-devtools-mcp": "1.12.0",
+        "agent-browser": "0.42.0",
+        "@playwright/cli": "0.1.23",
+        "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.65.0-alpha-2026-10-30",
+        "@mozilla/readability": "0.6.0",
+        "turndown": "7.2.5",
+        "jsdom": "31.0.0",
+        "gpt-tokenizer": "4.1.0"
+      },
+      "browser": "Google Chrome for Testing 158.0.8127.18",
+      "tools": [
+        "agentweb",
+        "playwright-mcp",
+        "playwright-mcp-vision"
+      ],
+      "split": "dev",
+      "sites": "ArXiv,Cambridge Dictionary,GitHub,Huggingface,Amazon,Apple,BBC News,Booking,Coursera,ESPN,Google Search,Google Map,Wolfram Alpha",
+      "limit": "24",
+      "repeats": 1,
+      "tasks": [
+        "Amazon--15",
+        "Apple--18",
+        "ArXiv--8",
+        "BBC News--12",
+        "Booking--43",
+        "Cambridge Dictionary--22",
+        "Coursera--36",
+        "ESPN--5",
+        "GitHub--30",
+        "Google Map--40",
+        "Google Search--35",
+        "Huggingface--8",
+        "Wolfram Alpha--34",
+        "Amazon--20",
+        "Apple--42",
+        "ArXiv--34",
+        "BBC News--26",
+        "Booking--35",
+        "Cambridge Dictionary--27",
+        "Coursera--13",
+        "ESPN--6",
+        "GitHub--15",
+        "Google Map--4",
+        "Google Search--18"
+      ],
+      "today": "2026-12-06"
+    },
+    {
+      "at": "2026-12-06T01:51:56.993Z",
+      "gitHead": "49dbcae0c441fcfe80f88ef339df5e13ecd56e26",
+      "diffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "node": "v24.22.1",
+      "versions": {
+        "@playwright/mcp": "0.0.85",
+        "chrome-devtools-mcp": "1.12.0",
+        "agent-browser": "0.42.0",
+        "@playwright/cli": "0.1.23",
+        "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.65.0-alpha-2026-10-30",
+        "@mozilla/readability": "0.6.0",
+        "turndown": "7.2.5",
+        "jsdom": "31.0.0",
+        "gpt-tokenizer": "4.1.0"
+      },
+      "browser": "Google Chrome for Testing 158.0.8127.18",
+      "tools": [
+        "agentweb",
+        "playwright-mcp",
+        "playwright-mcp-vision"
+      ],
+      "split": "dev",
+      "sites": "ArXiv,Cambridge Dictionary,GitHub,Huggingface,Amazon,Apple,BBC News,Booking,Coursera,ESPN,Google Search,Google Map,Wolfram Alpha",
+      "limit": "24",
+      "repeats": 1,
+      "tasks": [
+        "Amazon--15",
+        "Apple--18",
+        "ArXiv--8",
+        "BBC News--12",
+        "Booking--43",
+        "Cambridge Dictionary--22",
+        "Coursera--36",
+        "ESPN--5",
+        "GitHub--30",
+        "Google Map--40",
+        "Google Search--35",
+        "Huggingface--8",
+        "Wolfram Alpha--34",
+        "Amazon--20",
+        "Apple--42",
+        "ArXiv--34",
+        "BBC News--26",
+        "Booking--35",
+        "Cambridge Dictionary--27",
+        "Coursera--13",
+        "ESPN--6",
+        "GitHub--15",
+        "Google Map--4",
+        "Google Search--18"
+      ],
+      "today": "2026-12-06"
+    }
+  ]
+}
