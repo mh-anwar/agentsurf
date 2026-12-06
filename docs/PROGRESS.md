@@ -271,6 +271,9 @@ advantage must be demonstrated in task outcomes and resource cost, not inferred 
 The farm has been inspected and is development data. It is not a fresh held-out evaluation.
 Fleet-scale capacity, end-to-end resource efficiency, durable watches and the inspector remain
 unproven or unfinished. A fake-runtime server throughput result would not prove browser scale.
+A real-runtime fleet harness now exists ([bench/fleet](../bench/fleet/README.md)). On 2026-12-05 it ran on the real
+runtime up to N=1000 wire sessions and N=200 mixed sessions, with 0 failures (numbers at the top of this file). That is
+evidence for wire-tier scale on one machine, not yet for browser-heavy fleets.
 A later evaluation should include optimized CLI/batch/read paths, alternate engines, fresh task
 variants and independent task authorship.
 
