@@ -68,3 +68,13 @@ test('JSON Lines cut mid-record (a truncated body) keeps the complete records', 
   assert.equal(readJson({ url: 'https://x.example/a.jsonl', contentType: 'application/json', text: '{"a":1}\n{"a":\n{"a":3}' }).kind, 'text');
   assert.equal(readJson({ url: 'https://x.example/a.jsonl', contentType: 'application/json', text: '{"a":1}\n{"a":2}\nnot json\n' }).kind, 'text');
 });
+
+test('feed: a date without a time gets no invented 00:00 when other items show times', () => {
+  const entry = (t: string, d: string) => `<entry><title>${t}</title><link href="/${t}"/><updated>${d}</updated></entry>`;
+  const out = readFeed({
+    url: 'https://a.example/feed',
+    contentType: 'application/atom+xml',
+    text: `<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title>${entry('E1', '2024-01-02')}${entry('E2', '2024-01-02')}${entry('E3', '2024-01-02T09:30:00Z')}${entry('E4', 'March 5, 2024')}</feed>`,
+  });
+  assert.deepEqual(lines(out).slice(2), ['2024-01-02 | E1', '2024-01-02 | E2', '2024-01-02 09:30 | E3', '2024-03-05 | E4']);
+});
