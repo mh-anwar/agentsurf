@@ -321,7 +321,7 @@ test('actionFrom: a pending lazy action stays the action a failure is measured f
 });
 
 test('a poll inside a step (a control still disabled) reads through reread: it catches up with the pending action', async () => {
-  const { rt, chrome, run } = setup(`<html><head><title>App</title><script>1</script></head><body><main><h1>Home</h1>
+  const { rt, chrome } = setup(`<html><head><title>App</title><script>1</script></head><body><main><h1>Home</h1>
 <label>Email <input name="email"></label><button disabled>Go</button></main></body></html>`);
   const sid = 'lazy-poll';
   await rt.run(sid, "open('http://app.test/')");
