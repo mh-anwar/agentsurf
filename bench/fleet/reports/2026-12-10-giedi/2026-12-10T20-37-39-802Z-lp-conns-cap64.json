@@ -1,0 +1,123 @@
+{
+  "config": {
+    "KS": [
+      32,
+      48,
+      60,
+      64,
+      65,
+      80,
+      128,
+      256
+    ],
+    "MAX_CONN": "64",
+    "PAGE": "/spa-preact/",
+    "BIN": "/home/radagast/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux"
+  },
+  "rows": [
+    {
+      "k": 32,
+      "ok": 32,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 108.86328125,
+      "wallS": 0.21917452499999998,
+      "p50": 171.05090199999998,
+      "p95": 206.58456900000002,
+      "stderrTail": "$time=1796935053559 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:43203 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 48,
+      "ok": 48,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 149.36328125,
+      "wallS": 0.27263034299999994,
+      "p50": 212.402691,
+      "p95": 266.75245099999995,
+      "stderrTail": "$time=1796935054110 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:44795 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 60,
+      "ok": 60,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 178.96875,
+      "wallS": 0.43850894700000004,
+      "p50": 360.490687,
+      "p95": 424.31942500000014,
+      "stderrTail": "$time=1796935054795 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:38103 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 64,
+      "ok": 64,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 189.23828125,
+      "wallS": 0.2857766539999998,
+      "p50": 182.7124319999998,
+      "p95": 270.4419200000002,
+      "stderrTail": "$time=1796935055647 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:45631 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 65,
+      "ok": 64,
+      "failed": 1,
+      "errors": {
+        "connect error": 1
+      },
+      "aliveAfter": true,
+      "rssPeakMB": 188.73828125,
+      "wallS": 0.3309717879999998,
+      "p50": 249.27509499999996,
+      "p95": 320.9540790000001,
+      "stderrTail": "$time=1796935056346 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:37877 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 80,
+      "ok": 64,
+      "failed": 16,
+      "errors": {
+        "connect error": 16
+      },
+      "aliveAfter": true,
+      "rssPeakMB": 189.2421875,
+      "wallS": 0.5181450800000003,
+      "p50": 388.65538800000013,
+      "p95": 496.8152769999997,
+      "stderrTail": "$time=1796935057087 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:33745 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 128,
+      "ok": 64,
+      "failed": 64,
+      "errors": {
+        "connect error": 64
+      },
+      "aliveAfter": true,
+      "rssPeakMB": 189.21875,
+      "wallS": 0.47178682500000013,
+      "p50": 318.9647529999993,
+      "p95": 412.83806900000036,
+      "stderrTail": "$time=1796935058017 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:42749 max_connections=15992 max_browser_connections=64\n"
+    },
+    {
+      "k": 256,
+      "ok": 64,
+      "failed": 192,
+      "errors": {
+        "connect error": 192
+      },
+      "aliveAfter": true,
+      "rssPeakMB": 189.48828125,
+      "wallS": 0.4976067640000001,
+      "p50": 401.89831499999946,
+      "p95": 482.24169300000085,
+      "stderrTail": "$time=1796935058904 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:46763 max_connections=15992 max_browser_connections=64\n"
+    }
+  ]
+}

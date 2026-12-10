@@ -1,0 +1,190 @@
+{
+  "config": {
+    "RAMP": [
+      10,
+      50,
+      200
+    ],
+    "STEPS": 6,
+    "GHOST": 0.3,
+    "LIGHT": "lightpanda",
+    "CHROME": 0,
+    "THINK": 200,
+    "CAP_GB": 8,
+    "SEED": 7,
+    "WORKERS": "",
+    "STORE": "",
+    "TARGET": "agentweb",
+    "STUB_MS": 0,
+    "COMPARE": "",
+    "loadBefore": "35.44 11.82 4.85",
+    "loadAfter": "30.59 11.91 4.99"
+  },
+  "results": [
+    {
+      "light": "lightpanda",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 42.04296875,
+      "lightpandaProcs": 1,
+      "serverCpuS": 0.99,
+      "genCpuS": 0.331013,
+      "genLoopP99Ms": 17.121279,
+      "genLoopMaxMs": 18.710527,
+      "tool": "agentweb",
+      "n": 10,
+      "steps": 6,
+      "tiers": {
+        "wire": 7,
+        "ghost": 0,
+        "lightpanda": 3,
+        "chrome": 0
+      },
+      "wallS": 1.323839619,
+      "sessionsDone": 10,
+      "sessionsPerSec": 7.553785108466376,
+      "stepsDone": 60,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 130.68359375,
+      "rssPeakMB": 213.5625,
+      "pssPeakMB": 152.9931640625,
+      "rssPerSessionMB": 8.287890625,
+      "procsPeak": 2,
+      "latency": {
+        "wire": {
+          "n": 42,
+          "p50": 14.293201999999837,
+          "p95": 236.17435999999998,
+          "p99": 300.1237389999999
+        },
+        "all": {
+          "n": 60,
+          "p50": 9.539483999999902,
+          "p95": 710.6495830000001,
+          "p99": 718.3100820000002
+        },
+        "lightpanda": {
+          "n": 18,
+          "p50": 3.2898989999998776,
+          "p95": 718.3100820000002,
+          "p99": 718.3100820000002
+        }
+      },
+      "originRequests": 38,
+      "runtimeFetches": 29,
+      "originPerStep": 0.6333333333333333,
+      "originOverFetches": 1.3103448275862069
+    },
+    {
+      "light": "lightpanda",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 85.8046875,
+      "lightpandaProcs": 1,
+      "serverCpuS": 2.76,
+      "genCpuS": 0.738777,
+      "genLoopP99Ms": 18.087935,
+      "genLoopMaxMs": 26.296319,
+      "tool": "agentweb",
+      "n": 50,
+      "steps": 6,
+      "tiers": {
+        "wire": 35,
+        "ghost": 0,
+        "lightpanda": 15,
+        "chrome": 0
+      },
+      "wallS": 2.253336451,
+      "sessionsDone": 50,
+      "sessionsPerSec": 22.18931841173149,
+      "stepsDone": 300,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 129.76953125,
+      "rssPeakMB": 332.140625,
+      "pssPeakMB": 211.072265625,
+      "rssPerSessionMB": 4.047421875,
+      "procsPeak": 2,
+      "latency": {
+        "wire": {
+          "n": 210,
+          "p50": 75.90129700000034,
+          "p95": 866.16327,
+          "p99": 1093.3358470000003
+        },
+        "all": {
+          "n": 300,
+          "p50": 45.718354999999974,
+          "p95": 1177.5018810000001,
+          "p99": 1203.6493010000004
+        },
+        "lightpanda": {
+          "n": 90,
+          "p50": 22.6637410000003,
+          "p95": 1203.1288219999997,
+          "p99": 1212.9691400000002
+        }
+      },
+      "originRequests": 191,
+      "runtimeFetches": 146,
+      "originPerStep": 0.6366666666666667,
+      "originOverFetches": 1.3082191780821917
+    },
+    {
+      "light": "lightpanda",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 245.11328125,
+      "lightpandaProcs": 1,
+      "serverCpuS": 8.43,
+      "genCpuS": 2.222864,
+      "genLoopP99Ms": 25.460735,
+      "genLoopMaxMs": 45.023231,
+      "tool": "agentweb",
+      "n": 200,
+      "steps": 6,
+      "tiers": {
+        "wire": 140,
+        "ghost": 0,
+        "lightpanda": 60,
+        "chrome": 0
+      },
+      "wallS": 6.038535033999999,
+      "sessionsDone": 200,
+      "sessionsPerSec": 33.120615989457555,
+      "stepsDone": 1200,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 128.5703125,
+      "rssPeakMB": 630.6875,
+      "pssPeakMB": 546.439453125,
+      "rssPerSessionMB": 2.5105859375,
+      "procsPeak": 2,
+      "latency": {
+        "wire": {
+          "n": 840,
+          "p50": 220.80008700000144,
+          "p95": 3896.9141689999997,
+          "p99": 4700.969594
+        },
+        "all": {
+          "n": 1200,
+          "p50": 100.10628999999972,
+          "p95": 3362.4407549999996,
+          "p99": 4634.177292999999
+        },
+        "lightpanda": {
+          "n": 360,
+          "p50": 59.46471299999939,
+          "p95": 2260.868376999999,
+          "p99": 2330.055034000001
+        }
+      },
+      "originRequests": 765,
+      "runtimeFetches": 585,
+      "originPerStep": 0.6375,
+      "originOverFetches": 1.3076923076923077
+    }
+  ]
+}

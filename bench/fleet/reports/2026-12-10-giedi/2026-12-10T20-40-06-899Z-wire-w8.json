@@ -1,0 +1,104 @@
+{
+  "config": {
+    "RAMP": [
+      1000
+    ],
+    "STEPS": 6,
+    "GHOST": 0,
+    "LIGHT": "ghost",
+    "CHROME": 0,
+    "THINK": 200,
+    "CAP_GB": 16,
+    "SEED": 7,
+    "WORKERS": "8",
+    "STORE": "",
+    "TARGET": "agentweb",
+    "STUB_MS": 0,
+    "COMPARE": "",
+    "loadBefore": "14.15 11.72 6.47",
+    "loadAfter": "16.09 12.29 6.77"
+  },
+  "results": [
+    {
+      "light": "ghost",
+      "store": "sqlite",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 55.15,
+      "genCpuS": 8.53543,
+      "genLoopP99Ms": 362.545151,
+      "genLoopMaxMs": 425.197567,
+      "runtimeMetrics": {
+        "agentweb_runtime_lightpanda_acts": 0,
+        "agentweb_runtime_lightpanda_busy": 0,
+        "agentweb_runtime_lightpanda_contexts": 0,
+        "agentweb_runtime_lightpanda_crashes": 0,
+        "agentweb_runtime_lightpanda_createMsAvg": 0,
+        "agentweb_runtime_lightpanda_created": 0,
+        "agentweb_runtime_lightpanda_evictions": 0,
+        "agentweb_runtime_lightpanda_expired": 0,
+        "agentweb_runtime_lightpanda_launchMs": 0,
+        "agentweb_runtime_lightpanda_launches": 0,
+        "agentweb_runtime_lightpanda_opens": 0,
+        "agentweb_runtime_lightpanda_popups": 0,
+        "agentweb_runtime_lightpanda_processes": 0,
+        "agentweb_runtime_lightpanda_rehydrations": 0,
+        "agentweb_runtime_lightpanda_retries": 0,
+        "agentweb_runtime_lightpanda_rssBytes": 0,
+        "agentweb_runtime_lightpanda_snapshots": 0,
+        "agentweb_runtime_lightpanda_spares": 0,
+        "agentweb_runtime_lightpanda_sparesUsed": 0,
+        "agentweb_runtime_lightpanda_waiting": 0,
+        "agentweb_runtime_store_busyRetries": 0,
+        "agentweb_runtime_store_bytes": 0,
+        "agentweb_runtime_store_corrupt": 0,
+        "agentweb_runtime_store_dels": 0,
+        "agentweb_runtime_store_entries": 0,
+        "agentweb_runtime_store_evictions": 0,
+        "agentweb_runtime_store_expired": 0,
+        "agentweb_runtime_store_hits": 5000,
+        "agentweb_runtime_store_misses": 4750,
+        "agentweb_runtime_store_sets": 6000
+      },
+      "tool": "agentweb",
+      "n": 1000,
+      "steps": 6,
+      "tiers": {
+        "wire": 1000,
+        "ghost": 0,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 18.189230407000004,
+      "sessionsDone": 1000,
+      "sessionsPerSec": 54.97758715592259,
+      "stepsDone": 6000,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 1186.87890625,
+      "rssPeakMB": 2962.55078125,
+      "pssPeakMB": 2274.26171875,
+      "rssPerSessionMB": 1.775671875,
+      "procsPeak": 9,
+      "latency": {
+        "wire": {
+          "n": 6000,
+          "p50": 2547.928177,
+          "p95": 6468.391349,
+          "p99": 7870.566164
+        },
+        "all": {
+          "n": 6000,
+          "p50": 2547.928177,
+          "p95": 6468.391349,
+          "p99": 7870.566164
+        }
+      },
+      "originRequests": 3750,
+      "runtimeFetches": 3750,
+      "originPerStep": 0.625,
+      "originOverFetches": 1
+    }
+  ]
+}
