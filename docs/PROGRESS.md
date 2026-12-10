@@ -97,6 +97,33 @@ Remote runner for checks: `~/keep/agentweb-2026-12-10/remote-check.sh '<cmd>'` (
 nar-shaddaa:~/fast-work/agentweb-check-<branch>, npm ci only when the lockfile changes, two lock slots, prints the
 tail, exit code is the command's). Separate from the bench checkout so timed runs never see code change under them.
 
+### WebVoyager sample: Lightpanda MCP vs agentweb (nar-shaddaa, 6 tasks; report 02f3c78 cherry-picked)
+bench/reports/webvoyager-lightpanda-2026-12-10/. Haiku, 25 turns, 300 s, blind Sonnet judge, task-major, same machine.
+| | Lightpanda MCP | agentweb |
+|:--|--:|--:|
+| Passed | 3/6 | 4/6 (noise at n=6) |
+| Median input tokens per task | 225,625 | **36,883** |
+| Median tool calls | 10 | **4.5** |
+| Median wall | 28 s | **23 s** |
+| Tool definitions (real Claude input tokens per turn) | +17,626 (40 tools) | **+1,484** (1 tool) |
+Its failure modes: `interactiveElements`/`extract` results of 270–350k chars refused by the client; `acceptCookies` needs
+an LLM API key; answered BBC from link text. Lightpanda's own UA got HTTP 200 on Allrecipes where agentweb got 402
+(both failed the task). To check: rerun with `node bench/public/run.ts --tools lightpanda-mcp,agentweb --limit 6`
+on a quiet machine; compare with results.jsonl.
+
+### Wave 3 (owner: scale up; started ~15:35) — about 18 agents
+| Piece | Owner | Where heavy work runs |
+|:--|:--|:--|
+| Fable review squad (effort max): chrome engine diff; lightpanda module + CLI/setup; runtime light slot (may fix); extract styleRules + cleanup commits + bench fairness | 4 Fable 5.2 reviewers | giedi-prime |
+| Ablation: agentweb (ghost) vs agentweb (AGENTWEB_LIGHT=lightpanda) vs lightpanda-mcp, same 6 tasks, one machine | bench agent (Sonnet) | giedi-prime |
+| Fleet: ghost vs lightpanda per-session RSS/p95 at N=10/50/200; the ~120 sessions/s plateau; sqlite vs redis | fleet builder (Opus) | giedi-prime |
+| `--from-playwright` conversion of the scoreboard spec, TODOs filled, catches vs hand-written | builder (Opus) | giedi-prime |
+| `agentweb test` + lightpanda (# engine:, summary, pinning, layout checks never on it) | builder (Sonnet) | giedi-prime |
+| DIFFERENTIATION "why not Lightpanda", bench/RESULTS.md, README numbers line | writer (Sonnet) | — |
+| Area sweep workflow wf_694eeb70-b5a: wire, ghost, playwright engines, page view tokens, readers, extract, server/store, search, guard (fix + skeptic each) | 18 workflow agents, 6 at a time | nar-shaddaa / giedi-prime |
+| Engine wave 2 (dialogs, downloads, iframes, popups, console), e2e tests, probe placement data, cleanup round 4 (docs) | as before | nar-shaddaa |
+`remote-check.sh` now takes `AW_HOST=giedi-prime` (default nar-shaddaa, which the extensions push also uses).
+
 ### Platform engineer (round 2, 15:25)
 - After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
   no orphans, nothing killed. Before the restart four builders ran full `tsc` unlocked at once plus the public bench
