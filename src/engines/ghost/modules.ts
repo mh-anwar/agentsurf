@@ -33,6 +33,14 @@ export class ModuleLoader {
   private cache = new Map<string, Promise<vm.Module>>();
   /** module → URL it was fetched from (after redirects), for relative resolution */
   private urls = new WeakMap<vm.Module, string>();
+  /**
+   * Graphs are linked one at a time, and each module's link and evaluation are shared by everyone who imports it:
+   * a module still linking (as the root or a dependency of another graph) is not usable yet, and evaluating it then
+   * throws ("Module status must be one of linked, evaluated, or errored"). Two import()s at once hit this.
+   */
+  private linking: Promise<void> = Promise.resolve();
+  private linked = new WeakMap<vm.Module, Promise<void>>();
+  private evaluated = new WeakMap<vm.Module, Promise<void>>();
 
   constructor(host: ModuleHost) {
     this.host = host;
@@ -142,7 +150,16 @@ export class ModuleLoader {
     }
   }
 
-  private async evaluate(m: vm.Module): Promise<void> {
+  private evaluate(m: vm.Module): Promise<void> {
+    let p = this.evaluated.get(m);
+    if (!p) {
+      p = this.evaluateNow(m);
+      this.evaluated.set(m, p);
+    }
+    return p;
+  }
+
+  private async evaluateNow(m: vm.Module): Promise<void> {
     if (m.status === 'evaluated' || m.status === 'evaluating') return;
     if (m.status === 'errored') throw m.error;
     try {
@@ -153,13 +170,22 @@ export class ModuleLoader {
     }
   }
 
-  private async link(m: vm.Module): Promise<void> {
-    if (m.status !== 'unlinked') return;
-    await m.link(async (spec: string, referencing: vm.Module, extra: any) => {
-      const base = this.urls.get(referencing) || referencing.identifier;
-      const url = this.resolve(spec, base);
-      return this.load(url, extra && (extra.attributes || extra.assert));
-    });
+  private link(m: vm.Module): Promise<void> {
+    let p = this.linked.get(m);
+    if (!p) {
+      p = this.linking.then(() =>
+        m.status !== 'unlinked'
+          ? undefined
+          : m.link(async (spec: string, referencing: vm.Module, extra: any) => {
+              const base = this.urls.get(referencing) || referencing.identifier;
+              const url = this.resolve(spec, base);
+              return this.load(url, extra && (extra.attributes || extra.assert));
+            }),
+      );
+      this.linking = p.catch(() => {});
+      this.linked.set(m, p);
+    }
+    return p;
   }
 
   private load(url: string, attrs: any): Promise<vm.Module> {
