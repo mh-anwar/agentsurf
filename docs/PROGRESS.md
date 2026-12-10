@@ -62,6 +62,41 @@ and every agent config were not touched; agentweb stays optional.
   bench/baselines; Lightpanda 1.0.7 in ~/.cache/agentweb-lightpanda; Chromium 1248/1255 from Playwright; `claude -p`
   logged in). The WebVoyager sample and the placement timings run there. Results come back by git bundle.
 
+### Engine + runtime (wave 1 done) — how to test
+Commits: 1c4c31c (chrome engine: tier/caps, spawnServe, pagePerConnection, Lightpanda driver profile), be75d27
+(createLightpandaEngine), 1b5454b (extract `styleRules` for Lightpanda hidden text), 9b6b252/cb7f556/8d496f3/9aeb1db
+(runtime light slot, atlas, help, index), 5d0b788 (lead: js()/peek() stay in lightpanda unless they read layout;
+typed `signedIn`).
+- What it is: tier `lightpanda`, caps pixels/layout/coords/emulate/download/pdf = false, upload/intercept = true.
+  One `lightpanda serve` per variant (normal; strict = `--block-private-networks`) on a 0700 unix socket, one CDP
+  connection per session (Lightpanda allows one browser context per connection), metadata CIDRs always blocked, the
+  normal in-Node guard via Fetch interception; a refused navigation fails with `policy` and the page is discarded; a
+  killed process marks every session dead and restarts on the next call.
+- Runtime: `light` / `AGENTWEB_LIGHT=ghost|lightpanda|auto` (default ghost: `DEFAULT_LIGHT` in src/runtime.ts is the
+  one-line flip); `AGENTWEB_LIGHTPANDA_TRY_MS` (5 s); misfits per engine; skipped after wire saw a wall/challenge;
+  sign-in, emulation and engine('mine') sessions never auto-use it; `needCap` moves shot/coords/upload/pdf to chrome.
+- Tests: `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts test/lightpanda.engine.test.ts
+  test/chrome.unixws.test.ts test/runtime.lightslot.test.ts` (engine tests need the binary; 56/56 on 1.0.7). Run
+  them on nar-shaddaa: `~/keep/agentweb-2026-12-10/remote-check.sh '<cmd>'`.
+- By hand: `AGENTWEB_LIGHT=lightpanda AGENTWEB_LIGHTPANDA=<bin> node src/cli.ts run "open('https://news.ycombinator.com'); click('new')"`
+  → header `[lightpanda]`; add `shot()` → moves to `[chrome]`.
+- Risks: rules inside `@media` blocks are not read by styleRules (hidden text could leak there); a proxy with
+  credentials or SOCKS makes the engine unavailable; dialogs, downloads, iframes and popups were silent-wrong in the
+  probe (wave 2 fixes them); `js()` that reads layout through a name not in LAYOUT_JS gets made-up numbers.
+
+### Wave 2 (started ~15:30)
+| Piece | Owner | Status |
+|:--|:--|:--|
+| Dialogs, downloads, iframes, popups, console on lightpanda | engine builder | building |
+| End-to-end tests on the farm (light=lightpanda), parity with chrome, hidden text | test builder (Opus) | building |
+| ARCHITECTURE, GUIDE, NOTICE, README bullet, `setup --with-lightpanda` | docs builder (Sonnet) | building |
+| Verb table + placement timings (nar-shaddaa) → LIGHTPANDA.md recommendation | probe builder | running |
+| WebVoyager sample, lightpanda-mcp vs agentweb, 6 tasks (nar-shaddaa) | bench agent (Sonnet) | running |
+| Cleanup round 3 (bench scripts, extension, scripts, checks) | cleanup agent | running |
+Remote runner for checks: `~/keep/agentweb-2026-12-10/remote-check.sh '<cmd>'` (rsync to
+nar-shaddaa:~/fast-work/agentweb-check-<branch>, npm ci only when the lockfile changes, two lock slots, prints the
+tail, exit code is the command's). Separate from the bench checkout so timed runs never see code change under them.
+
 ### Platform engineer (round 2, 15:25)
 - After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
   no orphans, nothing killed. Before the restart four builders ran full `tsc` unlocked at once plus the public bench
