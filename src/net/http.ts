@@ -318,7 +318,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           const r = await cache.fetch(cache.key(url.href, variant), (cond) => originRequest(ctx, url, method, { ...headers, ...cond }, undefined, signal), signal, !req.read);
           hop = r.hop;
           cached = r.via !== 'miss';
-          if (r.via === 'revalidated') events.push('304 Not Modified; reused the cached body after revalidation');
+          if (r.via === 'revalidated') events.push('304 Not Modified'); // cached is set: the page notes add 'from shared cache'
         } else {
           hop = await originRequest(ctx, url, method, headers, body, signal, extra.cookie);
           cached = false;
