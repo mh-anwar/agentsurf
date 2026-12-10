@@ -122,9 +122,9 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
     return 0;
   };
-  /** styleRules: the stylesheet rules that hide, read once per extraction */
-  let hideRules: { sel: string; k: 1 | 2 }[] | undefined;
-  const collectRules = (): { sel: string; k: 1 | 2 }[] => {
+  /** styleRules: the stylesheet rules that hide, read once per document (the page's, each same-origin frame's) */
+  const hideRules = new Map<any, { sel: string; k: 1 | 2 }[]>();
+  const collectRules = (d: any): { sel: string; k: 1 | 2 }[] => {
     const out: { sel: string; k: 1 | 2 }[] = [];
     let seen = 0;
     const walk = (rules: any) => {
@@ -142,7 +142,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         if (inner) walk(inner);
       }
     };
-    const sheets = doc.styleSheets || [];
+    const sheets = (d && d.styleSheets) || [];
     for (let i = 0; i < sheets.length; i++) {
       try {
         walk(sheets[i].cssRules);
@@ -153,8 +153,10 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const ruleHides = (el: any): 0 | 1 | 2 => {
     const own = declHides(el.style);
     if (own) return own;
-    if (!hideRules) hideRules = collectRules();
-    for (const r of hideRules) {
+    const d = el.ownerDocument || doc;
+    let rules = hideRules.get(d);
+    if (!rules) hideRules.set(d, (rules = collectRules(d)));
+    for (const r of rules) {
       try {
         if (el.matches(r.sel)) return r.k;
       } catch {}

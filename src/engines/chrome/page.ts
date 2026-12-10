@@ -2,18 +2,18 @@
 // are in flight, the isolated world the extractor runs in, the policy decisions made for it, and
 // what happened that the agent should hear about.
 
-import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import { join } from 'node:path';
 import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { ALL_REQUESTS, blockedUrls, fetchPatterns, hasExoticHosts } from './intercept.ts';
+import { ALL_REQUESTS, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, hasExoticHosts } from './intercept.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
 import { addProblem, type Problem } from './problems.ts';
 import { span, tag, tracing } from '../../trace.ts';
-import { installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
+import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
 
 export const WORLD = 'agentweb';
@@ -50,10 +50,12 @@ export interface DriverOptions {
   /**
    * Lightpanda's protocol differences (docs/research/LIGHTPANDA.md): it refuses a user agent containing "Mozilla" and
    * ignores most Emulation calls, so neither is sent; it has no Network.setBlockedURLs, so tracker hosts are refused in
-   * Node on every paused request; a refused navigation cannot leave the old page standing (it commits an error page at
-   * the refused URL), so it is failed and the engine throws the page away; and a new window (target=_blank,
-   * window.open) never attaches or sends Page.windowOpen: it shows up as a Document request from a frame that is not
-   * the main one, which is refused and followed in this page like any popup.
+   * Node on every paused request; a 204 or a blocked navigation commits an empty or error page, so documents are
+   * aborted instead (only an aborted navigation leaves the page standing); it never downloads, so document responses
+   * are paused and downloads saved here (onResponse); its confirm() has returned before Page.javascriptDialogOpening
+   * fires, so dialogs are answered in the page (dialogShim); and a new window (target=_blank, window.open) never
+   * attaches or sends Page.windowOpen: it shows up as a Document request from a frame that never attached, which is
+   * refused and followed in this page like any popup.
    */
   lightpanda?: boolean;
 }
@@ -238,6 +240,8 @@ export class PageDriver {
   private isoCtx = 0;
   private boot: string;
   private probeName: string;
+  /** lightpanda: the CDP binding dialogShim reports dialogs through */
+  private dialogBinding: string;
   /** steps waiting for the page to change (waitChange): woken by navigations the page itself cannot report */
   private changeWaiters = new Set<() => void>();
 
@@ -302,6 +306,8 @@ export class PageDriver {
     this.opts = opts;
     this.viewport = opts.viewport;
     this.probeName = 'aw' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    this.dialogBinding = this.probeName + 'd';
+    this.icpSig = JSON.stringify(this.withResponses(ALL_REQUESTS));
     // Node ids start at a random multiple of a million in every document, so an id from an earlier
     // page (or from before an eviction) can never resolve to an element of this one.
     this.boot =
@@ -327,7 +333,7 @@ export class PageDriver {
       // keep the response buffers small: bodies are only read for non-HTML documents
       s.send('Network.enable', { maxTotalBufferSize: 6_000_000, maxResourceBufferSize: 3_000_000 }),
       // everything is paused until begin() knows the session's guard and routes and narrows the patterns
-      s.send('Fetch.enable', { patterns: ALL_REQUESTS, handleAuthRequests: true }),
+      s.send('Fetch.enable', { patterns: this.withResponses(ALL_REQUESTS), handleAuthRequests: true }),
       emulates ? s.send('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: false }) : undefined,
       emulates ? s.send('Emulation.setFocusEmulationEnabled', { enabled: true }) : undefined,
       s.send('Page.setInterceptFileChooserDialog', { enabled: true }).catch(noop),
@@ -335,6 +341,7 @@ export class PageDriver {
       s.send('Log.enable').catch(noop),
     ];
     if (!this.opts.shared && this.opts.caps?.download !== false) tasks.push(this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: this.contextId, eventsEnabled: true }).catch(noop));
+    if (this.opts.lightpanda) tasks.push(s.send('Runtime.addBinding', { name: this.dialogBinding }).then(() => this.installDialogShim()));
     if (this.opts.probe) {
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenerProbe.toString()})(self,${JSON.stringify(this.probeName)})` }));
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${webmcpShim.toString()})(self)` }));
@@ -375,13 +382,14 @@ export class PageDriver {
     });
     if (this.opts.lightpanda) {
       s.on('Page.frameAttached', (p) => {
-        if (this.frames.size < 500) this.frames.add(String(p.frameId));
+        this.frames.add(String(p.frameId));
       });
     }
     s.on('Page.frameNavigated', (p) => {
       const f = p.frame;
       if (!f || f.parentId) return;
       this.mainFrame = f.id;
+      this.frames.clear();
       this.url = String(f.url ?? '') + String(f.urlFragment ?? '');
       this.docSeq++;
       this.consoleLog = [];
@@ -426,13 +434,19 @@ export class PageDriver {
       const type = String(p.type ?? 'alert');
       // Nobody is there to read a dialog. Answer it the way the agent asked (default: the way that lets the page carry on).
       const { accept, text } = this.dialogAnswer;
+      // (Lightpanda's page has already been answered by dialogShim, which reported it: only let its dialog go)
       void s.send('Page.handleJavaScriptDialog', { accept, promptText: type === 'prompt' ? (text || String(p.defaultPrompt ?? '')) : '' }).catch(noop);
-      const msg = clip(oneLine(p.message), 200);
-      if (type === 'beforeunload') this.note(`the page asked to confirm leaving; ${accept ? 'accepted' : 'dismissed'}`);
-      else if (type === 'prompt') this.note(accept ? `prompt "${msg}" answered with ${text ? `"${clip(text, 60)}"` : 'an empty string'}` : `prompt "${msg}" dismissed`);
-      else if (type === 'confirm') this.note(`confirm "${msg}" ${accept ? 'accepted' : 'dismissed'}`);
-      else this.note(`alert "${msg}"`);
+      if (!this.opts.lightpanda) this.dialogSeen(type, p.message, p.defaultPrompt);
     });
+    if (this.opts.lightpanda) {
+      s.on('Runtime.bindingCalled', (p) => {
+        if (p.name !== this.dialogBinding) return;
+        try {
+          const d = JSON.parse(String(p.payload ?? '{}'));
+          this.dialogSeen(String(d.type ?? 'alert'), d.message, d.defaultPrompt);
+        } catch {}
+      });
+    }
     s.on('Page.windowOpen', (p) => {
       const url = String(p.url ?? '');
       if (!/^https?:/i.test(url)) return;
@@ -571,6 +585,33 @@ export class PageDriver {
     s.on('Fetch.authRequired', (p) => void this.onAuth(p));
   }
 
+  /** What the agent hears of a dialog the page opened (answered with dialogAnswer). */
+  private dialogSeen(type: string, message: unknown, _defaultPrompt: unknown): void {
+    const { accept, text } = this.dialogAnswer;
+    const msg = clip(oneLine(message), 200);
+    if (type === 'beforeunload') this.note(`the page asked to confirm leaving; ${accept ? 'accepted' : 'dismissed'}`);
+    else if (type === 'prompt') this.note(accept ? `prompt "${msg}" answered with ${text ? `"${clip(text, 60)}"` : 'an empty string'}` : `prompt "${msg}" dismissed`);
+    else if (type === 'confirm') this.note(`confirm "${msg}" ${accept ? 'accepted' : 'dismissed'}`);
+    else this.note(`alert "${msg}"`);
+  }
+
+  /** The agent's dialog() choice; on Lightpanda it is also put into the page's dialogShim (and every later document's). */
+  async setDialogAnswer(a: { accept: boolean; text: string }): Promise<void> {
+    this.dialogAnswer = a;
+    if (!this.opts.lightpanda) return;
+    await this.installDialogShim();
+    await this.s.send('Runtime.evaluate', { expression: `self.__awDialogs&&self.__awDialogs.set(${JSON.stringify(a)})`, returnByValue: true }).catch(noop);
+  }
+
+  private dialogScript = '';
+  private async installDialogShim(): Promise<void> {
+    const old = this.dialogScript;
+    this.dialogScript = '';
+    if (old) await this.s.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: old }).catch(noop);
+    const source = `(${dialogShim.toString()})(self,${JSON.stringify(this.dialogBinding)},${JSON.stringify(this.dialogAnswer)})`;
+    this.dialogScript = (await this.s.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source })).identifier;
+  }
+
   note(text: string): void {
     if (this.events.length >= MAX_EVENTS) return;
     if (this.events[this.events.length - 1] === text) return;
@@ -587,7 +628,11 @@ export class PageDriver {
     try {
       const type: string = p.resourceType ?? 'Other';
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
-      if (this.opts.lightpanda && type === 'Document' && !mainDoc && !this.frames.has(String(p.frameId))) {
+      if (this.opts.lightpanda && p.responseStatusCode !== undefined) {
+        await this.onResponse(p, mainDoc);
+        return;
+      }
+      if (this.opts.lightpanda && type === 'Document' && !mainDoc && !this.frames.has(String(p.frameId)) && this.frames.size < 5000) {
         // a new window: never loaded on its own (nobody would see it); followed here like Chrome's popups
         await fail();
         if (/^https?:/i.test(url)) {
@@ -630,11 +675,10 @@ export class PageDriver {
         else if (guard) v = await guard.checkUrl(url, why);
         if (!v.ok) {
           // Answer "204 No Content": the navigation is dropped and the page the agent was on stays intact.
-          // (Lightpanda commits an empty document at the refused URL instead: there it fails, and the engine throws
-          // the page away so the next call reopens the session's page from its cookies.)
+          // (Lightpanda commits an empty document for a 204: there an aborted request is what leaves the page standing.)
           this.policy = { url, reason: v.reason };
           this.navOverride = undefined;
-          if (this.opts.lightpanda) await fail();
+          if (this.opts.lightpanda) await s.send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' }).catch(noop);
           else await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
           return;
         }
@@ -694,6 +738,47 @@ export class PageDriver {
       if (p.resourceType === 'Document' && p.frameId === this.mainFrame) this.policy = { url, reason: `policy check failed: ${(e as Error).message}` };
       await fail();
     }
+  }
+
+  /**
+   * Lightpanda: a document's response headers are in. What Chrome would not show (an attachment, a type it cannot
+   * display) is saved as a download in the session's folder, as Chrome saves it, and a 204/205 leaves the page as it
+   * is; both by aborting the navigation, which in Lightpanda keeps the current page.
+   */
+  private async onResponse(p: any, mainDoc: boolean): Promise<void> {
+    const s = this.s;
+    const id = p.requestId;
+    const url: string = p.request?.url ?? '';
+    const abort = () => s.send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' }).catch(noop);
+    const pass = () => s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
+    const headers: Record<string, string> = {};
+    for (const h of p.responseHeaders ?? []) headers[String(h.name).toLowerCase()] = String(h.value);
+    const status = Number(p.responseStatusCode) || 0;
+    if (mainDoc && (status === 204 || status === 205)) return void (await abort());
+    if (status >= 300 && status < 400) return void (await pass());
+    const disposition = headers['content-disposition'] ?? '';
+    const mime = (headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (!/^\s*attachment/i.test(disposition) && displayable(mime)) return void (await pass());
+    const name = withExtension(clip(oneLine(downloadName(disposition, url)) || 'file', 80), mime);
+    this.download = { url, name };
+    if (!this.downloadPath) {
+      this.note(`download blocked: ${name} (${clip(url, 160)})`);
+      return void (await abort());
+    }
+    const cap = this.opts.maxDownloadBytes ?? 250 * 1024 * 1024;
+    const key = `lp-${id}`;
+    try {
+      if (Number(headers['content-length']) > cap) throw new Error('too large');
+      const r = await s.send<{ body: string; base64Encoded: boolean }>('Fetch.getResponseBody', { requestId: id }, 60_000);
+      const bytes = Buffer.from(r.body ?? '', r.base64Encoded ? 'base64' : 'utf8');
+      if (bytes.length > cap) throw new Error('too large');
+      const path = uniquePath(this.downloadPath, name);
+      writeFileSync(path, bytes);
+      this.downloads.set(key, { name, url, state: 'done', path, bytes: bytes.length });
+    } catch {
+      this.downloads.set(key, { name, url, state: 'failed', path: '', bytes: 0 });
+    }
+    await abort();
   }
 
   /** the session's route for this paused request (a CORS preflight is matched by the method it asks about) */
@@ -800,7 +885,8 @@ export class PageDriver {
   }
 
   // what init() set: full interception, no block list (so the first begin() re-sends only what differs)
-  private icpSig = JSON.stringify(ALL_REQUESTS);
+  // (set in the constructor: a field initialiser would run before opts is set)
+  private icpSig: string;
   private blockSig = '[]';
 
   /**
@@ -811,7 +897,7 @@ export class PageDriver {
     const hosts = this.opts.trackerHosts ?? [];
     // (Lightpanda has no Network.setBlockedURLs: trackers are refused in Node on every paused request, as for odd host names)
     const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: !!this.opts.lightpanda || hasExoticHosts(hosts), trackers: hosts };
-    const patterns = fetchPatterns(needs);
+    const patterns = this.withResponses(fetchPatterns(needs));
     const sig = JSON.stringify(patterns);
     if (sig !== this.icpSig) {
       await this.s.send('Fetch.enable', { patterns, handleAuthRequests: true });
@@ -823,6 +909,11 @@ export class PageDriver {
       await this.s.send('Network.setBlockedURLs', { urls });
       this.blockSig = bsig;
     }
+  }
+
+  /** Lightpanda: documents are paused at the response too (downloads, 204: see onResponse) */
+  private withResponses(patterns: readonly import('./intercept.ts').FetchPattern[]): import('./intercept.ts').FetchPattern[] {
+    return this.opts.lightpanda ? [...patterns, DOCUMENT_RESPONSES] : [...patterns];
   }
 
   /** The network log as a HAR 1.2 document (the requests since this page loaded). */
@@ -894,6 +985,7 @@ export class PageDriver {
       return;
     }
     this.downloadPath = dir;
+    if (this.opts.lightpanda) return; // it never downloads by itself: onResponse saves the files
     await this.cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir, browserContextId: this.contextId, eventsEnabled: true }).catch(() => {
       this.downloadPath = '';
     });
@@ -1584,6 +1676,63 @@ export class PageDriver {
     else delete ctx.storage[r.origin];
     this.storageSigs.set(r.origin, PageDriver.sigOf(r.items));
   }
+}
+
+/** types Chrome shows instead of downloading (Lightpanda is told the rest are downloads) */
+function displayable(mime: string): boolean {
+  if (!mime) return true;
+  if (/^(text|image|audio|video)\//.test(mime)) return true;
+  return /^application\/(xhtml\+xml|xml|json|javascript|ecmascript|x-javascript|[\w.+-]+\+(xml|json))$/.test(mime);
+}
+
+/** The file name a download is saved under: Content-Disposition's (filename* first), else the URL's last segment. */
+export function downloadName(disposition: string, url: string): string {
+  let name = '';
+  const star = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(disposition);
+  if (star) {
+    try {
+      name = decodeURIComponent(star[2].trim().replace(/^"|"$/g, ''));
+    } catch {}
+  }
+  if (!name) {
+    const m = /filename\s*=\s*("((?:[^"\\]|\\.)*)"|[^;]+)/i.exec(disposition);
+    if (m) name = (m[2] !== undefined ? m[2].replace(/\\(.)/g, '$1') : m[1]).trim();
+  }
+  if (!name) {
+    try {
+      name = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+    } catch {}
+  }
+  // never a path: only the last segment, no control characters, no leading dots
+  return (name.replace(/\\/g, '/').split('/').pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+/, '').trim() || 'download';
+}
+
+const MIME_EXT: Record<string, string> = {
+  'application/zip': '.zip', 'application/x-zip-compressed': '.zip', 'application/pdf': '.pdf', 'application/gzip': '.gz',
+  'application/x-gzip': '.gz', 'application/x-tar': '.tar', 'application/x-7z-compressed': '.7z', 'application/x-rar-compressed': '.rar',
+  'application/msword': '.doc', 'application/vnd.ms-excel': '.xls', 'application/vnd.ms-powerpoint': '.ppt',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': '.pptx',
+  'application/rtf': '.rtf', 'application/epub+zip': '.epub', 'application/wasm': '.wasm', 'application/x-msdownload': '.exe',
+  'application/vnd.android.package-archive': '.apk', 'application/x-apple-diskimage': '.dmg',
+};
+
+/** a name without an extension gets the one its type has, as Chrome names it (`zip` sent as application/zip → `zip.zip`) */
+function withExtension(name: string, mime: string): string {
+  if (name.lastIndexOf('.') > 0) return name;
+  const ext = MIME_EXT[mime];
+  return ext ? name + ext : name;
+}
+
+/** `dir/name`, or `dir/name (1).ext` and so on when it is taken (as Chrome names a second download) */
+function uniquePath(dir: string, name: string): string {
+  let p = join(dir, name);
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  for (let i = 1; existsSync(p) && i < 1000; i++) p = join(dir, `${stem} (${i})${ext}`);
+  return p;
 }
 
 function hostOf(url: string): string {

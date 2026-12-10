@@ -7,7 +7,7 @@ import { isPermissive, type Guard, type NetControl } from '../../types.ts';
 export interface FetchPattern {
   urlPattern?: string;
   resourceType?: string;
-  requestStage: 'Request';
+  requestStage: 'Request' | 'Response';
 }
 
 /** Resource types the engine refuses outright (fonts, media, pings...); Image joins them when images are off. */
@@ -15,6 +15,13 @@ export const DROPPED_TYPES: readonly string[] = ['Font', 'Media', 'TextTrack', '
 
 /** Full interception: what a page starts with (init) and what any enforcing guard keeps. */
 export const ALL_REQUESTS: readonly FetchPattern[] = [{ urlPattern: '*', requestStage: 'Request' }];
+
+/**
+ * Lightpanda only: documents are paused again once their response headers are in. Lightpanda neither downloads nor
+ * keeps the page on a 204, so the engine decides there (page.ts onResponse) and aborts the navigation, which leaves the
+ * current page standing.
+ */
+export const DOCUMENT_RESPONSES: FetchPattern = { resourceType: 'Document', requestStage: 'Response' };
 
 /**
  * A guard that enforces anything. Only the guard object permissiveGuard() made (marked, src/types.ts isPermissive)

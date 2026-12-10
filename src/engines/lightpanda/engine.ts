@@ -27,15 +27,16 @@ import { lightpandaServer, type LightpandaProcess, type LightpandaServer } from 
 /**
  * What Lightpanda 1.0.7 cannot do. Its boxes are invented (every element full width, 20 px tall), so there is no
  * layout and nothing to aim at; JPEG screenshots fail and anything drawn would not match a page anyway; it refuses
- * a user agent containing "Mozilla" and accepts but ignores the Emulation calls; downloads are not saved.
- * DOM.setFileInputFiles works on a real file input, and every request can be paused (see above).
+ * a user agent containing "Mozilla" and accepts but ignores the Emulation calls. It never downloads by itself: the
+ * engine pauses each document's response and saves attachments and undisplayable types as Chrome would (page.ts
+ * onResponse). DOM.setFileInputFiles works on a real file input, and every request can be paused (see above).
  */
 export const LIGHTPANDA_CAPS: EngineCaps = Object.freeze({
   pixels: false,
   layout: false,
   coords: false,
   upload: true,
-  download: false,
+  download: true,
   emulate: false,
   intercept: true,
   pdf: false,
@@ -53,10 +54,11 @@ export const METADATA_CIDRS: readonly string[] = [
 
 /**
  * Flags every server gets: external stylesheets are loaded (Lightpanda's serve loads none by default, and then text
- * hidden by a stylesheet reads as visible: a prompt-injection risk), no /metrics endpoint. Never --cookie-jar or a
+ * hidden by a stylesheet reads as visible: a prompt-injection risk), iframes are loaded (else their content is silently
+ * missing; same-origin ones are then read like Chrome's, cross-origin ones stay opaque as in Chrome), no /metrics endpoint. Never --cookie-jar or a
  * shared --http-cache-dir (sessions' cookies would meet on disk), never --http-debug (it logs headers).
  */
-const BASE_ARGS = ['--load-resources', 'stylesheet', '--disable-metrics'];
+const BASE_ARGS = ['--load-resources', 'stylesheet', '--load-resources', 'iframe', '--disable-metrics'];
 
 /** variants: which server a session's page lives in */
 const OPEN = '';
