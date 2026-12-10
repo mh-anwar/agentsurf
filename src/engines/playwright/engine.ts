@@ -409,7 +409,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
 
   // ───────────────────────────── actions ─────────────────────────────
 
-  async function click(d: PwDriver, id: number, viaLabel = false): Promise<void> {
+  async function click(d: PwDriver, id: number, viaLabel = false, o: { count?: number; button?: 'left' | 'right' | 'middle' } = {}): Promise<void> {
     const a = await d.call<any>('aim', id, viaLabel);
     if (a.option) {
       const r = await d.call<any>('pickOption', id);
@@ -425,9 +425,10 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (a.ok) {
       // Firefox and WebKit can take a moment to start the navigation a click causes; the settle
       // that follows would otherwise read the old page as "quiet"
-      const navs = await d.run<number>(NAV_LIKE.replace('$ID', JSON.stringify(id))).catch(() => 0);
+      const button = o.button ?? 'left';
+      const navs = button === 'left' ? await d.run<number>(NAV_LIKE.replace('$ID', JSON.stringify(id))).catch(() => 0) : 0;
       const seq = d.navSeq;
-      await d.page.mouse.click(a.x, a.y);
+      await d.page.mouse.click(a.x, a.y, { button, clickCount: Math.max(1, o.count ?? 1) });
       if (navs) await d.waitNav(seq, 1500);
       return;
     }
@@ -608,7 +609,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     switch (action.do) {
       case 'click':
         slot.committed = true;
-        await click(d, action.n);
+        await click(d, action.n, false, { count: action.count, button: action.button });
         return;
       case 'fill':
         slot.committed = true;
