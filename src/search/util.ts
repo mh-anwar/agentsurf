@@ -29,8 +29,8 @@ export function first(n: LNode, pred: (x: LNode) => boolean): LNode | undefined 
 export const tagCls = (t: string, c?: string) => (x: LNode) => x.t === t && (c === undefined || hasClass(x, c));
 export const cls = (c: string) => (x: LNode) => hasClass(x, c);
 
-/** Visible text of a subtree, whitespace squashed. Statically hidden nodes are skipped. */
-export function txt(n: LNode | undefined): string {
+/** Visible text of a subtree, whitespace squashed. Statically hidden nodes, and those `skip` names, are left out. */
+export function txt(n: LNode | undefined, skip?: (x: LNode) => boolean): string {
   if (!n) return '';
   let s = '';
   const rec = (x: LNode) => {
@@ -38,7 +38,7 @@ export function txt(n: LNode | undefined): string {
       s += x.x ?? '';
       return;
     }
-    if (x.h) return;
+    if (x.h || skip?.(x)) return;
     if (BLOCKISH.has(x.t)) s += ' ';
     if (x.c) for (const c of x.c) rec(c);
     if (BLOCKISH.has(x.t)) s += ' ';
