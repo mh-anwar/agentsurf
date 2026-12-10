@@ -772,11 +772,36 @@ This serves MCP (Streamable HTTP) at `/mcp` and REST at `POST /v1/run` with
 | `AGENTWEB_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentweb/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model |
 | `AGENTWEB_PROXY=http://host:port` (or `socks5://…`), `AGENTWEB_VIEWPORT=1280x800`, `AGENTWEB_DEVICE='iPhone 15'`, `AGENTWEB_IGNORE_HTTPS_ERRORS=1`, `AGENTWEB_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentweb/downloads`; the path is shown to the agent) |
 | `AGENTWEB_GHOST_TRY_MS=5000`, `AGENTWEB_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTWEB_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
+| `AGENTWEB_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
+| `AGENTWEB_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
+| `AGENTWEB_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTWEB_GHOST_TRY_MS`) |
 | `AGENTWEB_FAST_SETTLE=0`, `AGENTWEB_FAST_SETTLE_NOISY_MS=1000`, `AGENTWEB_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
 | `AGENTWEB_CDP_SHARED=1` | with `AGENTWEB_CDP`: open pages in that browser's own profile, see below |
 | `AGENTWEB_GOOGLE_CSE_KEY` + `AGENTWEB_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTWEB_STORE`, `AGENTWEB_BUDGET`, `AGENTWEB_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTWEB_HOME=/dir`, `AGENTWEB_PROGRAMS=/dir` | where state lives (default `~/.agentweb`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
+
+## Lightpanda engine (optional)
+
+[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentweb can use it for the light slot, the step between plain HTTP and Chrome. It is off until you install it and turn it on. Nothing downloads on its own, and never during a `web` call.
+
+**Install.** It is a separate program, so agentweb downloads Lightpanda's release binary on request (about 77 MB, pinned version, checked against a sha256 before it is kept):
+
+```sh
+agentweb lightpanda install     # download, verify, keep under ~/.agentweb/engines/lightpanda
+agentweb lightpanda status      # where it is, its version, whether the checksum matches the pin
+agentweb lightpanda path        # the binary agentweb would run (exit 1 if none)
+agentweb lightpanda uninstall   # remove the managed copy
+agentweb setup --with-lightpanda   # the same install, as part of setup
+```
+
+agentweb looks for the binary in this order: `AGENTWEB_LIGHTPANDA=/path`, the managed copy, then `lightpanda` on `PATH`. `AGENTWEB_LIGHTPANDA=0` turns the engine off. Linux and macOS (x86_64, aarch64) have release binaries; elsewhere use Chrome.
+
+**Turn it on.** The default light engine stays `ghost` until Lightpanda is measured to be better. To use it for the light slot, set `AGENTWEB_LIGHT=lightpanda`. A session can also pin it: `engine('lightpanda')`. `AGENTWEB_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
+
+**What moves to Chrome.** The runtime sends a step to Chrome before running it when Lightpanda cannot do it: screenshots, clicks and wheel scrolls at x,y, `pdf()`, `emulate(...)`, page checks that read layout, and `js()` / `peek()` code that reads layout or computed style (its boxes are made up). Downloads are refused by the engine itself (`engine('chrome')` does them). The research note also records that iframes, popups and JavaScript dialogs do not work in Lightpanda 1.0.7, so a page that depends on them reads better in Chrome. A session that holds a sign-in (`profile()`, `login()`, a typed secret) or emulates a device is never moved into Lightpanda automatically: its user agent is fixed to `Lightpanda/1.0`.
+
+**Licence and telemetry.** Lightpanda is AGPL-3.0. agentweb does not bundle, link or change it: it runs the unmodified release binary as its own process, and the source is at github.com/lightpanda-io/browser. If you run `agentweb serve` for other people, you run Lightpanda unmodified too. The AGPL network clause concerns changed versions of the program, and agentweb makes none. Lightpanda sends usage telemetry by default; agentweb always sets `LIGHTPANDA_DISABLE_TELEMETRY=true` when it starts it, and nothing can switch that back on.
 
 ## Your own browser (the extension)
 
@@ -852,7 +877,7 @@ patches. What does work:
 ## How it works
 
 [docs/ARCHITECTURE.md](ARCHITECTURE.md) describes the layers. In short: three engines (`wire` HTTP, `ghost` JS without pixels,
-`chrome` over CDP) each produce the same light tree; a compiler turns it into flat blocks with inline
+`chrome` over CDP; Lightpanda can stand in for `ghost`) each produce the same light tree; a compiler turns it into flat blocks with inline
 actions; a renderer prints a budgeted view with session-stable numbers, collapsing navigation and
 boilerplate; readers handle JSON, feeds, CSV, PDF and markdown directly.
 
