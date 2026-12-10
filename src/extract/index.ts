@@ -135,9 +135,11 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
   let left = rc.remaining - 60;
   let more = 0;
   let visited = 0;
+  const read = new Set<string>();
   for (;;) {
     const page = rc.page;
     visited++;
+    read.add(page.url);
     const recs = recordBlocks(page, 1).filter(b => !b.hd);
     for (const item of rankedItems(recs)) {
       const b = item[0];
@@ -156,6 +158,8 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     if (visited >= pages || left < 80) break;
     const next = nextLink(page);
     if (next?.href && next.href !== page.url) {
+      // a pager that leads back to a page already read (the last page's "Next" to page 1) is the end
+      if (read.has(next.href)) break;
       await rc.navigate({ url: next.href, referer: page.url });
       continue;
     }
