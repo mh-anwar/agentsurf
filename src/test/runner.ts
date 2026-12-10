@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
-import { isBrowser, type RuntimeImpl } from '../runtime.ts';
+import { isBrowser, isLight, type RuntimeImpl } from '../runtime.ts';
 import type { Tier } from '../types.ts';
 import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
@@ -93,7 +93,7 @@ export interface TestResult {
   failure?: Failure;
   /** snapshot names written or updated in this test */
   wrote?: string[];
-  /** the engine the test's last page was on: wire (HTTP, no scripts), ghost (scripts, no real browser), chrome, firefox, webkit */
+  /** the engine the test's last page was on: wire (HTTP, no scripts), ghost or lightpanda (scripts, no real browser), chrome, firefox, webkit */
   engine?: string;
   /** every engine a page of this test was on, in order, when there was more than one */
   engines?: string[];
@@ -273,8 +273,28 @@ export async function runHook(cmd: string, env: Record<string, string | undefine
   return r.ok ? { ok: true, vars: varsFrom(r.out), why: '' } : { ok: false, vars: {}, why: whyFailed(r) };
 }
 
-/** Steps that only a real browser can run (layout, accessibility, console, uploads, elements by role or state, emulation). */
-export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|route|init|shot|overflow|audit)\s*\(|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
+/**
+ * Steps that only a real browser can run (layout, pixels, accessibility, console, uploads, elements by role or state,
+ * emulation, clicks at a point, page tools). The light engines (ghost, lightpanda) have no layout and no pixels; this
+ * decides where a test starts, so it names every verb they cannot serve.
+ */
+export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
+
+/**
+ * What no light engine can do at all: pixels and layout (screenshots, overflow and accessibility audits, geometry, clicks at a
+ * point, device emulation). A test pinned to lightpanda that has one is refused up front; NEEDS_BROWSER is wider (it also
+ * holds what the light engines read wrongly or lack, like elements by role, which lightpanda hands to chrome by itself).
+ */
+const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|css|visible|hidden)\s*=/;
+
+/** Why a test pinned to lightpanda cannot run there (not installed, or it needs layout or pixels), or undefined. */
+export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: Pick<TestCase, 'console' | 'steps' | 'viewport'>, pinnedBy: string): Promise<string | undefined> {
+  if (!(await rt.available('lightpanda'))) return `${pinnedBy} needs the lightpanda engine, which is not installed here (agentweb lightpanda install, or AGENTWEB_LIGHTPANDA=/path/to/lightpanda; AGENTWEB_LIGHTPANDA=0 turns it off)`;
+  const why = tc.console ? '# console: clean needs the browser\'s own console' : tc.viewport ? '# viewport: needs a real viewport' : undefined;
+  const bad = why ? undefined : tc.steps.find((st) => LAYOUT_STEP.test(st.src));
+  const need = why ?? (bad ? `line ${bad.line} (${bad.src.trim().slice(0, 60)}) needs layout or pixels` : undefined);
+  return need ? `${pinnedBy}, but lightpanda has no layout and no pixels and ${need}; use "# engine: auto" or "# engine: chrome" for this test` : undefined;
+}
 
 /** ${today}, ${today+3}, ${today-1}: a date key (YYYY-MM-DD) in AGENTWEB_TZ (else TZ, else this machine's zone). */
 export function dateKey(offsetDays: number, tz = process.env.AGENTWEB_TZ || process.env.TZ || undefined): string {
@@ -407,7 +427,7 @@ function snapshotPath(tc: TestCase, name: string): string {
 function normalizeView(text: string, origins: string[]): string {
   let t = text.replace(/\r/g, '');
   for (const o of origins) if (o) t = t.split(o).join('{origin}');
-  t = t.replace(/^(.*? — \S+) \[(?:wire|ghost|chrome)\]$/m, '$1');
+  t = t.replace(/^(.*? — \S+) \[(?:wire|ghost|lightpanda|chrome|firefox|webkit)\]$/m, '$1');
   return t.split('\n').map((l) => l.trimEnd()).join('\n').trim() + '\n';
 }
 
@@ -474,6 +494,12 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     steps.push({ line: tc.line, src: `engine(${JSON.stringify(top)})` });
     pinned = true;
   }
+  // a stored view is made by one engine whatever fills the light slot: lightpanda names links its own way, so a test that
+  // compares one starts in ghost (or the browser) when the slot is lightpanda, never there. Unchanged with the ghost slot.
+  if (!engine && !pinned && !choosesEngine(tc) && storesView(tc) && lightSlotOf(rt) === 'lightpanda') {
+    steps.push({ line: tc.line, src: `engine(${JSON.stringify((await rt.available('ghost')) ? 'ghost' : top ?? 'chrome')})` });
+    pinned = true;
+  }
   if (engine && engine !== 'auto') steps.push({ line: tc.line, src: `engine(${JSON.stringify(engine)})` });
   if (tc.profile) steps.push({ line: tc.line, src: `profile(${JSON.stringify(tc.profile)})` });
   if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
@@ -511,6 +537,14 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   };
 
   try {
+    // pinned to lightpanda (# engine: or --engine) but it is not installed, or the test needs layout or pixels: say so before any step
+    if (engine === 'lightpanda') {
+      const why = await lightpandaRefusal(rt, tc, o.engine ? '--engine lightpanda' : '# engine: lightpanda');
+      if (why) {
+        await fail({ line: tc.line, src: o.engine ? '--engine lightpanda' : '# engine: lightpanda' }, why, '');
+        return res;
+      }
+    }
     if (!(await hook(tc.setup, 'setup', prepared))) return res;
     for (let si = 0; si < steps.length; si++) {
       const st0 = steps[si];
@@ -1090,9 +1124,18 @@ function topBrowser(rt: RuntimeImpl): string | undefined {
   return isBrowser(t) ? t : undefined;
 }
 
+/** A test with a stored view (snapshot) or picture (screenshot). */
+const storesView = (tc: TestCase) => tc.steps.some((st) => /\b(?:snapshot|screenshot)\s*\(/.test(st.src));
+
 /** A test that starts from what earlier tests of the run learned (no pinned engine, no console check, no stored view). */
 function followsHints(tc: TestCase, engine: string | undefined): boolean {
-  return !engine && !tc.console && !tc.steps.some((st) => /\b(?:snapshot|screenshot)\s*\(/.test(st.src));
+  return !engine && !tc.console && !storesView(tc);
+}
+
+/** The engine in this runtime's one light slot (ghost unless lightpanda was chosen and is configured). */
+export function lightSlotOf(rt: Pick<RuntimeImpl, 'ladder'>): 'ghost' | 'lightpanda' {
+  const l = rt.ladder.find(isLight);
+  return l === 'lightpanda' ? 'lightpanda' : 'ghost';
 }
 
 const ENGINE_STEP = /\bengine\s*\(\s*['"](\w+)['"]/g;
@@ -1114,9 +1157,13 @@ export interface RunPlan {
   browserOrigins: Set<string>;
   /** tests that will start in (or switch to) the real browser */
   browser: number;
-  /** tests pinned to the script engine (ghost), and tests that climb wire -> ghost -> browser and may stop at ghost */
+  /** tests pinned to the script engine (ghost), and tests that climb wire -> light slot -> browser and may stop in the slot */
   ghost: number;
   climb: number;
+  /** tests pinned to lightpanda (`# engine: lightpanda`, --engine, engine('lightpanda')) */
+  lightpanda: number;
+  /** the engine in the light slot, which the climbing tests use (ghost unless lightpanda was chosen) */
+  light: 'ghost' | 'lightpanda';
 }
 
 /**
@@ -1125,8 +1172,8 @@ export interface RunPlan {
  * because another test on their site needs it. Nothing is started here. Depends only on the set of tests, never on
  * their order or the number of workers (the sites are collected over all tests before any test is judged).
  */
-export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base' | 'pin'>, browserAvailable = true): RunPlan {
-  const plan: RunPlan = { browserOrigins: new Set(), browser: 0, ghost: 0, climb: 0 };
+export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base' | 'pin'>, browserAvailable = true, light: 'ghost' | 'lightpanda' = 'ghost'): RunPlan {
+  const plan: RunPlan = { browserOrigins: new Set(), browser: 0, ghost: 0, climb: 0, lightpanda: 0, light };
   const live = cases.filter((c) => !c.skip);
   const share = pinMode(o) !== 'off';
   for (const tc of live) {
@@ -1142,6 +1189,9 @@ export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base'
     const first = needsBrowser(tc, engine) || (browserAvailable && share && followsHints(tc, engine) && !choosesEngine(tc) && !!site && plan.browserOrigins.has(site));
     if (first) plan.browser++;
     else if (engine === 'ghost' || named.includes('ghost')) plan.ghost++;
+    else if (engine === 'lightpanda' || named.includes('lightpanda')) plan.lightpanda++;
+    // a stored view is never made by lightpanda: with that slot the test starts in ghost (see runTest)
+    else if (light === 'lightpanda' && !engine && !choosesEngine(tc) && storesView(tc)) plan.ghost++;
     else if (!engine || engine === 'auto') plan.climb++;
     // a test that switches to the browser partway still wants it warm
     if (!first && named.some((e) => isBrowser(e as Tier))) plan.browser++;
@@ -1149,9 +1199,14 @@ export function planRun(cases: TestCase[], o: Pick<RunOptions, 'engine' | 'base'
   return plan;
 }
 
-/** Page processes to start: one per worker for tests pinned to ghost; one for climbing tests (most stop at wire). */
+/** Page processes to start: one per worker for tests pinned to ghost; one for climbing tests (most stop at wire) when ghost fills the light slot. */
 export function ghostPages(plan: RunPlan, workers: number): number {
-  return Math.max(Math.min(workers, plan.ghost), plan.climb > 0 ? 1 : 0);
+  return Math.max(Math.min(workers, plan.ghost), plan.climb > 0 && plan.light === 'ghost' ? 1 : 0);
+}
+
+/** The same for lightpanda: one per worker for tests pinned to it; one for climbing tests when it fills the light slot. */
+export function lightpandaPages(plan: RunPlan, workers: number): number {
+  return Math.max(Math.min(workers, plan.lightpanda), plan.climb > 0 && plan.light === 'lightpanda' ? 1 : 0);
 }
 
 /**
@@ -1165,6 +1220,8 @@ export function prewarmEngines(rt: RuntimeImpl, plan: RunPlan, workers: number):
   if (e?.prewarm && plan.browser > 0) jobs.push(rt.available(browser as Tier).then((ok) => (ok ? e.prewarm!(Math.min(workers, plan.browser)) : undefined)).catch(() => {}));
   const g = rt.deps.engines.ghost;
   if (g?.prewarm && ghostPages(plan, workers) > 0) jobs.push(rt.available('ghost').then((ok) => (ok ? g.prewarm!(ghostPages(plan, workers)) : undefined)).catch(() => {}));
+  const lp = rt.deps.engines.lightpanda;
+  if (lp?.prewarm && lightpandaPages(plan, workers) > 0) jobs.push(rt.available('lightpanda').then((ok) => (ok ? lp.prewarm!(lightpandaPages(plan, workers)) : undefined)).catch(() => {}));
   return Promise.all(jobs).then(() => {});
 }
 
@@ -1178,13 +1235,13 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
   let stop = false;
   const nWorkers = Math.max(1, Math.min(o.workers, cases.length || 1));
   // the engines' start-up runs alongside the run's own setup commands, never in front of the first test
-  const plan = planRun(cases, o, !!topBrowser(rt));
+  const plan = planRun(cases, o, !!topBrowser(rt), lightSlotOf(rt));
   // a copy: with dynamic pinning tests that climbed add to it, and the plan stays what the parsed tests said
   const run: RunState = { browserOrigins: new Set(plan.browserOrigins), pin: pinMode(o) };
   if (prewarmOn(o)) {
     const t = performance.now();
     void prewarmEngines(rt, plan, nWorkers).then(() => {
-      if (tracing()) process.stderr.write(`trace ${Math.round(performance.now() - t)}ms prewarm (browser pages ${Math.min(nWorkers, plan.browser)}, ghost ${ghostPages(plan, nWorkers)}, browser sites ${[...plan.browserOrigins].join(' ') || '-'})\n`);
+      if (tracing()) process.stderr.write(`trace ${Math.round(performance.now() - t)}ms prewarm (browser pages ${Math.min(nWorkers, plan.browser)}, ghost ${ghostPages(plan, nWorkers)}, lightpanda ${lightpandaPages(plan, nWorkers)}, browser sites ${[...plan.browserOrigins].join(' ') || '-'})\n`);
     });
   }
   // file-level hooks: setup once before the file's first test (its printed name=value lines are shared by

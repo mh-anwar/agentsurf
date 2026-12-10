@@ -49,7 +49,7 @@ const VAR = /\$\{([A-Za-z_][\w.]*)(?:([+-])(\d+))?\}/g;
 const BUILTIN = new Set(['base', 'worker', 'today']);
 /** dotted names that steps set: mail(...) gives mail.subject, a step that downloads gives download.name, request() gives response.status */
 const DOTTED = new Set(['mail', 'download', 'response']);
-const ENGINES = new Set(['auto', 'chrome', 'ghost', 'wire', 'firefox', 'webkit']);
+const ENGINES = new Set(['auto', 'chrome', 'ghost', 'lightpanda', 'wire', 'firefox', 'webkit']);
 
 /** the header names parse.ts reads (taken from its own pattern, so a new one is known here the day it is added) */
 export const HEADER_KEYS: string[] = /\(([a-z-]+(?:\|[a-z-]+)+)\)/i.exec(HEADER.source)![1].split('|');
