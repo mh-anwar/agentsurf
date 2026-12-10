@@ -7,6 +7,7 @@ export {
   uninstallLightpanda,
   lightpandaAsset,
   lightpandaCli,
+  lightpandaDoctorLine,
   lightpandaDisabled,
   lightpandaEnv,
   lightpandaRoot,
