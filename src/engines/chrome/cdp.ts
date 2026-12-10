@@ -5,6 +5,8 @@
 //              read from its fd 4; messages are JSON separated by a NUL byte.
 //   WebSocket  for a browser somebody else runs, given as ws://… or as http://host:port (the
 //              browser-level socket is discovered through /json/version).
+//   unix       WebSocket over a unix domain socket (unixws.ts), for a CDP server we start ourselves
+//              that listens on a socket file only we can open (Lightpanda).
 //
 // Sessions are "flattened": every message for a target carries a `sessionId`, so one connection
 // serves the browser and all of its pages. Events are routed by (sessionId, method).
@@ -31,9 +33,12 @@ export class CdpError extends AwError {
 const CONTEXT_LOST = /Cannot find context with specified id|Execution context was destroyed|Inspected target navigated or closed|Cannot find default execution context|uniqueContextId not found|Frame with the given id was not found|Internal error: Frame/i;
 const TARGET_GONE = /Session with given id not found|Target closed|No target with given id|Not attached to an active page|No session with given id|Target crashed|Failed to find browser context|No browser context with the given id/i;
 const NODE_GONE = /Could not find node with given id|No node with given id|Node is detached|Could not find object with given id|Node does not have a layout object|Invalid remote object id/i;
+/** the browser does not implement the method at all (JSON-RPC -32601: Chrome and Lightpanda say "'X' wasn't found") */
+const NO_METHOD = /wasn't found|method not found|unknown method|not implemented/i;
 
 /** Map a protocol error message to the error an agent (or the pool) can act on. */
 export function mapCdpError(method: string, message: string, cdpCode?: number): CdpError {
+  if (cdpCode === -32601 || NO_METHOD.test(message)) return new CdpError('unsupported', `${method}: this browser does not support it (${message})`, method, cdpCode);
   if (CONTEXT_LOST.test(message)) return new CdpError('internal', `${method}: page context changed (${message})`, method, cdpCode, true);
   if (TARGET_GONE.test(message)) return new CdpError('gone', `${method}: the page is gone (${message})`, method, cdpCode);
   if (NODE_GONE.test(message)) return new CdpError('stale', `${method}: the element no longer exists`, method, cdpCode);
