@@ -1,0 +1,67 @@
+// Sweep of the wire (HTTP) engine: redirects, credentials, retries and the shared cache.
+
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, before, describe, test } from 'node:test';
+import { createWireEngine, type WireEngine } from '../src/net/http.ts';
+import { makeCtx, memStore } from './fixtures/net/helpers.ts';
+
+let srv: http.Server;
+let base = '';
+let eng: WireEngine;
+const seen: { path: string; headers: http.IncomingHttpHeaders }[] = [];
+let items = ['a'];
+let limited = 0;
+
+before(async () => {
+  srv = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const path = req.url ?? '/';
+      seen.push({ path, headers: req.headers });
+      // raw UTF-8 bytes in Location, as many servers send them (Node writes a header string as latin-1 bytes)
+      if (path === '/utf8-redirect') {
+        res.writeHead(302, { location: Buffer.from('/café', 'utf8').toString('latin1') });
+        return res.end();
+      }
+      if (path === '/items' && req.method === 'POST') {
+        items.push(body);
+        res.writeHead(201, { 'content-type': 'application/json' });
+        return res.end('{"ok":true}');
+      }
+      if (path === '/add' && req.method === 'POST') {
+        items.push(body);
+        res.writeHead(303, { location: '/items' });
+        return res.end();
+      }
+      if (path === '/items') {
+        // no cache headers: the shared cache keeps it for its heuristic lifetime
+        res.writeHead(200, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify(items));
+      }
+      if (path === '/limited' && limited++ === 0) {
+        res.writeHead(429, { 'retry-after': '0', 'set-cookie': 'chal=1; Path=/' });
+        return res.end('slow down');
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ path, auth: req.headers.authorization ?? null, cookie: req.headers.cookie ?? null }));
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  eng = createWireEngine({ cache: memStore(), polite: false });
+});
+after(async () => {
+  await eng.close();
+  await new Promise<void>((r) => srv.close(() => r()));
+});
+
+describe('redirects', () => {
+  test('a Location with raw UTF-8 bytes is read as UTF-8, as browsers do', async () => {
+    const r = await eng.open(makeCtx(), { url: base + '/utf8-redirect' });
+    assert.equal(r.url, base + '/caf%C3%A9');
+    assert.equal(seen.at(-1)!.path, '/caf%C3%A9');
+  });
+});
