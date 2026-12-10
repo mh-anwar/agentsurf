@@ -128,7 +128,7 @@ export function mockResponse(r: NetRoute, reqHeaders: Record<string, string>, me
   };
 }
 
-export function describeRoute(r: NetRoute): string {
+function describeRoute(r: NetRoute): string {
   const what = r.abort ? `abort (${r.abort})` : `${r.status ?? 200}${r.body ? ` ${clip(JSON.stringify(r.body), 50)}` : ''}${r.ctype && r.ctype !== 'text/plain' ? ` ${r.ctype}` : ''}`;
   return `${r.method ? r.method + ' ' : ''}${r.pattern} → ${what}${r.delay ? ` after ${r.delay} ms` : ''} · ${r.hits} hit${r.hits === 1 ? '' : 's'}`;
 }
@@ -159,7 +159,7 @@ export function sessionHeaders(net: NetControl | undefined): Record<string, stri
   return out;
 }
 
-export function maskHeader(name: string, value: string): string {
+function maskHeader(name: string, value: string): string {
   return SENSITIVE.test(name) ? '••••' : clip(value, 80);
 }
 
@@ -376,7 +376,7 @@ export function isAdvancedWait(step: Step): boolean {
   return o.url !== undefined || o.gone !== undefined || o.or !== undefined || o.any !== undefined || o.state !== undefined || strings > 1 || (strings === 1 && (o.timeout !== undefined || o.timeoutms !== undefined));
 }
 
-export function parseWait(step: Step): WaitSpec {
+function parseWait(step: Step): WaitSpec {
   const o = step.opts;
   const spec: WaitSpec = {};
   if (o.state !== undefined) {
@@ -404,7 +404,7 @@ export function parseWait(step: Step): WaitSpec {
 }
 
 /** One line for timeout messages and notes: what was asked. */
-export function describeWait(s: WaitSpec): string {
+function describeWait(s: WaitSpec): string {
   const bits: string[] = [];
   if (s.any) bits.push(s.any.length === 1 ? `"${clip(s.any[0], 50)}" to appear` : `any of ${s.any.map((a) => `"${clip(a, 30)}"`).join(', ')} to appear`);
   if (s.gone) bits.push(`"${clip(s.gone, 50)}" to go away`);
