@@ -88,7 +88,7 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 | screencast / video | PW, CDT | FIXED (GIF): `record('name')` ... `record(stop=1)`, screencast frames, own PNG decoder and GIF/LZW encoder (`checks/gif.ts`, `chrome/record.ts`; `checks.test.ts`). Video formats: MISSING (low) |
 | annotated screenshots, highlight | PW, AB | FIXED: `shot(annotate=1)` draws the text view's element numbers (`checks/inpage.ts label`) |
 | screenshots at several viewport widths | PW (loop + `setViewportSize`) | FIXED: `shot(widths='375,768,1280', save=1)` restores the viewport; `checks.test.ts` |
-| screenshot comparison with a baseline | PW `toHaveScreenshot` | FIXED in `agentweb test`: `screenshot('name', widths=, threshold=)`, `--update`, `--ci` (`test/screenshots.ts`; `testrunner.checks.test.ts`). Masking regions, animations off: MISSING |
+| screenshot comparison with a baseline | PW `toHaveScreenshot` | FIXED in `agentweb test`: `screenshot('name', widths=, threshold=)`, `--update`, `--ci` (`src/test/screenshots.ts`; `testrunner.checks.test.ts`). Masking regions, animations off: MISSING |
 
 ### Layout and accessibility checks
 | Capability | Competitors | Status |
