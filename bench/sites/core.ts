@@ -123,7 +123,7 @@ export interface Ctx {
 
 export type Handler = (c: Ctx, rest: string) => Promise<void> | void;
 
-export function parseCookies(h: string | undefined): Record<string, string> {
+function parseCookies(h: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (h ?? '').split(';')) {
     const i = part.indexOf('=');

@@ -10,9 +10,9 @@ const chrome: Chrome = {
   nav: [['Home', '/forms/'], ['Registration', '/forms/controls'], ['Contact', '/forms/contact'], ['Sign-up wizard', '/forms/wizard/1']],
 };
 
-export const COUNTRIES = ['Canada', 'Germany', 'Japan', 'Kenya', 'Norway', 'Portugal', 'United States'];
-export const INTERESTS = ['Cycling', 'Chess', 'Cooking', 'Photography', 'Gardening', 'Hiking'];
-export const PLANS = ['Free', 'Pro', 'Enterprise'];
+const COUNTRIES = ['Canada', 'Germany', 'Japan', 'Kenya', 'Norway', 'Portugal', 'United States'];
+const INTERESTS = ['Cycling', 'Chess', 'Cooking', 'Photography', 'Gardening', 'Hiking'];
+const PLANS = ['Free', 'Pro', 'Enterprise'];
 export const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
 const err = (errs: Record<string, string>, k: string) => (errs[k] ? `<span class="error" id="err-${k}" role="alert">${esc(errs[k]!)}</span>` : '');
