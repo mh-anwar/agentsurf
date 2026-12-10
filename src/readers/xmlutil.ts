@@ -51,6 +51,3 @@ export function ownText(n: XEl): string {
   return s;
 }
 
-export function rootOf(text: string): XEl | undefined {
-  return parseXml(text)[0];
-}
