@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readCsv, readFeed, readMarkdown } from '../src/readers/index.ts';
+import { readCsv, readFeed, readJson, readMarkdown } from '../src/readers/index.ts';
 import { lines } from './fixtures/readers/helpers.ts';
 
 const csv = (text: string) => readCsv({ url: 'https://x.example/d.csv', contentType: 'text/csv', text });
@@ -56,4 +56,15 @@ test('markdown: a lone * or ** with no partner is text (5*3, *.ts, Footnote*), p
   assert.equal(mdLine('a*b*c, *it*, **bold**, ***both*** and _under_ but snake_case'), 'abc, it, bold, both and under but snake_case');
   assert.equal(mdLine('*outer **inner** outer*'), 'outer inner outer');
   assert.equal(mdLine('one ~~two~~ three ~~ four'), 'one two three ~~ four');
+});
+
+test('JSON Lines cut mid-record (a truncated body) keeps the complete records', () => {
+  const recs = Array.from({ length: 4 }, (_, i) => JSON.stringify({ id: i, name: `n${i}`, ok: i % 2 === 0 }));
+  const out = readJson({ url: 'https://x.example/a.jsonl', contentType: 'application/x-ndjson', text: recs.join('\n') + '\n{"id": 4, "na' });
+  assert.equal(out.kind, 'json');
+  assert.deepEqual(out.notes, ['JSON Lines, 4 records (last line cut off, skipped)']);
+  assert.equal(lines(out).find((l) => l.startsWith('id | '))!, 'id | name | ok');
+  // a bad line that is not the last one, or a complete last line, is still invalid
+  assert.equal(readJson({ url: 'https://x.example/a.jsonl', contentType: 'application/json', text: '{"a":1}\n{"a":\n{"a":3}' }).kind, 'text');
+  assert.equal(readJson({ url: 'https://x.example/a.jsonl', contentType: 'application/json', text: '{"a":1}\n{"a":2}\nnot json\n' }).kind, 'text');
 });
