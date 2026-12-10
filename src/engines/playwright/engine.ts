@@ -219,8 +219,10 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       n.evictions++;
       await drop(victim, 'evicted');
     }
-    let fresh = spare ? await spare.catch(() => undefined) : undefined;
+    // taken before the await: two sessions starting at once must not both be handed the same page
+    const ready = spare;
     spare = undefined;
+    let fresh = ready ? await ready.catch(() => undefined) : undefined;
     if (fresh && (fresh.b !== browser || !browser?.isConnected())) {
       void fresh.context.close().catch(noop);
       fresh = undefined;

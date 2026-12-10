@@ -1,0 +1,226 @@
+// Firefox/WebKit engine (src/engines/playwright) against a scripted fake of Playwright: lifecycle and
+// policy races that a real browser only shows by luck, and parity with the chrome engine's actions.
+// Needs no browser.
+
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createPlaywrightEngine, type PlaywrightEngine } from '../src/engines/playwright/index.ts';
+import { PwDriver } from '../src/engines/playwright/driver.ts';
+import { AwError, type Action } from '../src/types.ts';
+import { makeCtx } from './chrome.helpers.ts';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+let pageIds = 0;
+
+class FakeReq {
+  u: string;
+  page: FakePage;
+  from: FakeReq | null;
+  nav: boolean;
+  constructor(u: string, page: FakePage, from: FakeReq | null = null, nav = true) {
+    this.u = u;
+    this.page = page;
+    this.from = from;
+    this.nav = nav;
+  }
+  url() {
+    return this.u;
+  }
+  resourceType() {
+    return this.nav ? 'document' : 'script';
+  }
+  redirectedFrom() {
+    return this.from;
+  }
+  isNavigationRequest() {
+    return this.nav;
+  }
+  frame() {
+    return this.page.frame;
+  }
+  method() {
+    return 'GET';
+  }
+  failure() {
+    return null;
+  }
+}
+
+class FakeRes {
+  req: FakeReq;
+  st: number;
+  h: Record<string, string>;
+  constructor(req: FakeReq, st: number, h: Record<string, string>) {
+    this.req = req;
+    this.st = st;
+    this.h = h;
+  }
+  request() {
+    return this.req;
+  }
+  status() {
+    return this.st;
+  }
+  headers() {
+    return this.h;
+  }
+  async body() {
+    return Buffer.from('');
+  }
+}
+
+type Goto = (p: FakePage, url: string) => Promise<unknown>;
+
+class FakePage extends EventEmitter {
+  id = ++pageIds;
+  current = 'about:blank';
+  frame = { url: () => this.current };
+  gotos: string[] = [];
+  calls: unknown[][] = [];
+  fieldVal = '';
+  prep: Record<string, unknown> = { kind: 'type', type: 'text', secret: false, empty: true, max: 0, multiline: false, combo: false };
+  onGoto: Goto | undefined;
+  onForward: Goto | undefined;
+  mouse = {
+    click: async (x: number, y: number, o?: unknown) => void this.calls.push(['click', x, y, o]),
+    move: async (x: number, y: number) => void this.calls.push(['move', x, y]),
+  };
+  keyboard = {
+    insertText: async (t: string) => {
+      this.calls.push(['insertText', t]);
+      this.fieldVal = t;
+    },
+    type: async (t: string) => {
+      this.calls.push(['type', t]);
+      this.fieldVal = t;
+    },
+    press: async (k: string) => void this.calls.push(['press', k]),
+  };
+  mainFrame() {
+    return this.frame;
+  }
+  url() {
+    return this.current;
+  }
+  /** a whole document load: request, response, commit, load */
+  commit(url: string, o: { status?: number; mime?: string; from?: FakeReq } = {}): FakeReq {
+    const req = new FakeReq(url, this, o.from ?? null);
+    this.emit('request', req);
+    this.emit('response', new FakeRes(req, o.status ?? 200, { 'content-type': o.mime ?? 'text/html' }));
+    this.current = url;
+    this.emit('framenavigated', this.frame);
+    this.emit('domcontentloaded');
+    this.emit('load');
+    this.emit('requestfinished', req);
+    return req;
+  }
+  async goto(url: string) {
+    this.gotos.push(url);
+    if (this.onGoto) return this.onGoto(this, url);
+    this.commit(url);
+    return {};
+  }
+  async goForward() {
+    this.calls.push(['goForward']);
+    return this.onForward ? this.onForward(this, '') : null;
+  }
+  async goBack() {
+    return null;
+  }
+  async evaluate(expr: string) {
+    if (expr.includes('__awh.quiet(')) return true;
+    if (expr.includes('__awx(')) return { root: { t: 'body', c: [] }, meta: { title: 'fake' }, nodes: 1, truncated: false, url: this.current };
+    if (expr.includes('document.documentURI')) return this.current;
+    if (expr.includes('__awh.aim(')) return { ok: true, x: 10, y: 20, tag: 'button' };
+    if (expr.includes('__awh.prepFill(')) return this.prep;
+    if (expr.includes('__awh.fieldValue(')) return { value: this.fieldVal };
+    return null;
+  }
+  async evaluateHandle(expr: string) {
+    return this.evaluate(expr);
+  }
+  async screenshot() {
+    return Buffer.from('');
+  }
+  async close() {}
+}
+
+class FakeContext extends EventEmitter {
+  pages: FakePage[] = [];
+  closed = false;
+  delay: number;
+  constructor(delay: number) {
+    super();
+    this.delay = delay;
+  }
+  async route() {}
+  async addInitScript() {
+    return { dispose: async () => {} };
+  }
+  async newPage() {
+    if (this.delay) await sleep(this.delay);
+    const p = new FakePage();
+    this.pages.push(p);
+    return p;
+  }
+  async close() {
+    this.closed = true;
+  }
+  async cookies() {
+    return [];
+  }
+  async addCookies() {}
+  async clearCookies() {}
+}
+
+class FakeBrowser extends EventEmitter {
+  contexts: FakeContext[] = [];
+  closed = false;
+  delay = 0;
+  isConnected() {
+    return !this.closed;
+  }
+  version() {
+    return 'fake 1';
+  }
+  async newContext() {
+    const c = new FakeContext(this.delay);
+    this.contexts.push(c);
+    return c;
+  }
+  async close() {
+    this.closed = true;
+    this.emit('disconnected');
+  }
+}
+
+function fakeEngine(o: { delay?: number; prewarm?: boolean } = {}): { engine: PlaywrightEngine; browser: FakeBrowser; pages: () => FakePage[] } {
+  const browser = new FakeBrowser();
+  browser.delay = o.delay ?? 0;
+  const pw = { firefox: { executablePath: () => process.execPath, launch: async () => browser } };
+  const engine = createPlaywrightEngine({ browser: 'firefox', loader: async () => pw, netQuietMs: 0, domQuietMs: 0, prewarm: o.prewarm, blockHosts: false });
+  return { engine, browser, pages: () => browser.contexts.flatMap((c) => c.pages) };
+}
+
+const driverOpts = { viewport: { width: 800, height: 600 }, images: false, isTracker: () => false, probe: false, netQuietMs: 0, domQuietMs: 0, settleCapMs: 1000 };
+
+// ── 1 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright engine: the prewarmed spare page', () => {
+  it('goes to one session only when two sessions start at once', async () => {
+    const { engine, pages } = fakeEngine({ delay: 30 });
+    try {
+      await engine.open(makeCtx('s1'), { url: 'https://one.test/' });
+      await Promise.all([engine.open(makeCtx('s2'), { url: 'https://two.test/' }), engine.open(makeCtx('s3'), { url: 'https://three.test/' })]);
+      const two = pages().filter((p) => p.gotos.includes('https://two.test/'));
+      const three = pages().filter((p) => p.gotos.includes('https://three.test/'));
+      assert.equal(two.length, 1);
+      assert.equal(three.length, 1);
+      assert.notEqual(two[0], three[0], 'two sessions were given the same page (and context)');
+      assert.equal(engine.stats().contexts, 3);
+    } finally {
+      await engine.close();
+    }
+  });
+});
