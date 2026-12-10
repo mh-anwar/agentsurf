@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
+import { lightpandaAsset } from './engines/lightpanda/binary.ts';
 
 export interface SetupOptions {
   home?: string;
@@ -29,6 +30,12 @@ export interface SetupOptions {
   useCli?: boolean;
   /** extra environment variables to put into the server entry */
   serverEnv?: Record<string, string>;
+  /** also download the optional Lightpanda engine (`agentweb lightpanda install`); never without this */
+  withLightpanda?: boolean;
+  /** the machine's CPU architecture (default: this one); only used to say whether Lightpanda has a binary */
+  arch?: string;
+  /** runs `agentweb lightpanda install` (tests replace it); returns whether it worked and what to tell the user */
+  lightpandaInstall?: (command: string[], env: Record<string, string | undefined>) => { ok: boolean; line: string };
 }
 
 export interface SetupChange {
@@ -334,6 +341,31 @@ export const EXTENSION_HELP = (dir: string) =>
     '     and tabs you share from the extension\'s toolbar button. "Stop the agent" there takes every tab back.',
   ].join('\n');
 
+/** The one line plain `setup` prints about the optional Lightpanda engine. */
+export const LIGHTPANDA_HINT = 'Optional: agentweb lightpanda install (77 MB, AGPL-3.0, separate program, telemetry off)';
+
+function runLightpandaInstall(command: string[], env: Record<string, string | undefined>): { ok: boolean; line: string } {
+  const r = spawnSync(command[0], command.slice(1), { env: env as NodeJS.ProcessEnv, encoding: 'utf8', timeout: 10 * 60_000 });
+  const last = (t: string | null | undefined) => (t ?? '').trim().split('\n').filter(Boolean).pop() ?? '';
+  if (!r.error && r.status === 0) return { ok: true, line: last(r.stdout) };
+  return { ok: false, line: r.error ? r.error.message : last(r.stderr) || last(r.stdout) || `exit ${r.status}` };
+}
+
+/** `setup --with-lightpanda`: install the Lightpanda engine. Returns the lines to print; a failure is a line, never an error. */
+function lightpandaStep(o: SetupOptions, home: string, platform: NodeJS.Platform, env: Record<string, string | undefined>, command: string[]): string[] {
+  if (!lightpandaAsset(platform, o.arch ?? process.arch)) return ['Lightpanda: no release binary for this platform (Linux and macOS on x86_64 or arm64 only); skipped.'];
+  if (o.dryRun) return ['Lightpanda: would be installed (agentweb lightpanda install: 77 MB, AGPL-3.0, separate program, telemetry off).'];
+  const childEnv = { ...env, AGENTWEB_HOME: env.AGENTWEB_HOME ?? join(home, '.agentweb') };
+  let r: { ok: boolean; line: string };
+  try {
+    r = (o.lightpandaInstall ?? runLightpandaInstall)([command[0], command[1], 'lightpanda', 'install'], childEnv);
+  } catch (e) {
+    r = { ok: false, line: (e as Error).message };
+  }
+  if (r.ok) return [`Lightpanda: ${r.line || 'installed'}`, '  It is used for the light slot only when you set AGENTWEB_LIGHT=lightpanda (default: ghost).'];
+  return [`Lightpanda: not installed (${r.line}). Setup is otherwise done; try again later with: agentweb lightpanda install`];
+}
+
 export function setup(o: SetupOptions = {}): SetupResult {
   const home = o.home ?? homedir();
   const platform = o.platform ?? process.platform;
@@ -405,6 +437,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
     );
     const extDir = extensionDir(entry);
     if (extDir) out.push('', EXTENSION_HELP(extDir));
+    out.push('', ...(o.withLightpanda ? lightpandaStep(o, home, platform, env, command) : [LIGHTPANDA_HINT]));
   }
   return { entry, command, launcher, changes, text: out.join('\n') };
 }

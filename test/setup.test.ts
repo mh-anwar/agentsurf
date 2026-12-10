@@ -85,3 +85,48 @@ test('setup started from the npx cache copies itself somewhere permanent', () =>
   assert.ok(existsSync(r.entry) && existsSync(join(app, 'jsdom', 'index.js')));
   assert.equal(JSON.parse(readFileSync(join(h, '.gemini', 'settings.json'), 'utf8')).mcpServers.agentweb.args[0], r.entry);
 });
+
+test('plain setup prints one optional Lightpanda line and installs nothing', () => {
+  const h = home();
+  mkdirSync(join(h, '.cursor'));
+  let ran = 0;
+  const r = setup({ ...base(h), lightpandaInstall: () => (ran++, { ok: true, line: 'x' }) });
+  assert.equal(ran, 0);
+  assert.equal(r.text.split('\n').filter((l) => /lightpanda/i.test(l)).length, 1);
+  assert.ok(r.text.includes('Optional: agentweb lightpanda install (77 MB, AGPL-3.0, separate program, telemetry off)'));
+  assert.ok(!existsSync(join(h, '.agentweb', 'engines')));
+  assert.ok(!setup({ ...base(h), remove: true }).text.includes('Lightpanda'), 'uninstall mentions nothing');
+});
+
+test('setup --with-lightpanda installs it; a failure or an unsupported platform is a line, not an error', () => {
+  const h = home();
+  mkdirSync(join(h, '.cursor'));
+  const calls: { command: string[]; home?: string }[] = [];
+  const ok = setup({ ...base(h), arch: 'x64', withLightpanda: true, lightpandaInstall: (command, env) => (calls.push({ command, home: env.AGENTWEB_HOME }), { ok: true, line: 'installed lightpanda 1.0.7 at /x (sha256 ok)' }) });
+  assert.deepEqual(calls, [{ command: ['/usr/bin/node', '/opt/agentweb/dist/agentweb.mjs', 'lightpanda', 'install'], home: join(h, '.agentweb') }]);
+  assert.match(ok.text, /Lightpanda: installed lightpanda 1\.0\.7/);
+  assert.ok(!ok.text.includes('Optional: agentweb lightpanda install'));
+  assert.equal(ok.changes[0].action, 'added', 'the agent config change is the same with the flag');
+
+  const bad = setup({ ...base(h), arch: 'x64', withLightpanda: true, lightpandaInstall: () => ({ ok: false, line: 'download failed' }) });
+  assert.match(bad.text, /Lightpanda: not installed \(download failed\)/);
+  assert.ok(bad.changes.every((c) => c.action === 'unchanged'));
+  const threw = setup({ ...base(h), arch: 'x64', withLightpanda: true, lightpandaInstall: () => { throw new Error('boom'); } });
+  assert.match(threw.text, /not installed \(boom\)/);
+
+  let ran = 0;
+  const odd = setup({ ...base(h), arch: 'ia32', withLightpanda: true, lightpandaInstall: () => (ran++, { ok: true, line: '' }) });
+  assert.equal(ran, 0);
+  assert.equal(odd.text.split('\n').filter((l) => /lightpanda/i.test(l)).length, 1);
+  assert.match(odd.text, /no release binary for this platform/);
+});
+
+test('setup --with-lightpanda --dry-run downloads nothing and touches no agent config', () => {
+  const h = home();
+  mkdirSync(join(h, '.cursor'));
+  let ran = 0;
+  const r = setup({ ...base(h), arch: 'x64', dryRun: true, withLightpanda: true, lightpandaInstall: () => (ran++, { ok: true, line: '' }) });
+  assert.equal(ran, 0);
+  assert.match(r.text, /Lightpanda: would be installed/);
+  assert.ok(!existsSync(join(h, '.cursor', 'mcp.json')));
+});
