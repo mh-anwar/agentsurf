@@ -24,6 +24,22 @@ function site(routes: Record<string, [number, string, string]>): GhostFetch {
   };
 }
 
+test('a reply to the previous document\'s request is not handed to the next document', async () => {
+  const eng = createGhostEngine({
+    fetch: site({
+      // the first document starts a slow request, then navigates away before it answers
+      '/a': [0, 'text/html', html('<p>a</p><script>fetch("/slow"); setTimeout(() => { location.href = "/b"; }, 10);</script>')],
+      '/slow': [300, 'text/plain', 'STALE'],
+      '/b': [0, 'text/html', html('<p id="out">waiting</p><script>fetch("/data").then((r) => r.text()).then((t) => { document.getElementById("out").textContent = t; });</script>')],
+      '/data': [900, 'text/plain', 'FRESH'],
+    }),
+  });
+  engines.push(eng);
+  const l = await eng.open(makeCtx(), { url: 'http://site.test/a' });
+  assert.equal(new URL(l.url).pathname, '/b');
+  assert.equal(textOf(byId(l.doc!.root, 'out')), 'FRESH');
+});
+
 test('a script that redirects while the document is parsed is followed', async () => {
   const eng = createGhostEngine({
     fetch: site({
