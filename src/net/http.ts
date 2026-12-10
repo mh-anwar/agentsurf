@@ -333,7 +333,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           if (answered) events.push(`${url.host} rejected the credentials from auth()`);
         }
 
-        const loc = hop.headers.location;
+        const loc = utf8Header(hop.headers.location);
         if (REDIRECTS.has(hop.status) && loc) {
           let next: URL;
           try {
@@ -587,6 +587,19 @@ function tlsReason(code: string | undefined, msg: string): string {
   if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') return 'certificate does not match the host name';
   if (code.startsWith('UNABLE_TO')) return 'untrusted certificate chain';
   return code.toLowerCase().replace(/_/g, ' ');
+}
+
+/**
+ * undici hands header values over as latin-1, but servers often put raw UTF-8 in Location and browsers
+ * read it as UTF-8: `/café` must not become `/cafÃ©`. Bytes that are not valid UTF-8 stay as they are.
+ */
+function utf8Header(v: string | undefined): string | undefined {
+  if (!v || !/[\x80-\xff]/.test(v) || /[^\x00-\xff]/.test(v)) return v;
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(v, 'latin1'));
+  } catch {
+    return v;
+  }
 }
 
 /** strict-origin-when-cross-origin, the browser default */
