@@ -40,7 +40,7 @@ export function hasMoney(answer: string, cents: number): boolean {
   return cents % 100 === 0 && new RegExp(`(?<![\\d.])${cents / 100}(?![\\d]|\\.\\d)`).test(flat);
 }
 
-export function numbersIn(answer: string): number[] {
+function numbersIn(answer: string): number[] {
   return (answer.replace(/(\d),(?=\d{3}(?!\d))/g, '$1').match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
 }
 export const hasNumber = (answer: string, n: number, tol = 0) => numbersIn(answer).some((x) => Math.abs(x - n) <= tol);
@@ -52,10 +52,6 @@ function mentioned(answer: string, truth: Truth): Product[] {
 
 const R = (pass: boolean, why: string): CheckResult => ({ pass, why });
 const st = (patch: Partial<ServerState> = {}): ServerState => Object.assign(blankState(), patch);
-
-function missing(answer: string, needles: string[]): string[] {
-  return needles.filter((n) => !has(answer, n));
-}
 
 /** Product names in order of first appearance. */
 function orderOf(answer: string, ps: Product[]): number[] {
@@ -71,7 +67,7 @@ const EXPRESS = { name: 'Sam Okafor', email: 'sam.okafor@example.com', address: 
 export const CONTROLS = { full_name: 'Maya Lindqvist', email: 'maya.lindqvist@example.com', password: 'correct-horse-9', age: '34', birthdate: '1991-07-14', country: 'Norway', interests: ['chess', 'hiking'], plan: 'pro', days: ['tue', 'thu'], bio: 'Backend engineer who plays correspondence chess.', newsletter: 'yes' };
 export const CONTACT = { name: 'Priya Nair', email: 'priya.nair@example.com', message: 'Do you ship the standing desk to Canada?' };
 export const WIZARD = { username: 'orchid_42', email: 'orchid42@example.com', frequency: 'weekly', topic: 'Security' };
-export const TRANSFER = { amountCents: 12550, memo: 'October rent' };
+const TRANSFER = { amountCents: 12550, memo: 'October rent' };
 
 function cheapestRated(t: Truth, cat: string, n: number, min = 4): Product[] {
   return productsIn(t, cat).filter((p) => p.rating >= min).sort((a, b) => a.priceCents - b.priceCents).slice(0, n);
