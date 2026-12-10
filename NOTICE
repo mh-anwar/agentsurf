@@ -11,4 +11,7 @@ This product includes ideas, and in places small adaptations of code, from:
 * Playwright (Microsoft, Apache-2.0), https://github.com/microsoft/playwright
   - typing key by key for autocomplete fields (browser_type "slowly"): src/engines/chrome/engine.ts
 
+* Lightpanda (Lightpanda, AGPL-3.0), https://github.com/lightpanda-io/browser
+  - Not bundled and not linked. `agentweb lightpanda install` (or `setup --with-lightpanda`) downloads its release binary on the user's request, and agentweb runs it unmodified as a separate process (src/engines/lightpanda). Its telemetry is always disabled.
+
 The re-implementations are written in agentweb's own style; the Apache License 2.0 applies to the originals.

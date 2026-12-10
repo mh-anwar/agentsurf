@@ -96,6 +96,8 @@ a 9k-token error file it points the agent to ([details](docs/research/TESTING.md
   of the whole page.
 - **Get fast where it can.** Most pages load over plain HTTP in under a second. A JavaScript engine
   without pixels comes next, then real Chrome, switching on its own when a page needs it.
+  The light step can optionally be Lightpanda, a separate small browser you install with
+  `agentweb lightpanda install` (off by default; [details](docs/GUIDE.md#lightpanda-engine-optional)).
 - **Act.** Click, fill, select, upload, drag, press keys, answer dialogs, download files, run
   JavaScript, read the console and network log, emulate a phone, take screenshots and PDFs. Keep
   several tabs open, mock or block requests, set headers and HTTP auth.
