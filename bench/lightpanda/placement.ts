@@ -57,11 +57,21 @@ const strip = (t: string) =>
     .replace(/\[(chrome|ghost|wire|lightpanda)\]/g, '[tier]')
     .replace(/https?:\/\/127\.0\.0\.1:\d+/g, '{F}')
     .replace(/\d+(\.\d+)? ?(ms|s)\b/g, 'N ms')
-    .replace(/\]\d+/g, ']');
+    .replace(/([\]}])\d+/g, '$1');
 
 function similarity(a: string, b: string): number {
   const A = new Set(strip(a).split('\n').map((x) => x.trim()).filter(Boolean));
   const B = new Set(strip(b).split('\n').map((x) => x.trim()).filter(Boolean));
+  if (!A.size && !B.size) return 1;
+  let inter = 0;
+  for (const x of A) if (B.has(x)) inter++;
+  return inter / (A.size + B.size - inter);
+}
+
+function wordSimilarity(a: string, b: string): number {
+  const words = (t: string) => new Set(strip(t).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []);
+  const A = words(a);
+  const B = words(b);
   if (!A.size && !B.size) return 1;
   let inter = 0;
   for (const x of A) if (B.has(x)) inter++;
@@ -79,11 +89,13 @@ interface Measure {
   error?: string;
 }
 
-const farm = SET === 'live' ? undefined : await startFarm({ seed: 7 });
+const farm = await startFarm({ seed: 7 });
 const pages: [string, string][] = [
-  ...(farm ? FARM_PATHS.map((p) => ['farm ' + p, farm.url + p] as [string, string]) : []),
+  ...(SET === 'live' ? [] : FARM_PATHS.map((p) => ['farm ' + p, farm.url + p] as [string, string])),
   ...(SET === 'farm' ? [] : (LIVE as [string, string][])),
 ];
+const LIMIT = Number(arg('--limit') ?? 0);
+if (LIMIT) pages.splice(LIMIT);
 const home = mkdtempSync(join(tmpdir(), 'lp-place-'));
 const env = { ...process.env, AGENTWEB_STORE: 'memory:', AGENTWEB_HOME: home, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_NO_SANDBOX: '1' } as Record<string, string | undefined>;
 delete env.AGENTWEB_CDP;
@@ -123,21 +135,22 @@ for (const eng of ENGINES) {
     // engine start, timed once: the first page of a fresh runtime launches chrome / spawns ghost / connects to lightpanda
     {
       const lb = await quiet();
-      const m = await runOnce('warmup', `engine('${tierWord}'); open('${farm ? farm.url + '/misc' : 'https://example.com/'}')`);
+      const m = await runOnce('warmup', `engine('${tierWord}'); open('${farm.url}/misc')`);
       engineInfo[eng] = { ...(engineInfo[eng] ?? {}), firstOpenMs: m.ms, firstOpenOk: m.ok, loadBefore: lb, loadAfter: load1() };
     }
     for (const [name, url] of pages) {
+      // a fresh runtime per page with one session, started by an untimed open of a small farm page: the engine is up
+      // (chrome launched, ghost child spawned, lightpanda connected) and memory is one session's, not the sum of all
+      // earlier pages. Lightpanda allows one browser context per connection, so one session per runtime is also what works.
+      await rt.close?.().catch(() => {});
+      rt = await createAgentweb({ store: 'memory:', ghost: eng === 'ghost', env: e });
       const sid = `p${session++}`;
+      await runOnce(sid, `engine('${tierWord}'); open('${farm.url}/misc')`);
       const lb = await quiet();
-      const cold = await runOnce(sid, `engine('${tierWord}'); open('${url}')`);
+      const cold = await runOnce(sid, `open('${url}')`);
       const warm = await runOnce(sid, `open('${url}')`);
       const mem = usage(enginePids());
       const la = load1();
-      // a session per page; lightpanda allows one browser context per connection, so close the runtime between pages
-      if (eng === 'lightpanda') {
-        await rt.close?.().catch(() => {});
-        rt = await createAgentweb({ store: 'memory:', ghost: false, env: e });
-      }
       const text = cold.text || warm.text;
       const needed = /needs? (a real|a full) browser|empty shell|did not render|reopened in chrome|escalat/i.test(text);
       (results[name] ??= { url })[eng] = {
@@ -164,7 +177,7 @@ for (const eng of ENGINES) {
     if (lp) await lp.stop();
   }
 }
-await farm?.close();
+await farm.close();
 rmSync(home, { recursive: true, force: true });
 
 // similarity to chrome and the shell/hollow call
@@ -175,21 +188,22 @@ for (const r of Object.values(results)) {
     if (!x) continue;
     if (ref && eng !== 'chrome') {
       x.similarity = Math.round(similarity(x.text, ref.text) * 100) / 100;
+      x.wordSimilarity = Math.round(wordSimilarity(x.text, ref.text) * 100) / 100;
       x.tokenRatio = ref.tokens ? Math.round((x.tokens / ref.tokens) * 100) / 100 : null;
       x.hollow = x.needsBrowserNote || (ref.tokens > 200 && x.tokens < ref.tokens * 0.3);
     }
-    x.text = strip(x.text).slice(0, 3000);
   }
+  for (const eng of ENGINES) if (r[eng]) r[eng].text = strip(r[eng].text).slice(0, 3000);
 }
 
 mkdirSync(join(HERE, 'results'), { recursive: true });
-const tag = SET === 'all' && ENGINES.length === 3 ? '' : `-${SET}-${ENGINES.join('+')}`;
+const tag = SET === 'all' && ENGINES.length === 3 && !LIMIT ? '' : LIMIT ? '-smoke' : `-${SET}-${ENGINES.join('+')}`;
 const file = join(HERE, 'results', `placement${tag}.json`);
 writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), host: (await import('node:os')).hostname(), cores: (await import('node:os')).cpus().length, engineInfo, results }, null, 1));
 
 // summary table
 const md: string[] = [];
-md.push('| page | ' + ENGINES.map((e) => `${e} ok/tier · cold/warm ms · tok · sim`).join(' | ') + ' |');
+md.push('| page | ' + ENGINES.map((e) => `${e} ok/tier · cold/warm ms · tok · sim line/word`).join(' | ') + ' |');
 md.push('|---|' + ENGINES.map(() => '---').join('|') + '|');
 for (const [name, r] of Object.entries(results)) {
   md.push(
@@ -198,7 +212,7 @@ for (const [name, r] of Object.entries(results)) {
         const x = r[e];
         if (!x) return '-';
         const okw = x.ok ? (x.hollow ? 'HOLLOW' : 'ok') : 'FAIL';
-        return `${okw}${x.tier && x.tier !== (e === 'ghost' ? 'ghost' : 'chrome') ? '→' + x.tier : ''} · ${x.coldMs}/${x.warmMs} · ${x.tokens}${x.similarity !== undefined ? ' · ' + x.similarity : ''}`;
+        return `${okw}${x.tier && x.tier !== (e === 'ghost' ? 'ghost' : 'chrome') ? '→' + x.tier : ''} · ${x.coldMs}/${x.warmMs} · ${x.tokens}${x.similarity !== undefined ? ' · ' + x.similarity + '/' + x.wordSimilarity : ''}`;
       }).join(' | ') +
       ' |',
   );
@@ -208,12 +222,12 @@ const med = (a: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : NaN;
 };
 md.push('');
-md.push('| engine | pages ok | hollow | median cold ms | median warm ms | median node CPU ms | median engine CPU ms | median engine RSS MB | median similarity |');
+md.push('| engine | pages ok | hollow | median cold ms | median warm ms | median node CPU ms | median engine CPU ms | median engine RSS MB | median similarity line/word |');
 md.push('|---|---|---|---|---|---|---|---|---|');
 for (const e of ENGINES) {
   const xs = Object.values(results).map((r) => r[e]).filter(Boolean);
   md.push(
-    `| ${e} | ${xs.filter((x) => x.ok).length}/${xs.length} | ${xs.filter((x) => x.hollow).length} | ${med(xs.map((x) => x.coldMs))} | ${med(xs.map((x) => x.warmMs))} | ${med(xs.map((x) => x.nodeCpuMs))} | ${med(xs.map((x) => x.engineCpuMs))} | ${Math.round(med(xs.map((x) => x.engineRssKb)) / 1024)} | ${e === 'chrome' ? '-' : med(xs.map((x) => x.similarity))} |`,
+    `| ${e} | ${xs.filter((x) => x.ok).length}/${xs.length} | ${xs.filter((x) => x.hollow).length} | ${med(xs.map((x) => x.coldMs))} | ${med(xs.map((x) => x.warmMs))} | ${med(xs.map((x) => x.nodeCpuMs))} | ${med(xs.map((x) => x.engineCpuMs))} | ${Math.round(med(xs.map((x) => x.engineRssKb)) / 1024)} | ${e === 'chrome' ? '-' : med(xs.map((x) => x.similarity)) + '/' + med(xs.map((x) => x.wordSimilarity))} |`,
   );
 }
 md.push('');

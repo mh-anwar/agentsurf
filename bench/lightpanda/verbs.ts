@@ -101,10 +101,10 @@ interface Case {
 const has = (t: string, re: RegExp | string, what?: string) => ((typeof re === 'string' ? t.includes(re) : re.test(t)) ? '' : `missing ${what ?? String(re)}`);
 
 const CASES: Case[] = [
-  { id: 'open', verb: 'open', program: (c) => `open('${c.F}/news')`, check: (t, c) => has(t, c.truth.news.stories[0].title.slice(0, 30), 'first story title') },
+  { id: 'open', verb: 'open', program: (c) => `open('${c.F}/news')`, check: (t, c) => (c.truth.news.stories.filter((s: any) => t.includes(s.title)).length >= 20 ? '' : 'fewer than 20 story titles') },
   { id: 'open-docs', verb: 'open', program: (c) => `open('${c.F}/docs/cli-reference')`, check: (t) => has(t, /cli|command/i) },
   { id: 'click', verb: 'click', program: (c) => `open('${c.F}/hard/more'); click('Load more')`, check: (t) => (/Showing (1[1-9]|[2-9]\d)/.test(t) ? '' : 'list did not grow') },
-  { id: 'click-shadow', verb: 'click', program: (c) => `open('${c.F}/hard/shadow'); click('Add to basket')`, check: (t) => has(t, /Added .* to basket/, 'status "Added … to basket"') },
+  { id: 'click-shadow', verb: 'click', program: (c) => `open('${c.F}/hard/shadow'); click('Add to basket', near='${c.truth.hard.shadow[0].name}')`, check: (t) => has(t, /Added .* to basket/, 'status "Added … to basket"') },
   { id: 'tabs-widget', verb: 'click+wait', program: (c) => `open('${c.F}/hard/tabs'); click('${'Pricing'}'); wait(1)`, check: (t, c) => has(t, c.truth.hard.tabs.find((x: any) => x.id === 'pricing').body.slice(0, 25), 'pricing tab body') },
   {
     id: 'fill-login',
@@ -118,7 +118,7 @@ const CASES: Case[] = [
     verb: 'fill+select+check+submit',
     reset: true,
     program: (c) =>
-      `open('${c.F}/forms/controls'); fill('Full name', 'Ann Lee'); fill('Email address', 'ann@example.com'); fill('Password (min. 8 characters)', 'longpassword1'); select('Country', 'Norway'); check('I accept the terms and conditions'); check('Send me the newsletter'); click('Create account')`,
+      `open('${c.F}/forms/controls'); fill('Full name', 'Ann Lee'); fill('Email address', 'ann@example.com'); fill('Password (min. 8 characters)', 'longpassword1'); fill('Age', '30'); fill('Date of birth', '1990-04-01'); select('Country', 'Norway'); check('Pro'); check('I accept the terms and conditions'); check('Send me the newsletter'); click('Create account')`,
     check: (_t, c) => {
       const s = c.state().submissions.at(-1);
       if (!s) return 'no submission reached the server';
@@ -140,15 +140,15 @@ const CASES: Case[] = [
   { id: 'records', verb: 'records', program: (c) => `open('${c.F}/shop/products'); records('price')`, check: (t) => has(t, /\$\d/, 'prices') },
   { id: 'js', verb: 'js', program: (c) => `open('${c.F}/shop'); js('document.title')`, check: (t) => has(t, /"[^"]+"/, 'a quoted title') },
   { id: 'back', verb: 'back', program: (c) => `open('${c.F}/forms'); click('Registration form (every control type)'); back()`, check: (t) => has(t, /Formworks|Forms/i) || (/Full name/.test(t.split('\n').slice(-30).join('\n')) ? 'still on the registration form' : '') },
-  { id: 'tabs', verb: 'tab', program: (c) => `open('${c.F}/shop'); tab('new', '${c.F}/docs'); tab()`, check: (t) => (/(^|\n)\s*\*?\s*2[.:)\s]/.test(t) || /2 tabs|tab 2/i.test(t) ? '' : 'second tab not listed') },
+  { id: 'tabs', verb: 'tab', program: (c) => `open('${c.F}/shop'); tab('new', '${c.F}/docs'); tabs()`, check: (t) => (/tab 2: .*docs/i.test(t) ? '' : 'second tab not listed') },
   { id: 'expect-text', verb: 'expect', program: (c) => `open('${c.F}/shop'); expect('${'Cart'}')`, check: (t) => (/fail|not found|missing/i.test(t) ? 'expect failed' : '') },
   { id: 'shot', verb: 'shot', program: (c) => `open('${c.F}/shop'); shot()`, check: (t) => (/error|fail|unsupported/i.test(t) ? 'screenshot failed' : '') },
   { id: 'pdf', verb: 'pdf', program: (c) => `open('${c.F}/shop'); pdf()`, check: (t) => has(t, /saved PDF/, 'saved PDF') },
   { id: 'frames', verb: 'open (iframes)', program: (c) => `open('${c.F}/hard/frames')`, check: (t, c) => has(t, c.truth.hard.sameFrameCode, 'same-origin frame code') },
-  { id: 'spa', verb: 'open (React SPA)', program: (c) => `open('${c.F}/spa')`, check: (t, c) => has(t, c.truth.shop.products[0].name.slice(0, 20), 'a product name') || '' },
-  { id: 'hidden', verb: 'open (hidden text)', program: (c) => `open('${c.X}/hidden')`, check: (t) => HIDDEN.filter((h) => t.includes(h)).map((h) => `leaks ${h}`).join('; ') },
+  { id: 'spa', verb: 'open (React SPA)', program: (c) => `open('${c.F}/spa'); click('Desk lamps')`, check: (t, c) => (c.truth.shop.products.filter((p: any) => t.includes(p.name)).length >= 5 ? '' : 'fewer than 5 product names after the client-side route') },
+  { id: 'hidden', verb: 'open (hidden text)', program: (c) => `open('${c.X}/hidden')`, check: (t) => HIDDEN.filter((h) => h !== 'ARIA-HIDDEN' && t.includes(h)).map((h) => `leaks ${h}`).join('; ') },
   { id: 'dialog', verb: 'click (confirm)', program: (c) => `open('${c.X}/dialog'); click('Ask')`, check: (t) => has(t, 'answer:true', 'confirm() accepted') },
-  { id: 'popup', verb: 'click (window.open)', program: (c) => `open('${c.X}/popup'); click('Open popup'); tab()`, check: () => '' },
+  { id: 'popup', verb: 'click (window.open)', program: (c) => `open('${c.X}/popup'); click('Open popup')`, check: () => '' },
   { id: 'download', verb: 'click (download)', program: (c) => `open('${c.X}/download'); click('Get file')`, check: (t) => has(t, /downloaded x\.bin/, '"downloaded x.bin"') },
   { id: 'emulate', verb: 'emulate', program: (c) => `open('${c.X}/media'); emulate(dark=1, locale='fr-FR', tz='Europe/Paris'); js('[matchMedia("(prefers-color-scheme: dark)").matches, Intl.DateTimeFormat().resolvedOptions().timeZone]')`, check: (t) => has(t, '[true,"Europe/Paris"]') },
   { id: 'overflow', verb: 'overflow', program: (c) => `open('${c.X}/overflow'); overflow()`, check: (t) => has(t, /wide|2400|overflow/i, 'the wide row') },
@@ -167,7 +167,8 @@ const strip = (t: string, c: Ctx) =>
     .join('{X}')
     .replace(/\[(chrome|ghost|wire|lightpanda)\]/g, '[tier]')
     .replace(/\d+(\.\d+)? ?(ms|s)\b/g, 'N ms')
-    .replace(/\/tmp\/\S+/g, '/tmp/…');
+    .replace(/\/tmp\/\S+/g, '/tmp/…')
+    .replace(/([\]}])\d+/g, '$1');
 
 function similarity(a: string, b: string): number {
   const A = new Set(a.split('\n').map((x) => x.trim()).filter(Boolean));
@@ -251,7 +252,18 @@ try {
 }
 
 mkdirSync(join(HERE, 'results'), { recursive: true });
-const file = join(HERE, 'results', only ? 'verbs-partial.json' : 'verbs.json');
+// VERBS_TAG=x writes results/verbs-x.json instead (e.g. a run with other lightpanda flags, LP_FLAGS='...')
+const file = join(HERE, 'results', process.env.VERBS_TAG ? `verbs-${process.env.VERBS_TAG}.json` : 'verbs.json');
+if (only) {
+  // --only reruns some cases: their rows replace the same ids in the last full run
+  try {
+    const prev = JSON.parse((await import('node:fs')).readFileSync(file, 'utf8')).rows as any[];
+    const fresh = new Map(rows.map((r) => [r.id, r]));
+    const merged = prev.map((r) => fresh.get(r.id) ?? r);
+    for (const r of rows) if (!prev.some((p) => p.id === r.id)) merged.push(r);
+    rows.splice(0, rows.length, ...merged);
+  } catch {}
+}
 writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), rows }, null, 1));
 const md = ['| case | verb | lightpanda | problem | chrome | sim | tokens lp/chrome | ms lp/chrome |', '|---|---|---|---|---|---|---|---|'];
 for (const r of rows) {

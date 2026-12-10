@@ -142,7 +142,7 @@ export interface Running {
 }
 
 /** The flags we would ship with: external stylesheets loaded (else CSS-hidden elements read as visible), no metrics endpoint. */
-export const LIGHTPANDA_FLAGS = ['--load-resources', 'stylesheet', '--disable-metrics', '--log-level', 'warn'];
+export const LIGHTPANDA_FLAGS = process.env.LP_FLAGS !== undefined ? process.env.LP_FLAGS.split(/\s+/).filter(Boolean) : ['--load-resources', 'stylesheet', '--disable-metrics', '--log-level', 'warn'];
 
 /** Start `lightpanda serve` on a free port (telemetry off). */
 export async function startLightpanda(extra: string[] = LIGHTPANDA_FLAGS): Promise<Running> {
