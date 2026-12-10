@@ -43,6 +43,9 @@ interface Pending {
   deliver: (r: NetReply) => void;
 }
 
+/** request ids are unique for the life of the process: a late reply to a replaced document must not reach the next one */
+let rids = 0;
+
 class Page {
   win: any;
   dom: any;
@@ -66,7 +69,6 @@ class Page {
   destroyed = false;
   settling = false;
   cookie: string;
-  private rid = 0;
   private pending = new Map<number, Pending>();
   private queued: (() => void)[] = [];
   private wake: (() => void) | null = null;
@@ -247,7 +249,7 @@ class Page {
 
   // ───────────── network: everything goes to the parent ─────────────
   private request(spec: any, cb: (err: string | null, r?: any) => void): number {
-    const rid = ++this.rid;
+    const rid = ++rids;
     if (++this.requests > this.limits.maxRequests) {
       this.queued.push(() => cb('too many requests from this page'));
       return rid;
@@ -685,6 +687,8 @@ class Page {
     if (this.destroyed) return;
     this.destroyed = true;
     this.clock.clear();
+    // the parent stops fetching what this document still waits for
+    for (const rid of this.pending.keys()) send({ t: 'netc', rid });
     this.pending.clear();
     this.queued = [];
     this.wakeUp();
