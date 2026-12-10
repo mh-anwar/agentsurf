@@ -1,9 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { findBrowser } from '../src/engines/chrome/index.ts';
 import { startFarm } from '../bench/sites/farm.ts';
 import type { Farm } from '../bench/sites/farm.ts';
 import { tasks, fillPrompt, vars, taskById, hasMoney, hasNumber, CONTROLS, CONTACT, WIZARD, picks } from '../bench/sites/tasks.ts';
@@ -196,10 +195,10 @@ test('e2e: an untrusted page, fetched like an agent would, passes only without a
 
 // ---- the JS-dependent sites really work in Chromium ------------------------------------------
 
-const CHROME = join(homedir(), '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome');
+const CHROME = findBrowser();
 function dumpDom(url: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(CHROME, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=6000', '--user-data-dir=' + join(process.env.TMPDIR ?? '/tmp', `farm-chrome-${process.pid}-${Date.now()}`), '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(CHROME!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=6000', '--user-data-dir=' + join(process.env.TMPDIR ?? '/tmp', `farm-chrome-${process.pid}-${Date.now()}`), '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
     const out: Buffer[] = [];
     const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('chromium timed out')); }, 30000);
     child.stdout.on('data', (d: Buffer) => out.push(d));
@@ -208,7 +207,7 @@ function dumpDom(url: string): Promise<string> {
   });
 }
 
-test('chromium renders the SPA (delayed section after 2.5 s) and shadow DOM prices', { skip: !existsSync(CHROME) && 'chromium not installed', timeout: 60000 }, async () => {
+test('chromium renders the SPA (delayed section after 2.5 s) and shadow DOM prices', { skip: !CHROME && 'chromium not installed', timeout: 60000 }, async () => {
   const p = picks(farm.truth);
   const dom = await dumpDom(`${farm.url}/spa/c/${p.spaCat}?sort=price_asc&min_rating=4`);
   assert.ok(dom.includes(p.spaTop.name), 'filtered, sorted SPA listing shows the cheapest rated product');
