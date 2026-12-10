@@ -45,6 +45,8 @@ export interface Parsed {
   lines?: number;
   /** what was stripped before parsing (anti-hijacking prefix, JSONP wrapper) */
   stripped?: string;
+  /** JSON Lines whose last record was cut off (a truncated body) and skipped */
+  cut?: boolean;
 }
 
 const PREFIXES: [RegExp, string][] = [
@@ -86,15 +88,18 @@ export function parseJson(text: string): Parsed {
     if (lines.length >= 2) {
       const out: J[] = [];
       let ok = true;
-      for (const l of lines) {
+      let cut = false;
+      for (let i = 0; i < lines.length; i++) {
         try {
-          out.push(parseOne(l));
+          out.push(parseOne(lines[i]));
         } catch {
-          ok = false;
+          // a record cut off at the end of a truncated body: keep the complete ones
+          cut = i === lines.length - 1 && i >= 2 && /^[{[]/.test(lines[i]) && !/[\r\n\u001e]\s*$/.test(s);
+          ok = cut;
           break;
         }
       }
-      if (ok) return { value: out, lines: out.length, stripped };
+      if (ok) return cut ? { value: out, lines: out.length, stripped, cut } : { value: out, lines: out.length, stripped };
     }
     throw e;
   }
@@ -809,7 +814,7 @@ function pickTitle(v: J, url: string): string {
 function describe(p: Parsed): string {
   const v = p.value;
   const what = p.lines
-    ? `JSON Lines, ${plural(p.lines, 'record')}`
+    ? `JSON Lines, ${plural(p.lines, 'record')}${p.cut ? ' (last line cut off, skipped)' : ''}`
     : Array.isArray(v)
       ? `JSON array of ${v.length}${v.length && v.every(isObj) ? ' objects' : ' items'}`
       : isObj(v)
