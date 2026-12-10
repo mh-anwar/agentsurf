@@ -224,3 +224,57 @@ describe('playwright engine: the prewarmed spare page', () => {
     }
   });
 });
+
+// ── 2 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright engine: redirect hops the browser follows before the guard answers', () => {
+  const hopTo = (target: string) => async (p: FakePage, url: string) => {
+    const first = new FakeReq(url, p);
+    p.emit('request', first);
+    p.emit('response', new FakeRes(first, 302, { location: target }));
+    p.emit('requestfinished', first);
+    p.commit(target, { from: first });
+    return {};
+  };
+
+  it('a refusal that arrives after the page settled still refuses the call, and the page is not reused', async () => {
+    const { engine, pages } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('hop');
+      const ask = ctx.guard.checkUrl.bind(ctx.guard);
+      ctx.guard.checkUrl = async (url, why) => {
+        if (why === 'redirect') {
+          await sleep(150); // a DNS answer that takes a moment
+          return { ok: false, reason: 'that address is on a private network' };
+        }
+        return ask(url, why);
+      };
+      await engine.open(ctx, { url: 'https://first.test/' });
+      pages()[0].onGoto = hopTo('http://10.0.0.1/secret');
+      await assert.rejects(engine.open(ctx, { url: 'https://redirector.test/' }), (e: unknown) => e instanceof AwError && e.code === 'policy' && /private network/.test(e.message));
+      assert.equal(engine.live(ctx.id), false, 'a page that followed a refused redirect is retired');
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('an allowed hop is waited for and the page is returned', async () => {
+    const { engine, pages } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('hop-ok');
+      const ask = ctx.guard.checkUrl.bind(ctx.guard);
+      ctx.guard.checkUrl = async (url, why) => {
+        if (why === 'redirect') await sleep(50);
+        return ask(url, why);
+      };
+      await engine.open(ctx, { url: 'https://first.test/' });
+      pages()[0].onGoto = hopTo('https://landing.test/');
+      const r = await engine.open(ctx, { url: 'https://redirector.test/' });
+      assert.equal(r.url, 'https://landing.test/');
+      assert.ok(ctx.guard.seen.some((s) => s.why === 'redirect' && s.url === 'https://landing.test/'));
+      assert.equal(engine.live(ctx.id), true);
+    } finally {
+      await engine.close();
+    }
+  });
+});
