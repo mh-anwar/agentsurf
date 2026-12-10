@@ -78,3 +78,15 @@ test('feed: a date without a time gets no invented 00:00 when other items show t
   });
   assert.deepEqual(lines(out).slice(2), ['2024-01-02 | E1', '2024-01-02 | E2', '2024-01-02 09:30 | E3', '2024-03-05 | E4']);
 });
+
+test('feed: a date-only RSS pubDate in GMT keeps its day on any machine timezone', () => {
+  const tz = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles'; // west of UTC, where GMT midnight is the day before
+  try {
+    const out = readFeed({ url: 'https://a.example/rss', contentType: 'application/rss+xml', text: '<rss version="2.0"><channel><title>T</title><item><title>I</title><link>https://a.example/i</link><pubDate>Tue, 05 Mar 2024 GMT</pubDate></item></channel></rss>' });
+    assert.equal(lines(out)[2], '2024-03-05 | I');
+  } finally {
+    if (tz === undefined) delete process.env.TZ;
+    else process.env.TZ = tz;
+  }
+});

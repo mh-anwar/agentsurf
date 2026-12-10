@@ -118,7 +118,9 @@ function isoParts(s: string): { d: string; t: string } | undefined {
     // a date without a time: no invented 00:00, and the day as written (Date.parse reads
     // 'March 5, 2024' as local midnight, which toISOString would move by the machine's timezone)
     const at = new Date(ms);
-    const d = /^\s*(\d{4}-\d\d-\d\d)/.exec(s)?.[1] ?? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+    // ('Tue, 05 Mar 2024 GMT' and '2024-03' are read as UTC midnight: their day is the UTC one)
+    const utc = /\b(GMT|UTC?|Z|[ECMP][SD]T)\b|^\s*\d{4}(-\d\d)?\s*$/.test(s);
+    const d = /^\s*(\d{4}-\d\d-\d\d)/.exec(s)?.[1] ?? (utc ? at.toISOString().slice(0, 10) : `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`);
     return { d, t: '' };
   }
   const iso = new Date(ms).toISOString();
