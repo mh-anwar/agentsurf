@@ -31,3 +31,15 @@ test('feed: an untitled item is titled by the start of its text, and the summary
   const row = lines(rss(`<item><link>https://m.example/2</link><description>${latin}</description></item>`))[2];
   assert.equal(row, `${'word '.repeat(18).trim()}… | …${'word '.repeat(12).trim()}`);
 });
+
+test('feed: Atom xhtml content keeps its paragraph and list boundaries', () => {
+  const out = readFeed({
+    url: 'https://a.example/feed',
+    contentType: 'application/atom+xml',
+    text: `<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><title>E1</title><link href="/e1"/><updated>2024-01-02T10:00:00Z</updated>
+      <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>First para.</p><p>Second para</p><ul><li>one</li><li>two</li></ul></div></content></entry>
+      <entry><title>E2</title><link href="/e2"/><updated>2024-01-03T10:00:00Z</updated><summary type="xhtml"><xhtml:div xmlns:xhtml="http://www.w3.org/1999/xhtml"><xhtml:p>Alpha</xhtml:p><xhtml:p>Beta</xhtml:p></xhtml:div></summary></entry></feed>`,
+  });
+  assert.equal(lines(out)[2], '2024-01-02 | E1 | First para. Second para; one; two');
+  assert.equal(lines(out)[3], '2024-01-03 | E2 | Alpha; Beta');
+});

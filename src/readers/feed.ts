@@ -4,7 +4,7 @@
 import { linkAct } from '../blocks.ts';
 import { squash } from '../tree.ts';
 import type { Inline, ReadInput, ReadOutput } from '../types.ts';
-import { Emitter, absUrl, plural, shortUrl, stripHtml, titleFromUrl, trunc } from './util.ts';
+import { Emitter, absUrl, plural, shortUrl, stripDom, stripHtml, titleFromUrl, trunc } from './util.ts';
 import { type XEl, child, children, kids, local, parseXml, xtext } from './xmlutil.ts';
 
 const SUMMARY_MAX = 180;
@@ -29,6 +29,8 @@ export interface Feed {
 
 function textOf(el: XEl | undefined): string {
   if (!el) return '';
+  // xhtml content (or markup left unescaped): elements, whose block boundaries xtext would lose
+  if (kids(el).length) return stripDom(el.children);
   const t = xtext(el);
   const type = (el.attribs.type ?? '').toLowerCase();
   // Atom text constructs: type="html" holds escaped markup, "xhtml" holds a div
