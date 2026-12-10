@@ -91,10 +91,6 @@ const NAME_RE = /^[A-Za-z0-9._:@+~-]{1,128}$/;
 const KNOWN_ARGS = new Set(['run', 'session', 'budget', 'fork']);
 const RUN_ALIASES = ['program', 'code', 'script', 'command', 'commands', 'input', 'query', 'steps', 'url'];
 
-export function isSessionName(s: string): boolean {
-  return NAME_RE.test(s);
-}
-
 /** `name` or `scope/name` (scope = another MCP session's scope, or `rest`). */
 export function isForkRef(s: string): boolean {
   const i = s.indexOf('/');
