@@ -196,8 +196,12 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
 
   if (o.region) {
     const idx: number[] = [];
+    const once = new Set<string>();
     blocks.forEach((b, i) => {
-      if (b.r === o.region) idx.push(i);
+      // a navigation region printed twice (a mobile and a desktop copy) is shown once
+      if (b.r !== o.region || (!isContent(b.r) && once.has(b.hx))) return;
+      once.add(b.hx);
+      idx.push(i);
     });
     if (!idx.length) push(`(no ${o.region} region on this page)`);
     else sequential(idx, budget - used, false);
@@ -236,10 +240,17 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   const dialogIdx: number[] = [];
   const mainIdx: number[] = [];
   const byRegion: Partial<Record<Region, number[]>> = {};
+  const inRegion = new Set<string>();
   blocks.forEach((b, i) => {
     if (b.r === 'dialog') dialogIdx.push(i);
     else if (b.r === 'main' || b.r === 'other') mainIdx.push(i);
-    else if (b.r !== 'cookie') (byRegion[b.r] ??= []).push(i);
+    else if (b.r !== 'cookie') {
+      // sites print the same sidebar twice (a mobile and a desktop copy): same lines, same numbers, shown once
+      const key = b.r + '\n' + b.hx;
+      if (inRegion.has(key)) return;
+      inRegion.add(key);
+      (byRegion[b.r] ??= []).push(i);
+    }
   });
   for (const i of dialogIdx) {
     if (used > budget * 0.5) break;

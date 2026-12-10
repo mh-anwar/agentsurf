@@ -82,3 +82,16 @@ test("read(section=) finds a heading by its name when the heading starts with a 
   assert.match(p.blocks.slice(r.from, r.to).map((b) => b.i.join('')).join('\n'), /pip install x/);
 });
 
+// Sites print the same sidebar twice (a mobile copy and a desktop copy). Both copies are the same lines with the
+// same numbers, so the compact region line repeated every one of them.
+test('a navigation region does not print the same line twice', () => {
+  const side = '<div><h3>Previous topic</h3><p><a href="/net">Networking</a></p><h3>Next topic</h3><p><a href="/runners">Runners</a></p></div>';
+  const p = page(`<nav>${side}</nav><main><h1>asyncio</h1><p>asyncio is a library.</p></main><nav>${side}</nav>`);
+  const text = view(p);
+  const nav = text.split('\n').find((l) => l.startsWith('nav: ')) ?? '';
+  assert.equal(nav.match(/Previous topic/g)?.length, 1, nav);
+  assert.equal(nav.match(/\[Runners\]/g)?.length, 1, nav);
+  // and as its own view
+  const only = renderView(p, { seq: 1, seen: {} }, numbering(), { budget: 4000, region: 'nav' }).text;
+  assert.equal(only.match(/Previous topic/g)?.length, 1, only);
+});
