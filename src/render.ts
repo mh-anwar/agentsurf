@@ -31,6 +31,8 @@ export interface ViewState {
   last?: { url: string; seq: number };
   /** index of the first main-content block not yet shown (where `read()` continues) */
   cursor?: number;
+  /** the block at `cursor` was too large for one read: how far into its line read() got (block hash, characters) */
+  part?: { hx: string; at: number };
 }
 
 export interface Rendered {
@@ -541,18 +543,35 @@ export function renderRead(page: Page, st: ViewState, refs: Refs, o: ReadOpts): 
   let left = Math.max(120, o.budget) - 30;
   let i = o.from ?? st.cursor ?? 0;
   const end = o.to ?? blocks.length;
-  if (i === 0 || o.from !== undefined) out.push(header(page));
+  // the last read() stopped inside this block: carry on from there
+  let resume = o.from === undefined && st.cursor !== undefined && st.part && blocks[i]?.hx === st.part.hx ? st.part.at : 0;
+  st.part = undefined;
+  if ((i === 0 && !resume) || o.from !== undefined) out.push(header(page));
   let shown = 0;
   for (; i < end; i++) {
     const b = blocks[i];
     if (!isContent(b.r)) continue;
-    const line = renderLine(b, refs, { plainLinks: !o.links });
+    const full = renderLine(b, refs, { plainLinks: !o.links });
+    const at = resume;
+    resume = 0;
+    // a code block keeps its fence in every part; prose says it is a continuation
+    const lead = at ? (b.k === 'pre' ? '```\n' : '… ') : '';
+    const line = lead + full.slice(at);
     const est = estimateTokens(line) + 1;
     if (est > left) {
       if (shown === 0) {
-        // one enormous block: give as much of it as fits
-        out.push(clipToTokens(line, left) + ' …');
-        i++;
+        // one enormous block: give as much of it as fits, and let the next read() continue inside it
+        let cut = clipToTokens(line, left - 4);
+        if (b.k === 'pre') {
+          // end a code part at a line end
+          const nl = cut.lastIndexOf('\n');
+          if (nl > cut.length * 0.5) cut = cut.slice(0, nl);
+        }
+        let next = at + cut.length - lead.length;
+        while (full.charCodeAt(next) === 32 || full.charCodeAt(next) === 10) next++;
+        out.push(cut + (b.k === 'pre' ? '\n```' : '') + ' …');
+        if (next > at && next < full.length) st.part = { hx: b.hx, at: next };
+        else i++;
       }
       break;
     }
