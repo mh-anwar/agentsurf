@@ -25,13 +25,16 @@ export interface Provider extends SearchProvider {
 
 const MAX_SNIPPET = 480;
 
+/** The sentence GitHub appends to every repository's description (and uses alone when there is none). */
+const GITHUB_STOCK = /\s*Contribute to [\w.-]+\/[\w.-]+ development by creating an account on GitHub\.?/g;
+
 /** Normalise one raw hit into a `SearchResult`, or undefined if it is not a usable http(s) result. */
 export function hit(source: string, title: string | undefined, url: string | undefined, snippet: string | undefined): SearchResult | undefined {
   if (!url) return undefined;
   const u = cleanUrl(decodeEntities(url));
   if (!/^https?:\/\//i.test(u)) return undefined;
   const t = squash(title ?? '');
-  const s = squash(snippet ?? '');
+  const s = squash((snippet ?? '').replace(GITHUB_STOCK, ''));
   return { title: clip(t || u, 200), url: u, snippet: clip(s, MAX_SNIPPET), source };
 }
 

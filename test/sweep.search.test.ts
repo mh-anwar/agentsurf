@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { blockText } from '../src/blocks.ts';
 import { search, SearchState, toBlocks, type Provider } from '../src/search/index.ts';
 import { parseHackerNews, parseStackExchange } from '../src/search/providers/vertical.ts';
-import { bing, brave, ddgLite, parseSeznam } from '../src/search/providers/web.ts';
+import { bing, brave, ddgLite, parseDdgHtml, parseSeznam } from '../src/search/providers/web.ts';
+import { hit } from '../src/search/provider.ts';
 import { WALL_COOLDOWN_SEC } from '../src/search/util.ts';
 import type { Fetcher, SearchResult } from '../src/types.ts';
 import { parseHtml } from '../src/parse.ts';
@@ -60,4 +61,14 @@ test("a provider cut off by the deadline is not said to have lost to others when
   const ok: Provider = { name: 'ok', kind: 'web', available: () => true, search: async () => [{ title: 't', url: 'https://ok.example/', snippet: '', source: 'ok' }] };
   const mixed = await search('x', { fetch: (async () => { throw new Error('no fetch'); }) as Fetcher, providers: [ok, hang('slow')], state: new SearchState(), graceMs: 20, verticals: false });
   assert.match(mixed.failed.find((f) => f.name === 'slow')!.why, /others answered first/);
+});
+
+test("GitHub's stock 'Contribute to owner/repo development…' sentence is dropped from snippets", () => {
+  const rs = parseDdgHtml(parseHtml(fixture('ddg.html')), 20);
+  const smol = rs.find((r) => r.url === 'https://github.com/smol-rs/smol')!;
+  assert.equal(smol.snippet, 'A small and fast async runtime for Rust.');
+  for (const r of rs) assert.doesNotMatch(r.snippet, /by creating an account on GitHub/);
+  // a snippet that is nothing but the stock sentence becomes empty; other text is untouched
+  assert.equal(hit('ddg', 'a/b', 'https://github.com/a/b', 'Contribute to a/b development by creating an account on GitHub.')!.snippet, '');
+  assert.equal(hit('ddg', 't', 'https://example.com/', 'Contribute to open source by creating an account.')!.snippet, 'Contribute to open source by creating an account.');
 });
