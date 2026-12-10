@@ -1203,7 +1203,7 @@ function asksForScripts(blocks: Block[], scripts: number, wordCount: number): bo
 const GENERIC_CLASS = /^(?:btn|button|icon|icons?-?btn|btn-?icon|icon-?button|small|sm|lg|xs|primary|secondary|tertiary|ghost|outline|flat|round(?:ed)?|circle|active|inline|block|flex|grid|d-\w+|p[xy]?-\d|m[xy]?-\d|text-\w+|bg-\w+|svg|fa|fas|far|fab|material-icons|js-.*|is-.*|has-.*|[a-z]{1,2}\d*|.*[A-Z0-9]{4,}.*)$/;
 
 /** A name for an icon-only control from what its markup says: <title>, sprite id, data-icon, meaningful classes. */
-export function iconHint(n: LNode, a: Record<string, string>): string {
+function iconHint(n: LNode, a: Record<string, string>): string {
   const pick: string[] = [];
   const fromClasses = (c: string | undefined) => {
     for (const t of (c ?? '').split(/\s+/)) {
