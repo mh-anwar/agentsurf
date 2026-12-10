@@ -48,6 +48,9 @@ export interface SessionRecord {
   net?: import('./types.ts').NetControl;
   /** engine('mine'): browser pages of this session open in the user's own browser through the extension */
   own?: boolean;
+  /** the session holds a sign-in (profile(), login(), a typed {{secret:…}}): it keeps one browser identity, so the
+   * lightpanda engine (which always says Lightpanda/1.0) is not used for it automatically */
+  signedIn?: boolean;
   /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the
    *  current document's, so only expect(console=…, all=1) and expect(requests=…, all=1) count them */
   earlier?: import('./engines/chrome/page.ts').Problem[];

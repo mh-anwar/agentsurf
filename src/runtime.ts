@@ -191,9 +191,6 @@ const GHOST_SLOW_MS = 4500;
 const engineNames = (lightpanda: boolean) =>
   `auto, wire (HTTP only), ghost (JavaScript, no pixels), ${lightpanda ? 'lightpanda (JavaScript, no pixels or layout), ' : ''}chrome, firefox, webkit (Safari's engine; alias safari), mine (the user's own browser, through the agentweb extension)`;
 
-/** A session that holds a sign-in: loaded with profile(), typed by login() or as a {{secret:…}}. Kept in the record. */
-type IdRec = SessionRecord & { signedIn?: boolean };
-
 export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
 
 const DEFAULT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
@@ -435,13 +432,13 @@ export class RunCtx {
    * cookies were issued to one browser identity may be dropped when another shows up with them.
    */
   keepsIdentity(): boolean {
-    const r = this.rec as IdRec;
+    const r = this.rec;
     return !!(r.own || r.signedIn || r.emulate || this.rt.opts.emulate);
   }
 
   /** Remember that this session now holds a sign-in. */
   signedIn(): void {
-    (this.rec as IdRec).signedIn = true;
+    this.rec.signedIn = true;
   }
 
   /** The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none. */
@@ -1073,6 +1070,18 @@ async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<v
 }
 
 /** Load the current page in the chrome engine when it is not already there (verbs that only a browser can do). */
+/** layout and style reads: Lightpanda has no layout, so these return made-up values there */
+const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
+
+/**
+ * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
+ * there); everything else goes to chrome as before.
+ */
+async function scriptHere(rc: RunCtx, code: string, what: string): Promise<void> {
+  if (rc.rec.page?.tier === 'lightpanda' && rc.isLive() && !LAYOUT_JS.test(code)) return void (await rc.ensureLive());
+  await needChrome(rc, what);
+}
+
 export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): Promise<void> {
   const tier = rc.rec.page?.tier;
   if (rc.rec.page && rc.isLive() && (tier === 'chrome' || (anyBrowser && isBrowser(tier)))) return void (await rc.ensureLive());
@@ -2030,7 +2039,7 @@ const VERBS: Record<string, VerbHandler> = {
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
     if (!v.ok) throw new AwError('policy', v.reason);
-    await needChrome(rc, 'js() runs in a real browser page');
+    await scriptHere(rc, code, 'js() runs in a real browser page');
     const res = await rc.live({ do: 'js', code });
     rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
     rc.stale = true; // the script may have changed the page: show what changed
@@ -2043,7 +2052,7 @@ const VERBS: Record<string, VerbHandler> = {
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
     if (!v.ok) throw new AwError('policy', v.reason);
-    await needChrome(rc, 'peek() runs in a real browser page');
+    await scriptHere(rc, code, 'peek() runs in a real browser page');
     await rc.ensureLive();
     const res = await rc.live({ do: 'js', code, ro: true });
     rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
