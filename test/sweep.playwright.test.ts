@@ -278,3 +278,55 @@ describe('playwright engine: redirect hops the browser follows before the guard 
     }
   });
 });
+
+// ── 3 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright driver: a navigation answered without a document', () => {
+  const driver = () => {
+    const page = new FakePage();
+    const d = new PwDriver('firefox', new FakeContext(0), page, driverOpts);
+    d.begin(makeCtx('nc'));
+    return { page, d };
+  };
+
+  it('a 204 (the policy answer among them) is not taken for the next document', () => {
+    const { page, d } = driver();
+    page.commit('https://app.test/');
+    assert.equal(d.doc.status, 200);
+    const req = new FakeReq('https://app.test/refused', page);
+    page.emit('request', req);
+    page.emit('response', new FakeRes(req, 204, {}));
+    page.emit('requestfailed', req);
+    // the app then changes its address with history.pushState: same document
+    page.current = 'https://app.test/#/inbox';
+    page.emit('framenavigated', page.frame);
+    assert.equal(d.doc.status, 200);
+    assert.equal(d.doc.mime, 'text/html');
+    assert.equal(d.url, 'https://app.test/#/inbox');
+  });
+
+  it('a response that never committed (a download) is not taken for the next document', () => {
+    const { page, d } = driver();
+    page.commit('https://app.test/');
+    const dl = new FakeReq('https://app.test/report.zip', page);
+    page.emit('request', dl);
+    page.emit('response', new FakeRes(dl, 200, { 'content-type': 'application/zip' }));
+    page.emit('requestfailed', dl); // the browser turned it into a download: the document stays
+    page.current = 'https://app.test/#saved';
+    page.emit('framenavigated', page.frame);
+    assert.equal(d.doc.mime, 'text/html');
+    assert.equal(d.doc.status, 200);
+  });
+
+  it('goto onto a 204 from a blank tab still returns without an error', async () => {
+    const { page, d } = driver();
+    page.onGoto = async (p, url) => {
+      const req = new FakeReq(url, p);
+      p.emit('request', req);
+      p.emit('response', new FakeRes(req, 204, {}));
+      throw new Error('page.goto: NS_BINDING_ABORTED');
+    };
+    await d.navigate('https://empty.test/', undefined, Date.now() + 2000);
+    assert.equal(d.url, 'about:blank');
+  });
+});
