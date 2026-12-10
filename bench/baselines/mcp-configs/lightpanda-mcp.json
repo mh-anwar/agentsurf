@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "lightpanda": {
+      "type": "stdio",
+      "command": "/home/pippin/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "LIGHTPANDA_DISABLE_TELEMETRY": "true"
+      }
+    }
+  }
+}
