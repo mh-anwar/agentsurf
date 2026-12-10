@@ -33,6 +33,25 @@ node bench/fleet/run.ts --compare playwright-mcp     # each N also against one P
 (node:cluster workers for `serve`) `--launch-per-sec R` `--step-timeout-ms 60000` `--seed 7` `--out DIR`
 `--compare playwright-mcp`. `AGENTWEB_CLI=path/to/dist/agentweb.mjs` runs a built or installed CLI instead of `src/cli.ts`.
 
+- `--light ghost|lightpanda` (default ghost): the engine the light share (`--ghost`) runs on. `lightpanda` pins
+  `engine('lightpanda')`, sets `AGENTWEB_LIGHT=lightpanda` and `AGENTWEB_LIGHTPANDA` (default
+  `~/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux`), and passes `--no-ghost`. The `lightpanda serve`
+  process is a child of `serve`, so it is in the tree RSS; its own peak is reported separately.
+- `--store memory|sqlite|redis://host:port/db`: the session store (default memory with one process, sqlite with
+  `--workers`). A redis store gets `FLUSHDB` before each stage.
+- `--target stub` (`--stub-ms M`): a do-nothing HTTP server answers every step after M ms instead of `agentweb serve`.
+  What it reaches is the load generator's own ceiling.
+- `--label NAME` (appended to the result file names), `--kill-grace-ms 500` (the server gets SIGTERM alone first, so
+  it stops its workers and `--cpu-prof` profiles get written, then the process group is killed).
+
+Every stage also reports CPU seconds of the server tree and of the generator (this process, which also hosts the
+farm), the generator's event loop delay p99/max, the lightpanda server's RSS peak, and the runtime's own counters
+from `/metrics` (engine contexts, launches, evictions, crashes; store busy retries).
+
+Profiling: `NODE_OPTIONS="--cpu-prof --cpu-prof-dir=/tmp/prof" node bench/fleet/run.ts ...` writes a profile for
+the generator, the serve primary and each worker; `node bench/fleet/cpuprof.ts /tmp/prof/*.cpuprofile` prints self
+time by file and function.
+
 ## Output
 
 `results/<stamp>.md` (also printed) and `results/<stamp>.json` (raw: every stage's numbers, config, failure kinds).
