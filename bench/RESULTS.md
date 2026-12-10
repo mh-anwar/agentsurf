@@ -1,5 +1,14 @@
 # Current checkpoint
 
+**December 10, WebVoyager sample against Lightpanda's own MCP server** (6 tasks, one run per tool and task, Haiku via
+`claude -p`, one machine, one day; [reports/webvoyager-lightpanda-2026-12-10](reports/webvoyager-lightpanda-2026-12-10/README.md)).
+Median input tokens per task 225,625 for Lightpanda MCP against 36,883 for agentweb; 10 against 4.5 calls; passed
+3/6 against 4/6, which is noise at n=6. Tool definitions add 17.6k against 1.5k input tokens per turn. Lightpanda
+got into Allrecipes where agentweb got 402. Pending: agentweb with the Lightpanda tier on versus off, and fleet
+measurements. Discussion: [research/DIFFERENTIATION.md](../docs/research/DIFFERENTIATION.md#lightpanda-2026-12-10).
+
+The sections below are the November 12 checkpoint and older.
+
 **November 12, 40-task core set on the local test web** (Haiku via `claude -p`, agentweb only, one run per task; raw
 rows in [reports/core-2026-11-12](reports/core-2026-11-12/)). Each run is a different commit of the same day:
 
