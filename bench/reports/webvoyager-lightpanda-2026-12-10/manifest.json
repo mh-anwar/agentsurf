@@ -1,0 +1,68 @@
+{
+  "fixed": {
+    "sampleSha256": "fd9aab1542e4c928189cf83b727e0cb7d75eed221bd669667d2e9238b1da5f7c",
+    "model": "haiku",
+    "turns": 25,
+    "timeoutSec": 300,
+    "judgeModel": "sonnet"
+  },
+  "invocations": [
+    {
+      "at": "2026-12-10T20:22:12.344Z",
+      "gitHead": "b0cde45c687ceca66ed4052e3030b946d37e1809",
+      "diffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "node": "v24.24.0",
+      "versions": {
+        "@playwright/mcp": "0.0.85",
+        "chrome-devtools-mcp": "1.12.0",
+        "agent-browser": "0.42.0",
+        "@playwright/cli": "0.1.23",
+        "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.65.0-alpha-2026-10-30",
+        "@mozilla/readability": "0.6.0",
+        "turndown": "7.2.5",
+        "jsdom": "31.0.0",
+        "gpt-tokenizer": "4.1.0",
+        "lightpanda": "1.0.7"
+      },
+      "browser": "Google Chrome for Testing 156.0.8078.4",
+      "launch": {
+        "lightpanda-mcp": {
+          "command": "/home/radagast/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux",
+          "args": [
+            "mcp"
+          ],
+          "env": {
+            "LIGHTPANDA_DISABLE_TELEMETRY": "true"
+          }
+        },
+        "agentweb": {
+          "command": "node",
+          "args": [
+            "/home/radagast/fast-work/agentweb-push-lightpanda/src/cli.ts",
+            "mcp"
+          ],
+          "env": {
+            "AGENTWEB_STORE": "memory:",
+            "AGENTWEB_ALLOW_PRIVATE": "1"
+          }
+        }
+      },
+      "tools": [
+        "lightpanda-mcp",
+        "agentweb"
+      ],
+      "split": "dev",
+      "limit": "6",
+      "repeats": 1,
+      "tasks": [
+        "Allrecipes--30",
+        "Amazon--15",
+        "Apple--18",
+        "ArXiv--8",
+        "BBC News--12",
+        "Booking--43"
+      ],
+      "today": "2026-12-10"
+    }
+  ]
+}

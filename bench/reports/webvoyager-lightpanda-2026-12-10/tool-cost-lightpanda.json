@@ -1,0 +1,65 @@
+{
+  "baselineNoTools": 3727,
+  "versions": {
+    "@playwright/mcp": "0.0.85",
+    "chrome-devtools-mcp": "1.12.0",
+    "agent-browser": "0.42.0",
+    "@playwright/cli": "0.1.23",
+    "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.65.0-alpha-2026-10-30",
+    "@mozilla/readability": "0.6.0",
+    "turndown": "7.2.5",
+    "jsdom": "31.0.0",
+    "gpt-tokenizer": "4.1.0",
+    "lightpanda": "1.0.7"
+  },
+  "arms": {
+    "lightpanda-mcp": {
+      "toolCount": 40,
+      "bytes": 41201,
+      "proxyTokens": 9317,
+      "claudeInputTokens": 21353,
+      "claudeDeltaTokens": 17626,
+      "largest": [
+        {
+          "name": "save",
+          "bytes": 4023,
+          "tokens": 948
+        },
+        {
+          "name": "extract",
+          "bytes": 2331,
+          "tokens": 582
+        },
+        {
+          "name": "tree",
+          "bytes": 2259,
+          "tokens": 497
+        },
+        {
+          "name": "screenshot",
+          "bytes": 1975,
+          "tokens": 453
+        },
+        {
+          "name": "markdown",
+          "bytes": 2048,
+          "tokens": 450
+        }
+      ]
+    },
+    "agentweb": {
+      "toolCount": 1,
+      "bytes": 3022,
+      "proxyTokens": 785,
+      "claudeInputTokens": 5211,
+      "claudeDeltaTokens": 1484,
+      "largest": [
+        {
+          "name": "web",
+          "bytes": 3022,
+          "tokens": 785
+        }
+      ]
+    }
+  }
+}
