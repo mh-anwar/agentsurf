@@ -287,8 +287,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         let slot = slots.get(id);
         let fresh = false;
         try {
-          if (slot && (slot.dead || !browser || !browser.isConnected())) {
-            await drop(slot, slot.dead || 'browser gone');
+          if (slot && (slot.dead || slot.d.tainted || !browser || !browser.isConnected())) {
+            await drop(slot, slot.dead || slot.d.tainted || 'browser gone');
             slot = undefined;
           }
           if (!slot) {
@@ -370,6 +370,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   }
 
   async function finish(d: PwDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image']): Promise<Loaded> {
+    await d.hopsChecked(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
     const out: Loaded = { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: mime, bytes: 0, ms: 0 };
@@ -731,7 +732,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
 
     live(sessionId: string): boolean {
       const s = slots.get(sessionId);
-      return !!s && !s.dead && !!browser && browser.isConnected();
+      return !!s && !s.dead && !s.d.tainted && !!browser && browser.isConnected();
     },
 
     async release(sessionId: string): Promise<void> {

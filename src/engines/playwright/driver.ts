@@ -180,6 +180,8 @@ export class PwDriver {
   policy: { url: string; reason: string } | undefined;
   /** a redirect hop the guard refused after the browser had already followed it: this page must not be reused */
   tainted = '';
+  /** guard checks of main-frame redirect hops still running (the browser does not wait for them) */
+  private hops = new Set<Promise<void>>();
   download: { url: string; name: string } | undefined;
   navError = '';
   crashed = '';
@@ -268,7 +270,13 @@ export class PwDriver {
         if (redirected) this.forcedPost = false;
       }
       // Playwright does not route redirect hops: they are checked here, as the browser follows them.
-      if (redirected) void this.checkHop(req);
+      if (redirected) {
+        const p = this.checkHop(req).catch(noop);
+        if (this.mainNav(req)) {
+          this.hops.add(p);
+          void p.finally(() => this.hops.delete(p));
+        }
+      }
     });
     p.on('response', (res: any) => {
       let req: any;
@@ -534,6 +542,23 @@ export class PwDriver {
     this.policy = { url, reason: v.reason };
     this.tainted = v.reason;
     void this.page.evaluate('window.stop()').catch(noop);
+  }
+
+  /**
+   * Wait for the guard's answer on every redirect hop the browser has followed: a refusal that arrives after the
+   * page settled must still refuse the call. One that cannot be had by the deadline retires the page.
+   */
+  async hopsChecked(deadline: number): Promise<void> {
+    while (this.hops.size) {
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        this.tainted ||= 'a redirect could not be checked in time';
+        throw new AwError('timeout', 'a redirect the page followed could not be checked against the policy in time');
+      }
+      let t: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all([...this.hops]), new Promise<void>((r) => (t = setTimeout(r, left)))]);
+      clearTimeout(t);
+    }
   }
 
   // ───────────────────────────── calls ─────────────────────────────
