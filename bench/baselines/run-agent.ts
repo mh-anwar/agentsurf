@@ -38,6 +38,7 @@ export type ToolId =
   | 'chrome-devtools-mcp'
   | 'chrome-devtools-mcp-slim'
   | 'agent-browser-mcp'
+  | 'lightpanda-mcp'
   | 'agentweb'
   | 'browser-use'
   | 'agent-browser'

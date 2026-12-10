@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { VERSIONS, CHROME, BROWSER_USE } from '../baselines/tools.ts';
+import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS } from '../baselines/tools.ts';
 import { runAgentTask, type ToolId } from '../baselines/run-agent.ts';
 import { loadSample, SAMPLE_PATH, type PublicTask } from './sample.ts';
 import { judge, JUDGE_MODEL } from './judge.ts';
@@ -89,6 +89,8 @@ const invocation = {
   at: new Date().toISOString(), gitHead: git('rev-parse', 'HEAD'),
   diffSha256: createHash('sha256').update(execFileSync('git', ['diff', 'HEAD', '--', '.', ':!bench/out'], { cwd: import.meta.dirname })).digest('hex'),
   node: process.version, versions: { ...VERSIONS, ...(tools.includes('browser-use') ? { 'browser-use': BROWSER_USE.version } : {}) }, browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
+  // exact launch command of every MCP arm in this run (agentweb's env has no secrets)
+  launch: Object.fromEntries(MCP_VARIANTS.filter((v) => tools.includes(v.id as ToolId)).map((v) => [v.id, v.spec])),
   tools, split: values.split, sites: values.sites, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
 };
 if (existsSync(manifestPath)) {

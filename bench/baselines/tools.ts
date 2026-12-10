@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import type { McpServerSpec } from './mcp-client.ts';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +18,23 @@ export const NM = join(HERE, 'node_modules');
 
 export const CHROME =
   process.env.AW_BASELINE_CHROME ?? join(homedir(), '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome');
+
+/**
+ * Lightpanda's own MCP server (`lightpanda mcp`, stdio): a single Zig binary with its own headless
+ * engine (V8 + libcurl, no Chromium). Release 1.0.7 from github.com/lightpanda-io/browser, sha256
+ * 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16 (x86_64-linux). It is not
+ * pointed at CHROME: it does not use Chromium, so this arm differs in the browser as well as the tool.
+ */
+export const LIGHTPANDA_BIN =
+  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+
+function lightpandaVersion(): string {
+  try {
+    return execFileSync(LIGHTPANDA_BIN, ['version'], { encoding: 'utf8', env: { ...process.env, LIGHTPANDA_DISABLE_TELEMETRY: 'true' } }).trim();
+  } catch {
+    return 'not installed';
+  }
+}
 
 const pkgVersion = (name: string): string =>
   JSON.parse(readFileSync(join(NM, name, 'package.json'), 'utf8')).version as string;
@@ -31,6 +49,7 @@ export const VERSIONS = {
   turndown: pkgVersion('turndown'),
   jsdom: pkgVersion('jsdom'),
   'gpt-tokenizer': pkgVersion('gpt-tokenizer'),
+  lightpanda: lightpandaVersion(),
 };
 
 export const BIN = {
@@ -152,6 +171,14 @@ export const MCP_VARIANTS: McpVariant[] = [
     label: 'agent-browser mcp',
     note: 'agent-browser also ships an MCP server; its primary documented interface is the CLI + skill',
     spec: { command: BIN.agentBrowser, args: ['mcp'], env: { ...AGENT_BROWSER_ENV } },
+  },
+  {
+    id: 'lightpanda-mcp',
+    server: 'lightpanda',
+    label: 'Lightpanda MCP (default)',
+    note: 'its own engine, not Chromium; default args (all tools, stdio, UA Lightpanda/1.0); telemetry off',
+    // `mcp` with no options: every tool, stdio, default UA, default timeouts. Only telemetry is switched off (documented env).
+    spec: { command: LIGHTPANDA_BIN, args: ['mcp'], env: { LIGHTPANDA_DISABLE_TELEMETRY: 'true' } },
   },
   {
     id: 'agentweb',

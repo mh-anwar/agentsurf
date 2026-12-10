@@ -33,7 +33,7 @@ box heavy -- node bench/public/run.ts --tools agentweb,playwright-mcp,agent-brow
 ```
 
 Options: `--tools a,b` (any of `agentweb, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
-chrome-devtools-mcp-slim, agent-browser-mcp, agent-browser, playwright-cli, browser-use`),
+chrome-devtools-mcp-slim, agent-browser-mcp, lightpanda-mcp, agent-browser, playwright-cli, browser-use`),
 `--split dev|sealed|all` (default dev), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
 `--turns 25`, `--repeats 1`, `--timeout 300` (seconds per run), `--out dir`, `--rejudge`
 (re-run the judge on all saved rows and rewrite them), `--summary-only`.
