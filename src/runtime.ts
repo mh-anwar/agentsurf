@@ -40,6 +40,7 @@ import {
   type Doc,
   type Emulation,
   type Engine,
+  type EngineCaps,
   type Fetcher,
   type Field,
   type FormDef,
@@ -112,7 +113,19 @@ export interface RuntimeOptions {
   ghostTryMs?: number;
   /** go straight to the real browser when the page's HTML says it is too heavy for the light script engine (default true) */
   ghostSkip?: boolean;
+  /** what lightpanda gets for a page when a real browser is there to fall back on (default 5000 ms, as ghostTryMs) */
+  lightpandaTryMs?: number;
+  /**
+   * which engine fills the one light script engine slot between wire and the real browser (AGENTWEB_LIGHT): ghost (default),
+   * lightpanda (ghost when its binary is not installed), or auto (for now the same as lightpanda). There is never more
+   * than one light rung: a page that needs a browser never pays both light engines' try time.
+   */
+  light?: LightChoice;
 }
+
+export type LightChoice = 'ghost' | 'lightpanda' | 'auto';
+/** The engine the light slot uses unless configured: flipping it to 'lightpanda' (or 'auto') is this one line. */
+export const DEFAULT_LIGHT: LightChoice = 'ghost';
 
 export type BrowserTier = 'chrome' | 'firefox' | 'webkit';
 /** real browsers, in the order they are tried as a fallback when one meets a bot wall */
@@ -144,6 +157,17 @@ function namesLink(page: Page, query: string): boolean {
 }
 
 export const isBrowser = (t: Tier | undefined): t is BrowserTier => t === 'chrome' || t === 'firefox' || t === 'webkit';
+/** a light script engine (JS + DOM, no pixels): the ladder's one slot between wire and the real browser */
+export const isLight = (t: Tier | undefined): t is 'ghost' | 'lightpanda' => t === 'ghost' || t === 'lightpanda';
+
+/**
+ * Why this light engine is unlikely to read the page in good time (see ghostUnfit), or undefined. Lightpanda is not
+ * slow on large script bundles the way ghost (jsdom) is, so only the script challenge rules it out up front.
+ */
+export function lightUnfit(tier: Tier, p: Pick<Page, 'status' | 'stats'>): string | undefined {
+  if (tier === 'ghost') return ghostUnfit(p);
+  return p.status === 202 && p.stats?.scripts ? 'a script challenge' : undefined;
+}
 
 /**
  * Why the light script engine (ghost, jsdom) is unlikely to read this page in good time, judged from the page as fetched
@@ -164,7 +188,11 @@ export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefine
 
 /** ghost took longer than this on a page while a real browser was there to fall back on: the browser is the better engine for it */
 const GHOST_SLOW_MS = 4500;
-const ENGINE_NAMES = 'auto, wire (HTTP only), ghost (JavaScript, no pixels), chrome, firefox, webkit (Safari\'s engine; alias safari), mine (the user\'s own browser, through the agentweb extension)';
+const engineNames = (lightpanda: boolean) =>
+  `auto, wire (HTTP only), ghost (JavaScript, no pixels), ${lightpanda ? 'lightpanda (JavaScript, no pixels or layout), ' : ''}chrome, firefox, webkit (Safari's engine; alias safari), mine (the user's own browser, through the agentweb extension)`;
+
+/** A session that holds a sign-in: loaded with profile(), typed by login() or as a {{secret:…}}. Kept in the record. */
+type IdRec = SessionRecord & { signedIn?: boolean };
 
 export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
 
@@ -397,42 +425,74 @@ export class RunCtx {
     if (forced && (await this.rt.available(forced))) return forced;
     const t = await this.learnedTier(url);
     // the light script engine already did badly on this site in this process: start in the real browser
-    if (t === 'ghost' && this.rt.ghostMisfits.has(originOf(url))) return (await this.nextTier('ghost')) ?? t;
+    if (isLight(t) && this.rt.misfits(t).has(originOf(url))) return (await this.nextTier(t)) ?? t;
     return t;
+  }
+
+  /**
+   * This session must not be moved into lightpanda automatically: it holds a sign-in (profile(), login(), a typed
+   * secret, the user's own browser) or emulates something. Lightpanda's user agent is fixed, and a sign-in whose
+   * cookies were issued to one browser identity may be dropped when another shows up with them.
+   */
+  keepsIdentity(): boolean {
+    const r = this.rec as IdRec;
+    return !!(r.own || r.signedIn || r.emulate || this.rt.opts.emulate);
+  }
+
+  /** Remember that this session now holds a sign-in. */
+  signedIn(): void {
+    (this.rec as IdRec).signedIn = true;
+  }
+
+  /** The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none. */
+  async lightSlot(): Promise<Tier | undefined> {
+    const slot = this.rt.ladder.find(isLight);
+    if (!slot) return undefined;
+    if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
+    return (await this.rt.available('ghost')) ? 'ghost' : undefined;
   }
 
   /** where what this session, this process or the site atlas learned says a page of this site should start */
   private async learnedTier(url: string): Promise<Tier> {
     // this session already needed scripts on this site: start there
-    const known = this.rec.tiers?.[originOf(url)];
+    // "needed a light script engine" means whichever fills the light slot now
+    const slot = async (t: Tier | undefined) => (isLight(t) ? await this.lightSlot() : t);
+    const known = await slot(this.rec.tiers?.[originOf(url)]);
     if (known && (await this.rt.available(known))) return known;
     // another session of this process (an earlier test of the same run) learned what this site needs
     const seen = this.rt.hinted.has(this.rec.id.split('~')[0]) ? this.rt.tierHints.get(hintKey(url)) : undefined;
-    const start = seen && isBrowser(seen) ? this.rt.ladder[this.rt.ladder.length - 1] : seen;
+    const start = seen && isBrowser(seen) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(seen);
     if (start && (await this.rt.available(start))) return start;
     const hint = await this.rt.deps.atlas?.site(originOf(url)).catch(() => undefined);
     // "needs a real browser" means the configured one, whichever browser learned it
-    const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : hint?.tier;
+    const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(hint?.tier);
     if (rung && (hint!.tierConf ?? 0) >= 0.6 && (await this.rt.available(rung))) return rung;
     return 'wire';
   }
 
-  /** The real browser to go to instead of ghost, when this wire page (or what this process learned of its site) says ghost is a poor bet. */
-  async skipGhost(page: Pick<Page, 'status' | 'stats'>, url: string): Promise<Tier | undefined> {
+  /**
+   * The real browser to go to instead of the light engine `light`, when this wire page (or what this process learned of
+   * its site) says that engine is a poor bet. Never the other light engine: one light try per page at most.
+   */
+  async skipLight(page: Pick<Page, 'status' | 'stats'>, url: string, light: Tier): Promise<Tier | undefined> {
     if (!this.rt.opts.ghostSkip) return undefined;
     const origin = originOf(url);
-    if (!this.rt.ghostMisfits.has(origin) && !ghostUnfit(page)) return undefined;
-    const b = await this.nextTier('ghost');
+    if (!this.rt.misfits(light).has(origin) && !lightUnfit(light, page)) return undefined;
+    const b = await this.nextTier(light);
     if (!b) return undefined;
-    this.rt.ghostMisfit(origin);
+    this.rt.lightMisfit(light, origin);
     return b;
   }
 
   async nextTier(t: Tier): Promise<Tier | undefined> {
     const ladder = this.rt.ladder;
-    const at = ladder.indexOf(t);
+    // either light engine stands on the light rung: the next one up from it is the browser
+    const at = isLight(t) ? ladder.findIndex(isLight) : ladder.indexOf(t);
     if (at < 0) return undefined; // a browser chosen outside the ladder is already a real browser
-    for (let i = at + 1; i < ladder.length; i++) if (await this.rt.available(ladder[i])) return ladder[i];
+    for (let i = at + 1; i < ladder.length; i++) {
+      const x = isLight(ladder[i]) ? await this.lightSlot() : ladder[i];
+      if (x && (await this.rt.available(x))) return x;
+    }
     return undefined;
   }
 
@@ -461,10 +521,10 @@ export class RunCtx {
       tried.add(tier);
       let loaded: Loaded;
       // the light script engine, with a real browser above it to fall back on, gets a few seconds, not the whole call
-      const fallback = tier === 'ghost' && method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      const fallback = isLight(tier) && method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
       const fullMs = this.ctx.timeoutMs;
       const outer = this.ctx.signal;
-      const tryMs = this.rt.opts.ghostTryMs;
+      const tryMs = tier === 'lightpanda' ? this.rt.opts.lightpandaTryMs : this.rt.opts.ghostTryMs;
       let cut: AbortController | undefined;
       let cutTimer: NodeJS.Timeout | undefined;
       if (fallback && tryMs > 0 && fullMs > tryMs) {
@@ -478,12 +538,14 @@ export class RunCtx {
         const eng = this.engine(tier);
         loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
-        // the light script engine ran out of time or memory on a heavy page: a real browser is the next try
-        const up = fallback && !outer?.aborted && (cut?.signal.aborted || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
+        // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
+        // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
+        const engineFault = tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
+        const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
-        this.rt.ghostMisfit(originOf(req.url));
+        this.rt.lightMisfit(tier, originOf(req.url));
         this.rt.count('escalations');
-        const msg = cut?.signal.aborted ? `the page did not finish in ${Math.round((tryMs + 1000) / 1000)} s in the light script engine` : (e as AwError).message;
+        const msg = cut?.signal.aborted ? `the page did not finish in ${Math.round((tryMs + 1000) / 1000)} s in the light script engine` : e instanceof Error ? e.message : String(e);
         this.note(`${msg}; opened in ${up} instead`);
         tier = up;
         continue;
@@ -512,7 +574,9 @@ export class RunCtx {
       }
       page = await this.toPage(loaded, tier);
       this.wallSeen = method === 'GET' ? browserWall(loaded) ?? (loaded.escalate?.startsWith('bot wall') ? loaded.escalate.replace(/^bot wall \(?|\)$/g, '') : undefined) : undefined;
-      const hollow = tier === 'ghost' && !loaded.escalate && hollowMain(page);
+      const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
+      // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
+      if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
       // a real browser that is shown a bot wall: another browser engine may be let through
       // one retry only: a wall that two browser engines both get is not going to open for a third
       const wall = isBrowser(tier) && method === 'GET' && !this.rec.engine && ![...tried].some((t) => t !== tier && isBrowser(t)) ? browserWall(loaded) : undefined;
@@ -528,8 +592,9 @@ export class RunCtx {
         }
       }
       // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop
-      const ghostWall = tier === 'ghost' && method === 'GET' && !loaded.escalate ? browserWall(loaded) : undefined;
+      const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate ? browserWall(loaded) : undefined;
       if (ghostWall) loaded.escalate = `bot wall (${ghostWall})`;
+      if (ghostWall && tier === 'lightpanda') this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
@@ -537,21 +602,21 @@ export class RunCtx {
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
       // only slowness is learned for the site: a page that needed more than ghost says nothing about its neighbours
-      if (slow) this.rt.ghostMisfit(originOf(req.url), originOf(loaded.url));
+      if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
       let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
-      if (up === 'ghost') {
-        const skip = await this.skipGhost(page, req.url);
+      if (isLight(up)) {
+        const skip = await this.skipLight(page, req.url, up);
         if (skip) {
+          this.rt.count(`${up}_skips`);
           up = skip;
-          this.rt.count('ghost_skips');
         }
       }
       if (up) {
         this.rt.count('escalations');
         // a page process left behind on the way up would hold its memory until it idles out
-        if (tier === 'ghost' && before !== 'ghost') await this.engine(tier).release(this.ctx.id).catch(() => {});
+        if (isLight(tier) && before !== tier) await this.engine(tier).release(this.ctx.id).catch(() => {});
         tier = up;
         continue;
       }
@@ -574,7 +639,7 @@ export class RunCtx {
       );
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
-    if (tier !== 'wire' && method === 'GET' && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
+    if (tier !== 'wire' && method === 'GET' && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
     if (tier !== 'wire' && method === 'GET' && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
     if (loaded_meta(page) && this.rt.deps.atlas) {
       this.rt.deps.atlas.observe({ type: 'forms', origin: originOf(page.url), url: page.url, forms: page.forms });
@@ -847,11 +912,11 @@ export class RunCtx {
     if (p.method !== 'GET') throw new AwError('unsupported', `${reason}, but this page is the result of a form POST and cannot be re-opened safely`, "go back to the form with engine('" + up + "') set, then repeat the steps");
     const dirty = this.rec.dirty ?? {};
     let to: Tier = up;
-    if (up === 'ghost') {
-      const skip = await this.skipGhost(p, p.url);
+    if (isLight(up)) {
+      const skip = await this.skipLight(p, p.url, up);
       if (skip) {
         to = skip;
-        this.rt.count('ghost_skips');
+        this.rt.count(`${up}_skips`);
       }
     }
     // not pinned: if the light script engine cannot read it after all, the real browser is the next try
@@ -967,6 +1032,46 @@ function clipTokens(text: string, tokens: number): string {
   return text.length <= max ? text : text.slice(0, max) + `… [${text.length - max} more characters]`;
 }
 
+/** Can pages live in this tier do `cap`? Wire: no. An engine that declares caps: what it says. Real browsers: yes. Ghost (no caps declared): no. */
+export function hasCap(rt: RuntimeImpl, tier: Tier | undefined, cap: keyof EngineCaps): boolean {
+  if (!tier || tier === 'wire') return false;
+  const caps = rt.deps.engines[tier]?.caps;
+  return caps ? caps[cap] !== false : isBrowser(tier);
+}
+
+/**
+ * A step needs `cap` (pixels for screenshots, coords for clicks at a point, layout for geometry checks, ...): when the page
+ * is live in a script engine that lacks it, or is a wire page, it moves up to the first tier that has it, as needChrome
+ * does (GET pages only, what was filled in is put back). A light engine that has the cap keeps the page.
+ */
+export async function needCap(rc: RunCtx, cap: keyof EngineCaps, what: string, anyBrowser = false): Promise<void> {
+  const p = rc.rec.page;
+  if (p && rc.isLive() && !isBrowser(p.tier) && hasCap(rc.rt, p.tier, cap)) return void (await rc.ensureLive());
+  // a wire page whose light slot can do it: open it there (not pinned, so it may still go up)
+  if (p && !rc.isLive() && !rc.rec.engine && p.method === 'GET' && /^https?:/.test(p.url)) {
+    const light = await rc.lightSlot();
+    if (light && light !== 'ghost' && hasCap(rc.rt, light, cap)) {
+      const dirty = { ...(rc.rec.dirty ?? {}) };
+      await rc.navigate({ url: p.url }, { from: light, push: false });
+      if (rc.isLive() && hasCap(rc.rt, rc.page.tier, cap)) {
+        await refillDirty(rc, dirty);
+        return;
+      }
+    }
+  }
+  return needChrome(rc, what, anyBrowser);
+}
+
+/** Put back what was typed into a wire page (kept in the session record) on the page that replaced it. */
+async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<void> {
+  for (const [fp, value] of Object.entries(dirty)) {
+    const r = actByFp(rc.page, fp);
+    if (!r || r.act.n === undefined) continue;
+    const action: Action = r.act.k === 'select' ? { do: 'select', n: r.act.n, value } : r.act.k === 'check' || r.act.k === 'radio' ? { do: 'check', n: r.act.n, on: value === '1' } : { do: 'fill', n: r.act.n, value: rc.guard.reveal(value, originOf(rc.page.url)) };
+    await rc.live(action).catch(() => {});
+  }
+}
+
 /** Load the current page in the chrome engine when it is not already there (verbs that only a browser can do). */
 export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): Promise<void> {
   const tier = rc.rec.page?.tier;
@@ -987,12 +1092,7 @@ export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): 
   await rc.navigate({ url: p.url }, { tier: target, push: false });
   await rc.ensureLive();
   if (filled) await refill(rc, filled, `the page was re-opened in ${target}`);
-  for (const [fp, value] of Object.entries(dirty ?? {})) {
-    const r = actByFp(rc.page, fp);
-    if (!r || r.act.n === undefined) continue;
-    const action: Action = r.act.k === 'select' ? { do: 'select', n: r.act.n, value } : r.act.k === 'check' || r.act.k === 'radio' ? { do: 'check', n: r.act.n, on: value === '1' } : { do: 'fill', n: r.act.n, value: rc.guard.reveal(value, originOf(rc.page.url)) };
-    await rc.live(action).catch(() => {});
-  }
+  await refillDirty(rc, dirty ?? {});
 }
 
 interface FormState {
@@ -1171,7 +1271,7 @@ const pageSig = (p: Page) => p.url + '\n' + p.blocks.map((b) => b.hx).join(',');
 async function liveClick(rc: RunCtx, step: Step): Promise<void> {
   const click = (n: number): Action => ({ do: 'click', n });
   const p0 = rc.page;
-  const eligible = p0.tier === 'ghost' && !rc.rec.engine && p0.method === 'GET' && /^https?:/.test(p0.url);
+  const eligible = isLight(p0.tier) && !rc.rec.engine && p0.method === 'GET' && /^https?:/.test(p0.url);
   if (!eligible) return rc.liveOn(step, click);
   const r = rc.resolve(step);
   const sig = pageSig(p0);
@@ -1181,14 +1281,14 @@ async function liveClick(rc: RunCtx, step: Step): Promise<void> {
   const hasPassword = acts0.some((a) => a.k === 'input' && a.type === 'password' && a.val);
   await rc.liveOn(step, click);
   const p1 = rc.page;
-  if ('portable' in r || p1.tier !== 'ghost') return;
+  if ('portable' in r || p1.tier !== p0.tier) return;
   // Two cases where the click certainly did not do its job and nothing was sent that a second click would repeat:
   // nothing changed and no request left, or the request it wanted to make was refused before leaving (a CORS
   // preflight this engine could not pass). A request that reached a server is never repeated.
   const refused = p1.notes.some((n) => /blocked by CORS: .*\(preflight refused\)/.test(n));
   const nothing = pageSig(p1) === sig && rc.lastBytes === 0;
   if (!nothing && !refused) return;
-  const up = await rc.nextTier('ghost');
+  const up = await rc.nextTier(p0.tier);
   if (!up) return;
   if (hasPassword) return void rc.note(`[${r.act.l}] did not work without a real browser; engine('${up}') and repeat the steps (a typed password is not carried over)`);
   rc.rt.count('escalations');
@@ -1634,7 +1734,7 @@ const VERBS: Record<string, VerbHandler> = {
       const x = Number(step.opts.x);
       const y = Number(step.opts.y);
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0) throw new AwError('bad_request', 'click(x=, y=) needs two numbers, the point in the visible page in pixels', 'shot() shows the page; the top left is x=0, y=0');
-      await needChrome(rc, 'clicks at a point (x=, y=)');
+      await needCap(rc, 'coords', 'clicks at a point (x=, y=)');
       await rc.live({ do: 'point', x, y, count, button });
       return;
     }
@@ -1687,6 +1787,8 @@ const VERBS: Record<string, VerbHandler> = {
   async fill(rc, step) {
     if (step.args.length < 2) throw new AwError('bad_request', "fill needs a target and a value: fill('Email', 'a@b.co')");
     const value = str(step.args[1]);
+    // a typed secret is a sign-in: the session keeps its browser identity from here on
+    if (value.includes('{{secret:')) rc.signedIn();
     if (!rc.isLive()) {
       const r = rc.resolve(step);
       if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page, not a field`);
@@ -1836,7 +1938,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (step.opts.dy !== undefined) {
       const dy = Number(step.opts.dy);
       if (!Number.isFinite(dy)) throw new AwError('bad_request', 'scroll(dy=) needs a number of pixels: scroll(dy=600) down, scroll(dy=-600) up');
-      await needChrome(rc, 'mouse-wheel scrolls (dy=)');
+      await needCap(rc, 'coords', 'mouse-wheel scrolls (dy=)');
       const x = step.opts.x !== undefined ? Number(step.opts.x) : undefined;
       const y = step.opts.y !== undefined ? Number(step.opts.y) : undefined;
       await rc.live({ do: 'wheel', dy, x: Number.isFinite(x) ? x : undefined, y: Number.isFinite(y) ? y : undefined });
@@ -1897,7 +1999,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (more) return more(rc, step);
     const n = typeof step.args[0] === 'number' || typeof step.args[0] === 'string';
     const pdf = truthy(step.opts.pdf);
-    await needChrome(rc, 'screenshots', !pdf);
+    await needCap(rc, pdf ? 'pdf' : 'pixels', 'screenshots', !pdf);
     let target: number | undefined;
     if (n) {
       const r = rc.resolve(step);
@@ -1915,8 +2017,8 @@ const VERBS: Record<string, VerbHandler> = {
     const inline = step.opts.text !== undefined || step.args[2] !== undefined;
     const file = inline || !step.args[1] ? { name, mime: str(step.opts.mime) || 'text/plain', data: Buffer.from(str(step.opts.text ?? step.args[2] ?? ''), 'utf8').toString('base64') } : readDroppable(rc, name);
     if (!rc.isLive()) await rc.escalate('file upload needs a browser engine');
-    // the script engine has no file chooser: the page moves to the real browser
-    if (rc.page.tier === 'ghost') await needChrome(rc, 'file upload', true);
+    // a light script engine without a file chooser: the page moves to the real browser
+    if (!isBrowser(rc.page.tier)) await needCap(rc, 'upload', 'file upload', true);
     await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => ({ do: 'upload', n, files: [file] }));
     if (!inline) rc.note(`uploaded ${file.name} (${Buffer.from(file.data, 'base64').length} bytes)`);
   },
@@ -2083,6 +2185,9 @@ const VERBS: Record<string, VerbHandler> = {
       if (live && !uaChanged) {
         await rc.ensureLive();
         await rc.live({ do: 'wait', ms: 0 }); // applies it to the open page
+      } else if (!browserOnly && p.tier === 'lightpanda' && !rc.rec.engine) {
+        // lightpanda cannot change its user agent: the page goes to the light slot as it now stands for this session
+        await rc.navigate({ url: p.url }, { from: await rc.lightSlot(), push: false });
       } else await rc.navigate({ url: p.url }, { tier: browserOnly ? 'chrome' : p.tier, push: false });
     }
     rc.note(empty ? 'emulation cleared' : 'emulating ' + describeEmulation(next) + (reopen || same ? '' : '; open a page to use it'));
@@ -2152,6 +2257,7 @@ const VERBS: Record<string, VerbHandler> = {
       if (u && user) await rc.verb('fill', [rc.refs.of(u.act), user]);
       else if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
     }
+    rc.signedIn();
     await rc.verb('fill', [rc.refs.of(pw.act), `{{secret:${name}}}`]);
     await rc.verb('submit');
     if (password()) rc.note('the sign-in form is still showing: the page says why');
@@ -2183,6 +2289,7 @@ const VERBS: Record<string, VerbHandler> = {
       p = parseProfile(text);
     } else p = loadProfile(name);
     // said once, on the next page: a sign-in saved for another host does nothing here
+    rc.signedIn();
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
     // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
@@ -2211,10 +2318,11 @@ const VERBS: Record<string, VerbHandler> = {
       rc.ctx.own = undefined;
       return rc.note('engine: automatic');
     }
-    const alias: Record<string, Tier> = { wire: 'wire', http: 'wire', ghost: 'ghost', chrome: 'chrome', chromium: 'chrome', firefox: 'firefox', gecko: 'firefox', webkit: 'webkit', safari: 'webkit' };
+    const alias: Record<string, Tier> = { wire: 'wire', http: 'wire', ghost: 'ghost', lightpanda: 'lightpanda', chrome: 'chrome', chromium: 'chrome', firefox: 'firefox', gecko: 'firefox', webkit: 'webkit', safari: 'webkit' };
     const mine = name === 'mine' || name === 'my' || name === 'own' || name === 'user' || name === 'extension';
     const tier = mine ? 'chrome' : alias[name];
-    if (!tier) throw new AwError('bad_request', `unknown engine '${name}'`, `engines: ${ENGINE_NAMES}`);
+    if (!tier) throw new AwError('bad_request', `unknown engine '${name}'`, `engines: ${engineNames(await rc.rt.available('lightpanda'))}`);
+    if (tier === 'lightpanda' && !(await rc.rt.available(tier))) throw new AwError('unsupported', "the lightpanda engine is not installed here; engine('auto') continues");
     if (!(await rc.rt.available(tier))) {
       const how = tier === 'firefox' || tier === 'webkit' ? `npm i playwright-core && npx playwright-core install ${tier}` : tier === 'chrome' ? 'install Chrome or set AGENTWEB_CHROME' : '';
       throw new AwError('unsupported', `the ${tier} engine is not available here`, how || undefined);
@@ -2425,6 +2533,7 @@ async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number
     case 'fill': {
       const origin = originOf(rc.page.url);
       rc.outflow(str(value), origin);
+      if (str(value).includes('{{secret:')) rc.signedIn();
       await rc.live({ do: 'fill', n, value: rc.guard.reveal(str(value), origin), keys: truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined });
       return;
     }
@@ -2467,13 +2576,13 @@ function setChecked(rc: RunCtx, act: Act, block: Block, on: boolean) {
 
 export class RuntimeImpl implements Runtime {
   deps: RuntimeDeps;
-  opts: Required<Omit<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots'>> & Pick<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots'>;
+  opts: Required<Omit<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots' | 'light'>> & Pick<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots'> & { light: LightChoice };
   private verbs: Record<string, VerbHandler> = { ...VERBS };
   private locks = new Map<string, Promise<unknown>>();
   private subs = new Set<(e: RunEvent) => void>();
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
   private avail = new Map<Tier, Promise<boolean>>();
-  /** automatic escalation order: wire -> ghost -> the configured real browser */
+  /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
   readonly ladder: Tier[];
   /** page (origin + path) -> the engine it needed, shared by the sessions of this process that opt in (test runs) */
   readonly tierHints = new Map<string, Tier>();
@@ -2483,14 +2592,27 @@ export class RuntimeImpl implements Runtime {
   readonly hinted = new Set<string>();
   /** origins the light script engine did badly on (slow, out of memory, too heavy to try): escalation skips it there (this process only) */
   readonly ghostMisfits = new Map<string, number>();
+  /** the same per light engine: an origin lightpanda failed on is not one ghost failed on */
+  private misfitsBy = new Map<Tier, Map<string, number>>([['ghost', this.ghostMisfits]]);
 
-  ghostMisfit(...origins: string[]): void {
+  misfits(tier: Tier): Map<string, number> {
+    let m = this.misfitsBy.get(tier);
+    if (!m) this.misfitsBy.set(tier, (m = new Map()));
+    return m;
+  }
+
+  lightMisfit(tier: Tier, ...origins: string[]): void {
+    const m = this.misfits(tier);
     for (const o of new Set(origins)) {
       if (!o) continue;
-      this.ghostMisfits.delete(o);
-      this.ghostMisfits.set(o, Date.now());
+      m.delete(o);
+      m.set(o, Date.now());
     }
-    while (this.ghostMisfits.size > 2000) this.ghostMisfits.delete(this.ghostMisfits.keys().next().value!);
+    while (m.size > 2000) m.delete(m.keys().next().value!);
+  }
+
+  ghostMisfit(...origins: string[]): void {
+    this.lightMisfit('ghost', ...origins);
   }
   /** live page id -> the page a pending lazy action was aimed on (what a lazy expect compares with; in memory only) */
   readonly prePages = new Map<string, Page>();
@@ -2505,7 +2627,9 @@ export class RuntimeImpl implements Runtime {
   constructor(deps: RuntimeDeps) {
     this.deps = deps;
     const o = deps.options ?? {};
-    this.ladder = ['wire', 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
+    const light = o.light ?? DEFAULT_LIGHT;
+    // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
+    this.ladder = ['wire', light !== 'ghost' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,
@@ -2523,6 +2647,8 @@ export class RuntimeImpl implements Runtime {
       targetWaitMs: o.targetWaitMs ?? 0,
       ghostTryMs: o.ghostTryMs ?? 5000,
       ghostSkip: o.ghostSkip ?? true,
+      lightpandaTryMs: o.lightpandaTryMs ?? o.ghostTryMs ?? 5000,
+      light,
     };
   }
 
