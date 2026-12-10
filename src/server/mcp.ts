@@ -84,15 +84,15 @@ export interface ToolArgs {
 
 export type ParsedArgs = { ok: true; args: ToolArgs } | { ok: false; message: string };
 
-export const DEFAULT_SESSION = 'default';
-export const MAX_PROGRAM_CHARS = 100_000;
-export const MAX_BUDGET = 1_000_000;
+const DEFAULT_SESSION = 'default';
+const MAX_PROGRAM_CHARS = 100_000;
+const MAX_BUDGET = 1_000_000;
 const NAME_RE = /^[A-Za-z0-9._:@+~-]{1,128}$/;
 const KNOWN_ARGS = new Set(['run', 'session', 'budget', 'fork']);
 const RUN_ALIASES = ['program', 'code', 'script', 'command', 'commands', 'input', 'query', 'steps', 'url'];
 
 /** `name` or `scope/name` (scope = another MCP session's scope, or `rest`). */
-export function isForkRef(s: string): boolean {
+function isForkRef(s: string): boolean {
   const i = s.indexOf('/');
   if (i < 0) return NAME_RE.test(s);
   return NAME_RE.test(s.slice(0, i)) && NAME_RE.test(s.slice(i + 1));
@@ -179,7 +179,7 @@ export function toCallResult(r: RunResult): CallToolResult {
   return r.ok ? { content } : { content, isError: true };
 }
 
-export function errorResult(e: unknown): CallToolResult {
+function errorResult(e: unknown): CallToolResult {
   return { content: [{ type: 'text', text: errorText(e) }], isError: true };
 }
 

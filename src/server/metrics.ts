@@ -4,7 +4,7 @@
 export type Labels = Record<string, string>;
 type Kind = 'counter' | 'gauge' | 'histogram' | 'untyped';
 
-export const BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120];
+const BUCKETS = [0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120];
 
 export interface Hist {
   /** non-cumulative counts per bucket; last entry = +Inf */
@@ -33,7 +33,7 @@ function esc(v: string): string {
 }
 
 /** "agentweb_" + a valid metric name derived from an arbitrary key */
-export function metricName(key: string, prefix = 'agentweb_'): string {
+function metricName(key: string, prefix = 'agentweb_'): string {
   let n = key.replace(/[^a-zA-Z0-9_:]/g, '_').replace(/_+/g, '_');
   if (/^[0-9]/.test(n)) n = '_' + n;
   return prefix + n;
