@@ -49,7 +49,7 @@ export function cleanScheduleName(raw: unknown): string {
 }
 
 export const schedulesPath = (env: Env = process.env) => join(agentwebHome(env), 'schedules.json');
-export const logDir = (env: Env = process.env) => join(agentwebHome(env), 'schedule-logs');
+const logDir = (env: Env = process.env) => join(agentwebHome(env), 'schedule-logs');
 export const logPath = (env: Env, name: string) => join(logDir(env), `${name}.jsonl`);
 
 export function readSchedules(env: Env = process.env): ScheduleEntry[] {
