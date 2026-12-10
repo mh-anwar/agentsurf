@@ -131,7 +131,7 @@ export interface ExecResult {
   code?: number | string;
 }
 
-export function runShell(cmd: string, env: Record<string, string | undefined>, timeoutMs: number, signal?: AbortSignal): Promise<ExecResult> {
+function runShell(cmd: string, env: Record<string, string | undefined>, timeoutMs: number, signal?: AbortSignal): Promise<ExecResult> {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
@@ -888,7 +888,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
  * The newest message to an address in a local Mailpit (the mailbox Supabase and many dev stacks run): its subject,
  * text, first link and first 4 to 8 digit code. Waits for it to arrive. Test runner only.
  */
-export async function readMail(o: { to: string; subject?: string; waitMs: number; api?: string; signal?: AbortSignal }): Promise<Record<string, string> | { failure: string }> {
+async function readMail(o: { to: string; subject?: string; waitMs: number; api?: string; signal?: AbortSignal }): Promise<Record<string, string> | { failure: string }> {
   if (!o.to) return { failure: "mail needs an address: mail(to='user@example.com', wait=30)" };
   if (!o.api) return { failure: 'no mailbox is configured: set AGENTWEB_MAILPIT=http://127.0.0.1:54324 (a Mailpit address), or mail(…, api=\'http://…\')' };
   const api = o.api.replace(/\/+$/, '');
@@ -951,7 +951,7 @@ async function sameAcross(rt: RuntimeImpl, sid: string, step: Step, signal: Abor
  * expect(same='name', …) is settled when the run ends: for each name, what most tests saw is the reference and the
  * tests that saw something else fail, each with its difference. The order tests happened to run in does not matter.
  */
-export function settleSame(results: TestResult[]): void {
+function settleSame(results: TestResult[]): void {
   const byName = new Map<string, { r: TestResult; text: string; line: number; step: string }[]>();
   for (const r of results) {
     for (const x of r?.same ?? []) {
@@ -979,7 +979,7 @@ export function settleSame(results: TestResult[]): void {
 }
 
 /** What a js() step returned: the run's text without its status line and the page lines after it. */
-export function jsValue(text: string): string {
+function jsValue(text: string): string {
   const lines = text.split('\n');
   if (/^[✓✗] /.test(lines[0] ?? '')) lines.shift();
   // the page's header line ("Title — https://… [chrome]") starts what the run says about the page
@@ -993,7 +993,7 @@ export function jsValue(text: string): string {
 }
 
 /** "✗ <src> — message" is the first line of a failed run. */
-export function firstError(text: string, src: string): string {
+function firstError(text: string, src: string): string {
   const line = text.split('\n')[0] ?? '';
   const m = /^✗ (.*)$/.exec(line);
   if (!m) return line || 'step failed';

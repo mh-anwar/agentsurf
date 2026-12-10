@@ -16,7 +16,7 @@ import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, 
 import { startServer, type RunningServer } from './server.ts';
 import { expandRepeats, mergeRepeats } from './retry.ts';
 
-export const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
+const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
 
   agentweb test [paths|globs]       run *.aw / *.awtest files (default: ./tests, else .)
         --base URL                  resolve relative open('/x') against it (also AGENTWEB_BASE; overrides "# base:")
@@ -94,7 +94,7 @@ interface TestFlags {
 const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
 const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
 
-export function parseTestArgs(argv: string[]): TestFlags {
+function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
