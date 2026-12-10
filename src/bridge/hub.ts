@@ -142,7 +142,7 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
     } catch {}
   }
 
-  function targetInfo(tabId: number, t: Tab, extra: Record<string, unknown> = {}) {
+  function targetInfo(t: Tab, extra: Record<string, unknown> = {}) {
     return { targetId: t.targetId, type: 'page', title: '', url: 'about:blank', attached: true, canAccessOpener: false, browserContextId: 'default', ...extra };
   }
 
@@ -159,7 +159,7 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
     const t: Tab = { client: c, targetId, owned };
     tabs.set(tabId, t);
     c.tabs.add(tabId);
-    emit(c, 'Target.attachedToTarget', { sessionId: sid(tabId), targetInfo: targetInfo(tabId, t, extra), waitingForDebugger: false });
+    emit(c, 'Target.attachedToTarget', { sessionId: sid(tabId), targetInfo: targetInfo(t, extra), waitingForDebugger: false });
   }
 
   async function browserCall(c: Client, method: string, p: any): Promise<unknown> {
