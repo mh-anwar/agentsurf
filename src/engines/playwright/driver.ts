@@ -164,6 +164,8 @@ export class PwDriver {
   loadAt = 0;
   doc: DocInfo = { status: 0, mime: '', headers: {}, method: 'GET', response: undefined };
   private pendingDoc: DocInfo | undefined;
+  /** navSeq of the last main-frame navigation answered without a document (204/205) */
+  private noContentSeq = -1;
   private docMethod: 'GET' | 'POST' = 'GET';
   private forcedPost = false;
 
@@ -295,6 +297,12 @@ export class PwDriver {
       if (!this.mainNav(req)) return;
       const status = Number(res.status()) || 0;
       if (status >= 300 && status < 400 && headers.location) return; // a hop, not the document
+      // "204 No Content" (our own policy answer among them) does not replace the page: nothing will commit
+      if (status === 204 || status === 205) {
+        this.noContentSeq = this.navSeq;
+        this.loading = false;
+        return;
+      }
       this.pendingDoc = {
         status,
         mime: String(headers['content-type'] ?? '').split(';')[0].trim().toLowerCase(),
@@ -302,8 +310,6 @@ export class PwDriver {
         method: this.forcedPost ? 'POST' : this.docMethod,
         response: res,
       };
-      // "204 No Content" (our own policy answer among them) does not replace the page
-      if (status === 204 || status === 205) this.loading = false;
     });
     p.on('requestfinished', (req: any) => {
       this.inflight.delete(req);
@@ -313,6 +319,8 @@ export class PwDriver {
       this.inflight.delete(req);
       this.lastNet = Date.now();
       if (this.mainNav(req)) {
+        // a response that failed before it committed (a download) is not the next document
+        if (this.pendingDoc?.response?.request?.() === req) this.pendingDoc = undefined;
         const err = String(req.failure?.()?.errorText ?? '');
         if (err && !/abort|cancel/i.test(err)) this.navError = err;
         this.loading = false;
@@ -610,7 +618,7 @@ export class PwDriver {
       const failed = await this.errorPage();
       if (failed) throw new AwError('net', `could not load ${clip(url, 120)}: ${failed}`);
       if (/NS_BINDING_ABORTED|ERR_ABORTED|frame was detached|Navigation interrupted|interrupted by another navigation|cancelled|Load request cancelled/i.test(msg)) {
-        if (this.doc.status === 204 || this.pendingDoc?.status === 204) return;
+        if (this.noContentSeq === this.navSeq) return;
         if (this.url !== 'about:blank') return;
         throw new AwError('net', `${hostOf(url)} answered without a document (navigation aborted)`);
       }
