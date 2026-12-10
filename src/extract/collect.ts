@@ -100,7 +100,14 @@ export function extractRow(page: Page, block: Block, fields: Record<string, Sele
         const currency = m.groups?.currency;
         const before = m.groups?.before ?? '';
         const after = m.groups?.after ?? '';
-        const raw = selector === 'money' ? ((before || after).replace('−', '-') + m.groups!.amount.trim()) : quote;
+        // The amount ends with its last digit: a sentence's "." or "," and a figure after a space
+        // ("$29.99 4.5 out of 5", "$20 3 left") are not part of it. A space before three digits could
+        // group thousands ("€1 250,00"), so that stays one ambiguous token and is refused below.
+        const full = m.groups!.amount;
+        const head = /^\d(?:[\d.,]*\d)?/.exec(full)![0];
+        const amount = !head.includes('.') && /^[ \u00a0\u202f]\d{3}(?!\d)/.test(full.slice(head.length)) ? full.trim() : head;
+        const said = (m[0].slice(0, m[0].length - full.length) + amount).trim();
+        const raw = (before || after).replace('−', '-') + amount;
         // Consume the whole numeric token before validating it. Unsupported grouping and
         // accounting/exponent notation must not turn a partial match into a positive price.
         const prefix = text.slice(0, m.index).trimEnd();
@@ -117,7 +124,7 @@ export function extractRow(page: Page, block: Block, fields: Record<string, Sele
           choices = [];
           break;
         }
-        choices.push({ value, quote, currency });
+        choices.push({ value, quote: said, currency });
       }
     }
     // several numbers on the row: the one the field's name is written on wins, then the one that counts nothing else
