@@ -69,3 +69,23 @@ test('a step cancelled before the page answers does not leave an unhandled rejec
     process.off('unhandledRejection', onRej);
   }
 });
+
+test('module graphs imported at the same time, sharing modules, all load', async () => {
+  const js = 'text/javascript';
+  const eng = createGhostEngine({
+    fetch: site({
+      '/': [0, 'text/html', html(`<p id="out">-</p><script type="module">
+        Promise.all([import('/a.js'), import('/b.js'), import('/a.js')]).then(
+          ([a, b, a2]) => { document.getElementById('out').textContent = a.v + b.v + a2.v; },
+          (e) => { document.getElementById('out').textContent = 'ERR ' + e.message; });
+      </script>`)],
+      '/a.js': [0, js, `import { s } from '/shared.js'; export const v = 'A' + s;`],
+      '/b.js': [20, js, `import { s } from '/shared.js'; export const v = 'B' + s;`],
+      '/shared.js': [0, js, `import { d } from '/dep.js'; export const s = d;`],
+      '/dep.js': [200, js, `export const d = 'x';`],
+    }),
+  });
+  engines.push(eng);
+  const l = await eng.open(makeCtx(), { url: 'http://site.test/' });
+  assert.equal(textOf(byId(l.doc!.root, 'out')), 'AxBxAx');
+});
