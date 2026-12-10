@@ -569,10 +569,11 @@ export class GhostEngine implements Engine {
       const budget = this.budget(op);
       msg.budgetMs = Math.min(budget, this.limits.maxWallMs + 4000);
       // the page settles within budgetMs by itself; past that plus a grace for extraction it is hung
-      const call = live.proc.call(msg, msg.budgetMs + Math.min(GRACE_MS, Math.max(1000, msg.budgetMs / 2)));
       const signal = live.ctx.signal;
+      // checked before the call is sent: a call left unawaited would reject unhandled when the page is dropped below
+      if (signal?.aborted) throw new AwError('timeout', 'the step was cancelled');
+      const call = live.proc.call(msg, msg.budgetMs + Math.min(GRACE_MS, Math.max(1000, msg.budgetMs / 2)));
       if (!signal) return await call;
-      if (signal.aborted) throw new AwError('timeout', 'the step was cancelled');
       let onAbort!: () => void;
       const aborted = new Promise<never>((_, reject) => {
         onAbort = () => {

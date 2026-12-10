@@ -52,3 +52,20 @@ test('a script that redirects while the document is parsed is followed', async (
   assert.equal(new URL(l.url).pathname, '/new');
   assert.equal(textOf(byId(l.doc!.root, 'h')), 'new home');
 });
+
+test('a step cancelled before the page answers does not leave an unhandled rejection', async () => {
+  const seen: unknown[] = [];
+  const onRej = (e: unknown) => seen.push(e);
+  process.on('unhandledRejection', onRej);
+  try {
+    const eng = createGhostEngine({ fetch: site({ '/': [0, 'text/html', html('<p>hello</p>')] }) });
+    engines.push(eng);
+    const ctx = makeCtx();
+    await eng.open(ctx, { url: 'http://site.test/' });
+    await assert.rejects(eng.snapshot!({ ...ctx, signal: AbortSignal.abort() }), (e: any) => e.code === 'timeout');
+    await wait(300);
+    assert.deepEqual(seen.map(String), []);
+  } finally {
+    process.off('unhandledRejection', onRej);
+  }
+});
