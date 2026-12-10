@@ -7,6 +7,7 @@ import { createAgentweb, type Runtime } from '../src/index.ts';
 import { extractRow } from '../src/extract/collect.ts';
 import { textBlock } from '../src/blocks.ts';
 import { estimateTokens } from '../src/tokens.ts';
+import { renderMap, type SiteMap } from '../src/sitemap/map.ts';
 import type { Page } from '../src/types.ts';
 
 let server: Server;
@@ -120,4 +121,14 @@ test("collect(crawl=1) carries each page's duplicate rows into its receipt", asy
   const crawl = JSON.parse(r.text.slice(r.text.indexOf('{"schema"')));
   assert.equal(crawl.rows.length, 2);
   assert.equal(crawl.coverage.duplicates, 1, JSON.stringify(crawl.coverage));
+});
+
+test('map names the save hint once, and not at all once the list is saved', () => {
+  const urls = Array.from({ length: 40 }, (_, i) => `https://docs.example/docs/p${i}`);
+  const site = (notes: string[]): SiteMap => ({ origin: 'https://docs.example', urls, total: 40, source: 'sitemap', files: ['https://docs.example/sitemap.xml'], complete: true, skipped: {}, notes, tree: [['/', 40], ['/docs/', 40]], at: 0 });
+  const unsaved = renderMap(site(['map(save=1) keeps this list for each/collect(..., crawl=1)']), 3000, estimateTokens);
+  assert.match(unsaved, /… 10 more kept; map\(match='\/folder\/'\) narrows/);
+  assert.equal(unsaved.match(/map\(save=1\)/g)?.length, 1, unsaved);
+  const saved = renderMap(site(["saved 40 URLs: each('words', crawl=1) and collect(..., crawl=1) visit them"]), 3000, estimateTokens);
+  assert.doesNotMatch(saved, /map\(save=1\)/, saved);
 });

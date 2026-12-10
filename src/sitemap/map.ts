@@ -327,7 +327,8 @@ export function renderMap(map: SiteMap, budgetTokens: number, estimate: (s: stri
   }
   if (list.length) out.push(`first ${list.length}:`, ...list);
   const hidden = map.urls.length - list.length;
-  if (hidden > 0) out.push(`… ${hidden} more kept; map(match='/folder/') narrows, map(save=1) keeps the list for each/collect(crawl=1)`);
+  // the save hint (or that the list was saved) is in the notes below
+  if (hidden > 0) out.push(`… ${hidden} more kept; map(match='/folder/') narrows`);
   const sk = Object.entries(map.skipped).map(([k, v]) => `${k} ${v}`).join(', ');
   if (sk) out.push(`left out: ${sk}`);
   for (const n of map.notes) out.push(`note: ${n}`);
