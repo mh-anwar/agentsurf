@@ -20,6 +20,8 @@ export interface AgentwebConfig extends RuntimeOptions {
   /** which script engines to use: 'auto' = when available on this machine (default) */
   ghost?: boolean | 'auto';
   chrome?: boolean | 'auto';
+  /** the Lightpanda browser (a separate binary, AGENTWEB_LIGHTPANDA); 'auto' = when its binary is found */
+  lightpanda?: boolean | 'auto';
   /** Firefox and WebKit through Playwright (needs playwright-core and its browser builds); 'auto' = when installed */
   firefox?: boolean | 'auto';
   webkit?: boolean | 'auto';
@@ -100,6 +102,24 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
   /** every session's browser pages are in the user's own browser (the extension, or a shared debugging port) */
   let userBrowser = false;
 
+  // the browser's settle windows, window size, proxy and downloads: shared by chrome and lightpanda (both driven over CDP)
+  const vp = /^(\d{3,4})\s*[x,]\s*(\d{3,4})$/.exec(env.AGENTWEB_VIEWPORT ?? '');
+  const dl = env.AGENTWEB_DOWNLOADS;
+  const common = {
+    proxy: proxy ? proxy.replace(/\/\/[^@/]*@/, '//') : undefined,
+    viewport: config.viewport ?? (vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined),
+    downloadDir: dl === 'off' || dl === '0' ? (false as const) : dl || undefined,
+    // pictures and layout checks want the page's images (AGENTWEB_IMAGES=1); by default they are not downloaded
+    images: /^(1|true|yes|on)$/i.test(env.AGENTWEB_IMAGES ?? ''),
+    // AGENTWEB_SETTLE=test (agentweb test sets it): a short quiet window after each action, because every assertion
+    // and every step target waits for what it needs; an agent reading a page gets the longer default
+    ...(/^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
+    // AGENTWEB_SETTLE_NET_MS / AGENTWEB_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
+    ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTWEB_SETTLE_NET_MS) } : {}),
+    ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTWEB_SETTLE_DOM_MS) } : {}),
+    fastSettle: fastSettle(env),
+  };
+
   const want = (v: boolean | 'auto' | undefined, envName: string) => (v === undefined ? env[envName] !== '0' && env[envName] !== 'off' : v !== false);
   if (want(config.ghost, 'AGENTWEB_GHOST')) {
     try {
@@ -113,27 +133,11 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
   if (want(config.chrome, 'AGENTWEB_CHROME_ENGINE')) {
     try {
       const mod = await import('./engines/chrome/index.ts');
-      const vp = /^(\d{3,4})\s*[x,]\s*(\d{3,4})$/.exec(env.AGENTWEB_VIEWPORT ?? '');
-      const dl = env.AGENTWEB_DOWNLOADS;
       // The user's own browser through the agentweb extension is a shared DevTools endpoint found through
       // the bridge. AGENTWEB_EXTENSION=1 sends every session there; otherwise a session asks with engine('mine').
       const viaExtension = config.extension ?? /^(1|true|yes|on)$/i.test(env.AGENTWEB_EXTENSION ?? '');
       if (viaExtension) void import('./bridge/hub.ts').then((m) => m.bridgeEndpoint(env)).catch(() => {}); // listen now, so the extension is connected by the first call
       userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTWEB_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTWEB_CDP_SHARED ?? '')));
-      const common = {
-        proxy: proxy ? proxy.replace(/\/\/[^@/]*@/, '//') : undefined,
-        viewport: config.viewport ?? (vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined),
-        downloadDir: dl === 'off' || dl === '0' ? (false as const) : dl || undefined,
-        // pictures and layout checks want the page's images (AGENTWEB_IMAGES=1); by default they are not downloaded
-        images: /^(1|true|yes|on)$/i.test(env.AGENTWEB_IMAGES ?? ''),
-        // AGENTWEB_SETTLE=test (agentweb test sets it): a short quiet window after each action, because every assertion
-        // and every step target waits for what it needs; an agent reading a page gets the longer default
-        ...(/^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
-        // AGENTWEB_SETTLE_NET_MS / AGENTWEB_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
-        ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTWEB_SETTLE_NET_MS) } : {}),
-        ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTWEB_SETTLE_DOM_MS) } : {}),
-        fastSettle: fastSettle(env),
-      };
       const isolated = mod.createChromeEngine({
         ...common,
         endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTWEB_CDP,
@@ -176,6 +180,18 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
     }
   }
 
+  // Lightpanda: a separate binary (JS + DOM, no layout or pixels) driven over CDP; available() = the binary was found.
+  // It is the light slot's engine only when chosen (light / AGENTWEB_LIGHT), otherwise engine('lightpanda') pins it.
+  if (want(config.lightpanda, 'AGENTWEB_LIGHTPANDA')) {
+    try {
+      const mod = await import('./engines/lightpanda/engine.ts');
+      // the proxy as configured: lightpanda cannot answer proxy auth, so it refuses one with credentials (chrome's copy has them stripped)
+      engines.lightpanda = mod.createLightpandaEngine({ ...common, proxy, env, allowPrivate: !!policy.allowPrivate });
+    } catch {
+      // no lightpanda engine in this build: ghost fills the light slot
+    }
+  }
+
   // Firefox and WebKit: creating them costs nothing; playwright-core is loaded the first time one is asked for
   for (const b of ['firefox', 'webkit'] as const) {
     if (!want(config[b], b === 'firefox' ? 'AGENTWEB_FIREFOX_ENGINE' : 'AGENTWEB_WEBKIT_ENGINE')) continue;
@@ -188,6 +204,8 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
   }
   const asked = String(config.browser ?? env.AGENTWEB_BROWSER ?? '').toLowerCase().trim();
   const browser = asked === 'safari' ? 'webkit' : asked === 'firefox' || asked === 'webkit' || asked === 'chrome' ? asked : undefined;
+  const lightAsked = String(config.light ?? env.AGENTWEB_LIGHT ?? '').toLowerCase().trim();
+  const light = lightAsked === 'ghost' || lightAsked === 'lightpanda' || lightAsked === 'auto' ? lightAsked : undefined;
 
   let atlas: Atlas | undefined;
   if (config.atlas !== false && env.AGENTWEB_ATLAS !== '0') {
@@ -225,6 +243,9 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
       // AGENTWEB_GHOST_SKIP=0: always try it, however heavy the page looks
       ghostTryMs: /^\d{1,6}$/.test(env.AGENTWEB_GHOST_TRY_MS ?? '') ? Number(env.AGENTWEB_GHOST_TRY_MS) : undefined,
       ghostSkip: !/^(0|false|no|off)$/i.test(env.AGENTWEB_GHOST_SKIP ?? ''),
+      // AGENTWEB_LIGHTPANDA_TRY_MS: the same for lightpanda (default: as ghost's)
+      lightpandaTryMs: /^\d{1,6}$/.test(env.AGENTWEB_LIGHTPANDA_TRY_MS ?? '') ? Number(env.AGENTWEB_LIGHTPANDA_TRY_MS) : undefined,
+      light,
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
       browser,
