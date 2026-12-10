@@ -433,8 +433,8 @@ test.fixme('later', async ({ page }) => {
 
 ## mixed
 # TODO: await context.addCookies([{ name: 'sid', value: 'x', url: 'http://a' }]);
-# TODO: const email = \`parent-\${Date.now()}@test.example\`;
-# TODO: await page.getByLabel('Your email').fill(email);
+# TODO: const email = \`parent-\${Date.now()}@test.example\`;  (the steps below use \${email}: a # setup: line or exec('…', as='email') sets it)
+fill('Your email', '\${email}')
 # TODO: await page.evaluate(() => { localStorage.clear(); });
 # TODO: if (process.env.CI) { await page.reload(); }
 # TODO: await page.getByRole('button', { name: /^(Save|Send)$/ }).click();
@@ -451,10 +451,10 @@ click('Done', role='button')
 open('/later')
 `,
   );
-  assert.deepEqual([r.tests, r.steps, r.todos], [2, 2, 12]);
+  assert.deepEqual([r.tests, r.steps, r.todos], [2, 3, 11]);
   const cases = readsBack(r.text);
   assert.equal(cases[1].skip, true);
-  assert.equal(cases[0].steps.length, 1);
+  assert.equal(cases[0].steps.length, 2);
 });
 
 test('helpers: agentweb string quoting and plain-text regexes', () => {

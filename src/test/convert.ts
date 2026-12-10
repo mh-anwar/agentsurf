@@ -17,6 +17,7 @@
 // expression parser that covers what test code is made of (calls, member chains, literals, templates, arrow
 // functions, const, for…of). A statement it cannot read is a TODO line like any other.
 
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 // ───────────────────────────── tokens ─────────────────────────────
@@ -230,6 +231,11 @@ type Stmt = { s: number; e: number } & (
   | { t: 'block'; body: Stmt[] }
   | { t: 'ignore' }
   | { t: 'bad' }
+  /** import { a, b as c } from './x' · import d from './x' · import * as ns from './x' */
+  | { t: 'import'; from: string; names: { name: string; local: string }[] }
+  /** function name(…) { … }: a helper */
+  | { t: 'fndecl'; name: string; fn: Extract<Node, { t: 'fn' }> }
+  | { t: 'ret'; arg?: Node }
 );
 
 const BIN: Record<string, number> = {
@@ -336,8 +342,33 @@ class Parser {
     if (this.eat(';')) return { t: 'ignore', s, e: this.prevEnd };
     if (t.k === 'id') {
       if (t.v === 'import' && !this.at('(', 1) && !this.at('.', 1)) {
+        const start = this.i;
+        try {
+          return this.importDecl();
+        } catch (e) {
+          if (!(e instanceof ParseError)) throw e;
+          this.i = start;
+        }
         this.skipStatement();
         return { t: 'ignore', s, e: this.prevEnd };
+      }
+      if (t.v === 'return') {
+        this.i++;
+        const arg = this.at(';') || this.at('}') || this.cur.nl || this.cur.k === 'eof' ? undefined : this.expression();
+        this.semi();
+        return { t: 'ret', arg, s, e: this.prevEnd };
+      }
+      if ((t.v === 'function' || (t.v === 'async' && this.at('function', 1))) && this.toks[this.i + (t.v === 'async' ? 2 : 1)]?.k === 'id') {
+        // a helper defined in the file: kept, so a call to it can be written out or recognised
+        const start = this.i;
+        const name = this.toks[this.i + (t.v === 'async' ? 2 : 1)].v;
+        try {
+          const fn = this.primary();
+          if (fn.t === 'fn') return { t: 'fndecl', name, fn, s, e: this.prevEnd };
+        } catch (e) {
+          if (!(e instanceof ParseError)) throw e;
+        }
+        this.i = start;
       }
       if (t.v === 'export') {
         this.i++;
@@ -390,6 +421,62 @@ class Parser {
     const e2 = this.expression();
     this.semi();
     return { t: 'expr', e2, s, e: this.prevEnd };
+  }
+
+  /** import … from '…' (the statement's first token is `import`); `import type` and `import 'x'` import nothing */
+  importDecl(): Stmt {
+    const s = this.cur.s;
+    this.expect('import');
+    const names: { name: string; local: string }[] = [];
+    if (this.at('type') && !this.at('from', 1) && !this.at(',', 1)) {
+      this.skipStatement();
+      return { t: 'ignore', s, e: this.prevEnd };
+    }
+    if (this.cur.k === 'str') {
+      this.i++;
+      this.semi();
+      return { t: 'ignore', s, e: this.prevEnd };
+    }
+    if (this.cur.k === 'id' && !this.at('{') && !this.at('*')) {
+      names.push({ name: 'default', local: this.cur.v });
+      this.i++;
+      this.eat(',');
+    }
+    if (this.eat('*')) {
+      this.expect('as');
+      names.push({ name: '*', local: this.cur.v });
+      this.i++;
+    } else if (this.eat('{')) {
+      while (!this.at('}')) {
+        if (this.at('type') && this.toks[this.i + 1]?.k === 'id' && !this.at(',', 1) && !this.at('}', 1) && !this.at('as', 1)) {
+          // import { type Page }: a type, nothing at run time
+          this.i += 2;
+          if (this.eat('as')) this.i++;
+        } else {
+          const k = this.cur;
+          if (k.k !== 'id' && k.k !== 'str') throw new ParseError('import name');
+          this.i++;
+          let local = k.v;
+          if (this.eat('as')) {
+            local = this.cur.v;
+            this.i++;
+          }
+          names.push({ name: k.v, local });
+        }
+        if (!this.eat(',')) break;
+      }
+      this.expect('}');
+    }
+    this.expect('from');
+    const from = this.cur;
+    if (from.k !== 'str') throw new ParseError('import path');
+    this.i++;
+    if (this.at('with') || this.at('assert')) {
+      this.i++;
+      this.skipBraces();
+    }
+    this.semi();
+    return { t: 'import', from: from.v, names, s, e: this.prevEnd };
   }
 
   skipBraces(): void {
@@ -635,7 +722,8 @@ class Parser {
       else if (x.k === 'p' && x.v === '>') {
         depth--;
         if (depth === 0) return this.toks[j + 1]?.k === 'p' && this.toks[j + 1].v === '(';
-      } else if (x.k === 'p' && [';', '{', '}', '=>', '&&', '||'].includes(x.v)) return false;
+      } else if (x.k === 'p' && [';', '&&', '||'].includes(x.v)) return false;
+      // object types are type arguments too: base.extend<{ world: World }>(…)
     }
     return false;
   }
@@ -688,6 +776,7 @@ class Parser {
           if (t.v === 'async') this.i++;
           this.i++;
           if (this.cur.k === 'id') this.i++;
+          if (this.at('<')) this.skipType(['(']);
           const params: Pat[] = [];
           this.expect('(');
           while (!this.at(')')) {
@@ -801,7 +890,8 @@ type Val =
   | { k: 'nil' }
   | { k: 're'; src: string; flags: string }
   | { k: 'arr'; items: Val[] }
-  | { k: 'obj'; props: Record<string, Val>; spreads?: Node[] }
+  /** same: what `x[key] = await locator.allInnerTexts()` recorded into it (expect(same=…)) */
+  | { k: 'obj'; props: Record<string, Val>; spreads?: Node[]; same?: string }
   /** an `# each:` value: written ${name} in steps, quoted unless every value is a number */
   | { k: 'var'; name: string; num: boolean }
   | { k: 'loc'; loc: Loc }
@@ -813,7 +903,26 @@ type Val =
   | { k: 'dir'; path: string }
   | { k: 'fn'; node: Extract<Node, { t: 'fn' }> }
   /** declared in the spec but not convertible: using it makes the step a TODO */
-  | { k: 'opaque'; why: string };
+  | { k: 'opaque'; why: string }
+  /** a function of the spec or of a module it imports (./harness): recognised or written out where it is called */
+  | { k: 'helper'; name: string; fn: Extract<Node, { t: 'fn' }>; mod: Module }
+  /** an export of a module that could not be read, by its path */
+  | { k: 'imported'; path: string; name: string }
+  /** what a console / failed-request watcher collects (page.on('console' | 'pageerror' | 'response' | 'requestfailed', …)) */
+  | { k: 'errlog'; console: boolean; requests: boolean }
+  /** the newest email, read through a Mailpit helper: the mail(...) step it became */
+  | { k: 'mail'; line: Line; opts: [string, Arg][] }
+  /** the text of that email: ${mail.text} */
+  | { k: 'mailtext' }
+  /** readFileSync(file): its size is known when converting */
+  | { k: 'bytes'; n: number };
+
+/** a source file the spec's helpers and fixtures come from (the spec itself, or ./harness.ts) */
+interface Module {
+  file: string;
+  src: string;
+  env: Env;
+}
 
 class Unsupported extends Error {}
 const no = (why: string): never => {
@@ -828,6 +937,10 @@ interface Ctx {
   cwd: string;
   /** custom fixtures used, and which of their properties */
   fixtures: Map<string, Set<string>>;
+  /** fixtures defined by test.extend({ name: async ({ baseURL }, use) => use(await makeWorld(baseURL)) }): the # setup: line */
+  fixtureDefs: Map<string, { cmd: string; worker: boolean }>;
+  /** modules read for their helpers, by path */
+  modules: Map<string, Module>;
 }
 
 function str(v: Val, what = 'value'): string {
@@ -836,6 +949,7 @@ function str(v: Val, what = 'value'): string {
     case 'num': return String(v.v);
     case 'bool': return String(v.v);
     case 'var': return '${' + v.name + '}';
+    case 'mailtext': return '${mail.text}';
     default: return no(`${what} is not a string`);
   }
 }
@@ -931,6 +1045,13 @@ function evalNode(n: Node, env: Env, ctx: Ctx): Val {
         return { k: 'str', v: '${' + n.prop + '}' };
       }
       if (o.k === 'obj' && n.prop in o.props) return o.props[n.prop];
+      if (o.k === 'mail') {
+        // Mailpit's message JSON: Subject, Text (agentweb: ${mail.subject}, ${mail.text})
+        if (/^subject$/i.test(n.prop)) return { k: 'str', v: '${mail.subject}' };
+        if (/^text$/i.test(n.prop)) return { k: 'mailtext' };
+        return no(`the mail's ${n.prop}`);
+      }
+      if (o.k === 'bytes' && (n.prop === 'length' || n.prop === 'byteLength' || n.prop === 'size')) return { k: 'num', v: o.n };
       if (o.k === 'page' && n.prop === 'keyboard') return { k: 'keyboard' };
       if (o.k === 'expect' && n.prop === 'soft') return { k: 'expect' };
       if ((o.k === 'arr' || o.k === 'str') && n.prop === 'length') return { k: 'num', v: o.k === 'arr' ? o.items.length : o.v.length };
@@ -964,8 +1085,34 @@ function evalCall(n: Extract<Node, { t: 'call' }>, env: Env, ctx: Ctx): Val {
     const p = fname === 'join' ? join(...parts) : resolve(...parts);
     return isAbsolute(p) ? { k: 'dir', path: p } : { k: 'str', v: p };
   }
+  // readFileSync(file).length / statSync(file).size: the file is there when converting
+  const fsName = c.t === 'id' ? c.name : c.t === 'member' && c.obj.t === 'id' && c.obj.name === 'fs' ? c.prop : undefined;
+  if ((fsName === 'readFileSync' || fsName === 'statSync') && n.args.length && (c.t === 'member' || !env.has(fsName))) {
+    const v = evalNode(n.args[0], env, ctx);
+    const path = v.k === 'dir' ? v.path : resolve(ctx.cwd, str(v, 'a path'));
+    if (n.args.length > 1 && fsName === 'readFileSync') return no('readFileSync with an encoding');
+    try {
+      return { k: 'bytes', n: statSync(path).size };
+    } catch {
+      return no(`${path} is not there`);
+    }
+  }
   if (c.t !== 'member') return no(c.t === 'id' ? `${c.name}() is the spec's own function` : 'a call');
+  // test.extend({ world: async ({ baseURL }, use) => use(await makeWorld(baseURL)) })
+  if (c.prop === 'extend' && c.obj.t === 'id' && env.get(c.obj.name)?.k === 'test') {
+    if (n.args[0]?.t === 'obj') defineFixtures(n.args[0], env, ctx);
+    return { k: 'test' };
+  }
   const recv = evalNode(c.obj, env, ctx);
+  // /\b(\d{6})\b/.exec(mail.Text)[1] · mail.Text.match(/\d{6}/)[0]: the code in the email, ${mail.code}
+  if ((recv.k === 're' && c.prop === 'exec') || (recv.k === 'mailtext' && c.prop === 'match')) {
+    const re = recv.k === 're' ? recv : evalNode(n.args[0] ?? no('a pattern'), env, ctx);
+    const on = recv.k === 're' ? evalNode(n.args[0] ?? no('a text'), env, ctx) : recv;
+    if (re.k !== 're' || on.k !== 'mailtext') return no(`${c.prop}() on a value`);
+    const groups = codePattern(re.src);
+    if (groups === undefined) return no(`the pattern /${re.src}/ on the mail's text (only a 4 to 8 digit code is \${mail.code})`);
+    return { k: 'arr', items: Array.from({ length: groups + 1 }, () => ({ k: 'str', v: '${mail.code}' }) as Val) };
+  }
   const args = n.args.map((a) => (a.t === 'spread' ? no('spread') : evalNode(a, env, ctx)));
   const opt = (i: number): Record<string, Val> => {
     const a = args[i];
@@ -1053,6 +1200,138 @@ function selectorLoc(sel: string): Loc {
   if ((m = /^css\s*=\s*(.*)$/s.exec(s))) return selectorLoc(m[1]);
   if (/^(xpath\s*=|\/\/|\.\.|internal:|role\s*=|nth\s*=|react\s*=|vue\s*=)/.test(s) || /\s>>\s|:has-text\(|:text(-is|-matches)?\(|:visible\b|:nth-match\(|:right-of\(|:left-of\(|:above\(|:below\(|:near\(/.test(s)) return no(`selector '${s}'`);
   return { by: 'css', value: { s } };
+}
+
+/** /\b(\d{6})\b/: a run of digits agentweb's ${mail.code} stands for (its first 4 to 8 digit code); the number of groups, else undefined */
+export function codePattern(src: string): number | undefined {
+  let s = src.replace(/^\^/, '').replace(/\$$/, '');
+  s = s.replace(/^(\\b)+/, '').replace(/(\\b)+$/, '');
+  let groups = 0;
+  const g = /^\((?:\?:)?(.*)\)$/.exec(s);
+  if (g) {
+    groups = s.startsWith('(?:') ? 0 : 1;
+    s = g[1].replace(/^(\\b)+/, '').replace(/(\\b)+$/, '');
+  }
+  const m = /^(?:\\d|\[0-9\])\{(\d)(?:,(\d))?\}$/.exec(s);
+  if (!m) return undefined;
+  const lo = Number(m[1]);
+  const hi = m[2] === undefined ? lo : Number(m[2]);
+  return lo >= 4 && hi <= 8 && lo <= hi ? groups : undefined;
+}
+
+/** the file a relative import names: ./harness → ./harness.ts */
+function resolveModule(from: string, spec: string): string | undefined {
+  if (!spec.startsWith('.')) return undefined;
+  const base = resolve(dirname(from), spec);
+  const tries = [base, ...['.ts', '.mts', '.tsx', '.js', '.mjs', '.cjs'].map((e) => base + e), base.replace(/\.js$/, '.ts'), base.replace(/\.mjs$/, '.mts'), join(base, 'index.ts'), join(base, 'index.js')];
+  for (const f of tries) {
+    try {
+      if (existsSync(f) && statSync(f).isFile()) return f;
+    } catch {}
+  }
+  return undefined;
+}
+
+/** a module's helpers, fixtures and imports: read once */
+function loadModule(file: string, ctx: Ctx): Module | undefined {
+  const known = ctx.modules.get(file);
+  if (known) return known;
+  let src: string;
+  let stmts: Stmt[];
+  try {
+    src = readFileSync(file, 'utf8');
+    stmts = new Parser(tokenize(src).toks, src).program();
+  } catch {
+    return undefined;
+  }
+  const mod: Module = { file, src, env: new Map() };
+  ctx.modules.set(file, mod);
+  const mctx: Ctx = { ...ctx, src, file };
+  for (const st of stmts) {
+    if (st.t === 'import') bindImport(st, mod.env, mctx);
+    else if (st.t === 'fndecl') mod.env.set(st.name, { k: 'helper', name: st.name, fn: st.fn, mod });
+    else if (st.t === 'decl') for (const d of st.decls) declare(d, mod.env, mctx, mod, 'in ' + file);
+  }
+  return mod;
+}
+
+/** const x = …: its value, a helper for an arrow function, else a value that makes its users TODO lines */
+function declare(d: { pat: Pat; init?: Node }, env: Env, ctx: Ctx, mod: Module, where = ''): boolean {
+  if (d.init?.t === 'fn' && d.pat.t === 'pid') {
+    env.set(d.pat.name, { k: 'helper', name: d.pat.name, fn: d.init, mod });
+    return true;
+  }
+  try {
+    bindPattern(d.pat, d.init ? evalNode(d.init, env, ctx) : undefined, env, 'declared without a value');
+    return true;
+  } catch (e) {
+    if (!(e instanceof Unsupported)) throw e;
+    bindPattern(d.pat, undefined, env, `${ctx.src.slice(d.init!.s, d.init!.e).replace(/\s+/g, ' ').slice(0, 80)}${where ? ' ' + where : ''} was not converted`);
+    return false;
+  }
+}
+
+/** import { a } from '@playwright/test' / './harness': the names it gives, where they are known */
+function bindImport(st: Extract<Stmt, { t: 'import' }>, env: Env, ctx: Ctx): void {
+  if (st.from === '@playwright/test' || st.from === 'playwright/test') {
+    for (const { name, local } of st.names) {
+      if (name === 'test') env.set(local, { k: 'test' });
+      else if (name === 'expect') env.set(local, { k: 'expect' });
+    }
+    return;
+  }
+  const file = resolveModule(ctx.file, st.from);
+  if (!file) return;
+  const mod = /\.(m?ts|tsx|m?js|cjs)$/.test(file) ? loadModule(file, ctx) : undefined;
+  for (const { name, local } of st.names) {
+    if (name === '*') continue;
+    let v = mod?.env.get(name);
+    // test / expect from a harness that extends Playwright's in a way not followed here: still Playwright's
+    if (v?.k === 'opaque' && (name === 'test' || name === 'expect')) v = { k: name };
+    if (v) env.set(local, v);
+    else if (!mod) env.set(local, { k: 'imported', path: file, name });
+  }
+}
+
+/**
+ * test.extend({ world: async ({ baseURL }, use) => use(await makeWorld(baseURL)) }): a fixture whose value is what a
+ * function of a module returns for the base address is agentweb's `# setup: import app/world.mjs#makeWorld`
+ * (the same call, made by the runner before the test; worker-scoped fixtures run once per file).
+ */
+function defineFixtures(obj: Extract<Node, { t: 'obj' }>, env: Env, ctx: Ctx): void {
+  for (const p of obj.props) {
+    if (p.spread) continue;
+    let fnNode = p.value;
+    let worker = false;
+    if (fnNode.t === 'arr' && fnNode.items[0]?.t === 'fn') {
+      const o = fnNode.items[1];
+      if (o?.t === 'obj') worker = o.props.some((q) => q.key === 'scope' && q.value.t === 'str' && q.value.v === 'worker');
+      fnNode = fnNode.items[0];
+    }
+    if (fnNode.t !== 'fn') continue;
+    const [deps, useP] = fnNode.params;
+    const useName = useP?.t === 'pid' ? useP.name : undefined;
+    if (!useName) continue;
+    // the fixture may need only baseURL
+    let baseName: string | undefined;
+    if (deps?.t === 'pobj') {
+      if (deps.props.some((q) => q.key !== 'baseURL')) continue;
+      const b = deps.props[0]?.value;
+      baseName = b?.t === 'pid' ? b.name : undefined;
+    } else if (deps) continue;
+    const body = Array.isArray(fnNode.body) ? (fnNode.body.length === 1 && fnNode.body[0].t === 'expr' ? fnNode.body[0].e2 : undefined) : fnNode.body;
+    const strip = (x: Node | undefined) => (x?.t === 'await' ? x.arg : x);
+    const useCall = strip(body);
+    if (useCall?.t !== 'call' || useCall.callee.t !== 'id' || useCall.callee.name !== useName || useCall.args.length !== 1) continue;
+    const made = strip(useCall.args[0]);
+    if (made?.t !== 'call' || made.callee.t !== 'id') continue;
+    if (!made.args.every((a) => a.t === 'id' && a.name === baseName)) continue;
+    const f = env.get(made.callee.name);
+    const where = f?.k === 'helper' ? { path: f.mod.file, name: f.name } : f?.k === 'imported' ? f : undefined;
+    if (!where || !/\.(mjs|js|cjs|ts|mts)$/.test(where.path)) continue;
+    const rel = relative(ctx.cwd, where.path) || where.path;
+    ctx.fixtureDefs.set(p.key, { cmd: `import ${rel}${where.name === 'default' ? '' : '#' + where.name}`, worker });
+  }
 }
 
 // ───────────────────────────── output ─────────────────────────────
@@ -1280,8 +1559,15 @@ function fixtureEnv(fn: Extract<Node, { t: 'fn' }>, outer: Env): Env {
 
 class Translator {
   ctx: Ctx;
-  constructor(ctx: Ctx) {
+  mod: Module;
+  /** helpers being written out, innermost last (a helper that calls itself is not followed) */
+  depth: number;
+  /** inside a helper: what its `return` gave */
+  ret?: Val;
+  constructor(ctx: Ctx, mod: Module, depth = 0) {
     this.ctx = ctx;
+    this.mod = mod;
+    this.depth = depth;
   }
 
   src(x: { s: number; e: number }): string {
@@ -1303,6 +1589,31 @@ class Translator {
       case 'ignore': return;
       case 'bad': out.push(this.todo(st)); return;
       case 'block': return this.body(st.body, new Map(env), meta);
+      case 'import': return bindImport(st, env, this.ctx);
+      case 'fndecl': return void env.set(st.name, { k: 'helper', name: st.name, fn: st.fn, mod: this.mod });
+      case 'ret': {
+        if (!this.depth) return void out.push(this.todo(st));
+        // the value a helper gives back: a step (return page.goto(…)) or a value
+        const e = st.arg?.t === 'await' ? st.arg.arg : st.arg;
+        if (!e) return;
+        if (e.t === 'call') {
+          const before = out.length;
+          try {
+            const lines = this.call(e, env, meta);
+            if (lines) return void out.push(...lines);
+          } catch (err) {
+            if (!(err instanceof Unsupported)) throw err;
+            out.length = before;
+          }
+        }
+        try {
+          this.ret = evalNode(e, env, this.ctx);
+        } catch (err) {
+          if (!(err instanceof Unsupported)) throw err;
+          this.ret = { k: 'opaque', why: `what ${this.src(st)} gives` };
+        }
+        return;
+      }
       case 'decl': {
         for (const d of st.decls) {
           if (!d.init) {
@@ -1310,6 +1621,17 @@ class Translator {
             continue;
           }
           const init = d.init.t === 'await' ? d.init.arg : d.init;
+          if (init.t === 'fn' && d.pat.t === 'pid') {
+            env.set(d.pat.name, { k: 'helper', name: d.pat.name, fn: init, mod: this.mod });
+            continue;
+          }
+          // const errors = watchErrors(page) / const mail = await newestMail(baseURL, email)
+          const hc = init.t === 'call' ? this.helperCall(init, env) : undefined;
+          if (hc) {
+            out.push(...hc.lines);
+            bindPattern(d.pat, hc.value, env, `the value of ${this.src(d.init)}`);
+            continue;
+          }
           // const response = await page.goto('/'): the step is kept, the value is not
           if (init.t === 'call') {
             const before = out.length;
@@ -1329,6 +1651,14 @@ class Translator {
             bindPattern(d.pat, evalNode(d.init, env, this.ctx), env, '');
           } catch (e) {
             if (!(e instanceof Unsupported)) throw e;
+            // const email = `parent-${Date.now()}@x.test`: a text agentweb cannot compute; the steps that use it say
+            // ${email}, and the one TODO line says what has to set it
+            const isText = (x: Node): boolean => x.t === 'tpl' || x.t === 'str' || (x.t === 'bin' && x.op === '+' && (isText(x.l) || isText(x.r)));
+            if (d.pat.t === 'pid' && isText(init) && !env.has(d.pat.name)) {
+              env.set(d.pat.name, { k: 'var', name: d.pat.name, num: false });
+              out.push({ k: 'todo', text: `${this.todo(st).text}  (the steps below use \${${d.pat.name}}: a # setup: line or exec('…', as='${d.pat.name}') sets it)` });
+              continue;
+            }
             bindPattern(d.pat, undefined, env, `${this.src(st).slice(0, 80)} was not converted`);
             out.push(this.todo(st));
           }
@@ -1354,6 +1684,8 @@ class Translator {
           const sub: TestMeta = { lines: [] };
           this.body(st.body, inner, sub);
           for (const l of sub.lines) {
+            // a note about a statement (# (…)) is written once too, a step every time
+            if (l.k === 'note' && l.text.startsWith('# (') && i > 0 && out.some((x) => x.text === l.text)) continue;
             const first = l.k === 'todo' ? seen.get(l.text) : undefined;
             if (first && i > 0) {
               first.n++;
@@ -1373,7 +1705,13 @@ class Translator {
       }
       case 'expr': {
         const e = st.e2.t === 'await' ? st.e2.arg : st.e2;
+        if (e.t === 'assign') {
+          const rec = this.record(e, env);
+          if (rec) return void out.push(...rec);
+        }
         if (e.t === 'call') {
+          const hc = this.helperCall(e, env);
+          if (hc) return void out.push(...hc.lines);
           try {
             const lines = this.call(e, env, meta);
             if (lines) {
@@ -1422,7 +1760,7 @@ class Translator {
     }
     // expect(…).matcher(…)
     const ex = this.expectCall(n, env);
-    if (ex) return S(ex);
+    if (ex) return ex.startsWith('#') ? N(ex) : S(ex);
 
     const recv = evalNode(c.obj, env, this.ctx);
     const args = () => n.args.map((a) => (a.t === 'spread' ? no('spread') : evalNode(a, env, this.ctx)));
@@ -1502,6 +1840,105 @@ class Translator {
     }
     if (recv.k === 'loc') return this.action(p, recv.loc, args(), n);
     return undefined;
+  }
+
+  /**
+   * A call to a helper (the spec's own function or one it imports): an error watcher is a value expect() reads, a
+   * Mailpit reader is mail(...), any other helper is written out in place when every statement of it converts.
+   * Undefined when it is none of these (the call stays a TODO line).
+   */
+  helperCall(n: Extract<Node, { t: 'call' }>, env: Env): { lines: Line[]; value?: Val } | undefined {
+    if (n.callee.t !== 'id') return undefined;
+    const h = env.get(n.callee.name);
+    if (h?.k !== 'helper' || this.depth > 4) return undefined;
+    const args = n.args.map((a): Val => {
+      try {
+        return a.t === 'spread' ? { k: 'opaque', why: 'spread' } : evalNode(a, env, this.ctx);
+      } catch (e) {
+        if (!(e instanceof Unsupported)) throw e;
+        return { k: 'opaque', why: e.message };
+      }
+    });
+    const fn = h.fn;
+    const params = fn.params.map((p) => (p.t === 'pid' ? p.name : p.t === 'pdef' && p.pat.t === 'pid' ? p.pat.name : undefined));
+    const stmts: Stmt[] = Array.isArray(fn.body) ? fn.body : [{ t: 'ret', arg: fn.body, s: fn.body.s, e: fn.body.e }];
+    const text = h.mod.src.slice(fn.s, fn.e);
+
+    // an error watcher: page.on('console' | 'pageerror' | 'response' | 'requestfailed', …) and the list returned
+    const events = new Set<string>();
+    for (const st of stmts) {
+      const e = st.t === 'expr' ? (st.e2.t === 'await' ? st.e2.arg : st.e2) : undefined;
+      if (e?.t === 'call' && e.callee.t === 'member' && (e.callee.prop === 'on' || e.callee.prop === 'once') && e.callee.obj.t === 'id' && e.args[0]?.t === 'str') {
+        const i = params.indexOf(e.callee.obj.name);
+        if (i >= 0 && args[i]?.k === 'page') events.add(e.args[0].v);
+      }
+    }
+    const last = stmts[stmts.length - 1];
+    if (events.size && [...events].every((x) => ['console', 'pageerror', 'response', 'requestfailed'].includes(x)) && last?.t === 'ret' && last.arg?.t === 'id') {
+      return { lines: [], value: { k: 'errlog', console: events.has('console') || events.has('pageerror'), requests: events.has('response') || events.has('requestfailed') } };
+    }
+
+    // a Mailpit reader: fetch(`${baseURL}/mailpit/api/v1/search?…`) for the newest message to an address
+    const api = /\$\{\s*(\w+)\s*\}([^`$\s]*?)\/api\/v1\/(?:search|messages?)\b/.exec(text);
+    if (api) {
+      const bi = params.indexOf(api[1]);
+      const rest = params.map((p, i) => i).filter((i) => i !== bi && params[i] !== undefined);
+      if (bi < 0 || rest.length !== 1) return undefined;
+      let base: string, to: string;
+      try {
+        base = str(args[bi] ?? no('the mail address')) + api[2];
+        to = str(args[rest[0]] ?? no('the address'));
+      } catch (e) {
+        if (!(e instanceof Unsupported)) throw e;
+        return undefined;
+      }
+      const t = /\btimeout\s*:\s*([\d_]+)/.exec(text);
+      const opts: [string, Arg][] = [['to', to]];
+      if (t) opts.push(['wait', Math.ceil(Number(t[1].replace(/_/g, '')) / 1000)]);
+      opts.push(['api', base]);
+      const line: Line = { k: 'step', text: step('mail', [], opts) };
+      return { lines: [line], value: { k: 'mail', line, opts } };
+    }
+
+    // any other helper: written out with its arguments, if all of it converts
+    const inner: Env = new Map(h.mod.env);
+    fn.params.forEach((p, i) => {
+      let v: Val | undefined = args[i];
+      if (v === undefined && p.t === 'pdef') {
+        try {
+          v = evalNode(p.def, inner, this.ctx);
+        } catch (e) {
+          if (!(e instanceof Unsupported)) throw e;
+        }
+      }
+      bindPattern(p.t === 'pdef' ? p.pat : p, v, inner, `argument ${i + 1} of ${h.name}()`);
+    });
+    const sub = new Translator({ ...this.ctx, src: h.mod.src, file: h.mod.file }, h.mod, this.depth + 1);
+    const meta: TestMeta = { lines: [] };
+    sub.body(stmts, inner, meta);
+    if (meta.lines.some((l) => l.k === 'todo') || meta.skip || meta.timeoutS) return undefined;
+    const lines = meta.lines.filter((l) => l.k === 'step').length ? [{ k: 'note' as const, text: `# from ${h.name}()` }, ...meta.lines] : meta.lines;
+    return { lines, value: sub.ret };
+  }
+
+  /** menus[path] = await page.locator('nav a').allInnerTexts(): the text kept to compare is expect(same='menus', of='nav a') */
+  record(e: Extract<Node, { t: 'assign' }>, env: Env): Line[] | undefined {
+    const t = e.target;
+    if (e.op !== '=' || (t.t !== 'index' && t.t !== 'member') || t.obj.t !== 'id') return undefined;
+    const holder = env.get(t.obj.name);
+    if (holder?.k !== 'obj') return undefined;
+    const v = e.value.t === 'await' ? e.value.arg : e.value;
+    if (v.t !== 'call' || v.callee.t !== 'member' || !['allInnerTexts', 'allTextContents', 'innerText', 'textContent'].includes(v.callee.prop) || v.args.length) return undefined;
+    let loc: Val;
+    try {
+      loc = evalNode(v.callee.obj, env, this.ctx);
+    } catch (err) {
+      if (!(err instanceof Unsupported)) throw err;
+      return undefined;
+    }
+    if (loc.k !== 'loc' || loc.loc.by !== 'css' || loc.loc.scope || loc.loc.nth !== undefined || loc.loc.last || loc.loc.hasText) return undefined;
+    holder.same = t.obj.name;
+    return [{ k: 'step', text: step('expect', [], [['same', t.obj.name], ['of', (loc.loc.value as { s: string }).s]]) }];
   }
 
   action(p: string, loc: Loc, a: Val[], n: Node): Line[] | undefined {
@@ -1599,8 +2036,16 @@ class Translator {
     }
     if (!isExpect) return undefined;
     if (obj.args[0]?.t === 'call' && obj.args[0].callee.t === 'member' && obj.args[0].callee.prop === 'poll') return no('expect.poll');
-    const subject = evalNode(obj.args[0] ?? no('expect()'), env, this.ctx);
     const m = c.prop;
+    // expect(menus[path]).toEqual(menus[PAGES[0]]): what expect(same='menus') recorded, compared
+    const sn = obj.args[0];
+    if ((sn?.t === 'index' || sn?.t === 'member') && sn.obj.t === 'id') {
+      const holder = env.get(sn.obj.name);
+      if (holder?.k === 'obj' && holder.same && !negate && ['toEqual', 'toStrictEqual'].includes(m)) {
+        return `# (${this.src(n)}: expect(same='${holder.same}') above compares them, over every test of the run that records '${holder.same}')`;
+      }
+    }
+    const subject = evalNode(obj.args[0] ?? no('expect()'), env, this.ctx);
     const a = n.args.map((x) => (x.t === 'spread' ? no('spread') : evalNode(x, env, this.ctx)));
     const tail: [string, Arg][] = [];
     const takeOpts = (o: Val | undefined, allow: string[] = []) => {
@@ -1635,6 +2080,21 @@ class Translator {
         }
       }
       return no(`expect(page).${m}`);
+    }
+    if (subject.k === 'errlog') {
+      // expect(errors).toEqual([]): no console error and no failed request on any page since the watcher started
+      const empty = ((m === 'toEqual' || m === 'toStrictEqual') && a[0]?.k === 'arr' && a[0].items.length === 0) || (m === 'toHaveLength' && a[0]?.k === 'num' && a[0].v === 0);
+      if (!empty || negate) return no(`${m}() of the errors`);
+      return step('expect', [], [...(subject.console ? [['console', 0] as [string, Arg]] : []), ...(subject.requests ? [['requests', 0] as [string, Arg]] : []), ['all', 1], ...tail]);
+    }
+    if (sn?.t === 'member' && sn.obj.t === 'id' && /^subject$/i.test(sn.prop)) {
+      // expect(mail.Subject).toBe('Your code'): mail(…, subject='Your code') waits for a message with that subject
+      const mv = env.get(sn.obj.name);
+      if (mv?.k === 'mail' && !negate && ['toBe', 'toEqual', 'toContain'].includes(m) && a[0]?.k === 'str' && !mv.opts.some(([k]) => k === 'subject')) {
+        mv.opts.splice(1, 0, ['subject', a[0].v]);
+        mv.line.text = step('mail', [], mv.opts);
+        return `# (${this.src(n)}: subject= on mail(...) above)`;
+      }
     }
     if (subject.k !== 'loc') return no('expect() of a value');
     const loc = subject.loc;
@@ -1760,9 +2220,11 @@ class Converter {
   head: Line[] = [];
   blocks: { head: Line[]; body: Line[] }[] = [];
   fileUse: Use = { steps: [], todos: [] };
-  constructor(ctx: Ctx) {
+  /** worker-scoped fixtures with a # setup: line: run once per file */
+  fileSetup = new Set<string>();
+  constructor(ctx: Ctx, mod: Module) {
     this.ctx = ctx;
-    this.tr = new Translator(ctx);
+    this.tr = new Translator(ctx, mod);
   }
 
   src(x: { s: number; e: number }) {
@@ -1837,18 +2299,13 @@ class Converter {
     const fileTodo = (x: { s: number; e: number }) => this.head.push(this.tr.todo(x));
     switch (st.t) {
       case 'ignore': return;
-      case 'bad': return void fileTodo(st);
+      case 'bad': case 'ret': return void fileTodo(st);
       case 'block': return this.walk(st.body, { ...scope, env: new Map(scope.env) });
+      case 'import': return bindImport(st, scope.env, this.ctx);
+      case 'fndecl': return void scope.env.set(st.name, { k: 'helper', name: st.name, fn: st.fn, mod: this.tr.mod });
       case 'decl':
-        for (const d of st.decls) {
-          try {
-            bindPattern(d.pat, d.init ? evalNode(d.init, scope.env, this.ctx) : undefined, scope.env, 'declared without a value');
-          } catch (e) {
-            if (!(e instanceof Unsupported)) throw e;
-            // a value the tests may not even use: a TODO only where one does
-            bindPattern(d.pat, undefined, scope.env, `${this.src(st).slice(0, 80)} was not converted`);
-          }
-        }
+        // a value the tests may not even use: a TODO only where one does
+        for (const d of st.decls) declare(d, scope.env, this.ctx, this.tr.mod);
         return;
       case 'for':
         return this.loop(st.pat, st.iter, st.body, scope, st);
@@ -1993,6 +2450,18 @@ class Converter {
       if (d.values.some((v) => v.includes(','))) for (const v of d.values) out.push({ k: 'note', text: `# each: ${d.name} in ${v}` });
       else out.push({ k: 'note', text: `# each: ${d.name} in ${d.values.join(', ')}` });
     }
+    // the test's custom fixtures that a module function makes: # setup: import that module#function, as the fixture did
+    const used = new Set<string>();
+    for (const f of [fn, ...scope.before.map((h) => h.fn), ...scope.after.map((h) => h.fn)]) {
+      const p = f.params[0];
+      if (p?.t === 'pobj') for (const q of p.props) used.add(q.key);
+    }
+    for (const k of used) {
+      const def = this.ctx.fixtureDefs.get(k);
+      if (!def) continue;
+      if (def.worker) this.fileSetup.add(def.cmd);
+      else if (!out.some((l) => l.text === `# setup: ${def.cmd}`)) out.push({ k: 'note', text: `# setup: ${def.cmd}` });
+    }
     const body = meta.lines.length ? meta.lines : [{ k: 'todo' as const, text: '# TODO: this test has no steps agentweb could convert' }];
     this.blocks.push({ head: out, body });
   }
@@ -2001,8 +2470,9 @@ class Converter {
 /** Translate a Playwright Test spec into an agentweb test file. */
 export function convertPlaywright(source: string, opts: { file?: string; cwd?: string } = {}): ConvertResult {
   const file = resolve(opts.cwd ?? process.cwd(), opts.file ?? 'spec.ts');
-  const ctx: Ctx = { src: source, file, cwd: opts.cwd ?? process.cwd(), fixtures: new Map() };
-  const conv = new Converter(ctx);
+  const ctx: Ctx = { src: source, file, cwd: opts.cwd ?? process.cwd(), fixtures: new Map(), fixtureDefs: new Map(), modules: new Map() };
+  const env: Env = new Map();
+  const conv = new Converter(ctx, { file, src: source, env });
   let stmts: Stmt[];
   try {
     stmts = new Parser(tokenize(source).toks, source).program();
@@ -2010,7 +2480,6 @@ export function convertPlaywright(source: string, opts: { file?: string; cwd?: s
     if (!(e instanceof ParseError)) throw e;
     throw new Error(`could not read ${opts.file ?? 'the spec'}: ${e.message}`);
   }
-  const env: Env = new Map();
   env.set('test', { k: 'test' });
   env.set('expect', { k: 'expect' });
   env.set('__dirname', { k: 'dir', path: dirname(file) });
@@ -2021,7 +2490,9 @@ export function convertPlaywright(source: string, opts: { file?: string; cwd?: s
   if (conv.fileUse.base !== undefined) lines.push({ k: 'note', text: `# base: ${conv.fileUse.base}` });
   if (conv.fileUse.profile !== undefined) lines.push({ k: 'note', text: `# profile: ${conv.fileUse.profile}` });
   for (const t of conv.fileUse.todos) lines.push({ k: 'todo', text: t });
+  for (const cmd of conv.fileSetup) lines.push({ k: 'note', text: `# setup: ${cmd}` });
   for (const [name, props] of ctx.fixtures) {
+    if (ctx.fixtureDefs.has(name)) continue;
     const list = [...props].sort();
     lines.push({ k: 'todo', text: `# TODO: fixture '${name}' is not converted: a # setup: command that prints ${list.map((p) => `${p}=…`).join(', ')} lines gives the tests ${list.map((p) => '${' + p + '}').join(', ')}` });
   }
