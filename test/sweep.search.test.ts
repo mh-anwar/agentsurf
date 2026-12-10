@@ -3,11 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blockText } from '../src/blocks.ts';
-import { toBlocks } from '../src/search/index.ts';
+import { search, SearchState, toBlocks, type Provider } from '../src/search/index.ts';
 import { parseHackerNews, parseStackExchange } from '../src/search/providers/vertical.ts';
 import { bing, brave, ddgLite, parseSeznam } from '../src/search/providers/web.ts';
 import { WALL_COOLDOWN_SEC } from '../src/search/util.ts';
-import type { Fetcher } from '../src/types.ts';
+import type { Fetcher, SearchResult } from '../src/types.ts';
 import { parseHtml } from '../src/parse.ts';
 import { fixture, toLoaded } from './search.helpers.ts';
 
@@ -45,4 +45,19 @@ test('every bot wall gets the 15-minute wall cool-down, not the 60 s rate-limit 
   await assert.rejects(bing().search('x', { n: 5, fetch: serve(200) }), walled);
   const braveCaptcha: Fetcher = async (req) => toLoaded(req, 'https://search.brave.com/search/captcha?q=x', 200, 'text/html', '<html><head><title>Brave Search</title></head><body></body></html>', {}, 1);
   await assert.rejects(brave().search('x', { n: 5, fetch: braveCaptcha }), walled);
+});
+
+test("a provider cut off by the deadline is not said to have lost to others when nobody answered", async () => {
+  const hang = (name: string): Provider => ({ name, kind: 'web', available: () => true, search: () => new Promise<SearchResult[]>(() => {}) });
+  const out = await search('x', { fetch: (async () => { throw new Error('no fetch'); }) as Fetcher, providers: [hang('a'), hang('b')], state: new SearchState(), timeoutMs: 1000, deadlineMs: 60, verticals: false });
+  assert.equal(out.results.length, 0);
+  assert.equal(out.failed.length, 2);
+  for (const f of out.failed) {
+    assert.match(f.why, /timed out after \d+ ms/);
+    assert.doesNotMatch(f.why, /others answered/, f.why);
+  }
+  // when another provider did answer, saying so is right
+  const ok: Provider = { name: 'ok', kind: 'web', available: () => true, search: async () => [{ title: 't', url: 'https://ok.example/', snippet: '', source: 'ok' }] };
+  const mixed = await search('x', { fetch: (async () => { throw new Error('no fetch'); }) as Fetcher, providers: [ok, hang('slow')], state: new SearchState(), graceMs: 20, verticals: false });
+  assert.match(mixed.failed.find((f) => f.name === 'slow')!.why, /others answered first/);
 });
