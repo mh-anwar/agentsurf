@@ -6,9 +6,9 @@
 
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { accessSync, chmodSync, constants, createReadStream, createWriteStream, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { accessSync, chmodSync, constants, createReadStream, createWriteStream, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AwError } from '../../types.ts';
@@ -192,8 +192,10 @@ export interface InstallOptions {
   /** AGENTWEB_HOME; default env.AGENTWEB_HOME or ~/.agentweb */
   home?: string;
   version?: string;
-  /** required for a version without a pin */
+  /** required for a version without a pin; for a pinned one it overrides the pin (reported as `pinOverridden`) */
   sha256?: string;
+  /** install this local release binary (offline) instead of downloading; still checked against the sha256 */
+  from?: string;
   fetch?: typeof fetch;
   /** release download base (tests point it at a local server) */
   baseUrl?: string;
@@ -210,37 +212,65 @@ export interface Installed {
   version: string;
   sha256: string;
   bytes: number;
-  /** false when a verified copy was already there */
+  /** false when a verified copy was already there, or when it was copied from a local file */
   downloaded: boolean;
+  /** the local file it was copied from */
+  from?: string;
+  /** true when an explicit sha256 replaced the pinned one (or there was no pin) */
+  pinOverridden?: boolean;
 }
 
-/** Download, verify and install one release binary. Never runs on its own: callers decide. */
+/**
+ * Download (or, with `from`, copy), verify and install one release binary. Never runs on its own: callers decide.
+ * The bytes go to a private temp file next to the target and are renamed into place only once the checksum
+ * matches, so two installs at once, or one that dies half way, never leave a partial `lightpanda`.
+ */
 export async function installLightpanda(o: InstallOptions = {}): Promise<Installed> {
   const version = o.version ?? LIGHTPANDA_VERSION;
   const asset = lightpandaAsset(o.platform ?? process.platform, o.arch ?? process.arch);
   if (!asset) {
     throw new AwError('unsupported', `Lightpanda ships no binary for ${o.platform ?? process.platform}/${o.arch ?? process.arch}`, 'it runs on Linux and macOS (x86_64, aarch64); use the chrome engine here');
   }
-  const expected = (o.sha256 ?? LIGHTPANDA_PINS[version]?.[asset])?.toLowerCase();
+  const pin = LIGHTPANDA_PINS[version]?.[asset]?.toLowerCase();
+  const expected = (o.sha256 ?? pin)?.toLowerCase();
   if (!expected) throw new AwError('bad_request', `no pinned sha256 for lightpanda ${version} (${asset})`, `pass the sha256 to install it, or use ${LIGHTPANDA_VERSION}`);
+  const pinOverridden = o.sha256 !== undefined && o.sha256.toLowerCase() !== pin ? true : undefined;
+
+  let fromSize: number | undefined;
+  if (o.from) {
+    try {
+      const st = statSync(o.from);
+      if (!st.isFile()) throw new Error('not a file');
+      fromSize = st.size;
+    } catch (e) {
+      throw new AwError('bad_request', `--from ${o.from}: ${(e as NodeJS.ErrnoException).code === 'ENOENT' ? 'no such file' : (e as Error).message}`, `pass the release binary (${asset}) you downloaded`);
+    }
+  }
 
   const dir = join(lightpandaRoot(o.env ?? process.env, o.home), version);
   const dest = join(dir, 'lightpanda');
-  if (!o.force && isExecutable(dest)) {
+  if (!o.force && !o.from && isExecutable(dest)) {
     const have = await sha256File(dest).catch(() => '');
-    if (have === expected) return { path: dest, version, sha256: have, bytes: statSync(dest).size, downloaded: false };
+    if (have === expected) return { path: dest, version, sha256: have, bytes: statSync(dest).size, downloaded: false, ...(pinOverridden ? { pinOverridden } : {}) };
   }
 
   mkdirSync(dir, { recursive: true });
   const url = `${(o.baseUrl ?? LIGHTPANDA_RELEASES).replace(/\/+$/, '')}/${version}/${asset}`;
   const tmp = join(dir, `.lightpanda-${process.pid}-${Math.random().toString(36).slice(2)}.part`);
   try {
-    const res = await (o.fetch ?? fetch)(url, { redirect: 'follow' });
-    if (!res.ok || !res.body) throw new AwError('net', `downloading ${url} failed: HTTP ${res.status}`, 'check the network and try again');
-    const total = Number(res.headers.get('content-length')) || undefined;
+    let body: Readable;
+    let total: number | undefined;
+    if (o.from) {
+      body = createReadStream(o.from);
+      total = fromSize;
+    } else {
+      const res = await (o.fetch ?? fetch)(url, { redirect: 'follow' });
+      if (!res.ok || !res.body) throw new AwError('net', `downloading ${url} failed: HTTP ${res.status}`, 'check the network and try again');
+      total = Number(res.headers.get('content-length')) || undefined;
+      body = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream<Uint8Array>);
+    }
     const h = createHash('sha256');
     let received = 0;
-    const body = Readable.fromWeb(res.body as import('node:stream/web').ReadableStream<Uint8Array>);
     body.on('data', (chunk: Buffer) => {
       h.update(chunk);
       received += chunk.length;
@@ -248,25 +278,48 @@ export async function installLightpanda(o: InstallOptions = {}): Promise<Install
     });
     await pipeline(body, createWriteStream(tmp, { mode: 0o600 }));
     const got = h.digest('hex');
-    if (got !== expected) throw new AwError('policy', `lightpanda ${version} download failed its checksum (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'try again; if it repeats, the release changed and agentweb needs a new pin');
+    if (got !== expected) {
+      if (o.from) {
+        const what = o.sha256 ? 'the sha256 you gave' : `the pinned sha256 for lightpanda ${version} (${asset})`;
+        throw new AwError('policy', `${o.from} does not match ${what} (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'use the release binary for this platform, or pass --sha256 <hex> if you trust this file');
+      }
+      throw new AwError('policy', `lightpanda ${version} download failed its checksum (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'try again; if it repeats, the release changed and agentweb needs a new pin');
+    }
     chmodSync(tmp, 0o755);
-    renameSync(tmp, dest);
+    renameSync(tmp, dest); // atomic: a concurrent install replaces it with identical, verified bytes
     resetLightpandaCache();
-    return { path: dest, version, sha256: got, bytes: received, downloaded: true };
+    return { path: dest, version, sha256: got, bytes: received, downloaded: !o.from, ...(o.from ? { from: o.from } : {}), ...(pinOverridden ? { pinOverridden } : {}) };
   } catch (e) {
     rmSync(tmp, { force: true });
     if (e instanceof AwError) throw e;
-    throw new AwError('net', `downloading ${url} failed: ${(e as Error).message}`, 'check the network and try again');
+    throw new AwError(o.from ? 'bad_request' : 'net', o.from ? `copying ${o.from} failed: ${(e as Error).message}` : `downloading ${url} failed: ${(e as Error).message}`, o.from ? undefined : 'check the network and try again');
   }
 }
 
-/** remove the managed install (and only that); true when there was one */
+/**
+ * Remove the managed install (and only that); true when there was one. A binary from AGENTWEB_LIGHTPANDA or
+ * PATH is never touched: if one lives inside the managed folder, nothing is removed and it says so.
+ */
 export function uninstallLightpanda(o: { home?: string; env?: NodeJS.ProcessEnv } = {}): boolean {
-  const root = lightpandaRoot(o.env ?? process.env, o.home);
+  const env = o.env ?? process.env;
+  const root = lightpandaRoot(env, o.home);
   let had = false;
   try {
     had = statSync(root).isDirectory();
   } catch {}
+  if (had) {
+    const real = realpathSync(root);
+    const external = [(env.AGENTWEB_LIGHTPANDA ?? '').trim(), ...(env.PATH ?? '').split(delimiter).map((d) => (d ? join(d, 'lightpanda') : ''))].filter(Boolean);
+    for (const p of external) {
+      let rp: string;
+      try {
+        rp = realpathSync(p);
+      } catch {
+        continue;
+      }
+      if (rp.startsWith(real + sep)) throw new AwError('policy', `${p} (from AGENTWEB_LIGHTPANDA or PATH) is inside ${root}; nothing was removed`, 'move that binary out of the managed folder or unset it, then run uninstall again');
+    }
+  }
   rmSync(root, { recursive: true, force: true });
   resetLightpandaCache();
   return had;
@@ -282,22 +335,67 @@ export interface LightpandaStatus {
   sha256?: string;
   /** true: matches the pin for its version and this platform; false: it does not; undefined: no pin to compare with */
   shaOk?: boolean;
+  /** true: this is the version agentweb is tested with */
+  tested?: boolean;
+  /** one line about a version agentweb has not been tested with */
+  note?: string;
   /** why nothing was found */
   problem?: string;
+}
+
+/** "v1.0.7", "1.0.7 (abc)" → "1.0.7"; a nightly like "1.0.0-nightly.5" keeps its suffix */
+const cleanVersion = (v: string): string => /(\d+\.\d+\.\d+[\w.+-]*)/.exec(v)?.[1] ?? v.trim();
+
+const untestedNote = (version: string): string => `untested version ${cleanVersion(version)} (tested: ${LIGHTPANDA_VERSION})`;
+
+/** why nothing was found, for status and doctor */
+function missingProblem(env: NodeJS.ProcessEnv): string {
+  const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
+  return explicit ? `AGENTWEB_LIGHTPANDA=${explicit} is not an executable file` : 'not installed: run `agentweb lightpanda install`';
 }
 
 export async function lightpandaStatus(env: NodeJS.ProcessEnv = process.env): Promise<LightpandaStatus> {
   if (lightpandaDisabled(env)) return { disabled: true, problem: 'disabled by AGENTWEB_LIGHTPANDA' };
   const bin = findLightpanda(env);
-  if (!bin) {
-    const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
-    return { disabled: false, problem: explicit ? `AGENTWEB_LIGHTPANDA=${explicit} is not an executable file` : 'not installed: run `agentweb lightpanda install`' };
-  }
+  if (!bin) return { disabled: false, problem: missingProblem(env) };
   const version = await lightpandaVersion(bin.path).catch(() => bin.version);
   const sha256 = await sha256File(bin.path).catch(() => undefined);
   const asset = lightpandaAsset();
-  const pin = version && asset ? LIGHTPANDA_PINS[version]?.[asset] : undefined;
-  return { disabled: false, path: bin.path, source: bin.source, version, sha256, shaOk: pin && sha256 ? pin === sha256 : undefined };
+  const pin = version && asset ? LIGHTPANDA_PINS[cleanVersion(version)]?.[asset] : undefined;
+  const tested = version ? cleanVersion(version) === LIGHTPANDA_VERSION : undefined;
+  return {
+    disabled: false,
+    path: bin.path,
+    source: bin.source,
+    version,
+    sha256,
+    shaOk: pin && sha256 ? pin === sha256 : undefined,
+    tested,
+    note: version && tested === false ? untestedNote(version) : undefined,
+  };
+}
+
+/**
+ * One line for `agentweb doctor`: whether Lightpanda is usable, from where, and whether it is the version agentweb
+ * is tested with. Runs `<bin> version` (cached), never hashes the binary.
+ */
+export async function lightpandaDoctorLine(env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  if (lightpandaDisabled(env)) return 'lightpanda off (AGENTWEB_LIGHTPANDA=0)';
+  if (!lightpandaAsset()) return `lightpanda not available on ${process.platform}/${process.arch} (optional; it has no release for this platform)`;
+  const bin = findLightpanda(env);
+  if (!bin) {
+    const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
+    return explicit ? `lightpanda not available: ${missingProblem(env)}` : 'lightpanda not installed (optional: agentweb lightpanda install)';
+  }
+  const where = bin.source === 'managed' ? 'managed' : bin.source === 'env' ? 'AGENTWEB_LIGHTPANDA' : 'PATH';
+  let version: string;
+  try {
+    version = await lightpandaVersion(bin.path);
+  } catch {
+    return `lightpanda at ${bin.path} (${where}) did not report its version: reinstall with agentweb lightpanda install --force`;
+  }
+  const tested = cleanVersion(version) === LIGHTPANDA_VERSION;
+  return `lightpanda ${cleanVersion(version)} available (${where}; telemetry off${tested ? '' : `; ${untestedNote(version)}`})`;
 }
 
 // ───────────────────────────── CLI ─────────────────────────────
@@ -312,7 +410,9 @@ export interface CliIo {
 
 const CLI_HELP = `usage: agentweb lightpanda <command>
   install [--version V] [--sha256 H] [--force]   download the pinned release into ${'<AGENTWEB_HOME>'}/engines/lightpanda
-  status [--json]                                where it is, its version, whether its checksum matches the pin
+  install --from FILE [--sha256 H]               offline: copy a release binary you downloaded (checked against the pin;
+                                                 a different --sha256 overrides it)
+  status [--json]                                where it is, its version, whether it is the tested one, whether its checksum matches the pin
   path                                           print the binary agentweb would run (exit 1 if none)
   uninstall                                      remove the managed install (a binary you installed yourself stays)`;
 
@@ -337,6 +437,7 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
           env,
           version: flag('version'),
           sha256: flag('sha256'),
+          from: flag('from'),
           force: rest.includes('--force'),
           onProgress: (got, total) => {
             if (!total) return;
@@ -345,7 +446,14 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
           },
           ...io.install,
         });
-        out(r.downloaded ? `installed lightpanda ${r.version} at ${r.path} (sha256 ok)` : `lightpanda ${r.version} is already installed at ${r.path} (sha256 ok)`);
+        const ok = r.pinOverridden ? 'sha256 ok; the pin was overridden by --sha256' : 'sha256 ok';
+        out(
+          r.from
+            ? `installed lightpanda ${r.version} at ${r.path} from ${r.from} (${ok})`
+            : r.downloaded
+              ? `installed lightpanda ${r.version} at ${r.path} (${ok})`
+              : `lightpanda ${r.version} is already installed at ${r.path} (${ok})`,
+        );
         return 0;
       }
       case 'status': {
@@ -355,6 +463,7 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
         else {
           const sha = s.shaOk === true ? 'matches the pin' : s.shaOk === false ? 'DOES NOT match the pin' : 'no pin for this version';
           out(`lightpanda ${s.version ?? '(version unknown)'} at ${s.path} (from ${s.source}); sha256 ${sha}`);
+          if (s.note) out(s.note);
         }
         return s.path ? 0 : 1;
       }
@@ -367,6 +476,8 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
       case 'uninstall': {
         const root = lightpandaRoot(env);
         out(uninstallLightpanda({ env }) ? `removed ${root}` : `nothing installed at ${root}`);
+        const left = findLightpanda(env);
+        if (left) out(`agentweb still finds ${left.path} (from ${left.source === 'env' ? 'AGENTWEB_LIGHTPANDA' : 'PATH'}); that one is yours and was not touched`);
         return 0;
       }
       case undefined:
