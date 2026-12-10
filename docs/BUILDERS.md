@@ -13,7 +13,7 @@ writing anything (and `src/inpage/extract.ts` if your module touches a live DOM)
 - No git commands that change state (no `add`, `commit`, `stash`, `checkout`, `reset`, `clean`).
   The lead commits.
 - Do not run `npm install` in the repo root. Everything you may use is already installed:
-  `htmlparser2`, `undici`, `jsdom`, `happy-dom`, `unpdf`, `react`, `react-dom`, `vue`, `preact`,
+  `htmlparser2`, `undici`, `jsdom`, `unpdf`, `react`, `react-dom`, `vue`, `preact`,
   `esbuild`, `gpt-tokenizer`, `typescript`. Node built-ins are always fine. Ask in your report if
   you need something else. (`bench/baselines` has its own `package.json` and may install freely.)
 - TypeScript is run directly by Node 24 (type stripping). Erasable syntax only: no `enum`, no
