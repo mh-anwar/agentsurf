@@ -215,8 +215,13 @@ export function yahoo(): Provider {
 
 const SEZNAM_OWN = /(^|\.)(seznam\.cz|sklik\.cz|szn\.cz|mapy\.cz|firmy\.cz|sdn\.cz)$/;
 
+/** Seznam's own furniture inside a snippet block: the "Neobsahuje <word>" / "Musí obsahovat <word>"
+ *  (missing word / must contain) hints. */
+const SEZNAM_HINT = /^\s*(neobsahuje|musí obsahovat)\b/i;
+
 /** Class names on Seznam are build hashes, so this parser keys on structure: an <h3> holding an
- *  external link is a result; the first later sibling that does not repeat the link is its snippet. */
+ *  external link is a result; the first later sibling that does not repeat the link is its snippet.
+ *  Sitelinks (a list of links into the result's own page) and Seznam's hints are left out of it. */
 export function parseSeznam(doc: Doc, n: number, source = 'seznam'): SearchResult[] {
   const raw: [string, string, string][] = [];
   const visit = (node: LNode) => {
@@ -236,7 +241,7 @@ export function parseSeznam(doc: Doc, n: number, source = 'seznam'): SearchResul
         const sib = kids[j];
         if (sib.t === 'h3') break;
         if (first(sib, (x) => x.t === 'a' && x.a?.href === a.a!.href)) continue; // breadcrumb / sitelinks
-        const t = txt(sib);
+        const t = txt(sib, (x) => ((x.t === 'ul' || x.t === 'ol') && sitelinks(x, host)) || (x.c?.[0]?.t === '#text' && SEZNAM_HINT.test(x.c[0].x ?? '')));
         if (t.length > 20) snippet = t;
       }
       raw.push([txt(a), a.a!.href, snippet]);
@@ -245,6 +250,18 @@ export function parseSeznam(doc: Doc, n: number, source = 'seznam'): SearchResul
   };
   visit(doc.root);
   return collect(source, n, raw);
+}
+
+/** A list whose every link stays on `host`: the result's sitelinks / table of contents. */
+function sitelinks(list: LNode, host: string): boolean {
+  const links = all(list, (x) => x.t === 'a' && !!x.a?.href);
+  return links.length > 0 && links.every((x) => {
+    try {
+      return new URL(x.a!.href).hostname === host;
+    } catch {
+      return false;
+    }
+  });
 }
 
 export function seznam(): Provider {

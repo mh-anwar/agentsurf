@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { blockText } from '../src/blocks.ts';
 import { toBlocks } from '../src/search/index.ts';
 import { parseHackerNews, parseStackExchange } from '../src/search/providers/vertical.ts';
+import { parseSeznam } from '../src/search/providers/web.ts';
+import { parseHtml } from '../src/parse.ts';
 import { fixture } from './search.helpers.ts';
 
 test('toBlocks keeps the facts a vertical appends (score, answers, stars, points) when it trims the snippet', () => {
@@ -23,4 +25,12 @@ test('toBlocks keeps the facts a vertical appends (score, answers, stars, points
   assert.match(toBlocks(hn, 'roadmap').map(blockText)[0], / · 42 points, 7 comments, 2023-11-14$/);
   // the snippet stays within the word budget
   for (const l of lines) assert.ok(l.split(' ').length <= 30 + 30, l);
+});
+
+test("seznam: a result's sitelinks and Seznam's Czech 'missing word' hints stay out of its snippet", () => {
+  const rs = parseSeznam(parseHtml(fixture('seznam.html')), 20);
+  const by = (u: string) => rs.find((r) => r.url === u)!.snippet;
+  assert.equal(by('https://www.sqlite.org/wal.html'), 'The persistence of WAL mode means that applications can be converted to using SQLite in WAL mode without making any changes to the application itself.');
+  assert.doesNotMatch(by('https://en.wikipedia.org/wiki/SQLite'), /History|External links|Neobsahuje|Musí obsahovat/);
+  for (const r of rs) assert.doesNotMatch(r.snippet, /Neobsahuje|Musí obsahovat|\b\d+\.? [A-Z][\w-]+(?: [\w-]+)? \d+\.? [A-Z]/, r.url);
 });
