@@ -19,8 +19,8 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { acceptWs, type WsConn } from './ws.ts';
 
-export const DEFAULT_BRIDGE_PORT = 4466;
-export const NOT_CONNECTED =
+const DEFAULT_BRIDGE_PORT = 4466;
+const NOT_CONNECTED =
   'the agentweb browser extension is not connected. Ask the user to open Chrome with the agentweb extension installed and switched on ' +
   '(its toolbar icon shows whether it is connected), then try again';
 
@@ -77,7 +77,7 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
-export function bridgeStateFile(env: Record<string, string | undefined> = process.env): string {
+function bridgeStateFile(env: Record<string, string | undefined> = process.env): string {
   return join(env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'bridge.json');
 }
 
