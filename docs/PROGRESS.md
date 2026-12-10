@@ -27,7 +27,21 @@ and every agent config were not touched; agentweb stays optional.
   pinned tag + sha256; `[lightpanda]` in the page header, nothing added to the tool description; a silent
   escalation; skip Lightpanda for sessions with sign-ins; for the benchmark, run their MCP as shipped, interleaved,
   add an agentweb lightpanda-on/off ablation, report per-site and blocked counts, don't claim success wins at small n.
-- **Risk/testing:** (pending)
+- **Risk/testing** (probed the real binary):
+  - Fetch interception pauses documents, subresources, XHR/fetch, beacons, EventSource and redirect hops, so the
+    guard holds. WebSocket upgrades are not paused.
+  - A refused navigation leaves an empty page. Redirect hops have no `redirectedRequestId`.
+    `Network.setBlockedURLs` fails with MissingField.
+  - One browser context per CDP connection, so use one connection per session. Cookies are isolated between
+    connections. The default connection cap is 16.
+  - Always pass `--load-resources stylesheet` (external CSS is off by default, so CSS-hidden text reads as
+    visible), `--block-private-networks` when private addresses are refused, `--block-cidrs` for metadata ranges,
+    `--disable-metrics`. Never `--cookie-jar` or a shared cache. Use `--unix-socket` instead of TCP.
+  - `getComputedStyle` lies for opacity, font-size and clip-path; geometry is invented (stacked full-width
+    20 px boxes). This is the main silent-wrong risk: hidden text reaching the model.
+  - Decision rule: between ghost and chrome only if it wins at least 15% of ghost's failures at no more than half of
+    chrome's wall time and RSS, with zero silent wrong answers on the hidden-text and truth fixtures; it replaces
+    ghost only if it also matches ghost on ghost's pages.
 
 ### Platform engineer (round 1)
 - Nothing to kill. Load 2.8 on 8 cores, 20 GB free. Flagged the Fable advisors against the saved "no Fable
