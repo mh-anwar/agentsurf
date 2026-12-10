@@ -147,9 +147,16 @@ export function feedInto(feed: Feed, em: Emitter): void {
     let summary = it.summary ?? '';
     let title = it.title;
     if (!title) {
-      // untitled items (microblogs): the text is the title
-      title = summary ? (summary.length > 90 ? summary.slice(0, summary.lastIndexOf(' ', 90)) + '…' : summary) : it.link ? shortUrl(it.link, em.base) : '(untitled)';
-      if (summary.length <= 90) summary = '';
+      // untitled items (microblogs): the start of the text is the title, the summary goes on from there
+      if (summary.length > 90) {
+        let cut = summary.lastIndexOf(' ', 90);
+        if (cut < 45) cut = /[\uD800-\uDBFF]/.test(summary[89]) ? 89 : 90; // no word break (CJK, a long URL)
+        title = summary.slice(0, cut).trimEnd() + '…';
+        summary = '…' + summary.slice(cut).trimStart();
+      } else {
+        title = summary || (it.link ? shortUrl(it.link, em.base) : '(untitled)');
+        summary = '';
+      }
     }
     cells.push([it.link ? linkAct(title, it.link) : title]);
     if (hasSummary) {
