@@ -49,6 +49,19 @@ and every agent config were not touched; agentweb stays optional.
   builder runs on Opus or Sonnet.
 - Not ours: a uoft-index `next dev -p 3211` from an old worktree has been up 1 d 10 h using about 1.5 GB.
 
+### 15:15 restart and the new machine rules (owner)
+- sietchtabr restarted at about 15:15 from overload: six project pushes ran full tsc, eslint and vitest at once
+  (load 150 on 8 cores). This push's builders survived. Before the restart our WebVoyager sample had started here; it
+  was stopped (two rows kept as a note: lightpanda-mcp *passed* Allrecipes--30 with 1.27M input tokens and 41 calls
+  while agentweb failed it; Allrecipes refuses data-centre IPs with a Chrome UA).
+- Applied: every builder wraps heavy commands in `flock /tmp/agentweb-heavy.lock <cmd>` (one heavy agentweb
+  process on sietchtabr at a time); one `tsc --noEmit --singleThreaded` per chunk; only the touched test files; no
+  load-polling loops. The lead runs the full gate.
+- **nar-shaddaa** (user radagast, 4 cores) runs this push's timed work: checkout at
+  `~/fast-work/agentweb-push-lightpanda` (git clone from a bundle of `push/lightpanda`; node_modules in the root and
+  bench/baselines; Lightpanda 1.0.7 in ~/.cache/agentweb-lightpanda; Chromium 1248/1255 from Playwright; `claude -p`
+  logged in). The WebVoyager sample and the placement timings run there. Results come back by git bundle.
+
 ### Binary and process (79dc11f) — how to test
 - `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts` (20 pass; one test uses the real binary
   when it is in ~/.cache/agentweb-lightpanda/1.0.7/ or AGENTWEB_LIGHTPANDA, else skips).
