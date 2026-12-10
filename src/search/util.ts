@@ -4,8 +4,6 @@
 import { squash, walk, type LNode } from '../tree.ts';
 import { AwError, type Fetcher, type Loaded, type NavRequest } from '../types.ts';
 
-export const UA_SUFFIX = 'agentweb/0.1';
-
 // ───────────── tree helpers ─────────────
 
 export function hasClass(n: LNode, c: string): boolean {
