@@ -617,8 +617,9 @@ export class JsonWriter {
     if (rows.length > cap + (hd ? 1 : 0)) this.em.text(`… +${rows.length - cap - (hd ? 1 : 0)} more rows`);
   }
 
-  /** Records → table: header row, one row per record. `keepOrder` keeps the first `maxCols` columns as given (CSV). */
-  table(objs: JObj[], cap: number, keyCol?: { name: string; keys: string[] }, opt: { maxCols?: number; keepOrder?: boolean } = {}): void {
+  /** Records → table: header row, one row per record. `keepOrder` keeps the first `maxCols` columns as given (CSV);
+   * `order` gives that order when the keys may be integer-like (`2020`), which objects would list first. */
+  table(objs: JObj[], cap: number, keyCol?: { name: string; keys: string[] }, opt: { maxCols?: number; keepOrder?: boolean; order?: string[] } = {}): void {
     const maxCols = opt.maxCols ?? MAX_COLS;
     const em = this.em;
     const n = objs.length;
@@ -643,7 +644,7 @@ export class JsonWriter {
     const rows: Map<string, J>[] = objs.map((o, i) => {
       const m = new Map<string, J>();
       if (keyCol) m.set('\u0000key', keyCol.keys[i]);
-      for (const [k, v0] of Object.entries(o)) {
+      for (const [k, v0] of opt.order ? opt.order.map((k): [string, J] => [k, o[k]]) : Object.entries(o)) {
         if (isEmpty(v0)) continue;
         let v = relLink(k, v0, this.base);
         if (isObj(v)) {
