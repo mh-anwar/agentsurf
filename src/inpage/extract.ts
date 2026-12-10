@@ -22,6 +22,12 @@ import type { DocMeta, LNode } from '../tree.ts';
 export interface ExtractOptions {
   /** true when the engine has real layout (Chromium). Enables geometry-based hidden detection. */
   layout?: boolean;
+  /**
+   * The engine's getComputedStyle reflects only inline styles for opacity, font-size, clip and clip-path (Lightpanda
+   * 1.0.7): read those four from the inline style and the stylesheets' plain rules as well (rules inside @media are
+   * not readable there and are missed). Off for every other engine.
+   */
+  styleRules?: boolean;
   /** stop after this many emitted nodes (default 25000) */
   maxNodes?: number;
   /**
@@ -44,6 +50,7 @@ export interface Extracted {
 export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const doc = win.document;
   const layout = !!(opts && opts.layout);
+  const styleRules = !!(opts && opts.styleRules);
   const maxNodes = (opts && opts.maxNodes) || 25000;
   const probe = (opts && opts.probe) || '';
   const ATTRS: Record<string, 1> = {};
@@ -104,6 +111,57 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   };
   const clipped = (v: string): boolean => v === 'hidden' || v === 'clip';
 
+  /** what a style declaration does to visibility: 1 hides, 2 hides from sight only (sr-only), 0 neither */
+  const declHides = (st: any): 0 | 1 | 2 => {
+    if (!st) return 0;
+    const op = String(st.opacity || '').trim();
+    if (op !== '' && parseFloat(op) === 0) return 1;
+    if (/^0(\.0+)?([a-z%]+)?$/i.test(String(st.fontSize || '').trim())) return 1;
+    const clip = String(st.clip || '');
+    const clipPath = String(st.clipPath || (typeof st.getPropertyValue === 'function' ? st.getPropertyValue('clip-path') : '') || '');
+    if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
+    return 0;
+  };
+  /** styleRules: the stylesheet rules that hide, read once per extraction */
+  let hideRules: { sel: string; k: 1 | 2 }[] | undefined;
+  const collectRules = (): { sel: string; k: 1 | 2 }[] => {
+    const out: { sel: string; k: 1 | 2 }[] = [];
+    let seen = 0;
+    const walk = (rules: any) => {
+      for (let i = 0; rules && i < rules.length && seen < 20000; i++, seen++) {
+        const r = rules[i];
+        if (r && r.selectorText && r.style) {
+          const k = declHides(r.style);
+          if (k) out.push({ sel: String(r.selectorText), k });
+          continue;
+        }
+        let inner: any;
+        try {
+          inner = r && r.cssRules;
+        } catch {}
+        if (inner) walk(inner);
+      }
+    };
+    const sheets = doc.styleSheets || [];
+    for (let i = 0; i < sheets.length; i++) {
+      try {
+        walk(sheets[i].cssRules);
+      } catch {}
+    }
+    return out;
+  };
+  const ruleHides = (el: any): 0 | 1 | 2 => {
+    const own = declHides(el.style);
+    if (own) return own;
+    if (!hideRules) hideRules = collectRules();
+    for (const r of hideRules) {
+      try {
+        if (el.matches(r.sel)) return r.k;
+      } catch {}
+    }
+    return 0;
+  };
+
   /** 0 = visible, 1 = hidden, 2 = screen-reader-only */
   const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
     if (el.hidden && el.getAttribute('hidden') !== 'until-found') return 1;
@@ -115,6 +173,10 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const clip = cs.clip || '';
     const clipPath = cs.clipPath || '';
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
+    if (styleRules) {
+      const k = ruleHides(el);
+      if (k) return k;
+    }
     if (!layout) return 0;
     // closed <details>, content-visibility:hidden and friends: no box at all although display is not none.
     // display:contents has no box either, yet its children are laid out: it is a wrapper, not a hidden thing.

@@ -1420,7 +1420,7 @@ export class PageDriver {
 
   async extract(deadline: number): Promise<Extracted> {
     // without real boxes (Lightpanda invents them) visibility comes from styles alone, as in the ghost engine
-    const opts = JSON.stringify({ layout: this.opts.caps?.layout !== false, probe: this.opts.probe ? this.probeName : undefined });
+    const opts = JSON.stringify({ layout: this.opts.caps?.layout !== false, styleRules: this.opts.lightpanda || undefined, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {
