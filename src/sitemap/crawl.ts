@@ -200,6 +200,7 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
     // a page with no records is a normal page of a map (an About page): it is not a failure
     if (why !== 'no_records') pagesComplete &&= r.coverage.complete;
     found += r.coverage.found;
+    duplicates += r.coverage.duplicates;
     invalid += r.coverage.invalid;
     for (const row of r.rows) {
       const id = JSON.stringify([row.values, row.evidence]);
