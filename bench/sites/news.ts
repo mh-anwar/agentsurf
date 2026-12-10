@@ -77,7 +77,7 @@ function listing(c: Ctx, kind: 'front' | 'newest'): void {
   c.html(pageShell(c, kind === 'front' ? 'Hacker Digest' : 'New Links | Hacker Digest', `<tr id="bigbox"><td><table border="0" cellpadding="0" cellspacing="0">${rows}${more}</table></td></tr>`));
 }
 
-function commentRows(c: Ctx, s: Story): string {
+function commentRows(s: Story): string {
   return s.comments.map((cm) => `<tr class="athing comtr" id="${cm.id}"><td><table border="0"><tr>
 <td class="ind" indent="${cm.depth}"><img src="/news/s.gif" height="1" width="${cm.depth * 40}" alt=""></td>
 <td valign="top" class="votelinks"><center><a id="up_${cm.id}" href="vote?id=${cm.id}&amp;how=up&amp;goto=item%3Fid%3D${s.id}"><div class="votearrow" title="upvote"></div></a></center></td>
@@ -94,7 +94,7 @@ function itemPage(c: Ctx, id: number): void {
   }
   c.html(pageShell(c, `${s.title} | Hacker Digest`, `<tr id="bigbox"><td><table class="fatitem" border="0">${storyRows(c, s, null, `item?id=${s.id}`)}
 <tr><td colspan="2"></td><td><form method="post" action="comment"><textarea name="text" rows="6" cols="60"></textarea><br><br><input type="submit" value="add comment"></form></td></tr></table><br><br>
-<table border="0" class="comment-tree">${commentRows(c, s)}</table></td></tr>`));
+<table border="0" class="comment-tree">${commentRows(s)}</table></td></tr>`));
 }
 
 async function loginHandler(c: Ctx): Promise<void> {
