@@ -8,7 +8,8 @@
 import type { Atlas, AtlasEvent, FormDef, SiteInfo, Store, Tier } from '../types.ts';
 
 const NS = 'atlas';
-const TIERS: Tier[] = ['wire', 'ghost', 'chrome'];
+// cheapest first; ghost and lightpanda are the same rung (the light slot): a site learned in either starts in the slot's engine
+const TIERS: Tier[] = ['wire', 'ghost', 'lightpanda', 'chrome'];
 const SEARCH_NAMES = new Set(['q', 'query', 'search', 's', 'k', 'keyword', 'keywords', 'term', 'text', 'p', 'wd', 'search_query', 'searchterm']);
 const FEED_TYPES = /^application\/(rss|atom|feed)\+xml$|^application\/(feed\+)?json$/i;
 const TEXT_TYPES = new Set(['text', 'search', '']);
