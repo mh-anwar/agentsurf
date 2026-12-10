@@ -17,13 +17,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const CLIENT = join(here, 'client');
 
 export type SpaKind = 'react' | 'vue' | 'preact' | 'vanilla';
-export const SPA_BASES: Record<SpaKind, string> = { react: '/spa', vue: '/spa-vue', preact: '/spa-preact', vanilla: '/spa-vanilla' };
+const SPA_BASES: Record<SpaKind, string> = { react: '/spa', vue: '/spa-vue', preact: '/spa-preact', vanilla: '/spa-vanilla' };
 
 const SOURCES: Record<SpaKind, string> = { react: 'react-app.jsx', vue: 'vue-app.js', preact: 'preact-app.jsx', vanilla: 'vanilla-app.js' };
 
 let assets: Record<SpaKind, string> | undefined;
 let building: Promise<Record<SpaKind, string>> | undefined;
-export const assetStats = { cached: false, ms: 0 };
+const assetStats = { cached: false, ms: 0 };
 
 /** Build (or load from the temp-dir cache) the four client bundles. Memoised per process. */
 export function prepareAssets(): Promise<Record<SpaKind, string>> {

@@ -2,7 +2,7 @@
 // or the clock, so the same seed always produces the same sites and the same correct answers.
 import { createHash } from 'node:crypto';
 
-export function hash32(s: string): number {
+function hash32(s: string): number {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
