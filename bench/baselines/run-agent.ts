@@ -40,6 +40,7 @@ export type ToolId =
   | 'agent-browser-mcp'
   | 'lightpanda-mcp'
   | 'agentweb'
+  | 'agentweb-lightpanda'
   | 'browser-use'
   | 'agent-browser'
   | 'playwright-cli';
