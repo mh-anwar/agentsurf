@@ -50,6 +50,8 @@ const COLLAPSED_PANEL = /(?:^|\s)(modal|modal-dialog|offcanvas|collapse|popover|
 const OPENED = /(?:^|\s)(show|open|opened|active|in|visible|is-open|is-active|is-visible|expanded)(?:\s|$)/i;
 const SKIP_LINK = /^(skip|jump) (to|navigation|nav|main|content)/i;
 const FOOTNOTE = /^\[?\s*(\d{1,3}|[a-z]|note \d+|citation needed|edit)\s*\]?$/i;
+// the glyph docs sites put after every heading to link to it (Sphinx ¶, GitHub/MkDocs #, 🔗, §): says nothing
+const PERMALINK = /^(?:[#¶§⚓]|🔗)\uFE0F?$/u;
 const EMPTY: Record<string, string> = {};
 const MAX_BLOCKS = 6000;
 export const TRUNCATED = 'very large page: truncated (find() still searches all of it)';
@@ -432,7 +434,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (raw.startsWith('#')) {
       // same-page anchor: text only, and not even that for skip links and footnote markers
       const t = squash(plainText(n));
-      if (SKIP_LINK.test(t) || FOOTNOTE.test(t)) return;
+      if (SKIP_LINK.test(t) || FOOTNOTE.test(t) || PERMALINK.test(t)) return;
       return walkChildren(n);
     }
     if (/^(mailto|tel|sms):/i.test(raw)) {
@@ -443,7 +445,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     }
     const href = resolveUrl(raw, base);
     if (!href || !/^https?:/i.test(href)) return walkChildren(n);
-    if (href.split('#')[0] === pageNoHash && href.includes('#')) return walkChildren(n);
+    if (href.split('#')[0] === pageNoHash && href.includes('#')) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
     let l = labelOf(n, a);
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
