@@ -86,7 +86,7 @@ export function ddgLite(): Provider {
         url: 'https://lite.duckduckgo.com/lite/', method: 'POST', body: form({ q, kl: 'wt-wt' }),
         contentType: 'application/x-www-form-urlencoded', referer: 'https://lite.duckduckgo.com/', headers: HTML_HEADERS,
       }, 'ddg-lite');
-      if (l.status === 202) throw new RateLimited('ddg-lite: bot challenge (HTTP 202)');
+      if (l.status === 202) throw new RateLimited('ddg-lite: bot challenge (HTTP 202)', WALL_COOLDOWN_SEC);
       return parseDdgLite(guard(l, 'ddg-lite'), n);
     },
   };
@@ -120,7 +120,7 @@ export function bing(): Provider {
       checkStatus(l, 'bing');
       if (l.doc && !l.body) {
         const w = botWall(l.doc);
-        if (w) throw new RateLimited(`bing: bot challenge (${w.slice(0, 60)})`);
+        if (w) throw new RateLimited(`bing: bot challenge (${w.slice(0, 60)})`, WALL_COOLDOWN_SEC);
       }
       const xml = bodyText(l);
       if (!xml || !/<rss[\s>]/i.test(xml.slice(0, 500))) throw new AwError('internal', `bing: expected RSS, got ${l.contentType}`);
@@ -176,7 +176,7 @@ export function brave(): Provider {
     async search(q, { n, fetch }) {
       const l = await getDoc(fetch, { url: `https://search.brave.com/search?q=${enc(q)}&source=web`, headers: HTML_HEADERS }, 'brave');
       const doc = guard(l, 'brave');
-      if (/\/captcha|\/pow/.test(new URL(l.url).pathname)) throw new RateLimited('brave: bot challenge');
+      if (/\/captcha|\/pow/.test(new URL(l.url).pathname)) throw new RateLimited('brave: bot challenge', WALL_COOLDOWN_SEC);
       return parseBraveHtml(doc, n);
     },
   };

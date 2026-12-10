@@ -5,9 +5,11 @@ import assert from 'node:assert/strict';
 import { blockText } from '../src/blocks.ts';
 import { toBlocks } from '../src/search/index.ts';
 import { parseHackerNews, parseStackExchange } from '../src/search/providers/vertical.ts';
-import { parseSeznam } from '../src/search/providers/web.ts';
+import { bing, brave, ddgLite, parseSeznam } from '../src/search/providers/web.ts';
+import { WALL_COOLDOWN_SEC } from '../src/search/util.ts';
+import type { Fetcher } from '../src/types.ts';
 import { parseHtml } from '../src/parse.ts';
-import { fixture } from './search.helpers.ts';
+import { fixture, toLoaded } from './search.helpers.ts';
 
 test('toBlocks keeps the facts a vertical appends (score, answers, stars, points) when it trims the snippet', () => {
   const se = parseStackExchange(JSON.parse(fixture('stackexchange.json')), 10);
@@ -33,4 +35,14 @@ test("seznam: a result's sitelinks and Seznam's Czech 'missing word' hints stay 
   assert.equal(by('https://www.sqlite.org/wal.html'), 'The persistence of WAL mode means that applications can be converted to using SQLite in WAL mode without making any changes to the application itself.');
   assert.doesNotMatch(by('https://en.wikipedia.org/wiki/SQLite'), /History|External links|Neobsahuje|Musí obsahovat/);
   for (const r of rs) assert.doesNotMatch(r.snippet, /Neobsahuje|Musí obsahovat|\b\d+\.? [A-Z][\w-]+(?: [\w-]+)? \d+\.? [A-Z]/, r.url);
+});
+
+test('every bot wall gets the 15-minute wall cool-down, not the 60 s rate-limit backoff', async () => {
+  const wallHtml = '<html><head><title>Captcha</title></head><body><form action="/anomaly"></form></body></html>';
+  const serve = (status: number, url?: string): Fetcher => async (req) => toLoaded(req, url ?? req.url, status, 'text/html', wallHtml, {}, 1);
+  const walled = (e: any) => e.code === 'blocked' && e.retryAfterSec === WALL_COOLDOWN_SEC;
+  await assert.rejects(ddgLite().search('x', { n: 5, fetch: serve(202) }), walled);
+  await assert.rejects(bing().search('x', { n: 5, fetch: serve(200) }), walled);
+  const braveCaptcha: Fetcher = async (req) => toLoaded(req, 'https://search.brave.com/search/captcha?q=x', 200, 'text/html', '<html><head><title>Brave Search</title></head><body></body></html>', {}, 1);
+  await assert.rejects(brave().search('x', { n: 5, fetch: braveCaptcha }), walled);
 });
