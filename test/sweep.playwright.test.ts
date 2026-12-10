@@ -330,3 +330,29 @@ describe('playwright driver: a navigation answered without a document', () => {
     assert.equal(d.url, 'about:blank');
   });
 });
+
+// ── 4 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright engine: click count and button', () => {
+  const clicks = async (action: Action) => {
+    const { engine, pages } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('clicks');
+      await engine.open(ctx, { url: 'https://app.test/' });
+      await engine.act(ctx, action);
+      return pages()[0].calls.filter((c) => c[0] === 'click');
+    } finally {
+      await engine.close();
+    }
+  };
+
+  it('a right click presses the right button', async () => {
+    const [c] = await clicks({ do: 'click', n: 7, button: 'right' });
+    assert.deepEqual(c, ['click', 10, 20, { button: 'right', clickCount: 1 }]);
+  });
+
+  it('a double click clicks twice', async () => {
+    const [c] = await clicks({ do: 'click', n: 7, count: 2 });
+    assert.deepEqual(c, ['click', 10, 20, { button: 'left', clickCount: 2 }]);
+  });
+});
