@@ -162,9 +162,6 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       } catch (e) {
         // A page in an unknown state is worth less than a fresh one: cookies and storage are safe in the session.
         if (ctx.signal?.aborted || d.crashed || (e instanceof AwError && e.code === 'gone')) pool.kill(slot, d.crashed || 'call abandoned');
-        // Lightpanda cannot keep the old page when a navigation is refused (it shows an error at the refused URL):
-        // the next call reopens the session's page instead
-        else if (opts.lightpanda && d.policy && e instanceof AwError && e.code === 'policy') pool.kill(slot, 'navigation refused');
         throw e;
       } finally {
         d.setActing(false);
@@ -683,7 +680,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         out.value = await d.readLog(action);
         return;
       case 'dialog':
-        d.dialogAnswer = { accept: action.accept, text: action.text ?? '' };
+        await d.setDialogAnswer({ accept: action.accept, text: action.text ?? '' });
         return;
       case 'handoff': {
         // Only the extension can bring the tab forward and notify; on a plain debugging port the person is told by the caller.

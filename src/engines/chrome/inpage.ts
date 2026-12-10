@@ -899,6 +899,46 @@ export function installHelpers(win: any): void {
  * call it; where the browser has no navigator.modelContext yet, it provides one. Nothing here is trusted: the
  * names, descriptions and results are page content.
  */
+/**
+ * Lightpanda only (its confirm() has already returned false when Page.javascriptDialogOpening fires): alert, confirm
+ * and prompt answered in the page the way the chrome engine answers real dialogs (`ans`, the agent's dialog() choice),
+ * each reported through the CDP binding `name` so the agent hears of it. Runs in the main world before page scripts;
+ * a second run (a new answer) only changes the answer.
+ */
+export function dialogShim(win: any, name: string, ans: { accept: boolean; text: string }): void {
+  if (win.__awDialogs) {
+    win.__awDialogs.set(ans);
+    return;
+  }
+  const tell = (type: string, msg: unknown, def?: unknown) => {
+    try {
+      const f = win[name];
+      if (typeof f === 'function') f(JSON.stringify({ type, message: msg === undefined ? '' : String(msg), defaultPrompt: def === undefined || def === null ? '' : String(def) }));
+    } catch {}
+  };
+  const put = (k: string, fn: unknown) => {
+    try {
+      Object.defineProperty(win, k, { value: fn, configurable: true, writable: true });
+    } catch {
+      win[k] = fn;
+    }
+  };
+  put('alert', function alert(m?: unknown) {
+    tell('alert', m);
+  });
+  put('confirm', function confirm(m?: unknown) {
+    tell('confirm', m);
+    return !!ans.accept;
+  });
+  put('prompt', function prompt(m?: unknown, d?: unknown) {
+    tell('prompt', m, d);
+    return ans.accept ? ans.text || (d === undefined || d === null ? '' : String(d)) : null;
+  });
+  try {
+    Object.defineProperty(win, '__awDialogs', { value: { set: (a: { accept: boolean; text: string }) => void (ans = a) }, configurable: false });
+  } catch {}
+}
+
 export function webmcpShim(win: any): void {
   try {
     const key = win.Symbol.for('agentweb.webmcp');

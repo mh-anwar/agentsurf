@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createLightpandaEngine, LIGHTPANDA_CAPS, proxyProblem } from '../src/engines/lightpanda/engine.ts';
 import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
-import { RESTORED, type ChromeEngine } from '../src/engines/chrome/engine.ts';
+import type { ChromeEngine } from '../src/engines/chrome/engine.ts';
 import { AwError, type Loaded } from '../src/types.ts';
 import { alive, byId, makeCtx, textOf } from './chrome.helpers.ts';
 
@@ -21,8 +21,8 @@ const BIN = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallbac
 const skip = BIN ? false : 'lightpanda is not installed';
 
 describe('lightpanda engine: options', () => {
-  it('caps: no pixels, layout, coordinates, emulation, downloads or PDF; uploads and interception work', () => {
-    assert.deepEqual(LIGHTPANDA_CAPS, { pixels: false, layout: false, coords: false, upload: true, download: false, emulate: false, intercept: true, pdf: false });
+  it('caps: no pixels, layout, coordinates, emulation or PDF; uploads, downloads and interception work', () => {
+    assert.deepEqual(LIGHTPANDA_CAPS, { pixels: false, layout: false, coords: false, upload: true, download: true, emulate: false, intercept: true, pdf: false });
     const e = createLightpandaEngine({ bin: '/nonexistent' });
     assert.equal(e.tier, 'lightpanda');
     assert.equal(e.caps, LIGHTPANDA_CAPS);
@@ -138,7 +138,7 @@ var f=document.createElement('form');f.method='POST';f.action='${secret.base}/fo
       sent.push(method);
       return (orig as any)(method, ...rest);
     }) as any;
-    for (const a of [{ do: 'shot' }, { do: 'shot', pdf: true }, { do: 'point', x: 5, y: 5 }, { do: 'drag', n: idOf(r, 'b'), to: idOf(r, 'i') }, { do: 'record', op: 'start' }, { do: 'probe', what: 'overflow' }] as any[]) {
+    for (const a of [{ do: 'shot' }, { do: 'shot', pdf: true }, { do: 'point', x: 5, y: 5 }, { do: 'drag', n: idOf(r, 'b'), to: idOf(r, 'i') }, { do: 'record', op: 'start' }, { do: 'probe', what: 'overflow' }, { do: 'probe', what: 'audit' }] as any[]) {
       await assert.rejects(e.act!(ctx, a), (err: any) => err instanceof AwError && err.code === 'unsupported' && /lightpanda engine does not have/.test(err.message), JSON.stringify(a));
     }
     assert.ok(!sent.some((m) => /captureScreenshot|printToPDF|startScreencast|dispatchMouseEvent|setInterceptDrags/.test(m)), sent.join(','));
@@ -195,13 +195,13 @@ var f=document.createElement('form');f.method='POST';f.action='${secret.base}/fo
     ctx.guard.deny = (url) => (url.includes(secretHost) || url.includes('169.254.') ? 'refused for the test' : undefined);
     let r = await e.open(ctx, { url: site.base + '/attack' });
     assert.equal(text(r, 'a'), 'attack');
-    // a refused navigation: policy, and the page is reopened where the session was on the next call
+    // a refused navigation: policy, and the page the agent was on stays (as in Chrome)
     r = await e.open(ctx, { url: site.base + '/' });
     await assert.rejects(e.act!(ctx, { do: 'click', n: idOf(r, 'leak') }), (err: any) => err instanceof AwError && err.code === 'policy');
-    ctx.url = site.base + '/';
+    assert.equal(e.live!('g1'), true);
     r = await e.snapshot!(ctx);
     assert.equal(text(r, 'h'), 'hello from js');
-    assert.ok(r.events?.includes(RESTORED), String(r.events));
+    assert.ok(r.url.endsWith('/'));
     await new Promise((res) => setTimeout(res, 200));
     assert.deepEqual(secret.hits, [], 'the refused server saw no request');
     assert.ok(ctx.guard.seen.some((s) => s.url.includes('169.254.169.254')), 'the metadata fetch was put to the guard');
