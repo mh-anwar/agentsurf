@@ -114,6 +114,13 @@ function isoParts(s: string): { d: string; t: string } | undefined {
   if (!s) return undefined;
   const ms = Date.parse(s);
   if (Number.isNaN(ms)) return undefined;
+  if (!/\d:\d\d/.test(s)) {
+    // a date without a time: no invented 00:00, and the day as written (Date.parse reads
+    // 'March 5, 2024' as local midnight, which toISOString would move by the machine's timezone)
+    const at = new Date(ms);
+    const d = /^\s*(\d{4}-\d\d-\d\d)/.exec(s)?.[1] ?? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+    return { d, t: '' };
+  }
   const iso = new Date(ms).toISOString();
   return { d: iso.slice(0, 10), t: iso.slice(11, 16) };
 }
@@ -144,7 +151,7 @@ export function feedInto(feed: Feed, em: Emitter): void {
     const cells: Inline[][] = [];
     if (hasDate) {
       const p = dates[i];
-      cells.push([p ? (withTime ? `${p.d} ${p.t}` : p.d) : trunc(it.date ?? '', 40)]);
+      cells.push([p ? (withTime && p.t ? `${p.d} ${p.t}` : p.d) : trunc(it.date ?? '', 40)]);
     }
     let summary = it.summary ?? '';
     let title = it.title;
