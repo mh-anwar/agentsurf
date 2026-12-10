@@ -1,5 +1,51 @@
 # Agentweb progress
 
+## 2026-12-10: Lightpanda push (branch `push/lightpanda`, not pushed) — HANDOFF, in progress
+
+Goal: Lightpanda (github.com/lightpanda-io/browser, Zig + V8, no layout or pixels, AGPL-3.0) as an engine tier driven
+over CDP by the chrome engine; "Lightpanda MCP" as a WebVoyager competitor column; tests and docs.
+Rules kept: their release binary is downloaded and run as a separate process (never bundled or linked);
+`LIGHTPANDA_DISABLE_TELEMETRY=true` is forced in code on every launch; the installed copy in ~/.local/share/agentweb
+and every agent config were not touched; agentweb stays optional.
+
+### First probe (lead, 14:55)
+- Lightpanda 1.0.7 (sha256 9554918…3a4d16 for x86_64-linux), cached at ~/.cache/agentweb-lightpanda/1.0.7/.
+- The unchanged chrome engine pointed at `lightpanda serve` (AGENTWEB_CDP=ws://…) opened Hacker News in 1.3 s wall
+  and ran open+fill+press Enter+find on Wikipedia in 3.7 s. Ghost on HN: 2.0 s wall, 3.3 s CPU. The Lightpanda
+  server was 12 MB idle and 56 MB after two sites.
+- Lightpanda ignores `Emulation.setUserAgentOverride` when the UA contains "Mozilla", so sites see `Lightpanda/1.0`.
+  Link names on HN differed from Chrome's (layout-free name heuristics).
+
+### Fable advisors (round 1)
+- **Architecture:** add the tier and reuse `createChromeEngine` with a capability profile (`EngineCaps`), launched
+  through a `launch.ts` branch so Pool's relaunch and idle shutdown work. Route steps that need a missing capability
+  to chrome *before* dispatch (`needCap`), with an engine-side `unsupported` throw as a backstop. One "light" slot
+  (ghost or lightpanda), never two light rungs in a row. Default stays ghost until measured. Blocking risks: the
+  guard (Fetch interception) must be verified; a TCP CDP port lets any local user read cookies; the UA changes when a
+  session moves between tiers.
+- **Agent experience:** never download inside a `web` call; an explicit install command plus an opt-in setup flag;
+  pinned tag + sha256; `[lightpanda]` in the page header, nothing added to the tool description; a silent
+  escalation; skip Lightpanda for sessions with sign-ins; for the benchmark, run their MCP as shipped, interleaved,
+  add an agentweb lightpanda-on/off ablation, report per-site and blocked counts, don't claim success wins at small n.
+- **Risk/testing:** (pending)
+
+### Platform engineer (round 1)
+- Nothing to kill. Load 2.8 on 8 cores, 20 GB free. Flagged the Fable advisors against the saved "no Fable
+  delegates" rule. They were kept because the owner's push brief asks for Fable advisors explicitly; every
+  builder runs on Opus or Sonnet.
+- Not ours: a uoft-index `next dev -p 3211` from an old worktree has been up 1 d 10 h using about 1.5 GB.
+
+### Work in flight (wave 1)
+| Piece | Owner files | Status |
+|:--|:--|:--|
+| Shared types: `'lightpanda'` tier, `EngineCaps` | src/types.ts | done (245de73) |
+| Binary: find, pinned download + sha256, `agentweb lightpanda install/status`; process start over a unix socket | src/engines/lightpanda/{binary,process,index}.ts | building |
+| Engine: chrome engine with tier/caps, spawned-server launch, WebSocket over a unix socket, guard check | src/engines/chrome/*, src/engines/lightpanda/engine.ts | building |
+| Runtime: a single light slot (`AGENTWEB_LIGHT`), `needCap`, `engine('lightpanda')`, misfits per tier | src/runtime.ts, src/index.ts, src/render.ts, src/atlas | building |
+| CDP coverage, verb table, ghost vs lightpanda vs chrome placement data | bench/lightpanda, docs/research/LIGHTPANDA.md | building |
+| Lightpanda MCP WebVoyager column (5 tasks) | bench/baselines, bench/public, bench/reports/webvoyager-lightpanda-2026-12-10 | building |
+| Cleanup (dead code, stale comments; behaviour unchanged) | areas no builder touches | running |
+
 ## 2026-12-05: the testing plan below was run (branch `t3/finish-fable-advisors`, not pushed)
 
 Every step of the Dec 3 plan ran on sietchtabr. Timed blocks waited for load1 < 1.5. Untimed correctness checks ran on
