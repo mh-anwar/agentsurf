@@ -11,7 +11,7 @@
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
 import { hash, squash, type Doc, type LNode } from './tree.ts';
-import { blockHash, blockText, linkAct, words } from './blocks.ts';
+import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
 import type { Act, Block, BlockKind, Field, FormDef, Inline, Page, Region, Tier } from './types.ts';
 
 export interface CompileOptions {
@@ -1151,6 +1151,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const out = postProcess(blocks);
   let wordCount = 0;
   for (const b of out) {
+    if (live) dropEchoedHints(b);
     b.hx = blockHash(b);
     if (b.r === 'main' || b.r === 'other' || b.r === 'dialog') wordCount += words(blockText(b));
   }
@@ -1251,6 +1252,47 @@ function looksLikeShell(doc: Doc, wordCount: number, actCount: number): boolean 
   })(doc.root, 0);
   if (mount) return true;
   return wordCount < 25 && actCount < 8;
+}
+
+const hintWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * A live engine names same-named controls by the first few words of their row, cut at 32 characters
+ * ("upvote (1. Rust in producti)", "hide (90 points by ann 1)"). When the control's own line holds those words in
+ * that order and says more besides, the hint is a clipped copy of the line next to it: drop it. Kept when the line
+ * does not say it, when it is all the line says ("[Remove (USB hub $12)]" reads as a name), or when another
+ * control of that name shares the line.
+ */
+function dropEchoedHints(b: Block) {
+  for (const x of b.i) {
+    if (typeof x === 'string' || !x.h) continue;
+    const hw = hintWords(x.h);
+    if (hw.length < 2) continue;
+    const name = x.l.toLowerCase();
+    let rest = '';
+    let twin = false;
+    for (const y of b.i) {
+      if (y === x) continue;
+      if (typeof y === 'string') rest += ' ' + y;
+      else {
+        if (y.l.toLowerCase() === name) twin = true;
+        rest += ' ' + actText(y);
+      }
+    }
+    if (twin) continue;
+    const rw = hintWords(rest);
+    if (rw.length <= hw.length) continue;
+    const last = hw.length - 1;
+    for (let i = 0; i + last < rw.length; i++) {
+      let j = 0;
+      while (j < last && rw[i + j] === hw[j]) j++;
+      // the hint is cut at a length, so its last word may be cut short
+      if (j === last && rw[i + last].startsWith(hw[last])) {
+        delete x.h;
+        break;
+      }
+    }
+  }
 }
 
 function postProcess(blocks: Block[]): Block[] {
