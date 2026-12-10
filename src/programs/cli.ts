@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createAgentweb, type AgentwebConfig } from '../index.ts';
 import { cleanName, deleteProgramFile, loadProgram, parseProgramText, programNames, programsDir, programText, quoteValue, readProgramFile, validateProgram, writeProgramFile } from './files.ts';
 
-export const PROGRAM_HELP = `agentweb program - named programs you can run again
+const PROGRAM_HELP = `agentweb program - named programs you can run again
 
   agentweb program list                      names, placeholders and first step
   agentweb program show NAME                 the stored file

@@ -18,7 +18,7 @@ import { cleanName, deleteProgramFile, fillPlaceholders, loadProgram, programNam
 export { agentwebHome, programsDir } from './files.ts';
 
 const RESERVED = new Set(['save', 'delete', 'show']);
-export const MAX_DEPTH = 3;
+const MAX_DEPTH = 3;
 /** steps run by stored programs in one run: programs can nest, so the 40-step limit of a call is not enough */
 const MAX_STEPS = 200;
 
