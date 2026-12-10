@@ -99,13 +99,17 @@ const BLOCK_TAGS = new Set([
 /** Text of an HTML fragment. Block elements become newlines; scripts and styles are dropped. */
 export function htmlText(html: string): string {
   if (!/[<&]/.test(html)) return html;
-  const dom = parseDocument(html, { decodeEntities: true });
+  return domText(parseDocument(html, { decodeEntities: true }).children);
+}
+
+/** Text of already parsed nodes (htmlparser2's DOM, HTML or XML mode; `xhtml:p` counts as `p`). */
+export function domText(nodes: any[]): string {
   let s = '';
   const walk = (nodes: any[]) => {
     for (const n of nodes) {
       if (n.type === 'text') s += n.data;
       else if (n.type === 'tag') {
-        const t = n.name.toLowerCase();
+        const t = n.name.toLowerCase().replace(/^.*:/, '');
         if (t === 'script' || t === 'style' || t === 'template') continue;
         if (t === 'img') {
           const alt = n.attribs?.alt;
@@ -119,12 +123,16 @@ export function htmlText(html: string): string {
       } else if (n.type === 'cdata' && n.children) walk(n.children);
     }
   };
-  walk(dom.children);
+  walk(nodes);
   return s.replace(/[ \t ]+/g, ' ').replace(/ *\n[ \n]*/g, '\n').trim();
 }
 
+const oneLine = (t: string): string => squash(t.replace(/([^\n])\n+(?=.)/g, (_m, c: string) => (/[.!?:;,]/.test(c) ? c + ' ' : c + '; ')));
+
 /** One-line plain text of an HTML fragment. Block boundaries without punctuation become '; '. */
-export const stripHtml = (html: string): string => squash(htmlText(html).replace(/([^\n])\n+(?=.)/g, (_m, c: string) => (/[.!?:;,]/.test(c) ? c + ' ' : c + '; ')));
+export const stripHtml = (html: string): string => oneLine(htmlText(html));
+/** The same for already parsed nodes. */
+export const stripDom = (nodes: any[]): string => oneLine(domText(nodes));
 
 export const looksHtml = (s: string) => /<\/?(p|div|br|span|a|ul|ol|li|b|i|em|strong|h[1-6]|img|table|code)\b[^>]*>/i.test(s);
 
