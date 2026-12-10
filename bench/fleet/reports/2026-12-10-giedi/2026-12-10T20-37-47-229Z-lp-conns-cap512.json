@@ -1,0 +1,76 @@
+{
+  "config": {
+    "KS": [
+      64,
+      65,
+      128,
+      256,
+      400
+    ],
+    "MAX_CONN": "512",
+    "PAGE": "/spa-preact/",
+    "BIN": "/home/radagast/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux"
+  },
+  "rows": [
+    {
+      "k": 64,
+      "ok": 64,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 191.26171875,
+      "wallS": 0.377382654,
+      "p50": 291.259627,
+      "p95": 360.38120699999996,
+      "stderrTail": "$time=1796935060087 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:44843 max_connections=15992 max_browser_connections=512\n"
+    },
+    {
+      "k": 65,
+      "ok": 65,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 193.671875,
+      "wallS": 0.4111380140000001,
+      "p50": 324.30170699999985,
+      "p95": 392.458899,
+      "stderrTail": "$time=1796935060801 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:45005 max_connections=15992 max_browser_connections=512\n"
+    },
+    {
+      "k": 128,
+      "ok": 128,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 347.55078125,
+      "wallS": 0.6930994880000001,
+      "p50": 506.1880840000001,
+      "p95": 660.3331350000001,
+      "stderrTail": "$time=1796935061628 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:43025 max_connections=15992 max_browser_connections=512\n"
+    },
+    {
+      "k": 256,
+      "ok": 256,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 662.04296875,
+      "wallS": 1.539572515,
+      "p50": 993.7932250000003,
+      "p95": 1478.3989820000002,
+      "stderrTail": "$time=1796935062732 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:37675 max_connections=15992 max_browser_connections=512\n"
+    },
+    {
+      "k": 400,
+      "ok": 400,
+      "failed": 0,
+      "errors": {},
+      "aliveAfter": true,
+      "rssPeakMB": 1016.51171875,
+      "wallS": 2.0996320130000004,
+      "p50": 1329.2977249999994,
+      "p95": 2040.5590389999998,
+      "stderrTail": "$time=1796935064687 $scope=note $level=note $msg=\"server running\" address=127.0.0.1:39449 max_connections=15992 max_browser_connections=512\n"
+    }
+  ]
+}

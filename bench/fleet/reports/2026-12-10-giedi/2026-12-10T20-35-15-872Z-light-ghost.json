@@ -1,0 +1,194 @@
+{
+  "config": {
+    "RAMP": [
+      10,
+      50,
+      200
+    ],
+    "STEPS": 6,
+    "GHOST": 0.3,
+    "LIGHT": "ghost",
+    "CHROME": 0,
+    "THINK": 200,
+    "CAP_GB": 8,
+    "SEED": 7,
+    "WORKERS": "",
+    "STORE": "",
+    "TARGET": "agentweb",
+    "STUB_MS": 0,
+    "COMPARE": "",
+    "loadBefore": "6.68 4.65 2.38",
+    "loadAfter": "35.44 11.82 4.85"
+  },
+  "results": [
+    {
+      "light": "ghost",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 6.7,
+      "genCpuS": 0.345672,
+      "genLoopP99Ms": 18.006015,
+      "genLoopMaxMs": 38.797311,
+      "tool": "agentweb",
+      "n": 10,
+      "steps": 6,
+      "tiers": {
+        "wire": 7,
+        "ghost": 3,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 2.067043858,
+      "sessionsDone": 10,
+      "sessionsPerSec": 4.837826716301827,
+      "stepsDone": 60,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 132.7265625,
+      "rssPeakMB": 730.140625,
+      "pssPeakMB": 426.36328125,
+      "rssPerSessionMB": 59.74140625,
+      "procsPeak": 5,
+      "latency": {
+        "wire": {
+          "n": 42,
+          "p50": 29.48734000000013,
+          "p95": 368.2129030000001,
+          "p99": 414.6408630000001
+        },
+        "all": {
+          "n": 60,
+          "p50": 18.31917700000008,
+          "p95": 1393.0246059999997,
+          "p99": 1480.9081600000002
+        },
+        "ghost": {
+          "n": 18,
+          "p50": 2.173511999999846,
+          "p95": 1480.9081600000002,
+          "p99": 1480.9081600000002
+        }
+      },
+      "originRequests": 38,
+      "runtimeFetches": 29,
+      "originPerStep": 0.6333333333333333,
+      "originOverFetches": 1.3103448275862069
+    },
+    {
+      "light": "ghost",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 30.71,
+      "genCpuS": 1.078563,
+      "genLoopP99Ms": 71.761919,
+      "genLoopMaxMs": 232.783871,
+      "tool": "agentweb",
+      "n": 50,
+      "steps": 6,
+      "tiers": {
+        "wire": 35,
+        "ghost": 15,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 7.336742392,
+      "sessionsDone": 50,
+      "sessionsPerSec": 6.8150137116058636,
+      "stepsDone": 300,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 132.19140625,
+      "rssPeakMB": 2556.1171875,
+      "pssPeakMB": 1539.5517578125,
+      "rssPerSessionMB": 48.478515625,
+      "procsPeak": 17,
+      "latency": {
+        "wire": {
+          "n": 210,
+          "p50": 781.0705899999994,
+          "p95": 3385.939238000001,
+          "p99": 3783.57075
+        },
+        "all": {
+          "n": 300,
+          "p50": 309.40645100000074,
+          "p95": 5389.001462,
+          "p99": 6464.324955000001
+        },
+        "ghost": {
+          "n": 90,
+          "p50": 9.967036000000007,
+          "p95": 6286.277506,
+          "p99": 6552.416246
+        }
+      },
+      "originRequests": 191,
+      "runtimeFetches": 146,
+      "originPerStep": 0.6366666666666667,
+      "originOverFetches": 1.3082191780821917
+    },
+    {
+      "light": "ghost",
+      "store": "memory",
+      "target": "agentweb",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 109.49,
+      "genCpuS": 2.156837,
+      "genLoopP99Ms": 525.074431,
+      "genLoopMaxMs": 1941.962751,
+      "tool": "agentweb",
+      "n": 200,
+      "steps": 6,
+      "tiers": {
+        "wire": 140,
+        "ghost": 60,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 23.376141889000003,
+      "sessionsDone": 0,
+      "sessionsPerSec": 0,
+      "stepsDone": 304,
+      "failures": 5,
+      "failureKinds": {
+        "http 200: ✗ open('http://127.0.0.1:42245/spa-preact/') — the page did not finish within 4  [engine('ghost'); ope]": 4,
+        "http 200: ✗ open('http://127.0.0.1:42245/spa-preact/') — the page did not finish within 5  [engine('ghost'); ope]": 1
+      },
+      "rssIdleMB": 132.6484375,
+      "rssPeakMB": 8492.9375,
+      "pssPeakMB": 5083.1201171875,
+      "rssPerSessionMB": 41.8014453125,
+      "procsPeak": 62,
+      "latency": {
+        "wire": {
+          "n": 244,
+          "p50": 8551.590087,
+          "p95": 23138.218709,
+          "p99": 23191.190276
+        },
+        "all": {
+          "n": 299,
+          "p50": 20021.361573000002,
+          "p95": 23130.298453000003,
+          "p99": 23191.190276
+        },
+        "ghost": {
+          "n": 55,
+          "p50": 21919.631476999995,
+          "p95": 22452.588472000003,
+          "p99": 22650.626983000002
+        }
+      },
+      "originRequests": 349,
+      "runtimeFetches": 257,
+      "originPerStep": 1.1480263157894737,
+      "originOverFetches": 1.3579766536964981,
+      "stoppedEarly": "memory cap 8 GB reached (8.1 GB tree RSS)"
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "config": {
+    "RAMP": [
+      1000,
+      4000
+    ],
+    "STEPS": 6,
+    "GHOST": 0,
+    "LIGHT": "ghost",
+    "CHROME": 0,
+    "THINK": 200,
+    "CAP_GB": 16,
+    "SEED": 7,
+    "WORKERS": "",
+    "STORE": "",
+    "TARGET": "stub",
+    "STUB_MS": 0,
+    "COMPARE": "",
+    "loadBefore": "9.66 10.40 5.51",
+    "loadAfter": "14.00 11.39 5.97"
+  },
+  "results": [
+    {
+      "light": "ghost",
+      "store": "memory",
+      "target": "stub",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 0.83,
+      "genCpuS": 4.131104,
+      "genLoopP99Ms": 677.904383,
+      "genLoopMaxMs": 677.904383,
+      "runtimeMetrics": {},
+      "tool": "agentweb",
+      "n": 1000,
+      "steps": 6,
+      "tiers": {
+        "wire": 1000,
+        "ghost": 0,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 4.062081327,
+      "sessionsDone": 1000,
+      "sessionsPerSec": 246.17921688400506,
+      "stepsDone": 6000,
+      "failures": 0,
+      "failureKinds": {},
+      "rssIdleMB": 56.19921875,
+      "rssPeakMB": 93.05078125,
+      "pssPeakMB": 41.611328125,
+      "rssPerSessionMB": 0.0368515625,
+      "procsPeak": 1,
+      "latency": {
+        "wire": {
+          "n": 6000,
+          "p50": 318.92190200000005,
+          "p95": 747.3973769999998,
+          "p99": 758.204514
+        },
+        "all": {
+          "n": 6000,
+          "p50": 318.92190200000005,
+          "p95": 747.3973769999998,
+          "p99": 758.204514
+        }
+      },
+      "originRequests": 0,
+      "runtimeFetches": 0,
+      "originPerStep": 0,
+      "originOverFetches": 0
+    },
+    {
+      "light": "ghost",
+      "store": "memory",
+      "target": "stub",
+      "lightpandaRssPeakMB": 0,
+      "lightpandaProcs": 0,
+      "serverCpuS": 2.71,
+      "genCpuS": 18.211174,
+      "genLoopP99Ms": 3445.620735,
+      "genLoopMaxMs": 3445.620735,
+      "runtimeMetrics": {},
+      "tool": "agentweb",
+      "n": 4000,
+      "steps": 6,
+      "tiers": {
+        "wire": 4000,
+        "ghost": 0,
+        "lightpanda": 0,
+        "chrome": 0
+      },
+      "wallS": 21.906359883,
+      "sessionsDone": 4000,
+      "sessionsPerSec": 182.59537510401813,
+      "stepsDone": 24000,
+      "failures": 478,
+      "failureKinds": {
+        "network: fetch failed": 478
+      },
+      "rssIdleMB": 56.33203125,
+      "rssPeakMB": 151.91796875,
+      "pssPeakMB": 97.6083984375,
+      "rssPerSessionMB": 0.023896484375,
+      "procsPeak": 1,
+      "latency": {
+        "wire": {
+          "n": 23522,
+          "p50": 2149.1635639999995,
+          "p95": 6173.101732,
+          "p99": 6658.008546999999
+        },
+        "all": {
+          "n": 23522,
+          "p50": 2149.1635639999995,
+          "p95": 6173.101732,
+          "p99": 6658.008546999999
+        }
+      },
+      "originRequests": 0,
+      "runtimeFetches": 0,
+      "originPerStep": 0,
+      "originOverFetches": 0
+    }
+  ]
+}
