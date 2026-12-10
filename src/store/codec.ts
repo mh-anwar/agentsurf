@@ -140,16 +140,6 @@ export async function decodeBlob(blob: Uint8Array): Promise<string> {
   throw new Error(`unknown codec tag 0x${t.toString(16)}`);
 }
 
-export function decodeBlobSync(blob: Uint8Array): string {
-  const buf = Buffer.isBuffer(blob) ? blob : Buffer.from(blob.buffer, blob.byteOffset, blob.byteLength);
-  if (buf.length === 0) throw new Error('empty blob');
-  const t = buf[0];
-  const body = buf.subarray(1);
-  if (t === TAG_RAW) return body.toString('utf8');
-  if (t === TAG_GZIP) return gunzipSync(body).toString('utf8');
-  throw new Error(`unknown codec tag 0x${t.toString(16)}`);
-}
-
 /** Tracks in-flight async operations so `close()` can wait for them. */
 export class Pending {
   private n = 0;
