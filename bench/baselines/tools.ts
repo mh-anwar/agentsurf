@@ -187,6 +187,17 @@ export const MCP_VARIANTS: McpVariant[] = [
     // fresh in-memory store per run (no carry-over between runs); the local farm is on 127.0.0.1
     spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1' } },
   },
+  {
+    id: 'agentweb-lightpanda',
+    server: 'agentweb',
+    label: 'agentweb, light slot = Lightpanda',
+    note: 'ablation: identical to agentweb except AGENTWEB_LIGHT=lightpanda (the cheap engine tier is Lightpanda, not ghost)',
+    spec: {
+      command: 'node',
+      args: [join(REPO, 'src/cli.ts'), 'mcp'],
+      env: { AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_LIGHT: 'lightpanda', AGENTWEB_LIGHTPANDA: LIGHTPANDA_BIN },
+    },
+  },
 ];
 
 export function variant(id: string): McpVariant {
