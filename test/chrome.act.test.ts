@@ -43,6 +43,15 @@ describe('chrome actions', () => {
     assert.equal(textById(r2, 'out'), 'clicked 2 trusted=true');
   });
 
+  it('js gives the value of a promise the script ends with, as it does a top-level await', async () => {
+    const v = async (code: string) => (await engine.act(ctx, { do: 'js', code })).value;
+    assert.equal(await v('Promise.resolve(42)'), '42');
+    assert.equal(await v('await Promise.resolve(7)'), '7');
+    assert.equal(await v("new Promise((r) => setTimeout(() => r('late'), 20))"), '"late"');
+    assert.equal(await v('async () => 5'), '5');
+    await assert.rejects(engine.act(ctx, { do: 'js', code: "Promise.reject(new Error('nope'))" }), /nope/);
+  });
+
   it('click falls back to a scripted click when the target is covered, and says so', async () => {
     const r = await engine.act(ctx, { do: 'click', n: idOf(page, 'covered') });
     assert.equal(textById(r, 'out'), 'covered clicked');

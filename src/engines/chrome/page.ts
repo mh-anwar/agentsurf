@@ -1099,8 +1099,9 @@ export class PageDriver {
       if (!r2.exceptionDetails || !/^SyntaxError/.test(String(r2.exceptionDetails.exception?.description ?? ''))) r = r2;
     }
     if (!r.exceptionDetails && r.result?.type === 'function') r = await send(`(${code.replace(/;\s*$/, '')})()`);
-    // Lightpanda's replMode hands back the promise a script ends with instead of awaiting it (Chrome awaits it)
-    if (this.opts.lightpanda && !r.exceptionDetails && r.result?.subtype === 'promise' && r.result.objectId) {
+    // replMode awaits a top-level await, but a promise the script ends with comes back as the promise itself (in Chrome
+    // and in Lightpanda): js('Promise.resolve(42)') or js('fetch(u).then(r => r.status)') means its value
+    if (!r.exceptionDetails && r.result?.subtype === 'promise' && r.result.objectId) {
       r = await this.s.send<any>('Runtime.callFunctionOn', { objectId: r.result.objectId, functionDeclaration: 'function(){return this}', awaitPromise: true, returnByValue: false, objectGroup: 'aw-eval' }, 20_000);
     }
     if (r.exceptionDetails) {
