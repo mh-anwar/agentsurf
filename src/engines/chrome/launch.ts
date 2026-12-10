@@ -716,6 +716,22 @@ async function served(spawnServe: (variant: string) => Promise<ServeHandle>, var
     cdp = new Cdp(h.socketPath ? await unixWsTransport(h.socketPath, '/', timeoutMs) : await wsTransport(await resolveEndpoint(h.endpoint ?? '', timeoutMs), timeoutMs));
   } catch (e) {
     h.release();
+    if (e instanceof AwError && e.code === 'net') {
+      // A server that refuses connections has died, perhaps so recently that its owner has not noticed and handed it
+      // out again. Make sure it is gone, wait for its exit to be seen, and report 'gone': the pool then tries once more
+      // (nothing was sent yet), which starts a new server.
+      h.kill();
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(done, 2000);
+        const off = h.onExit(done);
+        function done() {
+          clearTimeout(t);
+          off();
+          resolve();
+        }
+      });
+      throw new AwError('gone', `the browser server stopped (${e.message})`);
+    }
     throw e;
   }
   try {

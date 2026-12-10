@@ -36,4 +36,4 @@ export {
   type LightpandaServerOptions,
   type StartOptions,
 } from './process.ts';
-// engine.ts (createLightpandaEngine) is exported below by the engine builder
+export { createLightpandaEngine, proxyProblem, LIGHTPANDA_CAPS, METADATA_CIDRS, type LightpandaEngineOptions } from './engine.ts';
