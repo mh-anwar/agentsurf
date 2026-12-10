@@ -72,3 +72,12 @@ describe('credentials', () => {
     assert.equal(JSON.parse(r.body!.text!).auth, 'Basic ' + Buffer.from('u:100%').toString('base64'));
   });
 });
+
+describe('Retry-After', () => {
+  test('the retry after a 429 keeps the Cookie header the request supplied', async () => {
+    limited = 0;
+    const r = await eng.open(makeCtx(), { url: base + '/limited', headers: { cookie: 'mine=1' } });
+    assert.equal(r.status, 200);
+    assert.equal(JSON.parse(r.body!.text!).cookie, 'chal=1; mine=1');
+  });
+});
