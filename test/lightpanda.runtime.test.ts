@@ -34,6 +34,12 @@ const refOf = (text: string, label: string): number => {
   assert.ok(m, `no control '${label}' in:\n${text}`);
   return Number(m[1]);
 };
+/** the ref of the control `label` on the line that names `row` (same-named controls carry no row hint when their line already says it) */
+const refOnRow = (text: string, row: string, label: string): number => {
+  const line = text.split('\n').find((l) => l.includes(row) && l.includes(`[${label}`));
+  assert.ok(line, `no line with '${row}' and a '${label}' control in:\n${text}`);
+  return refOf(line, label);
+};
 /** poll `ok` until it holds or `ms` pass (no fixed sleeps) */
 async function until(ok: () => boolean | Promise<boolean>, ms = 5000, what = 'condition'): Promise<void> {
   const end = Date.now() + ms;
@@ -199,7 +205,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     r = await rt.run(s, `find('${head[1]!.name}')`);
     assert.match(r.text, new RegExp(`${head[1]!.name}\\]\\d+ \\${money(head[1]!.priceCents)}`));
     const before = farm.state().cartEvents.length;
-    r = await rt.run(s, `click(${refOf(r.text, `Add to cart (${head[1]!.name}`)}); expect('Added ${head[1]!.name}')`);
+    r = await rt.run(s, `click(${refOnRow(r.text, head[1]!.name, 'Add to cart')}); expect('Added ${head[1]!.name}')`);
     assert.equal(r.ok, true, r.text);
     assert.equal(r.stats.tier, 'lightpanda');
     assert.deepEqual(farm.state().cartEvents.slice(before), [{ site: 'spa', op: 'add', productId: head[1]!.id, qty: 1 }]);
@@ -454,7 +460,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     let r = await rt.run(s, `open('${farm.url}/spa-vanilla/'); click('Keyboards'); js('document.cookie = "lpck=1; path=/"; "set"')`);
     assert.equal(r.stats.tier, 'lightpanda', r.text);
     r = await rt.run(s, `find('${p.name}')`);
-    r = await rt.run(s, `click(${refOf(r.text, `Add to cart (${p.name}`)}); expect('Added ${p.name}')`);
+    r = await rt.run(s, `click(${refOnRow(r.text, p.name, 'Add to cart')}); expect('Added ${p.name}')`);
     assert.equal(r.ok, true, r.text);
     assert.equal(r.stats.tier, 'lightpanda');
     r = await rt.run(s, 'shot()');
