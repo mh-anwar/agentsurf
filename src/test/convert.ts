@@ -1249,7 +1249,10 @@ function loadModule(file: string, ctx: Ctx): Module | undefined {
   const mctx: Ctx = { ...ctx, src, file };
   for (const st of stmts) {
     if (st.t === 'import') bindImport(st, mod.env, mctx);
-    else if (st.t === 'fndecl') mod.env.set(st.name, { k: 'helper', name: st.name, fn: st.fn, mod });
+    else if (st.t === 'fndecl') {
+      mod.env.set(st.name, { k: 'helper', name: st.name, fn: st.fn, mod });
+      if (/\bexport\s+default\s*$/.test(src.slice(Math.max(0, st.s - 40), st.s))) mod.env.set('default', { k: 'helper', name: 'default', fn: st.fn, mod });
+    }
     else if (st.t === 'decl') for (const d of st.decls) declare(d, mod.env, mctx, mod, 'in ' + file);
   }
   return mod;
@@ -1917,7 +1920,7 @@ class Translator {
     const meta: TestMeta = { lines: [] };
     sub.body(stmts, inner, meta);
     if (meta.lines.some((l) => l.k === 'todo') || meta.skip || meta.timeoutS) return undefined;
-    const lines = meta.lines.filter((l) => l.k === 'step').length ? [{ k: 'note' as const, text: `# from ${h.name}()` }, ...meta.lines] : meta.lines;
+    const lines = meta.lines.filter((l) => l.k === 'step').length ? [{ k: 'note' as const, text: `# from ${n.callee.name}()` }, ...meta.lines] : meta.lines;
     return { lines, value: sub.ret };
   }
 

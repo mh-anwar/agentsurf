@@ -3,10 +3,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { convertPlaywright, quote, reLiteral } from '../src/test/convert.ts';
+import { codePattern, convertPlaywright, quote, reLiteral } from '../src/test/convert.ts';
 import { parseTestFile } from '../src/test/parse.ts';
 import { parseProgram } from '../src/dsl.ts';
 import { testCommand } from '../src/test/cli.ts';
@@ -21,7 +21,8 @@ const body = (text: string) => text.split('\n').slice(1).join('\n');
 function readsBack(text: string) {
   assert.deepEqual(lintTestText(text).filter((i) => !/is set by nothing/.test(i.message)), []);
   for (const line of text.split('\n')) {
-    if (!line.trim() || line.startsWith('#')) continue;
+    // mail(...) is a step of test files only (the runner reads it, not the agent's step parser)
+    if (!line.trim() || line.startsWith('#') || line.startsWith('mail(')) continue;
     assert.doesNotThrow(() => parseProgram(line), `step does not parse: ${line}`);
   }
   return parseTestFile(text, 'out.aw');
@@ -498,4 +499,230 @@ test('agentweb test --from-playwright writes the file and prints the summary', a
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/** a project on disk: files by relative path; the spec converted with the project as the working directory */
+function project(files: Record<string, string>, spec: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'aw-convert-proj-'));
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(join(dir, f, '..'), { recursive: true });
+    writeFileSync(join(dir, f), text);
+  }
+  try {
+    return convertPlaywright(readFileSync(join(dir, spec), 'utf8'), { file: join(dir, spec), cwd: dir });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const HARNESS = `
+import { type BrowserContext, expect, type Page, test as base } from "@playwright/test";
+// @ts-ignore
+import { makeWorld } from "../app/world.mjs";
+type World = { email: string; sid: string };
+export const test = base.extend<{ world: World }>({
+    world: async ({ baseURL }, use) => use(await makeWorld(baseURL!)),
+});
+export { expect };
+export async function signInAs(context: BrowserContext, sid: string, baseURL: string) {
+    await context.clearCookies();
+    await context.addCookies([{ name: "sid", value: sid, url: baseURL }]);
+}
+export function watchErrors(page: Page) {
+    const errors: string[] = [];
+    page.on("console", (m) => {
+        if (m.type() === "error") errors.push(m.text());
+    });
+    page.on("response", (r) => {
+        if (r.status() >= 400) errors.push(r.url());
+    });
+    return errors;
+}
+export function consoleOnly(page: Page) {
+    const seen: string[] = [];
+    page.on("pageerror", (e) => seen.push(e.message));
+    return seen;
+}
+export async function newestMail(baseURL: string, to: string): Promise<{ Subject: string; Text: string }> {
+    let found: { Subject: string; Text: string } | undefined;
+    await expect
+        .poll(async () => {
+            const list = await (await fetch(\`\${baseURL}/mailpit/api/v1/search?query=\${encodeURIComponent(\`to:"\${to}"\`)}\`)).json();
+            if (!list.messages?.length) return false;
+            found = await (await fetch(\`\${baseURL}/mailpit/api/v1/message/\${list.messages[0].ID}\`)).json();
+            return true;
+        }, { timeout: 15_000 })
+        .toBe(true);
+    return found!;
+}
+export async function login(page: Page, email: string, password = "pw") {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+}
+export async function seedAndLogin(page: Page, email: string) {
+    await page.evaluate(() => localStorage.clear());
+    await login(page, email);
+}
+`;
+const WORLD = `export async function makeWorld(base) { return { email: 'a@b.co', sid: 'x' }; }\n`;
+
+test('a harness: a fixture made by a module function is # setup: import, under the tests that use it', () => {
+  const r = project(
+    {
+      'app/world.mjs': WORLD,
+      'e2e/harness.ts': HARNESS,
+      'e2e/a.spec.ts': `import { expect, test } from "./harness";
+test("uses the world", async ({ page, world }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(world.email);
+});
+test("does not", async ({ page }) => {
+    await page.goto("/");
+});
+`,
+    },
+    'e2e/a.spec.ts',
+  );
+  assert.equal(
+    body(r.text),
+    `
+## uses the world
+# setup: import app/world.mjs#makeWorld
+open('/login')
+fill('Email', '\${email}')
+
+## does not
+open('/')
+`,
+  );
+  assert.equal(r.todos, 0);
+  const [a, b] = readsBack(r.text);
+  assert.deepEqual(a.setup, ['import app/world.mjs#makeWorld']);
+  assert.equal(b.setup, undefined);
+});
+
+test('a worker-scoped fixture is a file-level # setup:', () => {
+  const r = project(
+    {
+      'world.ts': `export default async function make(base: string) { return {}; }\n`,
+      'a.spec.ts': `import { test as base } from "@playwright/test";
+import make from "./world";
+const test = base.extend<{}, { acct: { id: string } }>({
+  acct: [async ({}, use) => use(await make()), { scope: "worker" }],
+});
+test("t", async ({ page, acct }) => {
+  await page.goto(\`/u/\${acct.id}\`);
+});
+`,
+    },
+    'a.spec.ts',
+  );
+  assert.match(r.text, /^# setup: import world\.ts\n/m);
+  assert.match(r.text, /## t\nopen\('\/u\/\$\{id\}'\)/);
+  assert.equal(r.todos, 0);
+});
+
+test('a harness: error watchers, a Mailpit reader, helpers written out or kept as one TODO', () => {
+  const r = project(
+    {
+      'app/world.mjs': WORLD,
+      'e2e/harness.ts': HARNESS,
+      'e2e/a.spec.ts': `import { readFileSync } from "node:fs";
+import { consoleOnly, expect, login, newestMail, seedAndLogin, signInAs, test, watchErrors } from "./harness";
+test("journey", async ({ page, context, world, baseURL }) => {
+    const errors = watchErrors(page);
+    const crashes = consoleOnly(page);
+    await signInAs(context, world.sid, baseURL!);
+    await login(page, world.email);
+    await seedAndLogin(page, world.email);
+    const mail = await newestMail(baseURL!, world.email);
+    expect(mail.Subject).toBe("Your code");
+    const code = /\\b(\\d{6})\\b/.exec(mail.Text)![1];
+    await page.getByLabel("Code").fill(code);
+    const word = /\\b(\\w+)\\b/.exec(mail.Text)![1];
+    await expect(page.getByRole("status")).toHaveText(\`\${readFileSync("e2e/a.spec.ts").length} bytes\`);
+    expect(errors, "no errors").toEqual([]);
+    expect(crashes).toHaveLength(0);
+});
+`,
+    },
+    'e2e/a.spec.ts',
+  );
+  const lines = body(r.text).split('\n');
+  assert.deepEqual(lines.slice(0, 18), [
+    '',
+    '## journey',
+    '# setup: import app/world.mjs#makeWorld',
+    '# TODO: await signInAs(context, world.sid, baseURL!);',
+    '# from login()',
+    "open('/login')",
+    "fill('Email', '${email}')",
+    "fill('Password', 'pw')",
+    "click('Sign in', role='button')",
+    '# TODO: await seedAndLogin(page, world.email);',
+    "mail(to='${email}', subject='Your code', wait=15, api='${base}/mailpit')",
+    '# (expect(mail.Subject).toBe("Your code"): subject= on mail(...) above)',
+    "fill('Code', '${mail.code}')",
+    '# TODO: const word = /\\b(\\w+)\\b/.exec(mail.Text)![1];',
+    lines[14],
+    'expect(console=0, requests=0, all=1)',
+    'expect(console=0, all=1)',
+    '',
+  ]);
+  assert.match(lines[14], /^expect\(role='status', text='\d+ bytes'\)$/);
+  assert.equal(r.todos, 3);
+  readsBack(r.text);
+});
+
+test('the spec\'s own helpers and per-page text compared across pages', () => {
+  const r = conv(`
+import { test, expect } from '@playwright/test';
+async function open(page, path) {
+  await page.goto(path);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+}
+const twice = async (page) => { await page.reload(); await page.reload(); };
+test('menus', async ({ page }) => {
+  const menus = {};
+  for (const path of ['/a', '/b']) {
+    await open(page, path);
+    menus[path] = await page.locator('nav a').allInnerTexts();
+  }
+  for (const path of ['/a', '/b']) expect.soft(menus[path]).toEqual(menus['/a']);
+  await twice(page);
+});
+`);
+  assert.equal(
+    body(r.text),
+    `
+## menus
+# from open()
+open('/a')
+expect(role='heading', level=1)
+expect(same='menus', of='nav a')
+# from open()
+open('/b')
+expect(role='heading', level=1)
+expect(same='menus', of='nav a')
+# (expect.soft(menus[path]).toEqual(menus['/a']): expect(same='menus') above compares them, over every test of the run that records 'menus')
+# from twice()
+reload()
+reload()
+`,
+  );
+  assert.equal(r.todos, 0);
+  readsBack(r.text);
+});
+
+test('codePattern: the regexes that are ${mail.code}', () => {
+  assert.equal(codePattern('\\b(\\d{6})\\b'), 1);
+  assert.equal(codePattern('\\d{6}'), 0);
+  assert.equal(codePattern('[0-9]{4,8}'), 0);
+  assert.equal(codePattern('(?:\\d{6})'), 0);
+  assert.equal(codePattern('\\d{3}'), undefined);
+  assert.equal(codePattern('\\d{6,10}'), undefined);
+  assert.equal(codePattern('\\d+'), undefined);
+  assert.equal(codePattern('code: (\\d{6})'), undefined);
 });
