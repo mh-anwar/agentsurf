@@ -136,6 +136,8 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
   let more = 0;
   let visited = 0;
   const read = new Set<string>();
+  /** the budget ran out while the pager still had a page to read */
+  let unread = false;
   for (;;) {
     const page = rc.page;
     visited++;
@@ -155,8 +157,12 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
       left -= est;
       lines.push(line);
     }
-    if (visited >= pages || left < 80) break;
+    if (visited >= pages) break;
     const next = nextLink(page);
+    if (left < 80) {
+      unread = !!next?.href && next.href !== page.url && !read.has(next.href);
+      break;
+    }
     if (next?.href && next.href !== page.url) {
       // a pager that leads back to a page already read (the last page's "Next" to page 1) is the end
       if (read.has(next.href)) break;
@@ -191,7 +197,8 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     rc.emit(`${head}. ${seen.size || q.length ? `No records matched across ${visited} page${visited === 1 ? '' : 's'}; search('exact item name') uses this site's search when available.` : `No repeated items found here; try find('words') or view().`}`);
     return;
   }
-  rc.emit([head + ':', ...lines, ...(more ? [`… +${more} more (raise budget, or narrow with words)`] : [])].join('\n'));
+  const tail = [more ? `+${more} more` : '', unread ? `page ${visited + 1} not read` : ''].filter(Boolean).join(', ');
+  rc.emit([head + ':', ...lines, ...(tail ? [`… ${tail} (raise budget, or narrow with words)`] : [])].join('\n'));
 }
 
 // ───────────────────────────── each ─────────────────────────────

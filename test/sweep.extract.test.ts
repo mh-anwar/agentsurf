@@ -83,3 +83,17 @@ test('records stops when the pager leads back to a page it already read', async 
   assert.match(r.text, /6 records over 2 pages:/);
   assert.equal(hits.filter((h) => h.startsWith('/cycle')).length, 2, hits.join(' '));
 });
+
+test('records says when the budget ran out before the next page', async () => {
+  const s = sid();
+  await rt.run(s, `open('${base}/long')`);
+  const one = await rt.run(s, 'records()', { budget: 3000 });
+  const lines = one.text.slice(one.text.indexOf('10 records:')).split('\n').slice(1, 11);
+  assert.equal(lines.length, 10);
+  const cost = lines.reduce((a, l) => a + estimateTokens(l) + 1, 0);
+  // room for page 1 and a little more: not enough to read page 2
+  const r = await rt.run(s, 'records(pages=3)', { budget: Math.max(200, 60 + cost + 40) });
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /^10 records:/m);
+  assert.match(r.text, /page 2 not read/);
+});
