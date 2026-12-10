@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readCsv } from '../src/readers/index.ts';
+import { readCsv, readFeed } from '../src/readers/index.ts';
 import { lines } from './fixtures/readers/helpers.ts';
 
 const csv = (text: string) => readCsv({ url: 'https://x.example/d.csv', contentType: 'text/csv', text });
@@ -16,4 +16,18 @@ test('CSV: a header of years over a label column is a header, not a data row', (
   // years in the data rows too: no header (the first row is a record like the others)
   assert.equal(lines(csv('Paris,2019,2020\nLyon,2018,2021\nNice,2017,2022\n'))[0], 'col1 | col2 | col3');
   assert.equal(lines(csv('1,2,3\n4,5,6\n'))[0], 'col1 | col2 | col3');
+});
+
+const rss = (items: string) => readFeed({ url: 'https://m.example/@a.rss', contentType: 'application/rss+xml', text: `<rss version="2.0"><channel><title>A</title>${items}</channel></rss>` });
+
+test('feed: an untitled item is titled by the start of its text, and the summary goes on from there', () => {
+  // CJK text has no spaces: the title used to be the whole text, then repeated in the summary
+  const cjk = '今日は天気がとても良いので公園に散歩に行きました。'.repeat(8);
+  const out = rss(`<item><link>https://m.example/1</link><description>${cjk}</description></item>`);
+  const [title, summary] = lines(out)[2].split(' | ');
+  assert.equal(title, cjk.slice(0, 90) + '…');
+  assert.ok(summary.startsWith('…' + cjk.slice(90, 120)), summary);
+  const latin = 'word '.repeat(30).trim();
+  const row = lines(rss(`<item><link>https://m.example/2</link><description>${latin}</description></item>`))[2];
+  assert.equal(row, `${'word '.repeat(18).trim()}… | …${'word '.repeat(12).trim()}`);
 });
