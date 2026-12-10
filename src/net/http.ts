@@ -169,7 +169,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     : new Agent({ connect, keepAliveTimeout: opts.keepAliveMs ?? 10_000, keepAliveMaxTimeout: 60_000, pipelining: 1 } as any)) as unknown as Agent;
 
   // ── one origin request (with the Retry-After retry) ──
-  async function originRequest(ctx: SessionCtx, url: URL, method: string, headers: Record<string, string>, body: string | Uint8Array | undefined, signal: AbortSignal): Promise<RawHop> {
+  async function originRequest(ctx: SessionCtx, url: URL, method: string, headers: Record<string, string>, body: string | Uint8Array | undefined, signal: AbortSignal, ownCookie?: string): Promise<RawHop> {
     let carried: string[] = [];
     for (let attempt = 0; ; attempt++) {
       const release = limiter ? await limiter.acquire(url.origin, signal) : undefined;
@@ -189,7 +189,9 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           if (hop.setCookie.length) {
             ctx.jar.setFromHeaders(url.href, hop.setCookie);
             carried = hop.setCookie;
-            const c = ctx.jar.header(url.href);
+            // …next to the Cookie the request brought itself
+            const jar = ctx.jar.header(url.href);
+            const c = jar && ownCookie ? `${jar}; ${ownCookie}` : jar || ownCookie;
             if (c) headers = { ...headers, cookie: c };
           }
           await sleep(wait, signal);
@@ -318,7 +320,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           cached = r.via !== 'miss';
           if (r.via === 'revalidated') events.push('304 Not Modified; reused the cached body after revalidation');
         } else {
-          hop = await originRequest(ctx, url, method, headers, body, signal);
+          hop = await originRequest(ctx, url, method, headers, body, signal, extra.cookie);
           cached = false;
         }
         if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
