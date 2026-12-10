@@ -188,7 +188,7 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
       clearTimeout(graceTimer);
       clearTimeout(deadlineTimer);
       const now = Date.now();
-      for (const [name, at] of pending) failed.push({ name, why: `timed out after ${now - at} ms (others answered first)` });
+      for (const [name, at] of pending) failed.push({ name, why: `timed out after ${now - at} ms${runs.length ? ' (others answered first)' : ''}` });
       resolve();
     };
     const deadlineTimer = setTimeout(finish, deadlineMs);
