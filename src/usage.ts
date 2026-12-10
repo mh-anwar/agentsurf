@@ -163,13 +163,13 @@ export interface BugLine {
 }
 
 /** Where reports and bugs are kept: next to the usage log when there is one, else ~/.agentweb. */
-export function stateDir(env: Record<string, string | undefined> = process.env): string {
+function stateDir(env: Record<string, string | undefined> = process.env): string {
   const u = env.AGENTWEB_USAGE_LOG;
   if (u && u.trim()) return dirname(u.trim());
   return env.AGENTWEB_HOME ?? join(homedir(), '.agentweb');
 }
 
-export const bugsPath = (env: Record<string, string | undefined> = process.env) => join(stateDir(env), 'bugs.jsonl');
+const bugsPath = (env: Record<string, string | undefined> = process.env) => join(stateDir(env), 'bugs.jsonl');
 
 const SENSITIVE_FIELD = /pass|pwd|secret|token|otp|one.?time|verification|card|cvv|cvc|ssn|api.?key|\bpin\b|security code/i;
 

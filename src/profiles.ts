@@ -32,7 +32,7 @@ interface PwState {
   origins?: { origin: string; localStorage?: { name: string; value: string }[] }[];
 }
 
-export function profileDir(env: Record<string, string | undefined> = process.env): string | undefined {
+function profileDir(env: Record<string, string | undefined> = process.env): string | undefined {
   const d = env.AGENTWEB_PROFILES;
   if (d === 'off' || d === '0') return undefined;
   return d || join(homedir(), '.config', 'agentweb', 'profiles');
