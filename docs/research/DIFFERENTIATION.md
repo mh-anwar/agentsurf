@@ -20,6 +20,10 @@ already have strong tools.
 - Playwright offers a CLI alongside MCP and explicitly recommends considering the CLI for
   token efficiency. Beating an untuned MCP snapshot loop is a useful result, but not a
   sufficient competitive moat. [Playwright's comparison](https://github.com/microsoft/playwright-mcp#playwright-mcp-vs-playwright-cli).
+- Lightpanda ships its own MCP server with 40 tools and a browser engine with no rendering.
+  It covers fast, low-memory page loads and many page actions. See the
+  [Lightpanda section](#lightpanda-2026-12-10) for what we measured. Its engine is something
+  agentweb can use; its tool layer is the thing to compare.
 - The old local report's claim that agent-browser `read` starts Chrome should be treated as
   version-specific historical behavior. Current docs explicitly describe a browser-free URL read.
 
@@ -28,7 +32,7 @@ already have strong tools.
 | Priority | User outcome | Existing foundation | Work that would create an advantage | Proof required |
 |---|---|---|---|---|
 | 1 | Get a complete, correct collection in a few turns | `records`, `each`, budgets, automatic engine escalation | Schema-shaped extraction, field provenance, deduplication across engine changes, and explicit coverage/stop reasons | Cross-page joins, virtualized lists, filters and pagination; report exact-match accuracy and incomplete answers, not just output size |
-| 2 | Run large fleets without paying for an idle renderer per session | Store-backed sessions, shared public cache, single-flight reads, tier routing | Durable wake-up/eviction, bounded resource admission, shared validated fetch work, measured cold and warm behavior | Real runtime at bounded concurrency; total process-tree RSS, CPU, p95 latency, origin requests and failure rate; include authenticated isolation |
+| 2 | Run large fleets without paying for an idle renderer per session | Store-backed sessions, shared public cache, single-flight reads, tier routing | Durable wake-up/eviction, bounded resource admission, shared validated fetch work, measured cold and warm behavior | Real runtime at bounded concurrency; total process-tree RSS, CPU, p95 latency, origin requests and failure rate; include authenticated isolation. Pending: fleet measurements with the Lightpanda tier on and off (see [Lightpanda](#lightpanda-2026-12-10)); no numbers yet |
 | 3 | Repeat useful workflows without rediscovering every page | Atlas hints, programs, expectations, stable action fingerprints | Versioned task recipes with preconditions, success receipts, drift detection, and automatic fallback | Change markup and business state between repetitions; measure recovery and duplicate side effects |
 | 4 | Delegate sensitive work with evidence of what happened | Secret handles, SSRF checks, observed-origin flow tracking, injection flags | Per-step provenance and policy receipts; test encoded and cross-origin leaks; clear allow/deny explanations | Measure attack success and false blocks separately across unseen attacks; never describe heuristic injection scoring as a security guarantee |
 | 5 | Hear only when something relevant changes | Diff rendering, conditional requests, session store | Durable semantic watches: subscribe to a field or condition, sleep, revalidate cheaply, notify once | Long-running change detection, missed/duplicate events, wake-up cost and bytes fetched |
@@ -88,3 +92,101 @@ competitive superiority follows from the local tests. Next evaluation should mea
 accuracy, false completeness, missed changes, and end-to-end task cost on independently authored
 sites against the competitors' optimized paths. Replace this extraction strategy if it cannot
 reach useful accuracy without accumulating site-specific rules.
+
+## Lightpanda (2026-12-10)
+
+Question: Lightpanda ships its own MCP server. Why not just use that?
+
+### What it is
+
+- [Lightpanda](https://github.com/lightpanda-io/browser) is a browser engine written in Zig with V8 for
+  JavaScript. It does no layout and draws no pixels. It speaks CDP (`docs/research/LIGHTPANDA.md`).
+- It also ships `lightpanda mcp`: an MCP server with 40 tools, over stdio. Version tested: 1.0.7
+  (`bench/reports/webvoyager-lightpanda-2026-12-10/manifest.json`).
+- License is AGPL-3.0. Telemetry is on by default; we set `LIGHTPANDA_DISABLE_TELEMETRY=true` on every
+  run (`docs/PROGRESS.md`, top section). We download their release binary and run it as a separate
+  process. We do not bundle or link it.
+
+### What we measured
+
+All from [bench/reports/webvoyager-lightpanda-2026-12-10/README.md](../../bench/reports/webvoyager-lightpanda-2026-12-10/README.md).
+Haiku via `claude -p`, one run per task, one machine (nar-shaddaa), one day.
+
+| | Lightpanda MCP | agentweb |
+|:--|--:|--:|
+| Tools | 40 | 1 |
+| Claude input tokens added to every turn by the tool definitions | 17,626 | 1,484 |
+| Median input tokens per task (6 tasks) | 225,625 | 36,883 |
+| Median tool calls | 10 | 4.5 |
+| Median wall time | 28 s | 23 s |
+| Tasks passed | 3/6 | 4/6 |
+
+- Tool definitions: `tool-cost-lightpanda.json`. The figure is real Claude input tokens, measured as a
+  one-word reply with the tool loaded minus a no-tools baseline of 3,727 tokens.
+- Tokens, calls, wall time, passes: `summary.md` and `results.jsonl`, same folder.
+- **Success is a tie.** 3/6 and 4/6 is noise at n=6. The Wilson intervals are 19%-81% and 30%-90%.
+  This run says nothing about which tool answers more tasks correctly.
+- The cost gap is large enough to survive the noise on 6 tasks: Lightpanda's median is about 6x ours,
+  its total about 7x. It is still 6 tasks with one model. A prompt that tells the model to prefer
+  `markdown` over `extract` could change Lightpanda's number, and we did not try that.
+
+How Lightpanda's MCP failed on the tasks (from the report's transcript notes):
+
+- **Results too large.** `interactiveElements` and a large `extract` on Amazon and Booking returned
+  270k-350k characters. Claude Code refused them as over its token limit, and the model fell back to
+  guessing selectors with `evaluate`. Amazon took 21 calls, Booking 14.
+- **A tool that needs another key.** `acceptCookies` returned an error on Amazon and Booking: it
+  wants a model API key (`TYPESAFE_API_KEY` or a Gemini key) that the harness did not set. That is
+  our setup, not necessarily a defect, but a user would hit the same thing.
+- **Answered from link text.** On BBC News it made 2 calls, read a link title and said it had not
+  opened the page. The judge failed it as unverified.
+- **Amazon is unresolved.** It reached the cart and its own check showed the right product, size and
+  colour. The judge saw only a truncated page header and failed it. Neither a real failure nor a pass.
+
+What our own tool did badly: Allrecipes (402 on every page) and Amazon (human-verification page, a
+wrong size in the cart). Both failed.
+
+### Why not just use Lightpanda?
+
+The engine and the tool layer are different layers.
+
+- The **engine** loads a page and runs its scripts. Lightpanda is a fast, small one.
+- The **tool layer** decides what the model sees (page text, numbered controls, changes only), how many
+  calls a task takes, and what is allowed (secrets, SSRF checks, sign-in rules).
+- The measurements above are about the tool layer: 40 tools and raw `extract` output cost tokens no
+  matter which engine runs underneath. They do not say Lightpanda's engine is slow or wrong.
+- So agentweb uses their engine as an optional tier and keeps its own tool layer. The tier sits
+  between ghost (jsdom) and Chrome. The cheapest engine that works handles the page. Chrome takes
+  anything that needs pixels, layout, screenshots, emulation, downloads or PDF. A session with a
+  sign-in does not use Lightpanda automatically. Details: `docs/PROGRESS.md` (top section).
+- It is off by default (`AGENTWEB_LIGHT=ghost`) until it is measured to be better than ghost.
+- Where it is wrong, it is wrong quietly: the draft verb table
+  (`bench/lightpanda/results/verbs.md`) lists cases such as iframes, hidden text, dialogs and downloads
+  where Lightpanda returned a plausible page with something missing. Those are the reason for the
+  routing rule above. A wave of fixes is in progress; re-read the table before quoting it.
+
+### What Lightpanda does better
+
+- **It got into Allrecipes.** Its own user agent got HTTP 200 on search and recipe pages; agentweb got
+  402 on every page (report README, "What the transcripts show", point 1). It still failed the task, but it got further. This is the one
+  place it clearly beat us in this sample. Lightpanda ignores a user-agent override that contains
+  "Mozilla", so sites see its own UA (`docs/research/LIGHTPANDA.md`). We do not know why that UA is
+  let through; one site, one day.
+- **It is light.** A `lightpanda serve` process measured 12 MB idle and 56 MB after two sites in one
+  probe by the lead (`docs/PROGRESS.md`, "First probe"). One probe, not a benchmark. We have no
+  Chrome number measured the same way yet; `docs/research/LIGHTPANDA.md` has the placement timings
+  when they are final.
+- **It is quick on simple pages.** Opening Hacker News took 1.3 s wall through our chrome engine
+  against 2.0 s for ghost (same probe). One page, one run.
+- **Its page tools are compact when used first.** Its `markdown` and `search` calls were short in
+  the ArXiv and Apple tasks, where it matched us.
+
+### Not yet measured
+
+- **Pending: ablation.** agentweb with the Lightpanda tier on versus off (`AGENTWEB_LIGHT=lightpanda`
+  versus the default), same tasks, same day. No numbers yet. Do not claim the tier helps or hurts
+  until this is in.
+- **Pending: fleet measurements.** Process-tree memory, CPU and p95 latency for many sessions with
+  ghost, Lightpanda and Chrome. No numbers yet. The 12 MB / 56 MB figures above are one probe and
+  do not stand in for this (ranked opportunity 2).
+- A second run of the WebVoyager sample, more than 6 tasks, and a model other than Haiku.
