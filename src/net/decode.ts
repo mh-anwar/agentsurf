@@ -43,7 +43,7 @@ const GENERIC = new Set([
   'application/x-unknown-content-type',
 ]);
 
-export const isGeneric = (m: string) => GENERIC.has(m);
+const isGeneric = (m: string) => GENERIC.has(m);
 
 const EXT: Record<string, string> = {
   md: 'text/markdown', markdown: 'text/markdown', json: 'application/json', csv: 'text/csv', tsv: 'text/tab-separated-values',
