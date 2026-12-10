@@ -1,0 +1,871 @@
+{
+ "at": "2026-12-10T20:19:13.963Z",
+ "lightpanda": [
+  {
+   "method": "Browser.getVersion",
+   "used": "launch.ts:639 handshake",
+   "status": "ok",
+   "detail": "Chrome/124.0.6367.29 / Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+  },
+  {
+   "method": "Target.setAutoAttach",
+   "used": "pool.ts:278 every page attached paused",
+   "status": "ok",
+   "detail": "attachedToTarget fired, waitingForDebugger=false"
+  },
+  {
+   "method": "Target.createBrowserContext (x2 at once)",
+   "used": "pool.ts:504 one isolated context per session",
+   "status": "error",
+   "detail": "second context while the first is open: Cannot have more than one browser context at a time"
+  },
+  {
+   "method": "Target.createTarget (2 pages, 1 context)",
+   "used": "popups / tabs() in one session",
+   "status": "ok",
+   "detail": "second page in the same context"
+  },
+  {
+   "method": "Target.getTargets",
+   "used": "engine.ts:898 tabs()",
+   "status": "ok",
+   "detail": "1 targets listed; the open page is listed, url http://127.0.0.1:37557/history"
+  },
+  {
+   "method": "Network.enable",
+   "used": "page.ts:314",
+   "status": "ok",
+   "detail": ""
+  },
+  {
+   "method": "Log.enable",
+   "used": "page.ts:321",
+   "status": "ok",
+   "detail": ""
+  },
+  {
+   "method": "Emulation.setFocusEmulationEnabled",
+   "used": "page.ts:318",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.setInterceptFileChooserDialog",
+   "used": "page.ts:319",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.addScriptToEvaluateOnNewDocument",
+   "used": "page.ts:320 helper boot (isolated world) + probes",
+   "status": "ok",
+   "detail": "main-world script ran before page script: true; worldName script visible in that world: number"
+  },
+  {
+   "method": "Page.removeScriptToEvaluateOnNewDocument",
+   "used": "page.ts:763 setUA/extra scripts",
+   "status": "ok",
+   "detail": "after removal the page saw __pre=undefined"
+  },
+  {
+   "method": "Page.createIsolatedWorld",
+   "used": "page.ts:1292 all engine helpers run here",
+   "status": "ok",
+   "detail": "world sees page global: false; DOM: Fixture page"
+  },
+  {
+   "method": "Runtime.evaluate (awaitPromise, returnByValue, userGesture)",
+   "used": "page.ts:1304",
+   "status": "ok",
+   "detail": "{\"a\":[1,2]}"
+  },
+  {
+   "method": "Runtime.callFunctionOn / releaseObject / releaseObjectGroup",
+   "used": "page.ts:979, engine.ts:537",
+   "status": "ok",
+   "detail": "Fixture page"
+  },
+  {
+   "method": "Runtime.consoleAPICalled",
+   "used": "page.ts:448 console log for expect(console=0)",
+   "status": "ok",
+   "detail": "consoleAPICalled: true; Log.entryAdded: false"
+  },
+  {
+   "method": "Runtime.exceptionThrown",
+   "used": "page.ts:458 page errors",
+   "status": "ok",
+   "detail": "Error: boom-uncaught at http://127.0.0.1:37557/err:1:115"
+  },
+  {
+   "method": "Runtime.executionContextCreated/Destroyed/Cleared",
+   "used": "page.ts:438-445 world bookkeeping",
+   "status": "ok",
+   "detail": "created=true cleared=true destroyed=false"
+  },
+  {
+   "method": "Runtime.addBinding",
+   "used": "not used today (would replace polling)",
+   "status": "ok",
+   "detail": "payload=x"
+  },
+  {
+   "method": "Page lifecycle events",
+   "used": "page.ts:346-403 settle / waiter",
+   "status": "ok",
+   "detail": "all five events"
+  },
+  {
+   "method": "Page.navigatedWithinDocument",
+   "used": "page.ts:394 SPA / hash navigation",
+   "status": "ok",
+   "detail": "http://127.0.0.1:37557/history?pushed=1"
+  },
+  {
+   "method": "Page.frameRequestedNavigation",
+   "used": "page.ts:359 script-started navigation",
+   "status": "ok",
+   "detail": "scriptInitiated"
+  },
+  {
+   "method": "Page.getNavigationHistory / navigateToHistoryEntry",
+   "used": "engine.ts:501 back()/forward()",
+   "status": "ok",
+   "detail": "entries=10 back -> /history"
+  },
+  {
+   "method": "Page.stopLoading",
+   "used": "page.ts:1035 navigation timeout",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Network events (requestWillBeSent/responseReceived/loadingFinished)",
+   "used": "page.ts:488-541 settle + requests log",
+   "status": "ok",
+   "detail": "requestWillBeSent=true (type Fetch) responseReceived=true status=200 loadingFinished=true"
+  },
+  {
+   "method": "Network.loadingFailed",
+   "used": "page.ts:541 failed requests",
+   "status": "ok",
+   "detail": "net::ERR_UNSAFE_PORT"
+  },
+  {
+   "method": "Network.getResponseBody",
+   "used": "page.ts:947 non-HTML documents (JSON, text)",
+   "status": "ok",
+   "detail": "{\"real\":true}"
+  },
+  {
+   "method": "Network.setExtraHTTPHeaders",
+   "used": "page.ts:757 headers()",
+   "status": "ok",
+   "detail": "header reached the server"
+  },
+  {
+   "method": "Emulation.setUserAgentOverride",
+   "used": "page.ts:740 UA (agentweb sends a Chrome-like one)",
+   "status": "ignored",
+   "detail": "Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentweb-test/1)"
+  },
+  {
+   "method": "Network.setBlockedURLs",
+   "used": "page.ts:790 tracker block list",
+   "status": "error",
+   "detail": "MissingField"
+  },
+  {
+   "method": "Network.emulateNetworkConditions",
+   "used": "page.ts:829 emulate(network=…)",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Fetch.enable + requestPaused + continueRequest",
+   "used": "page.ts:316/551 SSRF guard: every request paused in Node",
+   "status": "ok",
+   "detail": "paused: Document:/sub, XHR:/api; page: api:{\"real\":true}"
+  },
+  {
+   "method": "Fetch.failRequest",
+   "used": "page.ts:567 guard blocks a request",
+   "status": "ok",
+   "detail": "page: failed:TypeError: fetch error; server hits for /api: 0"
+  },
+  {
+   "method": "Fetch.failRequest (document)",
+   "used": "page.ts:567 guard blocks a navigation",
+   "status": "ok",
+   "detail": "navigate errorText=net::ERR_ACCESS_DENIED; server hits: 0"
+  },
+  {
+   "method": "Fetch.fulfillRequest",
+   "used": "page.ts:607 route() mocks",
+   "status": "ok",
+   "detail": "page: api:{\"mocked\":1}"
+  },
+  {
+   "method": "Fetch.continueRequest (modified headers/url)",
+   "used": "page.ts:632-660 POST reshaping, header changes",
+   "status": "ok",
+   "detail": "header added"
+  },
+  {
+   "method": "Fetch.authRequired + continueWithAuth",
+   "used": "page.ts:552/696 auth()",
+   "status": "ok",
+   "detail": "authRequired fired=true; page: granted"
+  },
+  {
+   "method": "Fetch.enable (resourceType patterns)",
+   "used": "intercept.ts:46 narrowed patterns (Document + dropped types)",
+   "status": "ok",
+   "detail": "paused: Document:/sub (the fetch() to /api should not be)"
+  },
+  {
+   "method": "Storage.getCookies / setCookies (browserContextId)",
+   "used": "page.ts:1411/1452 cookies(), session save/restore",
+   "status": "ok",
+   "detail": "read: [js,srv]; set cookie sent to server: true"
+  },
+  {
+   "method": "Network.setCookies / getCookies / deleteCookies",
+   "used": "page.ts:1447 cookie clearing",
+   "status": "ok",
+   "detail": "set+get: true; deleted: true"
+  },
+  {
+   "method": "localStorage (via page) across navigation",
+   "used": "session save/restore, sites that keep state",
+   "status": "ok",
+   "detail": "after navigation: v1,v2"
+  },
+  {
+   "method": "DOMStorage.getDOMStorageItems",
+   "used": "not used today (session export)",
+   "status": "error",
+   "detail": "'DOMStorage.enable' wasn't found"
+  },
+  {
+   "method": "getBoundingClientRect (in page)",
+   "used": "inpage.ts aim/rect: every click target, visibility, overflow",
+   "status": "ok",
+   "detail": "{\"box\":[30,80,200,50],\"btn\":[30,150,120,40],\"sw\":3000,\"iw\":1280,\"ih\":800,\"efp\":\"b\"}"
+  },
+  {
+   "method": "getBoundingClientRect (normal flow, no explicit sizes)",
+   "used": "inpage.ts aim/rect on real pages",
+   "status": "wrong",
+   "detail": "{\"iw\":1280,\"h2\":[340,0,600,20],\"p1\":[340,20,600,135],\"c1\":[340,155,193,20],\"c2\":[543,155,193,20],\"c3\":[747,155,193,20],\"btn\":[340,175,19,20]} (chrome: {\"iw\":1280,\"h2\":[340,8,600,20],\"p1\":[340,28,600,120],\"c1\":[340,148,193,20],\"c2\":[543,148,193,20],\"c3\":[747,148,193,20],\"btn\":[340,168,34,21]})"
+  },
+  {
+   "method": "getComputedStyle (external CSS, opacity, font-size, clip-path)",
+   "used": "inpage visibility checks, audit contrast",
+   "status": "wrong",
+   "detail": "{\"s1\":\"none,1,16px,none,visible,0\",\"s2\":\"block,0,16px,none,visible,20\",\"s3\":\"block,1,0px,none,visible,5\",\"s4\":\"block,1,16px,inset(100%),visible,20\",\"s5\":\"block… (chrome: {\"s1\":\"none,1,16px,none,visible,0\",\"s2\":\"block,0,16px,none,visible,18\",\"s3\":\"block,1,0px,none,visible,0\",\"s4\":\"block,1,16px,inset(100%),visible,18\",\"s5\":\"block…)"
+  },
+  {
+   "method": "Emulation.setDeviceMetricsOverride",
+   "used": "page.ts:317/824 viewport, shot(widths=), overflow(widths=)",
+   "status": "ok",
+   "detail": "innerWidth x innerHeight = 375 x 700"
+  },
+  {
+   "method": "Emulation.setEmulatedMedia",
+   "used": "page.ts:828 emulate(dark=1, print)",
+   "status": "ignored",
+   "detail": "dark=false print=false"
+  },
+  {
+   "method": "Emulation.setLocaleOverride / setTimezoneOverride",
+   "used": "page.ts:826-827 emulate(locale, timezone)",
+   "status": "ignored",
+   "detail": "locale ok -> Intl locale=en-US; tz ok -> America/Toronto"
+  },
+  {
+   "method": "Emulation.setTouchEmulationEnabled",
+   "used": "page.ts:825 emulate(device=…)",
+   "status": "ignored",
+   "detail": "ontouchstart in window = false"
+  },
+  {
+   "method": "Emulation.setGeolocationOverride + Browser.grantPermissions",
+   "used": "page.ts:835-839 emulate(geo=…)",
+   "status": "ok",
+   "detail": "grantPermissions ok; page got: 48.85,2.35"
+  },
+  {
+   "method": "Emulation.setCPUThrottlingRate",
+   "used": "page.ts:830 emulate(cpu=…)",
+   "status": "error",
+   "detail": "'Emulation.setCPUThrottlingRate' wasn't found"
+  },
+  {
+   "method": "Page.getLayoutMetrics",
+   "used": "engine.ts:585 screenshots, full-page size",
+   "status": "wrong",
+   "detail": "contentSize 1280x800; viewport {\"pageX\":0,\"pageY\":0,\"clientWidth\":1280,\"clientHeight\":800}"
+  },
+  {
+   "method": "DOM.getBoxModel",
+   "used": "not used today (aim uses getBoundingClientRect)",
+   "status": "ok",
+   "detail": "content=[30,80,230,80,230,130,30,130] 200x50"
+  },
+  {
+   "method": "Page.captureScreenshot",
+   "used": "engine.ts:603 shot(), record()",
+   "status": "error",
+   "detail": "jpeg: unsupported screenshot format.; png works: 10297 bytes"
+  },
+  {
+   "method": "Page.printToPDF",
+   "used": "engine.ts:570 shot(pdf=1)",
+   "status": "ok",
+   "detail": "12021 bytes"
+  },
+  {
+   "method": "Page.startScreencast",
+   "used": "record.ts:47 record() gif",
+   "status": "error",
+   "detail": "'Page.startScreencast' wasn't found"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (click at x,y)",
+   "used": "engine.ts:211 every click()",
+   "status": "ok",
+   "detail": "button handler saw: [{\"x\":90,\"y\":170,\"trusted\":true}]"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (miss: x,y off the button)",
+   "used": "checks the hit test is real",
+   "status": "ok",
+   "detail": "clicks registered on the button: 0"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (mouseWheel)",
+   "used": "engine.ts:387 scroll(x,y)",
+   "status": "ok",
+   "detail": "scrollY after wheel: 600"
+  },
+  {
+   "method": "Input.insertText",
+   "used": "engine.ts:339 fill()",
+   "status": "ok",
+   "detail": "value=hello"
+  },
+  {
+   "method": "Input.dispatchKeyEvent",
+   "used": "engine.ts:280 press(), fill(keys=1)",
+   "status": "ok",
+   "detail": "value=a keydown seen=[\"a\"]"
+  },
+  {
+   "method": "Input.dispatchKeyEvent (Enter submits)",
+   "used": "press(\"Enter\") in a search box",
+   "status": "ok",
+   "detail": "now at /headers?q=zig"
+  },
+  {
+   "method": "Input.setInterceptDrags / dispatchDragEvent",
+   "used": "engine.ts:230 drag()",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "DOM.setFileInputFiles (objectId)",
+   "used": "engine.ts:536 upload()",
+   "status": "ok",
+   "detail": "lp-cov-upload.txt:hello upload"
+  },
+  {
+   "method": "Page.fileChooserOpened",
+   "used": "page.ts:431 upload() via a button",
+   "status": "ignored",
+   "detail": "no event"
+  },
+  {
+   "method": "Browser.setDownloadBehavior + Page.downloadWillBegin",
+   "used": "page.ts:323/425/858 download()",
+   "status": "ignored",
+   "detail": "setDownloadBehavior ok; downloadWillBegin: false; page now at /download body=\"\""
+  },
+  {
+   "method": "Page.setDownloadBehavior",
+   "used": "older API (not used)",
+   "status": "error",
+   "detail": "'Page.setDownloadBehavior' wasn't found"
+  },
+  {
+   "method": "Page.javascriptDialogOpening + handleJavaScriptDialog",
+   "used": "page.ts:406 dialogs (confirm accepted)",
+   "status": "wrong",
+   "detail": "dialog event: true; confirm() returned false"
+  },
+  {
+   "method": "Page.windowOpen / popup target",
+   "used": "page.ts:417, pool.ts closePopup",
+   "status": "ignored",
+   "detail": "windowOpen=false attached=false targetCreated=false (window.open() returned [object Window])"
+  },
+  {
+   "method": "iframes (same-origin + cross-origin)",
+   "used": "inpage extract reads frames; aim into frames",
+   "status": "wrong",
+   "detail": "same-origin text=null; cross-origin contentDocument=null; frame tree children=0; window.frames.length=0; OOPIF target=false"
+  },
+  {
+   "method": "Real page (news.ycombinator.com)",
+   "used": "open() on the live web",
+   "status": "ok",
+   "detail": "30 stories"
+  },
+  {
+   "method": "Target.detachFromTarget / closeTarget / disposeBrowserContext",
+   "used": "pool.ts:196 session end",
+   "status": "ok",
+   "detail": "target still listed: false"
+  },
+  {
+   "method": "Many contexts in sequence (20)",
+   "used": "pool.ts: a session per agent, created and disposed all day",
+   "status": "ok",
+   "detail": "99 ms per create+open+dispose"
+  }
+ ],
+ "chrome": [
+  {
+   "method": "Browser.getVersion",
+   "used": "launch.ts:639 handshake",
+   "status": "ok",
+   "detail": "HeadlessChrome/158.0.8127.18 / Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.18 Safari/537.36"
+  },
+  {
+   "method": "Target.setAutoAttach",
+   "used": "pool.ts:278 every page attached paused",
+   "status": "ok",
+   "detail": "attachedToTarget fired, waitingForDebugger=true"
+  },
+  {
+   "method": "Target.createBrowserContext (x2 at once)",
+   "used": "pool.ts:504 one isolated context per session",
+   "status": "ok",
+   "detail": "A=\"Fixture page b\" B=\"history hash\" cookies A=\"srv=1; js=1\" B=\"\""
+  },
+  {
+   "method": "Target.createTarget (2 pages, 1 context)",
+   "used": "popups / tabs() in one session",
+   "status": "ok",
+   "detail": "second page in the same context"
+  },
+  {
+   "method": "Target.getTargets",
+   "used": "engine.ts:898 tabs()",
+   "status": "ok",
+   "detail": "2 targets listed; the open page is listed, url http://127.0.0.1:37557/history"
+  },
+  {
+   "method": "Network.enable",
+   "used": "page.ts:314",
+   "status": "ok",
+   "detail": ""
+  },
+  {
+   "method": "Log.enable",
+   "used": "page.ts:321",
+   "status": "ok",
+   "detail": ""
+  },
+  {
+   "method": "Emulation.setFocusEmulationEnabled",
+   "used": "page.ts:318",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.setInterceptFileChooserDialog",
+   "used": "page.ts:319",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.addScriptToEvaluateOnNewDocument",
+   "used": "page.ts:320 helper boot (isolated world) + probes",
+   "status": "ok",
+   "detail": "main-world script ran before page script: true; worldName script visible in that world: number"
+  },
+  {
+   "method": "Page.removeScriptToEvaluateOnNewDocument",
+   "used": "page.ts:763 setUA/extra scripts",
+   "status": "ok",
+   "detail": "after removal the page saw __pre=undefined"
+  },
+  {
+   "method": "Page.createIsolatedWorld",
+   "used": "page.ts:1292 all engine helpers run here",
+   "status": "ok",
+   "detail": "world sees page global: false; DOM: Fixture page"
+  },
+  {
+   "method": "Runtime.evaluate (awaitPromise, returnByValue, userGesture)",
+   "used": "page.ts:1304",
+   "status": "ok",
+   "detail": "{\"a\":[1,2]}"
+  },
+  {
+   "method": "Runtime.callFunctionOn / releaseObject / releaseObjectGroup",
+   "used": "page.ts:979, engine.ts:537",
+   "status": "ok",
+   "detail": "Fixture page"
+  },
+  {
+   "method": "Runtime.consoleAPICalled",
+   "used": "page.ts:448 console log for expect(console=0)",
+   "status": "ok",
+   "detail": "consoleAPICalled: true; Log.entryAdded: false"
+  },
+  {
+   "method": "Runtime.exceptionThrown",
+   "used": "page.ts:458 page errors",
+   "status": "ok",
+   "detail": "Error: boom-uncaught at http://127.0.0.1:37557/err:1:115"
+  },
+  {
+   "method": "Runtime.executionContextCreated/Destroyed/Cleared",
+   "used": "page.ts:438-445 world bookkeeping",
+   "status": "ok",
+   "detail": "created=true cleared=true destroyed=false"
+  },
+  {
+   "method": "Runtime.addBinding",
+   "used": "not used today (would replace polling)",
+   "status": "ok",
+   "detail": "payload=x"
+  },
+  {
+   "method": "Page lifecycle events",
+   "used": "page.ts:346-403 settle / waiter",
+   "status": "ok",
+   "detail": "all five events"
+  },
+  {
+   "method": "Page.navigatedWithinDocument",
+   "used": "page.ts:394 SPA / hash navigation",
+   "status": "ok",
+   "detail": "http://127.0.0.1:37557/history?pushed=1"
+  },
+  {
+   "method": "Page.frameRequestedNavigation",
+   "used": "page.ts:359 script-started navigation",
+   "status": "ok",
+   "detail": "scriptInitiated"
+  },
+  {
+   "method": "Page.getNavigationHistory / navigateToHistoryEntry",
+   "used": "engine.ts:501 back()/forward()",
+   "status": "ok",
+   "detail": "entries=9 back -> /history"
+  },
+  {
+   "method": "Page.stopLoading",
+   "used": "page.ts:1035 navigation timeout",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Network events (requestWillBeSent/responseReceived/loadingFinished)",
+   "used": "page.ts:488-541 settle + requests log",
+   "status": "ok",
+   "detail": "requestWillBeSent=true (type Fetch) responseReceived=true status=200 loadingFinished=true"
+  },
+  {
+   "method": "Network.loadingFailed",
+   "used": "page.ts:541 failed requests",
+   "status": "ok",
+   "detail": "net::ERR_UNSAFE_PORT"
+  },
+  {
+   "method": "Network.getResponseBody",
+   "used": "page.ts:947 non-HTML documents (JSON, text)",
+   "status": "ok",
+   "detail": "{\"real\":true}"
+  },
+  {
+   "method": "Network.setExtraHTTPHeaders",
+   "used": "page.ts:757 headers()",
+   "status": "ok",
+   "detail": "header reached the server"
+  },
+  {
+   "method": "Emulation.setUserAgentOverride",
+   "used": "page.ts:740 UA (agentweb sends a Chrome-like one)",
+   "status": "ok",
+   "detail": "Mozilla UA accepted, applied=true; plain UA applied=true (navigator.userAgent=agentweb-test/1)"
+  },
+  {
+   "method": "Network.setBlockedURLs",
+   "used": "page.ts:790 tracker block list",
+   "status": "ok",
+   "detail": "page saw: failed:TypeError: Failed to fetch"
+  },
+  {
+   "method": "Network.emulateNetworkConditions",
+   "used": "page.ts:829 emulate(network=…)",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Fetch.enable + requestPaused + continueRequest",
+   "used": "page.ts:316/551 SSRF guard: every request paused in Node",
+   "status": "ok",
+   "detail": "paused: Document:/sub, XHR:/api; page: api:{\"real\":true}"
+  },
+  {
+   "method": "Fetch.failRequest",
+   "used": "page.ts:567 guard blocks a request",
+   "status": "ok",
+   "detail": "page: failed:TypeError: Failed to fetch; server hits for /api: 0"
+  },
+  {
+   "method": "Fetch.failRequest (document)",
+   "used": "page.ts:567 guard blocks a navigation",
+   "status": "ok",
+   "detail": "navigate errorText=net::ERR_ACCESS_DENIED; server hits: 0"
+  },
+  {
+   "method": "Fetch.fulfillRequest",
+   "used": "page.ts:607 route() mocks",
+   "status": "ok",
+   "detail": "page: api:{\"mocked\":1}"
+  },
+  {
+   "method": "Fetch.continueRequest (modified headers/url)",
+   "used": "page.ts:632-660 POST reshaping, header changes",
+   "status": "ok",
+   "detail": "header added"
+  },
+  {
+   "method": "Fetch.authRequired + continueWithAuth",
+   "used": "page.ts:552/696 auth()",
+   "status": "ok",
+   "detail": "authRequired fired=true; page: granted"
+  },
+  {
+   "method": "Fetch.enable (resourceType patterns)",
+   "used": "intercept.ts:46 narrowed patterns (Document + dropped types)",
+   "status": "ok",
+   "detail": "paused: Document:/sub (the fetch() to /api should not be)"
+  },
+  {
+   "method": "Storage.getCookies / setCookies (browserContextId)",
+   "used": "page.ts:1411/1452 cookies(), session save/restore",
+   "status": "ok",
+   "detail": "read: [js,srv]; set cookie sent to server: true"
+  },
+  {
+   "method": "Network.setCookies / getCookies / deleteCookies",
+   "used": "page.ts:1447 cookie clearing",
+   "status": "ok",
+   "detail": "set+get: true; deleted: true"
+  },
+  {
+   "method": "localStorage (via page) across navigation",
+   "used": "session save/restore, sites that keep state",
+   "status": "ok",
+   "detail": "after navigation: v1,v2"
+  },
+  {
+   "method": "DOMStorage.getDOMStorageItems",
+   "used": "not used today (session export)",
+   "status": "ok",
+   "detail": "[[\"k\",\"v1\"]]"
+  },
+  {
+   "method": "getBoundingClientRect (in page)",
+   "used": "inpage.ts aim/rect: every click target, visibility, overflow",
+   "status": "ok",
+   "detail": "{\"box\":[30,80,200,50],\"btn\":[30,150,120,40],\"sw\":3000,\"iw\":1280,\"ih\":800,\"efp\":\"b\"}"
+  },
+  {
+   "method": "getBoundingClientRect (normal flow, no explicit sizes)",
+   "used": "inpage.ts aim/rect on real pages",
+   "status": "ok",
+   "detail": "{\"iw\":1280,\"h2\":[340,8,600,20],\"p1\":[340,28,600,120],\"c1\":[340,148,193,20],\"c2\":[543,148,193,20],\"c3\":[747,148,193,20],\"btn\":[340,168,34,21]}"
+  },
+  {
+   "method": "getComputedStyle (external CSS, opacity, font-size, clip-path)",
+   "used": "inpage visibility checks, audit contrast",
+   "status": "ok",
+   "detail": "{\"s1\":\"none,1,16px,none,visible,0\",\"s2\":\"block,0,16px,none,visible,18\",\"s3\":\"block,1,0px,none,visible,0\",\"s4\":\"block,1,16px,inset(100%),visible,18\",\"s5\":\"block…"
+  },
+  {
+   "method": "Emulation.setDeviceMetricsOverride",
+   "used": "page.ts:317/824 viewport, shot(widths=), overflow(widths=)",
+   "status": "ok",
+   "detail": "innerWidth x innerHeight = 375 x 700"
+  },
+  {
+   "method": "Emulation.setEmulatedMedia",
+   "used": "page.ts:828 emulate(dark=1, print)",
+   "status": "ok",
+   "detail": "dark=true print=true"
+  },
+  {
+   "method": "Emulation.setLocaleOverride / setTimezoneOverride",
+   "used": "page.ts:826-827 emulate(locale, timezone)",
+   "status": "ok",
+   "detail": "locale ok -> Intl locale=de-DE; tz ok -> Asia/Tokyo"
+  },
+  {
+   "method": "Emulation.setTouchEmulationEnabled",
+   "used": "page.ts:825 emulate(device=…)",
+   "status": "ok",
+   "detail": "ontouchstart in window = true"
+  },
+  {
+   "method": "Emulation.setGeolocationOverride + Browser.grantPermissions",
+   "used": "page.ts:835-839 emulate(geo=…)",
+   "status": "ok",
+   "detail": "grantPermissions ok; page got: 48.85,2.35"
+  },
+  {
+   "method": "Emulation.setCPUThrottlingRate",
+   "used": "page.ts:830 emulate(cpu=…)",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.getLayoutMetrics",
+   "used": "engine.ts:585 screenshots, full-page size",
+   "status": "ok",
+   "detail": "contentSize 3000x785; viewport {\"pageX\":0,\"pageY\":0,\"clientWidth\":1280,\"clientHeight\":785}"
+  },
+  {
+   "method": "DOM.getBoxModel",
+   "used": "not used today (aim uses getBoundingClientRect)",
+   "status": "ok",
+   "detail": "content=[30,80,230,80,230,130,30,130] 200x50"
+  },
+  {
+   "method": "Page.captureScreenshot",
+   "used": "engine.ts:603 shot(), record()",
+   "status": "ok",
+   "detail": "6851 bytes, jpeg"
+  },
+  {
+   "method": "Page.printToPDF",
+   "used": "engine.ts:570 shot(pdf=1)",
+   "status": "ok",
+   "detail": "23149 bytes"
+  },
+  {
+   "method": "Page.startScreencast",
+   "used": "record.ts:47 record() gif",
+   "status": "ok",
+   "detail": "frame received"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (click at x,y)",
+   "used": "engine.ts:211 every click()",
+   "status": "ok",
+   "detail": "button handler saw: [{\"x\":90,\"y\":170,\"trusted\":true}]"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (miss: x,y off the button)",
+   "used": "checks the hit test is real",
+   "status": "ok",
+   "detail": "clicks registered on the button: 0"
+  },
+  {
+   "method": "Input.dispatchMouseEvent (mouseWheel)",
+   "used": "engine.ts:387 scroll(x,y)",
+   "status": "ok",
+   "detail": "scrollY after wheel: 600"
+  },
+  {
+   "method": "Input.insertText",
+   "used": "engine.ts:339 fill()",
+   "status": "ok",
+   "detail": "value=hello"
+  },
+  {
+   "method": "Input.dispatchKeyEvent",
+   "used": "engine.ts:280 press(), fill(keys=1)",
+   "status": "ok",
+   "detail": "value=a keydown seen=[\"a\"]"
+  },
+  {
+   "method": "Input.dispatchKeyEvent (Enter submits)",
+   "used": "press(\"Enter\") in a search box",
+   "status": "ok",
+   "detail": "now at /headers?q=zig"
+  },
+  {
+   "method": "Input.setInterceptDrags / dispatchDragEvent",
+   "used": "engine.ts:230 drag()",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "DOM.setFileInputFiles (objectId)",
+   "used": "engine.ts:536 upload()",
+   "status": "ok",
+   "detail": "lp-cov-upload.txt:hello upload"
+  },
+  {
+   "method": "Page.fileChooserOpened",
+   "used": "page.ts:431 upload() via a button",
+   "status": "ok",
+   "detail": "backendNodeId=56"
+  },
+  {
+   "method": "Browser.setDownloadBehavior + Page.downloadWillBegin",
+   "used": "page.ts:323/425/858 download()",
+   "status": "ok",
+   "detail": "setDownloadBehavior ok; downloadWillBegin: true; page now at /page body=\"Fixture page\\nbox\\nPress\\ndownloa\""
+  },
+  {
+   "method": "Page.setDownloadBehavior",
+   "used": "older API (not used)",
+   "status": "ok",
+   "detail": "accepted"
+  },
+  {
+   "method": "Page.javascriptDialogOpening + handleJavaScriptDialog",
+   "used": "page.ts:406 dialogs (confirm accepted)",
+   "status": "ok",
+   "detail": "dialog event: true; confirm() returned true"
+  },
+  {
+   "method": "Page.windowOpen / popup target",
+   "used": "page.ts:417, pool.ts closePopup",
+   "status": "error",
+   "detail": "no answer in 8000 ms"
+  },
+  {
+   "method": "iframes (same-origin + cross-origin)",
+   "used": "inpage extract reads frames; aim into frames",
+   "status": "error",
+   "detail": "no answer in 8000 ms"
+  },
+  {
+   "method": "Real page (news.ycombinator.com)",
+   "used": "open() on the live web",
+   "status": "ok",
+   "detail": "30 stories"
+  },
+  {
+   "method": "Target.detachFromTarget / closeTarget / disposeBrowserContext",
+   "used": "pool.ts:196 session end",
+   "status": "ok",
+   "detail": "target still listed: false"
+  },
+  {
+   "method": "Many contexts in sequence (20)",
+   "used": "pool.ts: a session per agent, created and disposed all day",
+   "status": "ok",
+   "detail": "504 ms per create+open+dispose"
+  }
+ ]
+}
