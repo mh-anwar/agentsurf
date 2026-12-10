@@ -62,6 +62,20 @@ and every agent config were not touched; agentweb stays optional.
   bench/baselines; Lightpanda 1.0.7 in ~/.cache/agentweb-lightpanda; Chromium 1248/1255 from Playwright; `claude -p`
   logged in). The WebVoyager sample and the placement timings run there. Results come back by git bundle.
 
+### Platform engineer (round 2, 15:25)
+- After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
+  no orphans, nothing killed. Before the restart four builders ran full `tsc` unlocked at once plus the public bench
+  on sietchtabr: the pattern behind the overload.
+- `tsc` is TypeScript 7.0.2 native: one `--singleThreaded` check peaks at 311 MB and takes 6 s; the default
+  multi-threaded run was killed at ~300 MB while memory was full. Keep `--singleThreaded`; `--incremental` would save
+  at most a few seconds (not added).
+- Fixed after its report: sleep/poll loops (`while kill -0; sleep`, `until …; sleep`) replaced by background
+  commands with notifications; test files are run once and their output grepped, not re-run; the probe builder's
+  verb/placement runs moved to nar-shaddaa; the dead pre-restart bench output moved to
+  `bench/out/aborted-sietchtabr-public-lightpanda-2026-12-10/`; the lead stops polling `task_status`.
+- Measured in passing (tool-cost.ts): **Lightpanda MCP exposes 40 tools: about 9.3k tokens of definitions (17.6k
+  more Claude input tokens per turn than no tools)**; agentweb's one tool is about 0.9k.
+
 ### Cleanup agent (owner's request; behaviour unchanged, each a separate commit)
 Round 1, 23 commits, reviewed by the lead (diffs: 71 lines added, 185 removed; 421/421 tests of the touched modules
 pass):
