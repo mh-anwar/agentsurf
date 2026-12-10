@@ -112,7 +112,7 @@ for (const seed of SEEDS) {
     const size = int(r, 4, 6);
     const total = size * 3 - int(r, 0, size - 1); // last page partial
     const items = catalog(r, total);
-    await world((u, base) => {
+    await world((u) => {
       const p = Number(u.searchParams.get('page') ?? 1);
       const slice = items.slice((p - 1) * size, p * size);
       const next = p * size < items.length ? `/catalog?page=${p + 1}` : null;
@@ -288,7 +288,7 @@ test('trial 7: diff reports added/removed/updated keys, ignores order and markup
   let items = catalog(r, 10);
   let decorated = false;
   const size = 5;
-  const route: Route = (u, base) => {
+  const route: Route = (u) => {
     const p = Number(u.searchParams.get('page') ?? 1);
     const slice = items.slice((p - 1) * size, p * size);
     const cards = slice.map(it => {
