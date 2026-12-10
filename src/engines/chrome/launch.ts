@@ -7,7 +7,8 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { AwError } from '../../types.ts';
-import { Cdp, connect, pipeTransport } from './cdp.ts';
+import { Cdp, connect, pipeTransport, resolveEndpoint, wsTransport } from './cdp.ts';
+import { unixWsTransport } from './unixws.ts';
 
 export interface LaunchOptions {
   /** path to a Chromium-family binary; default: AGENTWEB_CHROME, then discovery */
@@ -29,6 +30,34 @@ export interface LaunchOptions {
   proxy?: string;
   launchTimeoutMs?: number;
   env?: NodeJS.ProcessEnv;
+  /**
+   * A CDP server process we own (Lightpanda `serve`): `launch` asks for it (it is started, or the running one is
+   * reused) and opens ONE new connection to it. The Browser is that connection: close() ends the connection and
+   * releases the server, kill() kills the server process, memory() is the server's. `variant` picks one of several
+   * differently configured servers (e.g. with or without private networks blocked).
+   */
+  spawnServe?: (variant: string) => Promise<ServeHandle>;
+  /** with spawnServe: which server to connect to ('' = the default one) */
+  variant?: string;
+}
+
+/** A running CDP server process, shared by every connection to it (see LaunchOptions.spawnServe). */
+export interface ServeHandle {
+  /** unix domain socket the server listens on (preferred: only this user can open it) */
+  socketPath?: string;
+  /** or a ws:// / http:// endpoint */
+  endpoint?: string;
+  pid?: number;
+  /** resident memory of the server process tree */
+  memory(withPss?: boolean): BrowserMemory;
+  /** why the server stopped, '' while it runs */
+  exited(): string;
+  /** returns an unsubscribe function */
+  onExit(fn: (reason: string) => void): () => void;
+  /** hard kill the server (every connection to it closes) */
+  kill(): void;
+  /** one connection is done with the server (the owner may stop it when none are left) */
+  release(): void;
 }
 
 export interface BrowserMemory {
@@ -528,6 +557,7 @@ export function sandboxRefused(): boolean {
 /** Start a browser (or connect to `opts.endpoint`). */
 export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
   const t0 = performance.now();
+  if (opts.spawnServe) return served(opts.spawnServe, opts.variant ?? '', t0, opts.launchTimeoutMs ?? 20_000);
   if (opts.endpoint) return remote(opts.endpoint, t0);
 
   const env = opts.env ?? process.env;
@@ -671,5 +701,75 @@ async function remote(endpoint: string, t0: number): Promise<Browser> {
       cdp.close('closed');
     },
     memory: () => ({ rss: 0, pss: 0, processes: 0 }),
+  };
+}
+
+/**
+ * One connection to a CDP server we started (Lightpanda). Unlike remote(), the browser is ours: it has a pid, its
+ * memory is measured, kill() kills it, and its death (the connection closing) is a crash the pool relaunches after.
+ */
+async function served(spawnServe: (variant: string) => Promise<ServeHandle>, variant: string, t0: number, timeoutMs: number): Promise<Browser> {
+  const h = await spawnServe(variant);
+  let cdp: Cdp;
+  let version: { product: string; userAgent: string };
+  try {
+    cdp = new Cdp(h.socketPath ? await unixWsTransport(h.socketPath, '/', timeoutMs) : await wsTransport(await resolveEndpoint(h.endpoint ?? '', timeoutMs), timeoutMs));
+  } catch (e) {
+    h.release();
+    throw e;
+  }
+  try {
+    version = await cdp.send('Browser.getVersion', undefined, { timeoutMs });
+  } catch (e) {
+    cdp.close('handshake failed');
+    h.release();
+    throw e;
+  }
+  let dead = '';
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    h.release();
+  };
+  const exitFns: ((reason: string) => void)[] = [];
+  let offExit = () => {};
+  const die = (reason: string) => {
+    if (dead) return;
+    dead = reason || 'closed';
+    offExit();
+    cdp.close(dead);
+    release();
+    for (const fn of exitFns.splice(0)) {
+      try {
+        fn(dead);
+      } catch {}
+    }
+  };
+  // the server dying closes every connection; either signal is enough
+  cdp.onClose((reason) => die(h.exited() ? `browser process ${h.exited()}` : reason));
+  offExit = h.onExit((reason) => die(`browser process ${reason}`));
+  return {
+    cdp,
+    pid: h.pid,
+    product: version.product,
+    userAgent: version.userAgent,
+    remote: false,
+    noSandbox: false,
+    launchMs: performance.now() - t0,
+    alive: () => !dead,
+    exitReason: () => dead,
+    onExit(fn) {
+      if (dead) queueMicrotask(() => fn(dead));
+      else exitFns.push(fn);
+    },
+    async close() {
+      // only this connection: the server goes when its owner decides (no connections left, engine closed)
+      die('closed');
+    },
+    kill() {
+      h.kill();
+    },
+    memory: (withPss = false) => (dead ? { rss: 0, pss: 0, processes: 0 } : h.memory(withPss)),
   };
 }

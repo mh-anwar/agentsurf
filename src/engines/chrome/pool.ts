@@ -3,6 +3,13 @@
 // jar and localStorage snapshot live outside the browser, so evicting a context loses only the JS
 // heap. The pool decides who stays alive (LRU + idle TTL), relaunches a browser that died, and
 // folds popups back into the page that opened them.
+//
+// `pagePerConnection` is for CDP servers that hold ONE browser context per connection (Lightpanda: "Cannot have more
+// than one browser context at a time"; a second createTarget on the same connection silently shares its cookies).
+// There every page gets a connection of its own (a Browser of its own from launch(), all of them talking to one
+// server process): its context is disposed by closing that connection, and the server dying closes all of them, which
+// marks every page dead so the next call relaunches. The context id the server hands out is the same on every
+// connection, so contexts are keyed by connection too.
 
 import { AwError } from '../../types.ts';
 import type { CdpSession } from './cdp.ts';
@@ -16,6 +23,8 @@ export interface PoolOptions extends LaunchOptions {
   idleMs?: number;
   /** the browser itself is shut down after this long with no contexts (default 5 minutes; 0 = never) */
   browserIdleMs?: number;
+  /** one connection (launch()) per page instead of one browser for all pages (see above) */
+  pagePerConnection?: boolean;
 }
 
 export interface Slot<T> {
@@ -37,6 +46,8 @@ export interface Slot<T> {
   committed: boolean;
   /** a tab the user already had open: on release it is detached from, never closed */
   adopted?: boolean;
+  /** which server variant the page lives in (LaunchOptions.variant; '' = the default) */
+  variant: string;
   data: T;
 }
 
@@ -75,7 +86,11 @@ export class Pool<T> {
    * Blank pages made ahead of need (prewarm): a context with its page set up and resumed at about:blank, not yet
    * anybody's. The next new session takes one instead of making its own. `slot` is set once it is ready.
    */
-  private spares: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T> }[] = [];
+  private spares: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string }[] = [];
+  /** pagePerConnection: the connections of live pages and spares */
+  private conns = new Set<Browser>();
+  private connIds = new WeakMap<Browser, number>();
+  private connSeq = 0;
   private closed = false;
   private closing = false;
   private timer: NodeJS.Timeout | undefined;
@@ -108,7 +123,17 @@ export class Pool<T> {
   }
 
   current(): Browser | undefined {
+    if (this.opts.pagePerConnection) {
+      for (const b of this.conns) if (b.alive()) return b;
+      return undefined;
+    }
     return this.browser && this.browser.alive() ? this.browser : undefined;
+  }
+
+  /** contexts by browser and context id (pagePerConnection: every connection hands out the same ids) */
+  private ck(b: Browser | undefined, contextId: string): string {
+    if (!this.opts.pagePerConnection || !b) return contextId;
+    return `${this.connIds.get(b) ?? 0}|${contextId}`;
   }
 
   /**
@@ -116,7 +141,7 @@ export class Pool<T> {
    * time; calls for different sessions run concurrently. `fresh` tells the callee that the page was
    * just created and holds nothing of the session yet.
    */
-  async use<R>(id: string, timeoutMs: number, fn: (slot: Slot<T>, fresh: boolean) => Promise<R>, adopt?: string): Promise<R> {
+  async use<R>(id: string, timeoutMs: number, fn: (slot: Slot<T>, fresh: boolean) => Promise<R>, adopt?: string, variant = ''): Promise<R> {
     if (this.closed) throw new AwError('gone', 'the browser engine is closed');
     const deadline = Date.now() + Math.max(1000, timeoutMs);
     const prev = this.locks.get(id) ?? Promise.resolve();
@@ -135,8 +160,13 @@ export class Pool<T> {
             this.drop(slot, slot.dead || 'browser gone');
             slot = undefined;
           }
+          // the session now needs a differently configured browser (its policy changed): start over there
+          if (slot && slot.variant !== variant) {
+            await this.drop(slot, 'variant changed');
+            slot = undefined;
+          }
           if (!slot) {
-            slot = await span('context', () => this.createSlot(id, deadline, adopt));
+            slot = await span('context', () => this.createSlot(id, deadline, adopt, variant));
             fresh = true;
           } else if (adopt) {
             throw new AwError('bad_request', 'this tab already has a page; take the shared tab over in a new tab');
@@ -203,6 +233,8 @@ export class Pool<T> {
     this.slots.clear();
     this.byContext.clear();
     this.bySession.clear();
+    for (const c of [...this.conns]) await c.close();
+    this.conns.clear();
     let b = this.browser;
     if (!b && pending) b = await pending.catch(() => undefined);
     this.browser = undefined;
@@ -257,6 +289,15 @@ export class Pool<T> {
           'and it can act as you on any site you are signed in to. agentweb opens its own tabs and closes only those; it never closes your browser or your tabs.\n',
       );
     }
+    await this.wire(b);
+    this.browser = b;
+    this.emptySince = Date.now();
+    this.startTimer();
+    return b;
+  }
+
+  /** Listen to a new browser (or connection) and have every page it opens attached paused. */
+  private async wire(b: Browser): Promise<void> {
     this.n.launches++;
     this.n.launchMs = b.launchMs;
     const cdp = b.cdp;
@@ -266,10 +307,10 @@ export class Pool<T> {
       if (slot && !slot.dead) slot.dead = 'the page was closed';
     });
     cdp.on('Target.targetCrashed', (p) => {
-      for (const slot of this.slots.values()) if (slot.targetId === p.targetId && !slot.dead) slot.dead = 'the page crashed';
+      for (const slot of this.slots.values()) if (slot.browser === b && slot.targetId === p.targetId && !slot.dead) slot.dead = 'the page crashed';
     });
     b.onExit(() => {
-      if (!this.closing && this.browser === b) this.n.crashes++;
+      if (!this.closing && (this.browser === b || (this.conns.has(b) && !this.letGoConns.has(b)))) this.n.crashes++;
       this.lostBrowser(b);
     });
     try {
@@ -284,14 +325,38 @@ export class Pool<T> {
       await b.close();
       throw new AwError('gone', 'the browser engine is closed');
     }
-    this.browser = b;
-    this.emptySince = Date.now();
+  }
+
+  /** pagePerConnection: a connection of its own for one new page */
+  private async connect(variant: string): Promise<Browser> {
+    const b = await launch({ ...this.opts, variant });
+    this.connIds.set(b, ++this.connSeq);
+    this.conns.add(b);
+    try {
+      await this.wire(b);
+    } catch (e) {
+      this.conns.delete(b);
+      throw e;
+    }
+    this.startTimer();
+    return b;
+  }
+
+  /** connections closed on purpose (their exit is not a crash) */
+  private letGoConns = new WeakSet<Browser>();
+
+  private closeConn(b: Browser): Promise<void> {
+    this.letGoConns.add(b);
+    this.conns.delete(b);
+    return b.close();
+  }
+
+  private startTimer(): void {
     if (!this.timer) {
       const every = Math.min(30_000, Math.max(250, Math.floor(Math.min(this.idleMs || Infinity, this.browserIdleMs || Infinity, 120_000) / 4)));
       this.timer = setInterval(() => this.sweep(), every);
       this.timer.unref();
     }
-    return b;
   }
 
   /** Every slot of a dead browser is gone with it: nothing to dispose over CDP. */
@@ -308,6 +373,7 @@ export class Pool<T> {
       resolve({ sessionId: '', targetId: '' });
     }
     if (this.browser === b) this.browser = undefined;
+    this.conns.delete(b);
     this.wake();
   }
 
@@ -315,7 +381,7 @@ export class Pool<T> {
     const info = p.targetInfo ?? {};
     const sessionId: string = p.sessionId;
     if (this.shared) return this.onAttachedShared(b, p);
-    const ctx: string = info.browserContextId ?? '';
+    const ctx = this.ck(b, info.browserContextId ?? '');
     const expect = this.expecting.get(ctx);
     if (expect && !info.openerId) {
       this.expecting.delete(ctx);
@@ -401,14 +467,14 @@ export class Pool<T> {
    * Start the browser now and make up to `pages` blank pages for the sessions to come (see `spares`). Only for a
    * browser of our own or an isolated remote one: never opens tabs in the user's profile.
    */
-  async prewarm(pages: number): Promise<void> {
+  async prewarm(pages: number, variant = ''): Promise<void> {
     if (this.closed || this.shared) return;
     // the places are taken at once (each page starts the browser if need be): a session arriving meanwhile waits for
     // one of them instead of making a page of its own next to them
-    const want = Math.min(Math.max(0, Math.floor(pages)), this.maxContexts - this.slots.size - this.creating) - this.spares.length;
+    const want = Math.min(Math.max(0, Math.floor(pages)), this.maxContexts - this.slots.size - this.creating) - this.spares.filter((sp) => sp.variant === variant).length;
     for (let i = 0; i < want; i++) {
-      const sp: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T> } = { ready: Promise.resolve(undefined) };
-      sp.ready = this.newSlot('', Date.now() + 20_000, undefined, false).then(
+      const sp: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string } = { ready: Promise.resolve(undefined), variant };
+      sp.ready = this.newSlot('', Date.now() + 20_000, undefined, false, variant).then(
         async (slot) => {
           if (this.closed) {
             await this.disposeSpare(slot, 'closed', slot.browser.remote);
@@ -427,19 +493,29 @@ export class Pool<T> {
     await Promise.all(this.spares.map((sp) => sp.ready));
   }
 
+  /** pagePerConnection: let a page's connection go (its context goes with it) */
+  private async dropConn(slot: Slot<T>, reason: string): Promise<void> {
+    const b = slot.browser;
+    b.cdp.dropSession(slot.session.id, reason);
+    await this.closeConn(b);
+  }
+
   /** `send`: dispose the context in the browser too (not needed when the browser is about to be killed) */
   private async disposeSpare(slot: Slot<T>, reason: string, send = true): Promise<void> {
     slot.dead ||= reason;
     this.forget(slot, reason);
     const b = slot.browser;
+    if (this.opts.pagePerConnection) return this.dropConn(slot, reason);
     if (send && b.alive()) await b.cdp.send('Target.disposeBrowserContext', { browserContextId: slot.contextId }, { timeoutMs: 3000 }).catch(noop);
     if (b.alive()) b.cdp.dropSession(slot.session.id, reason);
   }
 
   /** A blank page made ahead (one being made is waited for: it is further along than a new one would be). */
-  private async takeSpare(id: string): Promise<Slot<T> | undefined> {
-    while (this.spares.length) {
-      const sp = this.spares.shift()!;
+  private async takeSpare(id: string, variant: string): Promise<Slot<T> | undefined> {
+    for (;;) {
+      const sp = this.spares.find((x) => x.variant === variant);
+      if (!sp) return undefined;
+      this.spares = this.spares.filter((x) => x !== sp);
       const slot = await sp.ready;
       if (!slot) continue;
       if (slot.dead || !slot.browser.alive() || this.closed) {
@@ -453,18 +529,17 @@ export class Pool<T> {
       this.n.sparesUsed++;
       return slot;
     }
-    return undefined;
   }
 
-  private async createSlot(id: string, deadline: number, adopt?: string): Promise<Slot<T>> {
-    if (!adopt && this.spares.length) {
-      const spare = await span('prewarm-wait', () => this.takeSpare(id));
+  private async createSlot(id: string, deadline: number, adopt: string | undefined, variant: string): Promise<Slot<T>> {
+    if (!adopt && this.spares.some((sp) => sp.variant === variant)) {
+      const spare = await span('prewarm-wait', () => this.takeSpare(id, variant));
       if (spare) return spare;
     }
-    return this.newSlot(id, deadline, adopt, true);
+    return this.newSlot(id, deadline, adopt, true, variant);
   }
 
-  private async newSlot(id: string, deadline: number, adopt: string | undefined, register: boolean): Promise<Slot<T>> {
+  private async newSlot(id: string, deadline: number, adopt: string | undefined, register: boolean, variant = ''): Promise<Slot<T>> {
     await this.makeRoom(deadline);
     this.creating++;
     let contextId = '';
@@ -472,7 +547,7 @@ export class Pool<T> {
     let adoptedSession = '';
     let b: Browser | undefined;
     try {
-      b = await span('launch', () => this.ensureBrowser());
+      b = await span('launch', () => (this.opts.pagePerConnection ? this.connect(variant) : this.ensureBrowser()));
       const cdp = b.cdp;
       const t0 = performance.now();
       let targetId: string;
@@ -503,7 +578,8 @@ export class Pool<T> {
       } else {
         const made = await cdp.send<{ browserContextId: string }>('Target.createBrowserContext', { disposeOnDetach: false });
         contextId = made.browserContextId;
-        attached = new Promise<{ sessionId: string; targetId: string }>((resolve) => this.expecting.set(contextId, resolve));
+        const key = this.ck(b, contextId);
+        attached = new Promise<{ sessionId: string; targetId: string }>((resolve) => this.expecting.set(key, resolve));
         targetId = (await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', browserContextId: contextId })).targetId;
       }
       const at = await Promise.race([
@@ -527,15 +603,16 @@ export class Pool<T> {
         dead: '',
         committed: false,
         adopted: !!adopt,
+        variant,
         data: undefined as T,
       };
-      if (!this.shared) this.byContext.set(contextId, slot);
+      if (!this.shared) this.byContext.set(this.ck(b, contextId), slot);
       this.bySession.set(at.sessionId, slot);
       try {
         slot.data = await this.hooks.create(slot);
         await slot.session.send('Runtime.runIfWaitingForDebugger');
       } catch (e) {
-        this.byContext.delete(contextId);
+        this.byContext.delete(this.ck(b, contextId));
         this.bySession.delete(at.sessionId);
         cdp.dropSession(at.sessionId);
         throw e;
@@ -546,8 +623,9 @@ export class Pool<T> {
       this.n.createMs += performance.now() - t0;
       return slot;
     } catch (e) {
-      this.expecting.delete(contextId);
-      if (contextId && b && b.alive()) void b.cdp.send('Target.disposeBrowserContext', { browserContextId: contextId }).catch(noop);
+      this.expecting.delete(this.ck(b, contextId));
+      if (this.opts.pagePerConnection && b) void this.closeConn(b);
+      else if (contextId && b && b.alive()) void b.cdp.send('Target.disposeBrowserContext', { browserContextId: contextId }).catch(noop);
       if (sharedTarget) {
         this.waitHeld.delete(sharedTarget);
         if (b && b.alive()) void b.cdp.send('Target.closeTarget', { targetId: sharedTarget }).catch(noop);
@@ -602,8 +680,9 @@ export class Pool<T> {
   }
 
   private forget(slot: Slot<T>, reason: string): void {
+    const key = this.ck(slot.browser, slot.contextId);
     if (this.slots.get(slot.id) === slot) this.slots.delete(slot.id);
-    if (this.byContext.get(slot.contextId) === slot) this.byContext.delete(slot.contextId);
+    if (this.byContext.get(key) === slot) this.byContext.delete(key);
     this.bySession.delete(slot.session.id);
     try {
       this.hooks.dispose?.(slot, reason);
@@ -615,6 +694,11 @@ export class Pool<T> {
     slot.dead ||= reason;
     this.forget(slot, reason);
     const b = slot.browser;
+    if (this.opts.pagePerConnection) {
+      await this.dropConn(slot, reason);
+      this.wake();
+      return;
+    }
     if (!b.alive()) return;
     try {
       if (slot.adopted) await b.cdp.send('Target.detachFromTarget', { sessionId: slot.session.id }, { timeoutMs: 10_000 });
