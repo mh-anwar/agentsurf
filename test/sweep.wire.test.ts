@@ -65,3 +65,10 @@ describe('redirects', () => {
     assert.equal(seen.at(-1)!.path, '/caf%C3%A9');
   });
 });
+
+describe('credentials', () => {
+  test('a stray % in URL userinfo is sent literally, not a "URI malformed" failure', async () => {
+    const r = await eng.open(makeCtx(), { url: `http://u:100%@127.0.0.1:${new URL(base).port}/echo` });
+    assert.equal(JSON.parse(r.body!.text!).auth, 'Basic ' + Buffer.from('u:100%').toString('base64'));
+  });
+});

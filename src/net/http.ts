@@ -9,6 +9,7 @@
 
 import dns from 'node:dns';
 import net from 'node:net';
+import { unescape as percentDecode } from 'node:querystring';
 import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
@@ -279,7 +280,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     try {
       for (let hopNo = 0; ; hopNo++) {
         if (url.username || url.password) {
-          auth = 'Basic ' + Buffer.from(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`).toString('base64');
+          // WHATWG percent-decode: a stray '%' (a password like 100%) is literal, never a URIError
+          auth = 'Basic ' + Buffer.from(`${percentDecode(url.username)}:${percentDecode(url.password)}`).toString('base64');
           url.username = '';
           url.password = '';
         }
