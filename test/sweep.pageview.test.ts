@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHtml } from '../src/parse.ts';
 import { compile } from '../src/compile.ts';
-import { renderView, type Refs } from '../src/render.ts';
+import { renderView, sectionRange, type Refs } from '../src/render.ts';
 import type { LNode } from '../src/tree.ts';
 import type { Act, Page } from '../src/types.ts';
 
@@ -56,5 +56,29 @@ test('a hint stays when the line does not say it, or when two same-named control
   const hints = acts(p).map((a) => a.h);
   // the last two are all their line says: a short clean name, as the guide shows it ([Remove (USB hub $12)])
   assert.deepEqual(hints, ['Twitter logo', 'Facebook logo', 'Row one', 'Row two', 'USB hub $12', 'Desk lamp $30']);
+});
+
+// Docs sites put a permalink glyph on every heading (Sphinx ¶, GitHub and MkDocs #, 🔗, §). It is a same-page
+// anchor, so it is printed as text: "## Install ¶", "## # About" on every heading, saying nothing.
+test('heading permalink glyphs are not printed', () => {
+  const p = page(
+    '<main><h1 id="a">asyncio<a class="headerlink" href="#a" title="Link to this heading">¶</a></h1><p>Body text.</p>' +
+      '<h2 id="b"><a class="anchor" href="#b">#</a> About the CLI</h2><h2 id="c">Install <a href="https://x.example/#c">🔗</a></h2>' +
+      '<h3 id="d">Notes <a href="#d">§</a></h3><p>See <a href="#b">#</a> and <a href="#d">§ 3</a>.</p></main>',
+  );
+  const text = view(p);
+  assert.match(text, /^# asyncio$/m, text);
+  assert.match(text, /^## About the CLI$/m, text);
+  assert.match(text, /^## Install$/m, text);
+  assert.match(text, /^### Notes$/m, text);
+  // a same-page link with words in it is still text
+  assert.match(text, /§ 3/);
+});
+
+test("read(section=) finds a heading by its name when the heading starts with a permalink '#'", () => {
+  const p = page('<main><h2 id="i"><a href="#i">#</a> Install</h2><p>pip install x</p><h2 id="w">Install on Windows</h2><p>winget install x</p></main>');
+  const r = sectionRange(p, 'Install');
+  assert.ok(r);
+  assert.match(p.blocks.slice(r.from, r.to).map((b) => b.i.join('')).join('\n'), /pip install x/);
 });
 
