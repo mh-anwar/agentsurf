@@ -16,11 +16,10 @@
 //   guarantee needs the token to come from the user, not from the model.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { squash } from '../tree.ts';
 import type { StepInfo, Verdict } from '../types.ts';
 
 export type Consequence = 'payment' | 'purchase' | 'deletion' | 'transfer' | 'sending' | 'cancellation';
-
-const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** Labels that look consequential but are not (dialog "Cancel", "Send me a code", ...). */
 const BENIGN: RegExp[] = [
