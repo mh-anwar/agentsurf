@@ -353,7 +353,7 @@ export class RedisClient {
 }
 
 /** True for the error a command gets when its connection dropped before the reply arrived. */
-export function isConnectionLost(e: unknown): boolean {
+function isConnectionLost(e: unknown): boolean {
   return !!(e as { connectionLost?: boolean } | null)?.connectionLost;
 }
 
