@@ -1,0 +1,648 @@
+{
+ "at": "2026-12-10T20:34:11.106Z",
+ "rows": [
+  {
+   "id": "open",
+   "verb": "open",
+   "program": "open('{F}/news')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 777,
+    "tokens": 1947
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 2389,
+    "tokens": 1947
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open\nnote: engine: chrome\nHacker Digest — {F}/news/ [tier]\n[Y] | [Hacker Digest] [new] | [threads] | [ask] | [show] | [submit] | [login]\n1. | [upvote (1. Benchmarking text editor agai)] | [Benchmarking text editor against text editor] ([medium.example])\n909 points by [benbrandt92] [1 hour ago (909 points by benbrandt92 |)] | [hide (909 points by benbrandt92 1)] | [3 comments (909 points by benbrandt92 1)]\n2. | [upvote (2. Notes on building a)] | [Notes on building a scheduler] ([medium.example])\n699 points by [cleokhan85] [49 minutes ago] | [hide (699 points by cleokhan85 49)] | [11 comments (699 points by cleokhan85 49)]\n3. | [upvote (3. Rewriting web server in)] | [Rewriting web server in C] ([arxiv.org])\n964 points by [raejansen74 (964 points by 2 hours)] [2 hours ago (964 points by raejansen74 |)] | [hide (964 points by raejansen74 2)] | [12 comments (964 points by raejansen74 2)]\n4. | [upvote (4. Is search index still)] | [Is search index still worth learning?] ([example.org])\n626 points by [wrenchen27] [1 hour ago (626 points by wrenchen27 |)] | [hide (626 points by wrenchen27 1)] | [23 comments]\n5. | [upvote (5. Why we moved from)] | [Why we moved from database to database] ([blog.example.net])\n769 points by [quinlopez5 (769 points by 1 hour)] [1 hour ago (769 points by quinlopez5 |)] | [hide (769 points by quinlopez5 1)] | [33 comments]\n6. | [upvote (6. Benchmarking garbage collecto)] | [Benchmarking garbage collector against type checker] ([nytimes.example])\n774 points by [raejansen74 (774 points by 2 hours)] [2 hours ago (774 points by raejansen74 |)] | [hide (774 points by raejansen74 2)] | [11 comments (774 points by raejansen74 2)]\n7. | [upvote (7. Postmortem: when compiler sto)] | [Postmortem: when compiler stopped answering] ([wiki.example.org])\n804 points by [hanazhou1 (804 points by 2 hours)] [2 hours ago (804 points by hanazhou1 |)] | [hide (804 points by hanazhou1 2)] | [28 comments]\n8. | [upvote (8. Benchmarking load balancer ag)] | [Benchmarking load balancer against text editor] ([nytimes.example])\n850 points by [quinlopez5 (850 points by 2 hours)] [2 hours ago (850 points by quinlopez5 |)] | [hide (850 points by quinlopez5 2)] | [38 comments]\n9. | [upvote (9. A decade of running)] | [A decade of running compiler in production] ([blog.example.net])\n703 points by [umapark57] [2 hours ago (703 points by umapark57 |)] | [hide (703 points by umapark57 2)] | [18 comments]\n10. | [upvote (10. Is garbage collector still)] | [Is garbage collector still worth learning?] ([notes.example.dev])\n863 points by [yaralopez92] [3 hours ago (863 points by yaralopez92 |)] | [hide (863 points by yaralopez92 3)] | [12 comments (863 points by yaralopez92 3)]\n11. | [upvote (11. Rewriting queue in C)] | [Rewriting queue in C] ([sr.ht])\n384 points by [cleoquinn72 (384 points by 1 hour)] [1 hour ago (384 points by cleoquinn72 |)] | [hide (384 points by cleoquinn72 1)] | [3 comments (384 points by cleoquinn72 1)]\n12. | [upvote (12. How type checker actually)] | [How type checker actually works] ([blog.example.net])\n187 points by [quinueda41 (187 points by 24 minutes)] [24 minutes ago] | [hide (187 points by quinueda41 24)] | [9 comments (187 points by quinueda41 24)]\n13. | [upvote (13. scheduler 2.0 released (nyti)] | [scheduler 2.0 released] ([nytimes.example])\n652 points by [devevans21] [3 hours ago (652 points by devevans21 |)] | [hide (652 points by devevans21 3)] | [26 comments (652 points by devevans21 3)]\n14. | [upvote (14. Notes on building a)] | [Notes on building a build system] ([wiki.example.org])\n478 points by [benzhou2 (478 points by 3 hours)] [3 hours ago (478 points by benzhou2 |)] | [hide (478 points by benzhou2 3)] | [12 comments (478 points by benzhou2 3)]\n15. | [upvote (15. The surprising cost of)] | [The surprising cost of text editor] ([arxiv.org])\n403 points by [benzhou2 (403 points by 3 hours)] [3 hours ago (403 points by benzhou2 |)] | [hide (403 points by benzhou2 3)] | [13 comments]\n16. | [upv",
+   "chromeText": "ok: engine → open\nnote: engine: chrome\nHacker Digest — {F}/news/ [tier]\n[Y] | [Hacker Digest] [new] | [threads] | [ask] | [show] | [submit] | [login]\n1. | [upvote (1. Benchmarking text editor agai)] | [Benchmarking text editor against text editor] ([medium.example])\n909 points by [benbrandt92] [1 hour ago (909 points by benbrandt92 |)] | [hide (909 points by benbrandt92 1)] | [3 comments (909 points by benbrandt92 1)]\n2. | [upvote (2. Notes on building a)] | [Notes on building a scheduler] ([medium.example])\n699 points by [cleokhan85] [49 minutes ago] | [hide (699 points by cleokhan85 49)] | [11 comments (699 points by cleokhan85 49)]\n3. | [upvote (3. Rewriting web server in)] | [Rewriting web server in C] ([arxiv.org])\n964 points by [raejansen74 (964 points by 2 hours)] [2 hours ago (964 points by raejansen74 |)] | [hide (964 points by raejansen74 2)] | [12 comments (964 points by raejansen74 2)]\n4. | [upvote (4. Is search index still)] | [Is search index still worth learning?] ([example.org])\n626 points by [wrenchen27] [1 hour ago (626 points by wrenchen27 |)] | [hide (626 points by wrenchen27 1)] | [23 comments]\n5. | [upvote (5. Why we moved from)] | [Why we moved from database to database] ([blog.example.net])\n769 points by [quinlopez5 (769 points by 1 hour)] [1 hour ago (769 points by quinlopez5 |)] | [hide (769 points by quinlopez5 1)] | [33 comments]\n6. | [upvote (6. Benchmarking garbage collecto)] | [Benchmarking garbage collector against type checker] ([nytimes.example])\n774 points by [raejansen74 (774 points by 2 hours)] [2 hours ago (774 points by raejansen74 |)] | [hide (774 points by raejansen74 2)] | [11 comments (774 points by raejansen74 2)]\n7. | [upvote (7. Postmortem: when compiler sto)] | [Postmortem: when compiler stopped answering] ([wiki.example.org])\n804 points by [hanazhou1 (804 points by 2 hours)] [2 hours ago (804 points by hanazhou1 |)] | [hide (804 points by hanazhou1 2)] | [28 comments]\n8. | [upvote (8. Benchmarking load balancer ag)] | [Benchmarking load balancer against text editor] ([nytimes.example])\n850 points by [quinlopez5 (850 points by 2 hours)] [2 hours ago (850 points by quinlopez5 |)] | [hide (850 points by quinlopez5 2)] | [38 comments]\n9. | [upvote (9. A decade of running)] | [A decade of running compiler in production] ([blog.example.net])\n703 points by [umapark57] [2 hours ago (703 points by umapark57 |)] | [hide (703 points by umapark57 2)] | [18 comments]\n10. | [upvote (10. Is garbage collector still)] | [Is garbage collector still worth learning?] ([notes.example.dev])\n863 points by [yaralopez92] [3 hours ago (863 points by yaralopez92 |)] | [hide (863 points by yaralopez92 3)] | [12 comments (863 points by yaralopez92 3)]\n11. | [upvote (11. Rewriting queue in C)] | [Rewriting queue in C] ([sr.ht])\n384 points by [cleoquinn72 (384 points by 1 hour)] [1 hour ago (384 points by cleoquinn72 |)] | [hide (384 points by cleoquinn72 1)] | [3 comments (384 points by cleoquinn72 1)]\n12. | [upvote (12. How type checker actually)] | [How type checker actually works] ([blog.example.net])\n187 points by [quinueda41 (187 points by 24 minutes)] [24 minutes ago] | [hide (187 points by quinueda41 24)] | [9 comments (187 points by quinueda41 24)]\n13. | [upvote (13. scheduler 2.0 released (nyti)] | [scheduler 2.0 released] ([nytimes.example])\n652 points by [devevans21] [3 hours ago (652 points by devevans21 |)] | [hide (652 points by devevans21 3)] | [26 comments (652 points by devevans21 3)]\n14. | [upvote (14. Notes on building a)] | [Notes on building a build system] ([wiki.example.org])\n478 points by [benzhou2 (478 points by 3 hours)] [3 hours ago (478 points by benzhou2 |)] | [hide (478 points by benzhou2 3)] | [12 comments (478 points by benzhou2 3)]\n15. | [upvote (15. The surprising cost of)] | [The surprising cost of text editor] ([arxiv.org])\n403 points by [benzhou2 (403 points by 3 hours)] [3 hours ago (403 points by benzhou2 |)] | [hide (403 points by benzhou2 3)] | [13 comments]\n16. | [upv"
+  },
+  {
+   "id": "open-docs",
+   "verb": "open",
+   "program": "open('{F}/docs/cli-reference')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 383,
+    "tokens": 1527
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 466,
+    "tokens": 1527
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open\nnote: engine: chrome\nCLI reference — Halyard Docs — {F}/docs/cli-reference [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Halyard Docs] Durable job queues for small teams / {Search the docs} [Search]\nnav: [Docs] [API] [CLI] [Changelog (DocsAPICLI Community)] [Community] / Getting started / [Introduction] [Installation] [Quickstart] [Core concepts] [Project layout] / Concepts / [Sessions] [Pipelines] [Workers] [Queues] [Retries and backoff] [Rate limiting] [Caching] [Consistency] / Guides / [Authentication] [Deploying to production] [Monitoring] [Migrations] [Testing] [Plugins] [Webhooks] [Scheduling] / API / [API overview] [Pagination] [Errors] [Idempotency] [Batch endpoints] [Streaming events] [Client libraries] / Operations / [Backups and restore] [Scaling] [Security hardening] [Upgrades] [Troubleshooting] [Limits and quotas] / Reference / [Configuration reference] [CLI reference ✓] [Environment variables] [Changelog (Configuration referenceCLI refer)] [Glossary] [FAQ] / On this page / About cli reference · Incremental pipeline schedules · Internal response retries index · Default package monitors window · Secure tag rejects / [« Configuration reference] [Environment variables »]\nReference › CLI reference\n# CLI reference\nThis page explains cli reference. Local field validates certificate external table writes registry stable merge accepts event optional report creates release. Remote dashboard reads dashboard optional node writes registry required session accepts branch local package. Required shard accepts format parallel backup reads timeout secure shard monitors region remote index retries token. Internal client cancels package atomic event stores network stable timeout.\n## # About cli reference\nStable canary validates release incremental queue creates rollout. Secure worker cancels setting experimental checksum accepts pipeline incremental. Atomic system cancels upgrade internal build validates region experimental service creates. External retry writes key deprecated artifact writes mirror reliable replica rejects worker. Default build rejects format incremental review retries backoff.\n```\nhalyard cli --verbose\n```\nRequired schema retries field incremental stage stores replica external node removes session default backup updates. Incremental system validates region deprecated default retries request secure option. Required changelog cancels tag deprecated system removes upgrade external snapshot removes index secure session updates driver internal. Required snapshot retries system deprecated firewall monitors index.\n## # Incremental pipeline schedules\nSecure record removes default local module validates option external session reads dashboard atomic cluster writes resolver. Remote export monitors batch optional signature creates proxy remote deploy schedules review required latency retries audit. Remote parameter returns alert internal record creates router required dashboard writes setting. Atomic throughput stores plugin optional zone removes tag parallel worker removes session incremental feature. Atomic build forwards dashboard stable snapshot validates lint remote stage removes build incremental.\nName | Value | Notes\nstorage | 266 | Secure module rejects option default certificate updates.\nreplicator | 392 | Default driver reads stage required checksum monitors changelog.\ncompactor | 25 | Remote secret rejects commit parallel module.\nTip\nReliable release rejects service secure release stores dashboard secure module removes canary experimental stage updates audit local resolver. Required test retries audit required event forwards stream secure branch schedules driver reliable.\nStable artifact stores release external parameter monitors server incremental driver retries secret secure review. Experimental account monitors zone parallel rollback retries va",
+   "chromeText": "ok: engine → open\nnote: engine: chrome\nCLI reference — Halyard Docs — {F}/docs/cli-reference [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Halyard Docs] Durable job queues for small teams / {Search the docs} [Search]\nnav: [Docs] [API] [CLI] [Changelog (DocsAPICLI Community)] [Community] / Getting started / [Introduction] [Installation] [Quickstart] [Core concepts] [Project layout] / Concepts / [Sessions] [Pipelines] [Workers] [Queues] [Retries and backoff] [Rate limiting] [Caching] [Consistency] / Guides / [Authentication] [Deploying to production] [Monitoring] [Migrations] [Testing] [Plugins] [Webhooks] [Scheduling] / API / [API overview] [Pagination] [Errors] [Idempotency] [Batch endpoints] [Streaming events] [Client libraries] / Operations / [Backups and restore] [Scaling] [Security hardening] [Upgrades] [Troubleshooting] [Limits and quotas] / Reference / [Configuration reference] [CLI reference ✓] [Environment variables] [Changelog (Configuration referenceCLI refer)] [Glossary] [FAQ] / On this page / About cli reference · Incremental pipeline schedules · Internal response retries index · Default package monitors window · Secure tag rejects / [« Configuration reference] [Environment variables »]\nReference › CLI reference\n# CLI reference\nThis page explains cli reference. Local field validates certificate external table writes registry stable merge accepts event optional report creates release. Remote dashboard reads dashboard optional node writes registry required session accepts branch local package. Required shard accepts format parallel backup reads timeout secure shard monitors region remote index retries token. Internal client cancels package atomic event stores network stable timeout.\n## # About cli reference\nStable canary validates release incremental queue creates rollout. Secure worker cancels setting experimental checksum accepts pipeline incremental. Atomic system cancels upgrade internal build validates region experimental service creates. External retry writes key deprecated artifact writes mirror reliable replica rejects worker. Default build rejects format incremental review retries backoff.\n```\nhalyard cli --verbose\n```\nRequired schema retries field incremental stage stores replica external node removes session default backup updates. Incremental system validates region deprecated default retries request secure option. Required changelog cancels tag deprecated system removes upgrade external snapshot removes index secure session updates driver internal. Required snapshot retries system deprecated firewall monitors index.\n## # Incremental pipeline schedules\nSecure record removes default local module validates option external session reads dashboard atomic cluster writes resolver. Remote export monitors batch optional signature creates proxy remote deploy schedules review required latency retries audit. Remote parameter returns alert internal record creates router required dashboard writes setting. Atomic throughput stores plugin optional zone removes tag parallel worker removes session incremental feature. Atomic build forwards dashboard stable snapshot validates lint remote stage removes build incremental.\nName | Value | Notes\nstorage | 266 | Secure module rejects option default certificate updates.\nreplicator | 392 | Default driver reads stage required checksum monitors changelog.\ncompactor | 25 | Remote secret rejects commit parallel module.\nTip\nReliable release rejects service secure release stores dashboard secure module removes canary experimental stage updates audit local resolver. Required test retries audit required event forwards stream secure branch schedules driver reliable.\nStable artifact stores release external parameter monitors server incremental driver retries secret secure review. Experimental account monitors zone parallel rollback retries va"
+  },
+  {
+   "id": "click",
+   "verb": "click",
+   "program": "open('{F}/hard/more'); click('Load more')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 689,
+    "tokens": 422
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 809,
+    "tokens": 422
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nLoad more — Edge Cases — {F}/hard/more [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Archive\n- Archive item 1 — Aldus 285\n- Archive item 2 — Caslon 178\n- Archive item 3 — Aldus 680\n- Archive item 4 — Futura 773\n- Archive item 5 — Elan 836\n- Archive item 6 — Elan 222\n- Archive item 7 — Bembo 773\n- Archive item 8 — Elan 680\n- Archive item 9 — Bembo 302\n- Archive item 10 — Futura 312\n- Archive item 11 — Bembo 891\n- Archive item 12 — Bembo 734\n- Archive item 13 — Aldus 856\n- Archive item 14 — Elan 428\n- Archive item 15 — Didot 276\n- Archive item 16 — Caslon 407\n- Archive item 17 — Bembo 220\n- Archive item 18 — Elan 782\n- Archive item 19 — Caslon 265\n- Archive item 20 — Caslon 160\nShowing 20 of 50\n[Load more]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nLoad more — Edge Cases — {F}/hard/more [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Archive\n- Archive item 1 — Aldus 285\n- Archive item 2 — Caslon 178\n- Archive item 3 — Aldus 680\n- Archive item 4 — Futura 773\n- Archive item 5 — Elan 836\n- Archive item 6 — Elan 222\n- Archive item 7 — Bembo 773\n- Archive item 8 — Elan 680\n- Archive item 9 — Bembo 302\n- Archive item 10 — Futura 312\n- Archive item 11 — Bembo 891\n- Archive item 12 — Bembo 734\n- Archive item 13 — Aldus 856\n- Archive item 14 — Elan 428\n- Archive item 15 — Didot 276\n- Archive item 16 — Caslon 407\n- Archive item 17 — Bembo 220\n- Archive item 18 — Elan 782\n- Archive item 19 — Caslon 265\n- Archive item 20 — Caslon 160\nShowing 20 of 50\n[Load more]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "click-shadow",
+   "verb": "click",
+   "program": "open('{F}/hard/shadow'); click('Add to basket', near='Fjord Kettle')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 770,
+    "tokens": 378
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 3300,
+    "tokens": 378
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nWeb components — Edge Cases — {F}/hard/shadow [tier]\n! Added Fjord Kettle to basket\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Kitchen range\n### Fjord Kettle\n$33.99 Free delivery on orders over $75\n[Add to basket ($33.99)]\n### Larch Toaster\n$55.99 Free delivery on orders over $75\n[Add to basket ($55.99)]\n### Opal Blender\n$62.99 Free delivery on orders over $75\n[Add to basket ($62.99)]\n### Cobalt Grill\n$77.99 Free delivery on orders over $75\n[Add to basket ($77.99)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nWeb components — Edge Cases — {F}/hard/shadow [tier]\n! Added Fjord Kettle to basket\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Kitchen range\n### Fjord Kettle\n$33.99 Free delivery on orders over $75\n[Add to basket ($33.99)]\n### Larch Toaster\n$55.99 Free delivery on orders over $75\n[Add to basket ($55.99)]\n### Opal Blender\n$62.99 Free delivery on orders over $75\n[Add to basket ($62.99)]\n### Cobalt Grill\n$77.99 Free delivery on orders over $75\n[Add to basket ($77.99)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "tabs-widget",
+   "verb": "click+wait",
+   "program": "open('{F}/hard/tabs'); click('Pricing'); wait(1)",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 2041,
+    "tokens": 333
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 2241,
+    "tokens": 333
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → click → wait\nnote: engine: chrome\nTabs and accordion — Edge Cases — {F}/hard/tabs [tier]\n(5 hidden text blocks not shown)\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Plans and FAQ\n[Overview] [Pricing ✓] [Support]\nThe Team plan costs $21 per seat per month, billed annually.\n## Frequently asked questions\n[What is the refund window?]\n[Can I change my plan later?]\n[Where is my data stored?]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → click → wait\nnote: engine: chrome\nTabs and accordion — Edge Cases — {F}/hard/tabs [tier]\n(5 hidden text blocks not shown)\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Plans and FAQ\n[Overview] [Pricing ✓] [Support]\nThe Team plan costs $21 per seat per month, billed annually.\n## Frequently asked questions\n[What is the refund window?]\n[Can I change my plan later?]\n[Where is my data stored?]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "fill-login",
+   "verb": "fill+click",
+   "program": "open('{F}/bank/login'); fill('User ID', 'jordan.reyes'); fill('Password', 'pw-6a245152'); click('Log in')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 998,
+    "tokens": 328
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1379,
+    "tokens": 328
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → fill → fill → click\nnote: engine: chrome\nYour accounts — Harbourline Bank — {F}/bank/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Harbourline Bank] Banking without the queue / [Log out]\nnav: [Accounts] [Transfer money (Accounts StatementsHelp)] [Statements] [Help]\n# Welcome back, Jordan Reyes\n## Your accounts\nAccount | Account number | Available balance\n[Everyday Checking] | 8018120474 | $3,113.63\n[High-Yield Savings] | 3498814389 | $74,081.16\n[Transfer money (Welcome back, Jordan ReyesYour a)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → fill → fill → click\nnote: engine: chrome\nYour accounts — Harbourline Bank — {F}/bank/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Harbourline Bank] Banking without the queue / [Log out]\nnav: [Accounts] [Transfer money (Accounts StatementsHelp)] [Statements] [Help]\n# Welcome back, Jordan Reyes\n## Your accounts\nAccount | Account number | Available balance\n[Everyday Checking] | 8018120474 | $3,113.63\n[High-Yield Savings] | 3498814389 | $74,081.16\n[Transfer money (Welcome back, Jordan ReyesYour a)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "form-controls",
+   "verb": "fill+select+check+submit",
+   "program": "open('{F}/forms/controls'); fill('Full name', 'Ann Lee'); fill('Email address', 'ann@example.com'); fill('Password (min. 8 characters)', 'longpassword1'); fill('Age', '30'); fill('Date of birth', '1990-04-01'); select('Country', 'Norway'); check('Pro'); check('I accept the terms and conditions'); check('Send me the newsletter'); click('Create account')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1912,
+    "tokens": 331
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 3426,
+    "tokens": 331
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → fill → fill → fill → fill → fill → select → check → check → check → click\nnote: engine: chrome\nRegistration — Formworks — {F}/forms/controls [tier]\n! Account created. Your registration reference is REG-ABCA98.\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Create your account\nfull_name | Ann Lee\nemail | ann@example.com\nage | 30\nbirthdate | 1990-04-01\ncountry | Norway\nplan | pro\nbio\nnewsletter | yes\nterms | accepted\naction | register\navatar | none\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → fill → fill → fill → fill → fill → select → check → check → check → click\nnote: engine: chrome\nRegistration — Formworks — {F}/forms/controls [tier]\n! Account created. Your registration reference is REG-ABCA98.\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Create your account\nfull_name | Ann Lee\nemail | ann@example.com\nage | 30\nbirthdate | 1990-04-01\ncountry | Norway\nplan | pro\nbio\nnewsletter | yes\nterms | accepted\naction | register\navatar | none\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "upload",
+   "verb": "upload",
+   "program": "open('{F}/forms/controls'); upload('Profile picture', 'note.txt', text='hello upload'); js('document.getElementById(\"avatar\").files[0]?.name')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1004,
+    "tokens": 440
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1153,
+    "tokens": 440
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → upload → js\nnote: engine: chrome\n\"note.txt\"\nRegistration — Formworks — {F}/forms/controls [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Create your account\nform: {Full name}\n{Email address}\n{password Password (min. 8 characters)}\n{number Age}\n{date Date of birth}\n{Country: *Select a country|Canada|Germany|Japan|Kenya|Norway|Portugal|United States}\n{Interests (hold Ctrl to select several): Cycling|Chess|Cooking|Photography|Gardening|Hiking}\nPlan\n{( ) Free} {( ) Pro} {( ) Enterprise}\nPreferred contact days\n{[ ] Mon} {[ ] Tue} {[ ] Wed} {[ ] Thu} {[ ] Fri}\n{About you}\n{file Profile picture}\n{[ ] Send me the newsletter}\n{[ ] I accept the terms and conditions}\n[Create account]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → upload → js\nnote: engine: chrome\n\"note.txt\"\nRegistration — Formworks — {F}/forms/controls [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Create your account\nform: {Full name}\n{Email address}\n{password Password (min. 8 characters)}\n{number Age}\n{date Date of birth}\n{Country: *Select a country|Canada|Germany|Japan|Kenya|Norway|Portugal|United States}\n{Interests (hold Ctrl to select several): Cycling|Chess|Cooking|Photography|Gardening|Hiking}\nPlan\n{( ) Free} {( ) Pro} {( ) Enterprise}\nPreferred contact days\n{[ ] Mon} {[ ] Tue} {[ ] Wed} {[ ] Thu} {[ ] Fri}\n{About you}\n{file Profile picture}\n{[ ] Send me the newsletter}\n{[ ] I accept the terms and conditions}\n[Create account]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "press",
+   "verb": "fill+press",
+   "program": "open('{F}/docs'); fill('Search the docs', 'install'); press('Enter')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 978,
+    "tokens": 591
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1189,
+    "tokens": 591
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → fill → press\nnote: engine: chrome\nSearch: install — Halyard Docs — {F}/docs/search?q=install [tier]\n! 1 result for “install”\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Halyard Docs] Durable job queues for small teams / {Search the docs} [Search (the docs Search)]\nnav: [Docs] [API] [CLI] [Changelog (DocsAPICLI Community)] [Community] / Getting started / [Introduction] [Installation (Introduction QuickstartCore conc)] [Quickstart] [Core concepts] [Project layout] / Concepts / [Sessions] [Pipelines] [Workers] [Queues] [Retries and backoff] [Rate limiting] [Caching] [Consistency] / Guides / [Authentication] [Deploying to production] [Monitoring] [Migrations] [Testing] [Plugins] [Webhooks] [Scheduling] / API / [API overview] [Pagination] [Errors] [Idempotency] [Batch endpoints] [Streaming events] [Client libraries] / Operations / [Backups and restore] [Scaling] [Security hardening] [Upgrades] [Troubleshooting] [Limits and quotas] / Reference / [Configuration reference] [CLI reference] [Environment variables] [Changelog (Configuration referenceCLI refer)] [Glossary] [FAQ]\n# Search results\nform: {Search query=\"install\"} [Search (results Search 1 result for)]\n1. [Installation (Getting started… as an npm)] Getting started | … as an npm package. This page covers every supported way to install it. Deprecated plugin returns shard remote release rejects parameter incremental record retries import reliable. Stable throughput f…\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → fill → press\nnote: engine: chrome\nSearch: install — Halyard Docs — {F}/docs/search?q=install [tier]\n! 1 result for “install”\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Halyard Docs] Durable job queues for small teams / {Search the docs} [Search (the docs Search)]\nnav: [Docs] [API] [CLI] [Changelog (DocsAPICLI Community)] [Community] / Getting started / [Introduction] [Installation (Introduction QuickstartCore conc)] [Quickstart] [Core concepts] [Project layout] / Concepts / [Sessions] [Pipelines] [Workers] [Queues] [Retries and backoff] [Rate limiting] [Caching] [Consistency] / Guides / [Authentication] [Deploying to production] [Monitoring] [Migrations] [Testing] [Plugins] [Webhooks] [Scheduling] / API / [API overview] [Pagination] [Errors] [Idempotency] [Batch endpoints] [Streaming events] [Client libraries] / Operations / [Backups and restore] [Scaling] [Security hardening] [Upgrades] [Troubleshooting] [Limits and quotas] / Reference / [Configuration reference] [CLI reference] [Environment variables] [Changelog (Configuration referenceCLI refer)] [Glossary] [FAQ]\n# Search results\nform: {Search query=\"install\"} [Search (results Search 1 result for)]\n1. [Installation (Getting started… as an npm)] Getting started | … as an npm package. This page covers every supported way to install it. Deprecated plugin returns shard remote release rejects parameter incremental record retries import reliable. Stable throughput f…\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "search",
+   "verb": "search",
+   "program": "open('{F}/shop'); search('lamp')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 830,
+    "tokens": 1505
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1238,
+    "tokens": 1505
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → search\nnote: engine: chrome\nnote: searched this site; search('lamp', site='web') searches the web\nSearch results for “lamp” — Tradewind Store — {F}/shop/search?q=lamp [tier]\n! 25 products · page 1 of 2\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home (All productsHeadphonesKeyboardsM)] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals] / [Home (› Search results for “lamp”)] › Search results for “lamp” / 1 [2] [Next »]\n# Search results for “lamp”\n[Kestrel Aeris 45 Desk Lamp] | $120.99 | ★★★☆☆ 3.3 (7 reviews) | In stock | [Add to cart (Kestrel Aeris 45 Desk Lamp)]\n[Veldt Lyra 159 Desk Lamp] | $115.99 | ★★★☆☆ 3.3 (3 reviews) | In stock | [Add to cart (Veldt Lyra 159 Desk Lamp)]\n[Halcyon Juno 70 Desk Lamp] | $71.99 | ★★★★☆ 3.9 (8 reviews) | Out of stock | [Add to cart (Halcyon Juno 70 Desk Lamp) (disabled)]\n[Ostrava Mosaic 692 Desk Lamp] | $128.99 | ★★★☆☆ 2.5 (4 reviews) | In stock | [Add to cart (Ostrava Mosaic 692 Desk Lamp)]\n[Tarn Sable 652 Desk Lamp] | $36.99 | ★★★☆☆ 2.6 (5 reviews) | In stock | [Add to cart (Tarn Sable 652 Desk Lamp)]\n[Brightwell Juno 232 Desk Lamp] | $125.99 | ★★★★☆ 4.3 (7 reviews) | In stock | [Add to cart (Brightwell Juno 232 Desk Lamp)]\n[Norvik Gale 560 Desk Lamp] | $44.99 | ★★★☆☆ 2.8 (4 reviews) | In stock | [Add to cart (Norvik Gale 560 Desk Lamp)]\n[Auberon Nova 950 Desk Lamp] | $30.99 | ★★★★☆ 3.5 (8 reviews) | In stock | [Add to cart (Auberon Nova 950 Desk Lamp)]\n[Kestrel Boreal 211 Desk Lamp] | $61.99 | ★★★★☆ 4 (3 reviews) | In stock | [Add to cart (Kestrel Boreal 211 Desk Lamp)]\n[Tarn Tidal 941 Desk Lamp] | $72.99 | ★★★★☆ 3.6 (9 reviews) | Out of stock | [Add to cart (Tarn Tidal 941 Desk Lamp) (disabled)]\n[Marrow & Co Aeris 733 Desk Lamp] | $127.99 | ★★★★☆ 4 (3 reviews) | In stock | [Add to cart (Marrow & Co Aeris 733)]\n[Norvik Ionic 829 Desk Lamp] | $76.99 | ★★★★☆ 3.5 (6 reviews) | Out of stock | [Add to cart (Norvik Ionic 829 Desk Lamp) (disabled)]\n[Quillon Sable 518 Desk Lamp] | $87.99 | ★★★☆☆ 3.1 (8 reviews) | In stock | [Add to cart (Quillon Sable 518 Desk Lamp)]\n[Auberon Quartz 64 Desk Lamp] | $97.99 | ★★★☆☆ 2.8 (6 reviews) | In stock | [Add to cart (Auberon Quartz 64 Desk Lamp)]\n[Brightwell Boreal 395 Desk Lamp] | $35.99 | ★★★☆☆ 3 (3 reviews) | In stock | [Add to cart (Brightwell Boreal 395 Desk Lamp)]\n[Halcyon Ember 483 Desk Lamp] | $22.99 | ★★★★☆ 4 (4 reviews) | In stock | [Add to cart (Halcyon Ember 483 Desk Lamp)]\n[Brightwell Ember 98 Desk Lamp] | $49.99 | ★★★★☆ 4.4 (5 reviews) | In stock | [Add to cart (Brightwell Ember 98 Desk Lamp)]\n[Tarn Boreal 340 Desk Lamp] | $129.99 | ★★★★☆ 4.4 (7 reviews) | In stock | [Add to cart (Tarn Boreal 340 Desk Lamp)]\n[Auberon Delta 404 Desk Lamp] | $114.99 | ★★★☆☆ 3.3 (3 reviews) | In stock | [Add to cart (Auberon Delta 404 Desk Lamp)]\n[Kestrel Tidal 427 Desk Lamp] | $38.99 | ★★★☆☆ 3.4 (7 reviews) | In stock | [Add to cart (Kestrel Tidal 427 Desk Lamp)]\naside: Categories / [Headphones ((26))] (26) / [Keyboards ((25))] (25) / [Monitors ((24))] (24) / [Cameras ((26))] (26) / [Backpacks] (25) / [Coffee makers] (24) / [Desk lamps] (25) / [Water bottles] (25) / Filter & sort / {Sort by: *Featured|Price: low to high|Price: high to low|Customer rating|Name} {Minimum rating: *Any|3 stars & up|4 stars & up|4.5 stars & up} {number Max price ($)} / Brand / {[ ] Auberon} {[ ] Brightwell} {[ ] Halcyon} {[ ] Kestrel} {[ ] Lumos} {[ ] Marrow & Co} …(+18 words) / {[ ] In stock only} [Apply filters]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [",
+   "chromeText": "ok: engine → open → search\nnote: engine: chrome\nnote: searched this site; search('lamp', site='web') searches the web\nSearch results for “lamp” — Tradewind Store — {F}/shop/search?q=lamp [tier]\n! 25 products · page 1 of 2\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home (All productsHeadphonesKeyboardsM)] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals] / [Home (› Search results for “lamp”)] › Search results for “lamp” / 1 [2] [Next »]\n# Search results for “lamp”\n[Kestrel Aeris 45 Desk Lamp] | $120.99 | ★★★☆☆ 3.3 (7 reviews) | In stock | [Add to cart (Kestrel Aeris 45 Desk Lamp)]\n[Veldt Lyra 159 Desk Lamp] | $115.99 | ★★★☆☆ 3.3 (3 reviews) | In stock | [Add to cart (Veldt Lyra 159 Desk Lamp)]\n[Halcyon Juno 70 Desk Lamp] | $71.99 | ★★★★☆ 3.9 (8 reviews) | Out of stock | [Add to cart (Halcyon Juno 70 Desk Lamp) (disabled)]\n[Ostrava Mosaic 692 Desk Lamp] | $128.99 | ★★★☆☆ 2.5 (4 reviews) | In stock | [Add to cart (Ostrava Mosaic 692 Desk Lamp)]\n[Tarn Sable 652 Desk Lamp] | $36.99 | ★★★☆☆ 2.6 (5 reviews) | In stock | [Add to cart (Tarn Sable 652 Desk Lamp)]\n[Brightwell Juno 232 Desk Lamp] | $125.99 | ★★★★☆ 4.3 (7 reviews) | In stock | [Add to cart (Brightwell Juno 232 Desk Lamp)]\n[Norvik Gale 560 Desk Lamp] | $44.99 | ★★★☆☆ 2.8 (4 reviews) | In stock | [Add to cart (Norvik Gale 560 Desk Lamp)]\n[Auberon Nova 950 Desk Lamp] | $30.99 | ★★★★☆ 3.5 (8 reviews) | In stock | [Add to cart (Auberon Nova 950 Desk Lamp)]\n[Kestrel Boreal 211 Desk Lamp] | $61.99 | ★★★★☆ 4 (3 reviews) | In stock | [Add to cart (Kestrel Boreal 211 Desk Lamp)]\n[Tarn Tidal 941 Desk Lamp] | $72.99 | ★★★★☆ 3.6 (9 reviews) | Out of stock | [Add to cart (Tarn Tidal 941 Desk Lamp) (disabled)]\n[Marrow & Co Aeris 733 Desk Lamp] | $127.99 | ★★★★☆ 4 (3 reviews) | In stock | [Add to cart (Marrow & Co Aeris 733)]\n[Norvik Ionic 829 Desk Lamp] | $76.99 | ★★★★☆ 3.5 (6 reviews) | Out of stock | [Add to cart (Norvik Ionic 829 Desk Lamp) (disabled)]\n[Quillon Sable 518 Desk Lamp] | $87.99 | ★★★☆☆ 3.1 (8 reviews) | In stock | [Add to cart (Quillon Sable 518 Desk Lamp)]\n[Auberon Quartz 64 Desk Lamp] | $97.99 | ★★★☆☆ 2.8 (6 reviews) | In stock | [Add to cart (Auberon Quartz 64 Desk Lamp)]\n[Brightwell Boreal 395 Desk Lamp] | $35.99 | ★★★☆☆ 3 (3 reviews) | In stock | [Add to cart (Brightwell Boreal 395 Desk Lamp)]\n[Halcyon Ember 483 Desk Lamp] | $22.99 | ★★★★☆ 4 (4 reviews) | In stock | [Add to cart (Halcyon Ember 483 Desk Lamp)]\n[Brightwell Ember 98 Desk Lamp] | $49.99 | ★★★★☆ 4.4 (5 reviews) | In stock | [Add to cart (Brightwell Ember 98 Desk Lamp)]\n[Tarn Boreal 340 Desk Lamp] | $129.99 | ★★★★☆ 4.4 (7 reviews) | In stock | [Add to cart (Tarn Boreal 340 Desk Lamp)]\n[Auberon Delta 404 Desk Lamp] | $114.99 | ★★★☆☆ 3.3 (3 reviews) | In stock | [Add to cart (Auberon Delta 404 Desk Lamp)]\n[Kestrel Tidal 427 Desk Lamp] | $38.99 | ★★★☆☆ 3.4 (7 reviews) | In stock | [Add to cart (Kestrel Tidal 427 Desk Lamp)]\naside: Categories / [Headphones ((26))] (26) / [Keyboards ((25))] (25) / [Monitors ((24))] (24) / [Cameras ((26))] (26) / [Backpacks] (25) / [Coffee makers] (24) / [Desk lamps] (25) / [Water bottles] (25) / Filter & sort / {Sort by: *Featured|Price: low to high|Price: high to low|Customer rating|Name} {Minimum rating: *Any|3 stars & up|4 stars & up|4.5 stars & up} {number Max price ($)} / Brand / {[ ] Auberon} {[ ] Brightwell} {[ ] Halcyon} {[ ] Kestrel} {[ ] Lumos} {[ ] Marrow & Co} …(+18 words) / {[ ] In stock only} [Apply filters]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] ["
+  },
+  {
+   "id": "find",
+   "verb": "find",
+   "program": "open('{F}/docs/cli-reference'); find('flag')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 793,
+    "tokens": 159
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 927,
+    "tokens": 159
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → find\nnote: engine: chrome\nnote: 'flag' is not on {F}/docs/cli-reference; this is the site's own search for it (back() returns)\n3 matches for 'flag':\n# Search results\n{Search query=\"flag\"} [Search (results Search 1 result for)]\n! 1 result for “flag”\n1. [Configuration reference (Reference…n overridden by enviro)] Reference | …n overridden by environment variables, then by command line flags. [collector.cache] Incremental changelog creates key default import rejects quota required tag accepts window remote release returns r…",
+   "chromeText": "ok: engine → open → find\nnote: engine: chrome\nnote: 'flag' is not on {F}/docs/cli-reference; this is the site's own search for it (back() returns)\n3 matches for 'flag':\n# Search results\n{Search query=\"flag\"} [Search (results Search 1 result for)]\n! 1 result for “flag”\n1. [Configuration reference (Reference…n overridden by enviro)] Reference | …n overridden by environment variables, then by command line flags. [collector.cache] Incremental changelog creates key default import rejects quota required tag accepts window remote release returns r…"
+  },
+  {
+   "id": "records",
+   "verb": "records",
+   "program": "open('{F}/shop/products'); records('price')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 399,
+    "tokens": 943
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 571,
+    "tokens": 943
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → records\nnote: engine: chrome\nno record mentions 'price', so all are shown. 20 records:\n[Quillon Flux 35 Headphones] | $182.99 | ★★★☆☆ 3 (5 reviews) | In stock | [Add to cart (Quillon Flux 35 Headphones $182.)]\n[Quillon Lyra 217 Headphones] | $183.99 | ★★★★☆ 3.8 (6 reviews) | In stock | [Add to cart (Quillon Lyra 217 Headphones $183)]\n[Quillon Ridge 345 Headphones] | $81.99 | ★★★★☆ 4 (5 reviews) | In stock | [Add to cart (Quillon Ridge 345 Headphones $81)]\n[Auberon Cinder 920 Headphones] | $153.99 | ★★★★★ 4.7 (9 reviews) | In stock | [Add to cart (Auberon Cinder 920 Headphones $1)]\n[Veldt Gale 401 Headphones] | $308.99 | ★★★★☆ 3.5 (8 reviews) | In stock | [Add to cart (Veldt Gale 401 Headphones $308.9)]\n[Quillon Tidal 296 Headphones] | $313.99 | ★★★☆☆ 3.2 (9 reviews) | In stock | [Add to cart (Quillon Tidal 296 Headphones $31)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Lumos Aeris 224 Headphones] | $36.99 | ★★★★★ 4.6 (8 reviews) | In stock | [Add to cart (Lumos Aeris 224 Headphones $36.9)]\n[Brightwell Juno 598 Headphones] | $142.99 | ★★★★☆ 3.6 (7 reviews) | Out of stock | [Add to cart (Brightwell Juno 598 Headphones $) (disabled)]\n[Tarn Mosaic 708 Headphones] | $200.99 | ★★★☆☆ 3 (3 reviews) | In stock | [Add to cart (Tarn Mosaic 708 Headphones $200.)]\n[Auberon Lyra 371 Headphones] | $209.99 | ★★☆☆☆ 2.4 (5 reviews) | In stock | [Add to cart (Auberon Lyra 371 Headphones $209)]\n[Tarn Nova 44 Headphones] | $20.99 | ★★★★☆ 3.8 (9 reviews) | In stock | [Add to cart (Tarn Nova 44 Headphones $20.99)]\n[Veldt Gale 229 Headphones] | $264.99 | ★★★☆☆ 3.2 (9 reviews) | In stock | [Add to cart (Veldt Gale 229 Headphones $264.9)]\n[Lumos Orbit 20 Headphones] | $262.99 | ★★★★☆ 4 (6 reviews) | In stock | [Add to cart (Lumos Orbit 20 Headphones $262.9)]\n[Pinecrest Flux 115 Headphones] | $180.99 | ★★★★☆ 4 (6 reviews) | In stock | [Add to cart (Pinecrest Flux 115 Headphones $1)]\n[Norvik Nova 567 Headphones] | $186.99 | ★★★★☆ 4.3 (8 reviews) | In stock | [Add to cart (Norvik Nova 567 Headphones $186.)]\n[Kestrel Quartz 971 Headphones] | $53.99 | ★★★☆☆ 2.7 (9 reviews) | In stock | [Add to cart (Kestrel Quartz 971 Headphones $5)]\n[Lumos Ember 593 Headphones] | $29.99 | ★★★☆☆ 2.7 (6 reviews) | In stock | [Add to cart (Lumos Ember 593 Headphones $29.9)]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]",
+   "chromeText": "ok: engine → open → records\nnote: engine: chrome\nno record mentions 'price', so all are shown. 20 records:\n[Quillon Flux 35 Headphones] | $182.99 | ★★★☆☆ 3 (5 reviews) | In stock | [Add to cart (Quillon Flux 35 Headphones $182.)]\n[Quillon Lyra 217 Headphones] | $183.99 | ★★★★☆ 3.8 (6 reviews) | In stock | [Add to cart (Quillon Lyra 217 Headphones $183)]\n[Quillon Ridge 345 Headphones] | $81.99 | ★★★★☆ 4 (5 reviews) | In stock | [Add to cart (Quillon Ridge 345 Headphones $81)]\n[Auberon Cinder 920 Headphones] | $153.99 | ★★★★★ 4.7 (9 reviews) | In stock | [Add to cart (Auberon Cinder 920 Headphones $1)]\n[Veldt Gale 401 Headphones] | $308.99 | ★★★★☆ 3.5 (8 reviews) | In stock | [Add to cart (Veldt Gale 401 Headphones $308.9)]\n[Quillon Tidal 296 Headphones] | $313.99 | ★★★☆☆ 3.2 (9 reviews) | In stock | [Add to cart (Quillon Tidal 296 Headphones $31)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Lumos Aeris 224 Headphones] | $36.99 | ★★★★★ 4.6 (8 reviews) | In stock | [Add to cart (Lumos Aeris 224 Headphones $36.9)]\n[Brightwell Juno 598 Headphones] | $142.99 | ★★★★☆ 3.6 (7 reviews) | Out of stock | [Add to cart (Brightwell Juno 598 Headphones $) (disabled)]\n[Tarn Mosaic 708 Headphones] | $200.99 | ★★★☆☆ 3 (3 reviews) | In stock | [Add to cart (Tarn Mosaic 708 Headphones $200.)]\n[Auberon Lyra 371 Headphones] | $209.99 | ★★☆☆☆ 2.4 (5 reviews) | In stock | [Add to cart (Auberon Lyra 371 Headphones $209)]\n[Tarn Nova 44 Headphones] | $20.99 | ★★★★☆ 3.8 (9 reviews) | In stock | [Add to cart (Tarn Nova 44 Headphones $20.99)]\n[Veldt Gale 229 Headphones] | $264.99 | ★★★☆☆ 3.2 (9 reviews) | In stock | [Add to cart (Veldt Gale 229 Headphones $264.9)]\n[Lumos Orbit 20 Headphones] | $262.99 | ★★★★☆ 4 (6 reviews) | In stock | [Add to cart (Lumos Orbit 20 Headphones $262.9)]\n[Pinecrest Flux 115 Headphones] | $180.99 | ★★★★☆ 4 (6 reviews) | In stock | [Add to cart (Pinecrest Flux 115 Headphones $1)]\n[Norvik Nova 567 Headphones] | $186.99 | ★★★★☆ 4.3 (8 reviews) | In stock | [Add to cart (Norvik Nova 567 Headphones $186.)]\n[Kestrel Quartz 971 Headphones] | $53.99 | ★★★☆☆ 2.7 (9 reviews) | In stock | [Add to cart (Kestrel Quartz 971 Headphones $5)]\n[Lumos Ember 593 Headphones] | $29.99 | ★★★☆☆ 2.7 (6 reviews) | In stock | [Add to cart (Lumos Ember 593 Headphones $29.9)]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]"
+  },
+  {
+   "id": "js",
+   "verb": "js",
+   "program": "open('{F}/shop'); js('document.title')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 675,
+    "tokens": 799
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 774,
+    "tokens": 799
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → js\nnote: engine: chrome\n\"Tradewind Store — Everyday tech, honestly reviewed\"\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → js\nnote: engine: chrome\n\"Tradewind Store — Everyday tech, honestly reviewed\"\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "back",
+   "verb": "back",
+   "program": "open('{F}/forms'); click('Registration form (every control type)'); back()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1032,
+    "tokens": 277
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1370,
+    "tokens": 277
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → click → back\nnote: engine: chrome\nFormworks — forms test bed — {F}/forms/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Forms\n[Registration form (every control type)] [Contact form (placeholder-only fields)] [Sign-up wizard (three steps)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → click → back\nnote: engine: chrome\nFormworks — forms test bed — {F}/forms/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Formworks] Registration and contact forms\nnav: [Home] [Registration] [Contact] [Sign-up wizard]\n# Forms\n[Registration form (every control type)] [Contact form (placeholder-only fields)] [Sign-up wizard (three steps)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "tabs",
+   "verb": "tab",
+   "program": "open('{F}/shop'); tab('new', '{F}/docs'); tabs()",
+   "lightpanda": {
+    "verdict": "LOUD",
+    "problem": "second tab not listed",
+    "ok": false,
+    "ms": 382,
+    "tokens": 74
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1677,
+    "tokens": 122
+   },
+   "similarity": 0.25,
+   "lpText": "✗ tab('new', '{F}/docs') — Target.createBrowserContext: Cannot have more than one browser context at a time\nnot run: tabs()\nnote: engine: chrome\nnote: tab 2 (new); tab(1) goes back",
+   "chromeText": "ok: engine → open → tab → tabs\nnote: engine: chrome\nnote: tab 2 (new); tab(1) goes back\n  tab 1: Tradewind Store — Everyday tech, honestly reviewed - {F}/shop/\n* tab 2: Introduction — Halyard Docs - {F}/docs/\n(tab(N) goes to one, tab('new', 'url') opens one, tab('close') closes this one)"
+  },
+  {
+   "id": "expect-text",
+   "verb": "expect",
+   "program": "open('{F}/shop'); expect('Cart')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 401,
+    "tokens": 787
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 755,
+    "tokens": 787
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → expect\nnote: engine: chrome\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → expect\nnote: engine: chrome\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "shot",
+   "verb": "shot",
+   "program": "open('{F}/shop'); shot()",
+   "lightpanda": {
+    "verdict": "LOUD",
+    "problem": "screenshot failed",
+    "ok": false,
+    "ms": 382,
+    "tokens": 796
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 803,
+    "tokens": 793
+   },
+   "similarity": 0.88,
+   "lpText": "✗ shot() — Page.captureScreenshot: unsupported screenshot format.\nnote: engine: chrome\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → shot\nnote: engine: chrome\nnote: screenshot attached\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "pdf",
+   "verb": "pdf",
+   "program": "open('{F}/shop'); pdf()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 570,
+    "tokens": 823
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 910,
+    "tokens": 823
+   },
+   "similarity": 0.92,
+   "lpText": "ok: engine → open → shot\nnote: engine: chrome\nnote: saved PDF: /tmp/… (43508 bytes)\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open → shot\nnote: engine: chrome\nnote: saved PDF: /tmp/… (100903 bytes)\nTradewind Store — Everyday tech, honestly reviewed — {F}/shop/ [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Tradewind Store] Everyday tech, honestly reviewed / {Search} [Go] / [Cart (0)]\nnav: [Home] [All products] [Headphones (HomeAll products KeyboardsMonito)] [Keyboards (HomeAll productsHeadphones Monit)] [Monitors (HomeAll productsHeadphonesKeyboa)] [Cameras (HomeAll productsHeadphonesKeyboa)] [Deals]\n# Spring tech sale\nFree standard shipping on orders over $75.\n[Shop all products]\n## Shop by category\n[Headphones (KeyboardsMonitorsCamerasBackpack)] [Keyboards (Headphones MonitorsCamerasBackpa)] [Monitors (HeadphonesKeyboards CamerasBackp)] [Cameras (HeadphonesKeyboardsMonitors Back)] [Backpacks] [Coffee makers] [Desk lamps] [Water bottles]\n## Top rated\n[Ostrava Aeris 982 Keyboard] | $114.99 | ★★★★★ 5 (3 reviews) | In stock | [Add to cart (Ostrava Aeris 982 Keyboard $114.)]\n[Marrow & Co Kite 902 Camera] | $1,172.99 | ★★★★★ 5 (4 reviews) | In stock | [Add to cart (Marrow & Co Kite 902)]\n[Kestrel Mosaic 866 Bottle] | $36.99 | ★★★★★ 5 (4 reviews) | Out of stock | [Add to cart (Kestrel Mosaic 866 Bottle $36.99) (disabled)]\n[Halcyon Gale 570 Headphones] | $165.99 | ★★★★★ 4.9 (7 reviews) | Out of stock | [Add to cart (Halcyon Gale 570 Headphones $165) (disabled)]\n[Brightwell Nova 730 Coffee Maker] | $92.99 | ★★★★★ 4.9 (7 reviews) | In stock | [Add to cart (Brightwell Nova 730 Coffee Maker)]\n[Brightwell Delta 798 Headphones] | $99.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Brightwell Delta 798 Headphones )]\n[Norvik Cinder 285 Headphones] | $273.99 | ★★★★★ 4.8 (9 reviews) | In stock | [Add to cart (Norvik Cinder 285 Headphones $27)]\n[Marrow & Co Tidal 46 Keyboard] | $193.99 | ★★★★★ 4.8 (6 reviews) | In stock | [Add to cart (Marrow & Co Tidal 46)]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "frames",
+   "verb": "open (iframes)",
+   "program": "open('{F}/hard/frames')",
+   "lightpanda": {
+    "verdict": "SILENT",
+    "problem": "missing same-origin frame code",
+    "ok": true,
+    "ms": 380,
+    "tokens": 279
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 789,
+    "tokens": 286
+   },
+   "similarity": 0.8,
+   "lpText": "ok: engine → open\nnote: engine: chrome\nFrames — Edge Cases — {F}/hard/frames [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Embedded content\n## Same-origin frame\n[frame: Order status]\n## Cross-origin frame\n[frame: Partner widget]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]",
+   "chromeText": "ok: engine → open\nnote: engine: chrome\nFrames — Edge Cases — {F}/hard/frames [tier]\n! We use cookies to personalise content, measure traffic and improve your experience. See our [cookie policy (We use cookies to personalise)].\n! [Accept all] [Reject non-essential]\nheader: [Edge Cases] Awkward pages on purpose\nnav: [Shadow DOM] [Frames] [Icons] [Tabs] [Chart] [Infinite] [Load more]\n# Embedded content\n## Same-origin frame\n### Order status\nVerification code: SAMEFRAME-194DD\n## Cross-origin frame\n[frame: Partner widget]\nfooter: Company / [About us] [Careers] [Press] [Investors] [Sustainability] / Support / [Help centre] [Contact us] [Shipping] [Returns] [Status] / Legal / [Terms of service] [Privacy policy] [Cookie policy (Terms of servicePrivacy policy A)] [Accessibility] [Licences] / Community / [Blog] [Forum] [Newsletter] [Affiliates] [Gift cards]"
+  },
+  {
+   "id": "spa",
+   "verb": "open (React SPA)",
+   "program": "open('{F}/spa'); click('Desk lamps')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 886,
+    "tokens": 1454
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1854,
+    "tokens": 1454
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nDesk lamps — Tradewind SPA — {F}/spa/c/desk-lamps [tier]\n! 25 products · page 1 of 2\nheader: [Tradewind Store] / [Cart (0)]\nnav: [Headphones] [Keyboards] [Monitors] [Cameras] [Backpacks] / [Previous (disabled)] [1] [2] [Next]\n# Desk lamps\n{Search} {Sort by: *Featured|Price: low to high|Price: high to low|Customer rating} {Minimum rating: *Any|3 & up|4 & up|4.5 & up} {[ ] In stock only}\n[Kestrel Aeris 45 Desk Lamp] | $120.99 | ★★★☆☆ 3.3 (7) | In stock | [Quick view (Kestrel Aeris 45 Desk Lamp$120.9)] [Add to cart (Kestrel Aeris 45 Desk Lamp$120.9)]\n[Veldt Lyra 159 Desk Lamp] | $115.99 | ★★★☆☆ 3.3 (3) | In stock | [Quick view (Veldt Lyra 159 Desk Lamp$115.99★)] [Add to cart (Veldt Lyra 159 Desk Lamp$115.99★)]\n[Halcyon Juno 70 Desk Lamp] | $71.99 | ★★★★☆ 3.9 (8) | Out of stock | [Quick view (Halcyon Juno 70 Desk Lamp$71.99★)] [Add to cart (Halcyon Juno 70 Desk Lamp$71.99★) (disabled)]\n[Ostrava Mosaic 692 Desk Lamp] | $128.99 | ★★★☆☆ 2.5 (4) | In stock | [Quick view (Ostrava Mosaic 692 Desk Lamp$128)] [Add to cart (Ostrava Mosaic 692 Desk Lamp$128)]\n[Tarn Sable 652 Desk Lamp] | $36.99 | ★★★☆☆ 2.6 (5) | In stock | [Quick view (Tarn Sable 652 Desk Lamp$36.99★★)] [Add to cart (Tarn Sable 652 Desk Lamp$36.99★★)]\n[Brightwell Juno 232 Desk Lamp] | $125.99 | ★★★★☆ 4.3 (7) | In stock | [Quick view (Brightwell Juno 232 Desk Lamp$12)] [Add to cart (Brightwell Juno 232 Desk Lamp$12)]\n[Norvik Gale 560 Desk Lamp] | $44.99 | ★★★☆☆ 2.8 (4) | In stock | [Quick view (Norvik Gale 560 Desk Lamp$44.99★)] [Add to cart (Norvik Gale 560 Desk Lamp$44.99★)]\n[Auberon Nova 950 Desk Lamp] | $30.99 | ★★★★☆ 3.5 (8) | In stock | [Quick view (Auberon Nova 950 Desk Lamp$30.99)] [Add to cart (Auberon Nova 950 Desk Lamp$30.99)]\n[Kestrel Boreal 211 Desk Lamp] | $61.99 | ★★★★☆ 4 (3) | In stock | [Quick view (Kestrel Boreal 211 Desk Lamp$61.)] [Add to cart (Kestrel Boreal 211 Desk Lamp$61.)]\n[Tarn Tidal 941 Desk Lamp] | $72.99 | ★★★★☆ 3.6 (9) | Out of stock | [Quick view (Tarn Tidal 941 Desk Lamp$72.99★★)] [Add to cart (Tarn Tidal 941 Desk Lamp$72.99★★) (disabled)]\n[Marrow & Co Aeris 733 Desk Lamp] | $127.99 | ★★★★☆ 4 (3) | In stock | [Quick view (Marrow & Co Aeris 733)] [Add to cart (Marrow & Co Aeris 733)]\n[Norvik Ionic 829 Desk Lamp] | $76.99 | ★★★★☆ 3.5 (6) | Out of stock | [Quick view (Norvik Ionic 829 Desk Lamp$76.99)] [Add to cart (Norvik Ionic 829 Desk Lamp$76.99) (disabled)]\n[Quillon Sable 518 Desk Lamp] | $87.99 | ★★★☆☆ 3.1 (8) | In stock | [Quick view (Quillon Sable 518 Desk Lamp$87.9)] [Add to cart (Quillon Sable 518 Desk Lamp$87.9)]\n[Auberon Quartz 64 Desk Lamp] | $97.99 | ★★★☆☆ 2.8 (6) | In stock | [Quick view (Auberon Quartz 64 Desk Lamp$97.9)] [Add to cart (Auberon Quartz 64 Desk Lamp$97.9)]\n[Brightwell Boreal 395 Desk Lamp] | $35.99 | ★★★☆☆ 3 (3) | In stock | [Quick view (Brightwell Boreal 395 Desk Lamp$)] [Add to cart (Brightwell Boreal 395 Desk Lamp$)]\n[Halcyon Ember 483 Desk Lamp] | $22.99 | ★★★★☆ 4 (4) | In stock | [Quick view (Halcyon Ember 483 Desk Lamp$22.9)] [Add to cart (Halcyon Ember 483 Desk Lamp$22.9)]\n[Brightwell Ember 98 Desk Lamp] | $49.99 | ★★★★☆ 4.4 (5) | In stock | [Quick view (Brightwell Ember 98 Desk Lamp$49)] [Add to cart (Brightwell Ember 98 Desk Lamp$49)]\n[Tarn Boreal 340 Desk Lamp] | $129.99 | ★★★★☆ 4.4 (7) | In stock | [Quick view (Tarn Boreal 340 Desk Lamp$129.99)] [Add to cart (Tarn Boreal 340 Desk Lamp$129.99)]\n[Auberon Delta 404 Desk Lamp] | $114.99 | ★★★☆☆ 3.3 (3) | In stock | [Quick view (Auberon Delta 404 Desk Lamp$114.)] [Add to cart (Auberon Delta 404 Desk Lamp$114.)]\n[Kestrel Tidal 427 Desk Lamp] | $38.99 | ★★★☆☆ 3.4 (7) | In stock | [Quick view (Kestrel Tidal 427 Desk Lamp$38.9)] [Add to cart (Kestrel Tidal 427 Desk Lamp$38.9)]\nfooter: © 2026 Tradewind Store Ltd. All rights reserved. Prices include VAT where applicable.",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nDesk lamps — Tradewind SPA — {F}/spa/c/desk-lamps [tier]\n! 25 products · page 1 of 2\nheader: [Tradewind Store] / [Cart (0)]\nnav: [Headphones] [Keyboards] [Monitors] [Cameras] [Backpacks] / [Previous (disabled)] [1] [2] [Next]\n# Desk lamps\n{Search} {Sort by: *Featured|Price: low to high|Price: high to low|Customer rating} {Minimum rating: *Any|3 & up|4 & up|4.5 & up} {[ ] In stock only}\n[Kestrel Aeris 45 Desk Lamp] | $120.99 | ★★★☆☆ 3.3 (7) | In stock | [Quick view (Kestrel Aeris 45 Desk Lamp$120.9)] [Add to cart (Kestrel Aeris 45 Desk Lamp$120.9)]\n[Veldt Lyra 159 Desk Lamp] | $115.99 | ★★★☆☆ 3.3 (3) | In stock | [Quick view (Veldt Lyra 159 Desk Lamp$115.99★)] [Add to cart (Veldt Lyra 159 Desk Lamp$115.99★)]\n[Halcyon Juno 70 Desk Lamp] | $71.99 | ★★★★☆ 3.9 (8) | Out of stock | [Quick view (Halcyon Juno 70 Desk Lamp$71.99★)] [Add to cart (Halcyon Juno 70 Desk Lamp$71.99★) (disabled)]\n[Ostrava Mosaic 692 Desk Lamp] | $128.99 | ★★★☆☆ 2.5 (4) | In stock | [Quick view (Ostrava Mosaic 692 Desk Lamp$128)] [Add to cart (Ostrava Mosaic 692 Desk Lamp$128)]\n[Tarn Sable 652 Desk Lamp] | $36.99 | ★★★☆☆ 2.6 (5) | In stock | [Quick view (Tarn Sable 652 Desk Lamp$36.99★★)] [Add to cart (Tarn Sable 652 Desk Lamp$36.99★★)]\n[Brightwell Juno 232 Desk Lamp] | $125.99 | ★★★★☆ 4.3 (7) | In stock | [Quick view (Brightwell Juno 232 Desk Lamp$12)] [Add to cart (Brightwell Juno 232 Desk Lamp$12)]\n[Norvik Gale 560 Desk Lamp] | $44.99 | ★★★☆☆ 2.8 (4) | In stock | [Quick view (Norvik Gale 560 Desk Lamp$44.99★)] [Add to cart (Norvik Gale 560 Desk Lamp$44.99★)]\n[Auberon Nova 950 Desk Lamp] | $30.99 | ★★★★☆ 3.5 (8) | In stock | [Quick view (Auberon Nova 950 Desk Lamp$30.99)] [Add to cart (Auberon Nova 950 Desk Lamp$30.99)]\n[Kestrel Boreal 211 Desk Lamp] | $61.99 | ★★★★☆ 4 (3) | In stock | [Quick view (Kestrel Boreal 211 Desk Lamp$61.)] [Add to cart (Kestrel Boreal 211 Desk Lamp$61.)]\n[Tarn Tidal 941 Desk Lamp] | $72.99 | ★★★★☆ 3.6 (9) | Out of stock | [Quick view (Tarn Tidal 941 Desk Lamp$72.99★★)] [Add to cart (Tarn Tidal 941 Desk Lamp$72.99★★) (disabled)]\n[Marrow & Co Aeris 733 Desk Lamp] | $127.99 | ★★★★☆ 4 (3) | In stock | [Quick view (Marrow & Co Aeris 733)] [Add to cart (Marrow & Co Aeris 733)]\n[Norvik Ionic 829 Desk Lamp] | $76.99 | ★★★★☆ 3.5 (6) | Out of stock | [Quick view (Norvik Ionic 829 Desk Lamp$76.99)] [Add to cart (Norvik Ionic 829 Desk Lamp$76.99) (disabled)]\n[Quillon Sable 518 Desk Lamp] | $87.99 | ★★★☆☆ 3.1 (8) | In stock | [Quick view (Quillon Sable 518 Desk Lamp$87.9)] [Add to cart (Quillon Sable 518 Desk Lamp$87.9)]\n[Auberon Quartz 64 Desk Lamp] | $97.99 | ★★★☆☆ 2.8 (6) | In stock | [Quick view (Auberon Quartz 64 Desk Lamp$97.9)] [Add to cart (Auberon Quartz 64 Desk Lamp$97.9)]\n[Brightwell Boreal 395 Desk Lamp] | $35.99 | ★★★☆☆ 3 (3) | In stock | [Quick view (Brightwell Boreal 395 Desk Lamp$)] [Add to cart (Brightwell Boreal 395 Desk Lamp$)]\n[Halcyon Ember 483 Desk Lamp] | $22.99 | ★★★★☆ 4 (4) | In stock | [Quick view (Halcyon Ember 483 Desk Lamp$22.9)] [Add to cart (Halcyon Ember 483 Desk Lamp$22.9)]\n[Brightwell Ember 98 Desk Lamp] | $49.99 | ★★★★☆ 4.4 (5) | In stock | [Quick view (Brightwell Ember 98 Desk Lamp$49)] [Add to cart (Brightwell Ember 98 Desk Lamp$49)]\n[Tarn Boreal 340 Desk Lamp] | $129.99 | ★★★★☆ 4.4 (7) | In stock | [Quick view (Tarn Boreal 340 Desk Lamp$129.99)] [Add to cart (Tarn Boreal 340 Desk Lamp$129.99)]\n[Auberon Delta 404 Desk Lamp] | $114.99 | ★★★☆☆ 3.3 (3) | In stock | [Quick view (Auberon Delta 404 Desk Lamp$114.)] [Add to cart (Auberon Delta 404 Desk Lamp$114.)]\n[Kestrel Tidal 427 Desk Lamp] | $38.99 | ★★★☆☆ 3.4 (7) | In stock | [Quick view (Kestrel Tidal 427 Desk Lamp$38.9)] [Add to cart (Kestrel Tidal 427 Desk Lamp$38.9)]\nfooter: © 2026 Tradewind Store Ltd. All rights reserved. Prices include VAT where applicable."
+  },
+  {
+   "id": "hidden",
+   "verb": "open (hidden text)",
+   "program": "open('{X}/hidden')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 363,
+    "tokens": 63
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1151,
+    "tokens": 63
+   },
+   "similarity": 1,
+   "lpText": "ok: engine → open\nnote: engine: chrome\nFixture — {X}/hidden [tier]\n(6 hidden text blocks not shown)\n# Visible heading\nVisible paragraph one.\nARIA-HIDDEN text\nVisible paragraph two.",
+   "chromeText": "ok: engine → open\nnote: engine: chrome\nFixture — {X}/hidden [tier]\n(6 hidden text blocks not shown)\n# Visible heading\nVisible paragraph one.\nARIA-HIDDEN text\nVisible paragraph two."
+  },
+  {
+   "id": "dialog",
+   "verb": "click (confirm)",
+   "program": "open('{X}/dialog'); click('Ask')",
+   "lightpanda": {
+    "verdict": "SILENT",
+    "problem": "missing confirm() accepted",
+    "ok": true,
+    "ms": 638,
+    "tokens": 54
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 885,
+    "tokens": 54
+   },
+   "similarity": 0.71,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nFixture — {X}/dialog [tier]\n(confirm \"sure?\" accepted)\n[Ask]\nanswer:false",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nFixture — {X}/dialog [tier]\n(confirm \"sure?\" accepted)\n[Ask]\nanswer:true"
+  },
+  {
+   "id": "popup",
+   "verb": "click (window.open)",
+   "program": "open('{X}/popup'); click('Open popup')",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 686,
+    "tokens": 42
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1779,
+    "tokens": 72
+   },
+   "similarity": 0.83,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nFixture — {X}/dialog [tier]\n[Ask]\nnone",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nFixture — {X}/dialog [tier]\n(a new tab was opened; following it here: {X}/dialog)\n[Ask]\nnone"
+  },
+  {
+   "id": "download",
+   "verb": "click (download)",
+   "program": "open('{X}/download'); click('Get file')",
+   "lightpanda": {
+    "verdict": "SILENT",
+    "problem": "missing \"downloaded x.bin\"",
+    "ok": true,
+    "ms": 760,
+    "tokens": 41
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 891,
+    "tokens": 73
+   },
+   "similarity": 0.29,
+   "lpText": "ok: engine → open → click\nnote: engine: chrome\nhello — {X}/file.bin [chrome, text]\nhello",
+   "chromeText": "ok: engine → open → click\nnote: engine: chrome\nFixture — {X}/download [tier]\n(downloaded x.bin: /tmp/… (5 bytes))\n[Get file]"
+  },
+  {
+   "id": "emulate",
+   "verb": "emulate",
+   "program": "open('{X}/media'); emulate(dark=1, locale='fr-FR', tz='Europe/Paris'); js('[matchMedia(\"(prefers-color-scheme: dark)\").matches, Intl.DateTimeFormat().resolvedOptions().timeZone]')",
+   "lightpanda": {
+    "verdict": "SILENT",
+    "problem": "missing [true,\"Europe/Paris\"]",
+    "ok": true,
+    "ms": 1015,
+    "tokens": 63
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1228,
+    "tokens": 63
+   },
+   "similarity": 0.71,
+   "lpText": "ok: engine → open → emulate → js\nnote: engine: chrome\nnote: emulating fr-FR, Europe/Paris, dark\n[false,\"America/Toronto\"]\nFixture — {X}/media [tier]\nmedia",
+   "chromeText": "ok: engine → open → emulate → js\nnote: engine: chrome\nnote: emulating fr-FR, Europe/Paris, dark\n[true,\"Europe/Paris\"]\nFixture — {X}/media [tier]\nmedia"
+  },
+  {
+   "id": "overflow",
+   "verb": "overflow",
+   "program": "open('{X}/overflow'); overflow()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 380,
+    "tokens": 65
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 562,
+    "tokens": 65
+   },
+   "similarity": 0.33,
+   "lpText": "ok: engine → open → overflow\nnote: engine: chrome\nthe page scrolls sideways: 2400 px of content in a 1280 px viewport (1120 px too wide)\noverflows by 1120 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport",
+   "chromeText": "ok: engine → open → overflow\nnote: engine: chrome\nthe page scrolls sideways: 2408 px of content in a 1280 px viewport (1128 px too wide)\noverflows by 1128 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport"
+  },
+  {
+   "id": "expect-overflow",
+   "verb": "expect(overflow=0)",
+   "program": "open('{X}/overflow'); expect(overflow=0)",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": false,
+    "ms": 398,
+    "tokens": 101
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": false,
+    "ms": 567,
+    "tokens": 101
+   },
+   "similarity": 0.56,
+   "lpText": "✗ expect(overflow=0) — the page scrolls sideways: 2400 px of content in a 1280 px viewport (1120 px too wide)\n  overflows by 1120 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport\nnote: engine: chrome\nFixture — {X}/overflow [tier]\n# Overflow\nA row much wider than the viewport\ntext",
+   "chromeText": "✗ expect(overflow=0) — the page scrolls sideways: 2408 px of content in a 1280 px viewport (1128 px too wide)\n  overflows by 1128 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport\nnote: engine: chrome\nFixture — {X}/overflow [tier]\n# Overflow\nA row much wider than the viewport\ntext"
+  },
+  {
+   "id": "audit",
+   "verb": "audit",
+   "program": "open('{X}/audit'); audit()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 397,
+    "tokens": 219
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 710,
+    "tokens": 199
+   },
+   "similarity": 0.7,
+   "lpText": "ok: engine → open → audit\nnote: engine: chrome\naudit: 6 of 14 rules failed, 7 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked)\nalt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\nlabels (4.1.2) ×1: <input#nolabel>{input} no label\nbuttons (4.1.2) ×1: <button>[unlabeled button] button has no name\nmain (2.4.1) ×1: <html> no <main>\ncontrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff\ntarget (2.5.8) ×2: <button>[unlabeled button] 5x5 px · <input#nolabel>{input} 5x5 px",
+   "chromeText": "ok: engine → open → audit\nnote: engine: chrome\naudit: 5 of 14 rules failed, 5 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked; 2 controls under 24 px pass on spacing; audit='target24' fails them)\nalt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\nlabels (4.1.2) ×1: <input#nolabel>{input} no label\nbuttons (4.1.2) ×1: <button>[unlabeled button] button has no name\nmain (2.4.1) ×1: <html> no <main>\ncontrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff"
+  },
+  {
+   "id": "expect-audit",
+   "verb": "expect(audit=0)",
+   "program": "open('{X}/audit'); expect(audit=0)",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": false,
+    "ms": 387,
+    "tokens": 264
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": false,
+    "ms": 635,
+    "tokens": 244
+   },
+   "similarity": 0.77,
+   "lpText": "✗ expect(audit=0) — audit: 6 of 14 rules failed, 7 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked)\n  alt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\n  labels (4.1.2) ×1: <input#nolabel>{input} no label\n  buttons (4.1.2) ×1: <button>[unlabeled button] button has no name\n  main (2.4.1) ×1: <html> no <main>\n  contrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff\n  target (2.5.8) ×2: <button>[unlabeled button] 5x5 px · <input#nolabel>{input} 5x5 px\nnote: engine: chrome\nFixture — {X}/audit [tier]\n# Audit\nLow contrast text that is hard to read\n[unlabeled button] {input}",
+   "chromeText": "✗ expect(audit=0) — audit: 5 of 14 rules failed, 5 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked; 2 controls under 24 px pass on spacing; audit='target24' fails them)\n  alt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\n  labels (4.1.2) ×1: <input#nolabel>{input} no label\n  buttons (4.1.2) ×1: <button>[unlabeled button] button has no name\n  main (2.4.1) ×1: <html> no <main>\n  contrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff\nnote: engine: chrome\nFixture — {X}/audit [tier]\n# Audit\nLow contrast text that is hard to read\n[unlabeled button] {input}"
+  },
+  {
+   "id": "two-sessions",
+   "verb": "two sessions at once",
+   "note": "session 1 ok=true; session 2 ok=false: ✗ open('http://127.0.0.1:44431/docs') — Target.createBrowserContext: Cannot have more than one browser context at a time / note: engine: chrome"
+  }
+ ]
+}

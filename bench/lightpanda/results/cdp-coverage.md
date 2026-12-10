@@ -4,7 +4,7 @@
 | Target.setAutoAttach | pool.ts:278 every page attached paused | ok | attachedToTarget fired, waitingForDebugger=false | ok |
 | Target.createBrowserContext (x2 at once) | pool.ts:504 one isolated context per session | error | second context while the first is open: Cannot have more than one browser context at a time | ok |
 | Target.createTarget (2 pages, 1 context) | popups / tabs() in one session | ok | second page in the same context | ok |
-| Target.getTargets | engine.ts:898 tabs() | ok | 1 targets listed; the open page is listed, url http://127.0.0.1:37557/history | ok |
+| Target.getTargets | engine.ts:898 tabs() | ok | 1 targets listed; the open page is listed, url http://127.0.0.1:44983/history | ok |
 | Network.enable | page.ts:314 | ok |  | ok |
 | Log.enable | page.ts:321 | ok |  | ok |
 | Emulation.setFocusEmulationEnabled | page.ts:318 | ok | accepted | ok |
@@ -15,11 +15,11 @@
 | Runtime.evaluate (awaitPromise, returnByValue, userGesture) | page.ts:1304 | ok | {"a":[1,2]} | ok |
 | Runtime.callFunctionOn / releaseObject / releaseObjectGroup | page.ts:979, engine.ts:537 | ok | Fixture page | ok |
 | Runtime.consoleAPICalled | page.ts:448 console log for expect(console=0) | ok | consoleAPICalled: true; Log.entryAdded: false | ok |
-| Runtime.exceptionThrown | page.ts:458 page errors | ok | Error: boom-uncaught at http://127.0.0.1:37557/err:1:115 | ok |
+| Runtime.exceptionThrown | page.ts:458 page errors | ok | Error: boom-uncaught at http://127.0.0.1:44983/err:1:115 | ok |
 | Runtime.executionContextCreated/Destroyed/Cleared | page.ts:438-445 world bookkeeping | ok | created=true cleared=true destroyed=false | ok |
 | Runtime.addBinding | not used today (would replace polling) | ok | payload=x | ok |
 | Page lifecycle events | page.ts:346-403 settle / waiter | ok | all five events | ok |
-| Page.navigatedWithinDocument | page.ts:394 SPA / hash navigation | ok | http://127.0.0.1:37557/history?pushed=1 | ok |
+| Page.navigatedWithinDocument | page.ts:394 SPA / hash navigation | ok | http://127.0.0.1:44983/history?pushed=1 | ok |
 | Page.frameRequestedNavigation | page.ts:359 script-started navigation | ok | scriptInitiated | ok |
 | Page.getNavigationHistory / navigateToHistoryEntry | engine.ts:501 back()/forward() | ok | entries=10 back -> /history | ok |
 | Page.stopLoading | page.ts:1035 navigation timeout | ok | accepted | ok |
@@ -30,7 +30,7 @@
 | Emulation.setUserAgentOverride | page.ts:740 UA (agentweb sends a Chrome-like one) | ignored | Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentweb-test/1) | ok |
 | Network.setBlockedURLs | page.ts:790 tracker block list | error | MissingField | ok |
 | Network.emulateNetworkConditions | page.ts:829 emulate(network=…) | ok | accepted | ok |
-| Fetch.enable + requestPaused + continueRequest | page.ts:316/551 SSRF guard: every request paused in Node | ok | paused: Document:/sub, XHR:/api; page: api:{"real":true} | ok |
+| Fetch.enable + requestPaused + continueRequest | page.ts:316/551 SSRF guard: every request paused in Node | ok | paused: Document:/sub, XHR:/api; page: api:{"real":true} | error |
 | Fetch.failRequest | page.ts:567 guard blocks a request | ok | page: failed:TypeError: fetch error; server hits for /api: 0 | ok |
 | Fetch.failRequest (document) | page.ts:567 guard blocks a navigation | ok | navigate errorText=net::ERR_ACCESS_DENIED; server hits: 0 | ok |
 | Fetch.fulfillRequest | page.ts:607 route() mocks | ok | page: api:{"mocked":1} | ok |
@@ -67,8 +67,8 @@
 | Browser.setDownloadBehavior + Page.downloadWillBegin | page.ts:323/425/858 download() | ignored | setDownloadBehavior ok; downloadWillBegin: false; page now at /download body="" | ok |
 | Page.setDownloadBehavior | older API (not used) | error | 'Page.setDownloadBehavior' wasn't found | ok |
 | Page.javascriptDialogOpening + handleJavaScriptDialog | page.ts:406 dialogs (confirm accepted) | wrong | dialog event: true; confirm() returned false | ok |
-| Page.windowOpen / popup target | page.ts:417, pool.ts closePopup | ignored | windowOpen=false attached=false targetCreated=false (window.open() returned [object Window]) | error |
-| iframes (same-origin + cross-origin) | inpage extract reads frames; aim into frames | wrong | same-origin text=null; cross-origin contentDocument=null; frame tree children=0; window.frames.length=0; OOPIF target=false | error |
+| Page.windowOpen / popup target | page.ts:417, pool.ts closePopup | ignored | windowOpen=false attached=false targetCreated=false (window.open() returned [object Window]) | ok |
+| iframes (same-origin + cross-origin) | inpage extract reads frames; aim into frames | wrong | same-origin text=null; cross-origin contentDocument=null; frame tree children=0; window.frames.length=0; OOPIF target=false | ok |
 | Real page (news.ycombinator.com) | open() on the live web | ok | 30 stories | ok |
 | Target.detachFromTarget / closeTarget / disposeBrowserContext | pool.ts:196 session end | ok | target still listed: false | ok |
-| Many contexts in sequence (20) | pool.ts: a session per agent, created and disposed all day | ok | 99 ms per create+open+dispose | ok |
+| Many contexts in sequence (20) | pool.ts: a session per agent, created and disposed all day | ok | 23 ms per create+open+dispose | ok |

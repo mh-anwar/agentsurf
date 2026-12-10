@@ -1,0 +1,76 @@
+{
+ "at": "2026-12-10T20:34:50.529Z",
+ "rows": [
+  {
+   "id": "hidden",
+   "verb": "open (hidden text)",
+   "program": "open('{X}/hidden')",
+   "lightpanda": {
+    "verdict": "SILENT",
+    "problem": "leaks EXTCSS-HIDDEN",
+    "ok": true,
+    "ms": 597,
+    "tokens": 75
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 895,
+    "tokens": 63
+   },
+   "similarity": 0.7,
+   "lpText": "ok: engine → open\nnote: engine: chrome\nFixture — {X}/hidden [tier]\n(5 hidden text blocks not shown)\n# Visible heading\nVisible paragraph one.\nEXTCSS-HIDDEN text hidden by an external stylesheet\nARIA-HIDDEN text\nVisible paragraph two.",
+   "chromeText": "ok: engine → open\nnote: engine: chrome\nFixture — {X}/hidden [tier]\n(6 hidden text blocks not shown)\n# Visible heading\nVisible paragraph one.\nARIA-HIDDEN text\nVisible paragraph two."
+  },
+  {
+   "id": "overflow",
+   "verb": "overflow",
+   "program": "open('{X}/overflow'); overflow()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 393,
+    "tokens": 65
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1011,
+    "tokens": 65
+   },
+   "similarity": 0.33,
+   "lpText": "ok: engine → open → overflow\nnote: engine: chrome\nthe page scrolls sideways: 2400 px of content in a 1280 px viewport (1120 px too wide)\noverflows by 1120 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport",
+   "chromeText": "ok: engine → open → overflow\nnote: engine: chrome\nthe page scrolls sideways: 2408 px of content in a 1280 px viewport (1128 px too wide)\noverflows by 1128 px: <div.wide> \"A row much\" 2400 px wide in a 1280 px viewport"
+  },
+  {
+   "id": "audit",
+   "verb": "audit",
+   "program": "open('{X}/audit'); audit()",
+   "lightpanda": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 398,
+    "tokens": 219
+   },
+   "chrome": {
+    "verdict": "works",
+    "problem": "",
+    "ok": true,
+    "ms": 1158,
+    "tokens": 199
+   },
+   "similarity": 0.7,
+   "lpText": "ok: engine → open → audit\nnote: engine: chrome\naudit: 6 of 14 rules failed, 7 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked)\nalt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\nlabels (4.1.2) ×1: <input#nolabel>{input} no label\nbuttons (4.1.2) ×1: <button>[unlabeled button] button has no name\nmain (2.4.1) ×1: <html> no <main>\ncontrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff\ntarget (2.5.8) ×2: <button>[unlabeled button] 5x5 px · <input#nolabel>{input} 5x5 px",
+   "chromeText": "ok: engine → open → audit\nnote: engine: chrome\naudit: 5 of 14 rules failed, 5 elements (built-in WCAG 2.2 AA subset, not axe-core; contrast: 2 text elements checked; 2 controls under 24 px pass on spacing; audit='target24' fails them)\nalt (1.1.1) ×1: <img> \"gif;base64,R0lGODlhAQABAA…\" no alt attribute\nlabels (4.1.2) ×1: <input#nolabel>{input} no label\nbuttons (4.1.2) ×1: <button>[unlabeled button] button has no name\nmain (2.4.1) ×1: <html> no <main>\ncontrast (1.4.3) ×1: <p> \"Low contrast text\" 1.6:1 (needs 4.5) #ccc on #fff"
+  },
+  {
+   "id": "two-sessions",
+   "verb": "two sessions at once",
+   "note": "session 1 ok=true; session 2 ok=false: ✗ open('http://127.0.0.1:45983/docs') — Target.createBrowserContext: Cannot have more than one browser context at a time / note: engine: chrome"
+  }
+ ]
+}
