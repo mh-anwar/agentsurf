@@ -41,6 +41,11 @@ before(async () => {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify(items));
       }
+      if (path === '/etag') {
+        if (req.headers['if-none-match'] === '"v1"') { res.writeHead(304, { etag: '"v1"' }); return res.end(); }
+        res.writeHead(200, { 'content-type': 'text/html', etag: '"v1"', 'cache-control': 'no-cache' });
+        return res.end('<title>E</title><p>same</p>');
+      }
       if (path === '/limited' && limited++ === 0) {
         res.writeHead(429, { 'retry-after': '0', 'set-cookie': 'chal=1; Path=/' });
         return res.end('slow down');
@@ -102,5 +107,15 @@ describe('shared cache invalidation (RFC 9111 §4.4)', () => {
     await eng.open(ctx, { url: base + '/add', method: 'POST', body: 'c', contentType: 'text/plain' });
     const after = await eng.open(ctx, { url: base + '/items', read: true });
     assert.deepEqual(JSON.parse(after.body!.text!), ['a', 'c']);
+  });
+});
+
+describe('notes', () => {
+  test('a revalidated page says 304 once: the runtime already adds "from shared cache"', async () => {
+    const ctx = makeCtx();
+    await eng.open(ctx, { url: base + '/etag' });
+    const r = await eng.open(ctx, { url: base + '/etag' });
+    assert.equal(r.cached, true);
+    assert.deepEqual(r.events, ['304 Not Modified']);
   });
 });
