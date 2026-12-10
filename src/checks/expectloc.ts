@@ -101,19 +101,19 @@ type Check = (m: LocMatch) => string | undefined;
 /** The checks one matched element must pass, each returning why it fails. */
 function stateChecks(o: Record<string, unknown>, focus: LocResult['focus']): Check[] {
   const c: Check[] = [];
-  const flag = (k: string, v: unknown, get: (m: LocMatch) => boolean | undefined, on: string, off: string) => {
+  const flag = (v: unknown, get: (m: LocMatch) => boolean | undefined, on: string, off: string) => {
     if (v === undefined) return;
     const want = asName(v) ? true : yes(v);
     c.push((m) => (!!get(m) === want ? undefined : `${desc(m)} is ${want ? off : on}`));
   };
-  flag('checked', o.checked, (m) => m.checked === true, 'checked', 'not checked');
+  flag(o.checked, (m) => m.checked === true, 'checked', 'not checked');
   if (o.unchecked !== undefined) c.push((m) => (m.checked === true ? `${desc(m)} is checked` : undefined));
-  flag('disabled', o.disabled, (m) => m.disabled, 'disabled', 'enabled');
-  flag('enabled', o.enabled, (m) => !m.disabled, 'enabled', 'disabled');
-  flag('selected', o.selected, (m) => m.selected, 'selected', 'not selected');
-  flag('expanded', o.expanded, (m) => m.expanded, 'expanded', 'collapsed');
+  flag(o.disabled, (m) => m.disabled, 'disabled', 'enabled');
+  flag(o.enabled, (m) => !m.disabled, 'enabled', 'disabled');
+  flag(o.selected, (m) => m.selected, 'selected', 'not selected');
+  flag(o.expanded, (m) => m.expanded, 'expanded', 'collapsed');
   if (o.collapsed !== undefined) c.push((m) => (m.expanded ? `${desc(m)} is expanded` : undefined));
-  flag('pressed', o.pressed, (m) => m.pressed, 'pressed', 'not pressed');
+  flag(o.pressed, (m) => m.pressed, 'pressed', 'not pressed');
   if (o.focused !== undefined) {
     const want = asName(o.focused) ? true : yes(o.focused);
     c.push((m) => (m.focused === want ? undefined : want ? `${desc(m)} does not have the focus (${focus ? `it is on ${desc(focus)}` : 'nothing has it'})` : `${desc(m)} has the focus`));
