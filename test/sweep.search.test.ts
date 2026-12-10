@@ -1,0 +1,26 @@
+// Sweep regressions for the search module: rendering, parsing and orchestration bugs found by reading.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { blockText } from '../src/blocks.ts';
+import { toBlocks } from '../src/search/index.ts';
+import { parseHackerNews, parseStackExchange } from '../src/search/providers/vertical.ts';
+import { fixture } from './search.helpers.ts';
+
+test('toBlocks keeps the facts a vertical appends (score, answers, stars, points) when it trims the snippet', () => {
+  const se = parseStackExchange(JSON.parse(fixture('stackexchange.json')), 10);
+  const lines = toBlocks(se, 'python dataclass default factory').map(blockText);
+  for (let i = 0; i < se.length; i++) {
+    const facts = /\((?:answer, )?score -?\d+[^()]*\)(?: \[[^\]]*\])?$/.exec(se[i].snippet)![0];
+    assert.ok(lines[i].endsWith(facts), `facts lost: ${lines[i]}`);
+  }
+  // GitHub: a long description still leaves the stars, language and last push in view
+  const desc = 'An extremely long repository description that goes on and on about features, performance, ergonomics, portability, safety, documentation, examples, benchmarks, community and the roadmap for the next several releases of the project';
+  const gh = toBlocks([{ title: 'a/b', url: 'https://github.com/a/b', snippet: desc + ' · ★5.1k, Rust, updated 2026-10-16', source: 'github' }], 'rust').map(blockText)[0];
+  assert.match(gh, / · ★5\.1k, Rust, updated 2026-10-16$/);
+  // Hacker News: a long Ask HN text keeps the points and comments
+  const hn = parseHackerNews({ hits: [{ objectID: '1', title: 'Ask HN: x', story_text: desc + ' ' + desc, points: 42, num_comments: 7, created_at_i: 1700000000 }] }, 1);
+  assert.match(toBlocks(hn, 'roadmap').map(blockText)[0], / · 42 points, 7 comments, 2023-11-14$/);
+  // the snippet stays within the word budget
+  for (const l of lines) assert.ok(l.split(' ').length <= 30 + 30, l);
+});

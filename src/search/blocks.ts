@@ -66,12 +66,29 @@ export interface ToBlocksOptions {
   words?: number;
 }
 
+/**
+ * The facts the vertical providers append after their prose (providers/vertical.ts): Stack Exchange's
+ * "(score 8, 1 answers, answered) [tags]", GitHub's " · ★5.1k, Rust, updated …", Hacker News's
+ * "42 points, 7 comments, …". They are what tells one result from another, so trimming spares them.
+ */
+const FACTS = /(?: \((?:answer, )?score -?\d+(?:, [^()]*)?\)(?: \[[^\]]*\])?| · ★\d[\d.]*[kM]?(?:, [^·]*)?|(?:^| · )\d+ points, \d+ comments(?:, \d{4}-\d\d-\d\d)?(?: · HN thread: item\?id=\d+)?)$/;
+
+/** `trimSnippet`, but a trailing run of vertical facts is kept whole and only the prose before it is trimmed. */
+function trimWithFacts(snippet: string, terms: string[], max: number): string {
+  const m = FACTS.exec(snippet);
+  if (!m) return trimSnippet(snippet, terms, max);
+  const facts = m[0];
+  const prose = snippet.slice(0, m.index);
+  const room = Math.max(8, max - facts.trim().split(/\s+/).length);
+  return (prose ? trimSnippet(prose, terms, room) : '') + (prose ? facts : facts.replace(/^ · /, ''));
+}
+
 export function toBlocks(results: SearchResult[], q: string, opts: ToBlocksOptions = {}): Block[] {
   const g = opts.g ?? 1;
   const terms = queryTerms(q);
   return results.map((r) => {
     const host = hostOf(r.url);
-    const snip = r.snippet ? trimSnippet(r.snippet, terms, opts.words ?? 30) : '';
+    const snip = r.snippet ? trimWithFacts(r.snippet, terms, opts.words ?? 30) : '';
     const tail = ' · ' + host + (snip ? ' · ' + snip : '');
     return mkBlock('row', [linkAct(r.title || host || r.url, r.url), tail], { r: 'main', g });
   });
