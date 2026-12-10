@@ -11,7 +11,7 @@ import { appendLog, LOG_TEXT_CAP, patchSchedule, readSchedules, type LogRecord, 
 type Env = Record<string, string | undefined>;
 
 /** A bare saved-program name means program('name'); anything else is program text. */
-export function programFor(env: Env, text: string): string {
+function programFor(env: Env, text: string): string {
   const t = text.trim();
   return /^[A-Za-z0-9][\w-]*$/.test(t) && programNames(env).includes(t.toLowerCase()) ? `program('${t.toLowerCase()}')` : t;
 }
@@ -37,7 +37,7 @@ export function checkProgram(env: Env, text: string): void {
  * history and nothing already shown, so the output is the same kind of thing each time and
  * "only what changed" in the view does not hide what a previous run saw.
  */
-export async function resetSessionPage(rt: RuntimeImpl, id: string): Promise<void> {
+async function resetSessionPage(rt: RuntimeImpl, id: string): Promise<void> {
   const store = rt.deps.store;
   const rec = await store.get<SessionRecord>(SESSION_NS, id);
   if (!rec) return;

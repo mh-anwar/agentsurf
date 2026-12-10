@@ -6,7 +6,7 @@ import { checkProgram, runEntry, startDaemon } from './run.ts';
 import { nextDue, parseWhen } from './cron.ts';
 import { cleanScheduleName, logPath, putSchedule, readLog, readSchedules, removeSchedule, schedulesPath, type ScheduleEntry } from './store.ts';
 
-export const SCHEDULE_HELP = `agentweb schedule - run programs on a timetable and keep what they found
+const SCHEDULE_HELP = `agentweb schedule - run programs on a timetable and keep what they found
 
   agentweb schedule add NAME "<when>" "<program or program name>" [--session S] [--on-change]
         when:  a cron expression ('0 9 * * 1-5'), 'every 30m' | 'every 6h' | 'every 2d',
