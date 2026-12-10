@@ -24,7 +24,7 @@ const SIDE_ROWS = 5;
 const SIDE_FULL = 10;
 const LIST_MAX = 40;
 
-export const MD_SIGNAL = /(^|\n)(#{1,6} |```|\s*[-*] |\|.*\|)|\]\(/;
+const MD_SIGNAL = /(^|\n)(#{1,6} |```|\s*[-*] |\|.*\|)|\]\(/;
 export const isObj = (v: unknown): v is JObj => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isScalar = (v: J): v is null | boolean | number | string => v === null || typeof v !== 'object';
 export function isEmpty(v: J | undefined): boolean {

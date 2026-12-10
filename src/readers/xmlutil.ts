@@ -15,7 +15,7 @@ export function parseXml(text: string): XEl[] {
   return (dom.children as unknown as XNode[]).filter(isEl);
 }
 
-export const isEl = (n: XNode): n is XEl => n.type === 'tag' || n.type === 'script' || n.type === 'style';
+const isEl = (n: XNode): n is XEl => n.type === 'tag' || n.type === 'script' || n.type === 'style';
 /** Local name without namespace prefix, lower-cased. */
 export const local = (n: XEl) => n.name.slice(n.name.indexOf(':') + 1).toLowerCase();
 export const kids = (n: XEl) => n.children.filter(isEl);
