@@ -14,8 +14,8 @@ export const TAG_RAW = 0x00;
 export const TAG_GZIP = 0x01;
 
 /** Longest namespace / key accepted, in UTF-16 code units. */
-export const MAX_NS_LENGTH = 256;
-export const MAX_KEY_LENGTH = 2048;
+const MAX_NS_LENGTH = 256;
+const MAX_KEY_LENGTH = 2048;
 
 /** Values at or above this size are (de)compressed on the libuv threadpool instead of inline. */
 const ASYNC_ZLIB_THRESHOLD = 64 * 1024;

@@ -39,7 +39,7 @@ export interface SiteMap {
   at: number;
 }
 
-export const SITEMAP_FILE_CAP = 30;
+const SITEMAP_FILE_CAP = 30;
 /** URLs counted for the tree and total; beyond it the map says so instead of growing without bound */
 const TOTAL_CAP = 100_000;
 const BINARY_EXT = /\.(?:png|jpe?g|gif|webp|svg|ico|avif|bmp|css|js|mjs|map|json|xml|woff2?|ttf|eot|mp[34]|webm|mov|avi|zip|gz|tgz|tar|rar|7z|dmg|exe|pdf|docx?|xlsx?|pptx?)(?:\?|$)/i;

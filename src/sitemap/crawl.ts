@@ -23,7 +23,7 @@ const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(
 
 export const isCrawl = (step: Step): boolean => truthy(step.opts.crawl) || str(step.opts.from).toLowerCase() === 'map';
 
-export async function loadMap(rc: RunCtx): Promise<SavedMap> {
+async function loadMap(rc: RunCtx): Promise<SavedMap> {
   const m = await rc.rt.deps.store.get<SavedMap>(MAP_NS, rc.rec.id);
   if (!m || !m.urls?.length) throw new AwError('bad_request', 'there is no saved map in this session' + (m ? ' (the saved one is empty)' : ''), "run map('site.example', save=1) first; then each/collect(..., crawl=1) visit its URLs");
   return m;
