@@ -312,7 +312,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
         let hop: RawHop;
         const cacheable = cache && method === 'GET' && !headers.cookie && !headers.authorization && body === undefined;
         if (cacheable) {
-          const variant = hash(`${headers.accept}\n${headers['accept-language']}\n${Object.entries(extra).filter(([k]) => k !== 'referer' && k !== 'user-agent').sort().join('\n')}`);
+          const variant = variantOf(headers.accept, headers['accept-language'], extra);
           // Navigation always checks the origin: GET links may perform actions, or reflect a
           // previous mutation. Reuse a body only when the origin confirms its validator.
           const r = await cache.fetch(cache.key(url.href, variant), (cond) => originRequest(ctx, url, method, { ...headers, ...cond }, undefined, signal), signal, !req.read);
@@ -324,6 +324,18 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           cached = false;
         }
         if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
+        // RFC 9111 §4.4: a successful POST invalidates what the shared cache holds for its URL and a
+        // same-origin Location / Content-Location, so a read() right after it sees the change
+        if (cache?.drop && method === 'POST' && hop.status < 400) {
+          const targets = [url.href];
+          for (const h of [utf8Header(hop.headers.location), hop.headers['content-location']]) {
+            if (!h) continue;
+            try { const t = new URL(h, url); if (t.origin === url.origin) targets.push(t.href); } catch { /* not a URL */ }
+          }
+          const lang = extra['accept-language'] ?? acceptLanguage;
+          const accepts = extra.accept ? [extra.accept] : [ACCEPT_READ, ACCEPT_HTML];
+          await Promise.all(targets.flatMap((t) => accepts.map((a) => cache.drop!(cache.key(t, variantOf(a, lang, extra))))));
+        }
 
         // auth(): answer a basic-auth challenge once, for the page's own origin
         if (hop.status === 401 && ctx.net?.auth) {
@@ -591,6 +603,11 @@ function tlsReason(code: string | undefined, msg: string): string {
   if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') return 'certificate does not match the host name';
   if (code.startsWith('UNABLE_TO')) return 'untrusted certificate chain';
   return code.toLowerCase().replace(/_/g, ' ');
+}
+
+/** the cache variant of a request: what besides the URL changes the response */
+function variantOf(accept: string, lang: string, extra: Record<string, string>): string {
+  return hash(`${accept}\n${lang}\n${Object.entries(extra).filter(([k]) => k !== 'referer' && k !== 'user-agent').sort().join('\n')}`);
 }
 
 /**

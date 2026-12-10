@@ -81,3 +81,26 @@ describe('Retry-After', () => {
     assert.equal(JSON.parse(r.body!.text!).cookie, 'chal=1; mine=1');
   });
 });
+
+describe('shared cache invalidation (RFC 9111 §4.4)', () => {
+  test('a successful POST drops the stored response for its URL', async () => {
+    items = ['a'];
+    const ctx = makeCtx();
+    assert.deepEqual(JSON.parse((await eng.open(ctx, { url: base + '/items', read: true })).body!.text!), ['a']);
+    const hit = await eng.open(ctx, { url: base + '/items', read: true });
+    assert.equal(hit.cached, true, 'the second read is served from the cache');
+    await eng.open(ctx, { url: base + '/items', method: 'POST', body: 'b', contentType: 'text/plain' });
+    const after = await eng.open(ctx, { url: base + '/items', read: true });
+    assert.deepEqual(JSON.parse(after.body!.text!), ['a', 'b']);
+  });
+
+  test('a POST that redirects drops the stored response for the same-origin Location too', async () => {
+    items = ['a'];
+    const ctx = makeCtx();
+    await eng.open(ctx, { url: base + '/items', read: true });
+    assert.equal((await eng.open(ctx, { url: base + '/items', read: true })).cached, true);
+    await eng.open(ctx, { url: base + '/add', method: 'POST', body: 'c', contentType: 'text/plain' });
+    const after = await eng.open(ctx, { url: base + '/items', read: true });
+    assert.deepEqual(JSON.parse(after.body!.text!), ['a', 'c']);
+  });
+});

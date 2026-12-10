@@ -62,6 +62,8 @@ export interface PageCache {
    */
   // revalidate forces an origin request, without coalescing navigation side effects.
   fetch(key: string, origin: (cond: Record<string, string>) => Promise<RawHop>, signal?: AbortSignal, revalidate?: boolean): Promise<{ hop: RawHop; via: Via }>;
+  /** forget a stored response (RFC 9111 §4.4: a successful unsafe request invalidates its target) */
+  drop?(key: string): Promise<void>;
   stats(): CacheStats;
 }
 
@@ -267,6 +269,9 @@ export function createPageCache(store: Store, opts: CacheOptions = {}): PageCach
       return `${i < 0 ? url : url.slice(0, i)} ${variant}`;
     },
     fetch: (key, origin, signal, revalidate) => fetchCached(key, origin, signal, revalidate),
+    async drop(key: string): Promise<void> {
+      try { await store.del(ns, key); } catch { /* cache failures never fail a load */ }
+    },
     stats(): CacheStats {
       return { ...st, bytesSaved: Math.round(st.bytesSaved), inflight: flights.size };
     },
