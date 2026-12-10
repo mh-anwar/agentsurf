@@ -36,7 +36,7 @@ export interface TestCase {
   viewport?: string;
   timeoutMs?: number;
   skip?: boolean;
-  /** engine every page of this test loads in ('chrome', 'ghost', 'wire', 'firefox', 'webkit'); absent = automatic */
+  /** engine every page of this test loads in ('chrome', 'ghost', 'lightpanda', 'wire', 'firefox', 'webkit'); absent = automatic */
   engine?: string;
   /** shell commands run before / after this test (`# setup:` / `# teardown:` under its `##`) */
   setup?: string[];

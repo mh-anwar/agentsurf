@@ -1,8 +1,9 @@
 // `agentweb test`: find test files, run them, print a report an agent can afford to read.
 
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { createAgentweb } from '../index.ts';
+import { loadTierMemory, saveTierMemory } from './memory.ts';
 import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
 import { parseTestFile, type TestCase } from './parse.ts';
@@ -38,8 +39,8 @@ const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failur
         --report DIR                write DIR/index.html: every test's result with a full-page screenshot of where it ended
                                     (and of every shot(full=1, attach='label') step in between)
         --quiet                     no "… 12/46 done" lines on stderr while a long run is going
-        --engine NAME               load every page in chrome | ghost | wire | firefox | webkit (overrides "# engine:")
-        --no-ghost  --no-chrome     switch an engine off     --browser chrome|firefox|webkit   the real browser to use
+        --engine NAME               load every page in chrome | ghost | lightpanda | wire | firefox | webkit (overrides "# engine:")
+        --no-ghost  --no-chrome  --no-lightpanda   switch an engine off     --browser chrome|firefox|webkit   the real browser to use
         --images                    load page images (on by itself when a test takes screenshots or checks layout, accessibility or requests)
         --check                     only check the files (unknown verbs and expect() options, \${names} nothing sets, bad "#" headers):
                                     no browser starts; a normal run does this check first and stops on a problem
@@ -91,7 +92,7 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
+const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
 const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
 
 function parseTestArgs(argv: string[]): TestFlags {
@@ -204,6 +205,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       env: { ...process.env, AGENTWEB_IMAGES: process.env.AGENTWEB_IMAGES ?? (wantImages ? '1' : '0'), AGENTWEB_CONFIRM: process.env.AGENTWEB_CONFIRM ?? 'never', AGENTWEB_SETTLE: process.env.AGENTWEB_SETTLE ?? 'test' },
       budget: opts.excerptTokens,
       ...(f.bool.has('no-ghost') ? { ghost: false } : {}),
+      ...(f.bool.has('no-lightpanda') ? { lightpanda: false } : {}),
       ...(f.bool.has('no-chrome') ? { chrome: false } : {}),
       ...(browser === 'chrome' || browser === 'firefox' || browser === 'webkit' ? { browser } : {}),
     });
@@ -331,16 +333,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   // which engine each site needed, remembered between runs (a week at most) so a suite does not re-learn it every time
   const mem = env.AGENTWEB_TEST_MEMORY;
   const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'engines.json') : undefined;
-  const WEEK = 7 * 86400_000;
-  const seenAt = new Map<string, number>();
-  if (memory) {
-    try {
-      for (const [origin, v] of Object.entries(JSON.parse(readFileSync(memory, 'utf8')) as Record<string, { tier: string; at: number }>)) {
-        seenAt.set(origin, v.at);
-        if (Date.now() - v.at < WEEK && ['ghost', 'chrome', 'firefox', 'webkit'].includes(v.tier)) rt.tierHints.set(origin, v.tier as never);
-      }
-    } catch {}
-  }
+  const tierMemory = memory ? loadTierMemory(memory, rt) : undefined;
   let results: TestResult[];
   let resources: ReturnType<typeof watch.stop>;
   // A long run is not silent: with --verbose each test's line is printed as it ends; otherwise stderr gets a count
@@ -362,12 +355,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (beat) clearInterval(beat);
     // measured before the browser is closed: after that its processes are gone from the tree
     resources = watch.stop();
-    if (memory) {
-      try {
-        mkdirSync(dirname(memory), { recursive: true });
-        writeFileSync(memory, JSON.stringify(Object.fromEntries([...rt.tierHints].map(([origin, tier]) => [origin, { tier, at: seenAt.get(origin) ?? Date.now() }]))));
-      } catch {}
-    }
+    if (memory && tierMemory) saveTierMemory(memory, rt, tierMemory);
     await rt.close();
     await server?.stop();
   }
