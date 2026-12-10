@@ -7,12 +7,37 @@ import type { Doc, DocMeta } from './tree.ts';
 // ───────────────────────────── page model ─────────────────────────────
 
 /**
- * wire = plain HTTP, no JS · ghost = JS + DOM, no pixels, virtual time · chrome = real Chromium over CDP ·
+ * wire = plain HTTP, no JS · ghost = JS + DOM, no pixels, virtual time · lightpanda = the Lightpanda browser (a separate,
+ * optional binary: JS + DOM, no layout or pixels) driven over CDP by the chrome engine · chrome = real Chromium over CDP ·
  * firefox / webkit = real Firefox or WebKit (Safari's engine) through Playwright. The three real
  * browsers are interchangeable "browser tiers"; automatic escalation uses one of them (chrome unless
  * configured otherwise), the others are chosen explicitly or as a fallback past a bot wall.
  */
-export type Tier = 'wire' | 'ghost' | 'chrome' | 'firefox' | 'webkit';
+export type Tier = 'wire' | 'ghost' | 'lightpanda' | 'chrome' | 'firefox' | 'webkit';
+
+/**
+ * What a script engine can do beyond reading and acting on the DOM. An engine without `caps` can do all of it
+ * (the real browsers); ghost and lightpanda declare what they lack, and the runtime moves a step that needs a
+ * missing capability to an engine that has it before sending anything.
+ */
+export interface EngineCaps {
+  /** screenshots, screencasts, visual checks */
+  pixels: boolean;
+  /** real boxes: getBoundingClientRect, overflow/target-size/contrast checks, visibility from layout */
+  layout: boolean;
+  /** click/scroll/drag at x,y */
+  coords: boolean;
+  /** file inputs (DOM.setFileInputFiles) */
+  upload: boolean;
+  /** downloads saved to disk */
+  download: boolean;
+  /** viewport, device, timezone, locale, user-agent emulation */
+  emulate: boolean;
+  /** every request paused and checked (guard, route(), auth()) */
+  intercept: boolean;
+  /** Page.printToPDF */
+  pdf: boolean;
+}
 
 export type Region = 'dialog' | 'main' | 'other' | 'header' | 'nav' | 'aside' | 'footer' | 'cookie';
 
@@ -339,6 +364,8 @@ export interface SessionCtx {
 
 export interface Engine {
   readonly tier: Tier;
+  /** what this engine lacks; absent = everything (see EngineCaps) */
+  readonly caps?: EngineCaps;
   /** can this engine be used in this process (binary found, dependency present)? */
   available(): Promise<boolean>;
   open(ctx: SessionCtx, req: NavRequest): Promise<Loaded>;
