@@ -352,7 +352,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return n ? fpBase + '.' + n : fpBase;
   };
 
-  const controlLabel = (n: LNode, a: Record<string, string>, fallback: string): string => {
+  const controlLabel = (a: Record<string, string>, fallback: string): string => {
     let l = '';
     if (a['aria-labelledby']) l = squash(a['aria-labelledby'].split(/\s+/).map((id) => (byId.has(id) ? plainText(byId.get(id)!) : '')).join(' '));
     if (!l && a.id && labelFor.has(a.id)) l = labelFor.get(a.id)!;
@@ -494,7 +494,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (type === 'checkbox' || type === 'radio') {
       const on = n.k !== undefined ? n.k === 1 : 'checked' in a;
       const value = a.value ?? 'on';
-      let l = controlLabel(n, a, type);
+      let l = controlLabel(a, type);
       if (type === 'radio' && name && l === squash(name.replace(/[_\-\[\]]+/g, ' '))) l = clip(l + ' ' + value, 80);
       const fi = addField({ name, type, value, checked: on, label: l, disabled: 'disabled' in a || undefined });
       const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + name + '\n' + type + '\n' + value + '\n' + l)), k: type === 'radio' ? 'radio' : 'check', l };
@@ -503,13 +503,13 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return void pushAct(withTid(act, a));
     }
     if (type === 'file') {
-      const l = controlLabel(n, a, 'file');
+      const l = controlLabel(a, 'file');
       const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + name + '\nfile')), k: 'file', l, js: true };
       if (n.n !== undefined) act.n = n.n;
       return void pushAct(withTid(act, a));
     }
     const value = n.v ?? a.value ?? '';
-    const l = controlLabel(n, a, type === 'text' ? 'input' : type);
+    const l = controlLabel(a, type === 'text' ? 'input' : type);
     const fi = addField({ name, type, value, label: l, disabled: 'disabled' in a || undefined });
     const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + name + '\n' + type + '\n' + l)), k: 'input', l };
     if (type !== 'text') act.type = type;
@@ -532,7 +532,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const doSelect = (n: LNode, a: Record<string, string>) => {
     const f = selectField(n, a);
-    const l = controlLabel(n, a, 'select');
+    const l = controlLabel(a, 'select');
     f.label = l;
     const fi = addField(f);
     const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + (a.name ?? '') + '\nselect\n' + l)), k: 'select', l };
@@ -547,7 +547,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const doTextarea = (n: LNode, a: Record<string, string>) => {
     const value = n.v ?? plainText(n);
-    const l = controlLabel(n, a, 'textarea');
+    const l = controlLabel(a, 'textarea');
     const fi = addField({ name: a.name ?? '', type: 'textarea', value, label: l, disabled: 'disabled' in a || undefined });
     const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + (a.name ?? '') + '\ntextarea\n' + l)), k: 'textarea', l };
     if (value.trim()) act.val = clip(squash(value), 60);
@@ -1104,7 +1104,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if ((role && CLICK_ROLES.has(role)) || a.onclick !== undefined || n.p || a.contenteditable === 'true' || a.contenteditable === '') {
       if (role === 'textbox' || role === 'searchbox' || a.contenteditable === 'true' || a.contenteditable === '') {
         if (!containsInteractive(n)) {
-          const l = controlLabel(n, a, 'text');
+          const l = controlLabel(a, 'text');
           const act: Act = { f: uniq('J' + hash('textarea\n' + l + '\n' + region)), k: 'textarea', l, js: true };
           const v = squash(plainText(n));
           if (v) act.val = clip(v, 60);
