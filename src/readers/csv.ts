@@ -90,11 +90,23 @@ export function sniffDelimiter(text: string): string {
 
 const NUMERIC = /^[-+]?[$€£¥]?\s?\d[\d,_ ]*(\.\d+)?%?$|^[-+]?\.\d+$/;
 
+const YEAR = /^(1[89]|2[01])\d\d$/;
+
+/** `Country,2020,2021`: numeric cells that are distinct years labelling the columns, over rows whose
+ * cells in those columns are not years themselves. */
+function yearHeader(rows: string[][]): boolean {
+  const first = rows[0];
+  const cols = first.map((c, i) => (NUMERIC.test(c) ? i : -1)).filter((i) => i >= 0);
+  if (cols.length < 2 || NUMERIC.test(first[0]) || !cols.every((i) => YEAR.test(first[i]))) return false;
+  if (new Set(cols.map((i) => first[i])).size !== cols.length) return false;
+  return !cols.every((i) => YEAR.test((rows[1][i] ?? '').trim()));
+}
+
 function hasHeader(rows: string[][]): boolean {
   if (rows.length < 2) return true;
   const first = rows[0];
-  if (first.some((c) => !c.trim())) return first.filter((c) => c.trim()).length >= first.length - 1 && !first.some((c) => NUMERIC.test(c));
-  if (first.some((c) => NUMERIC.test(c))) return false;
+  if (first.some((c) => !c.trim())) return first.filter((c) => c.trim()).length >= first.length - 1 && (!first.some((c) => NUMERIC.test(c)) || yearHeader(rows));
+  if (first.some((c) => NUMERIC.test(c))) return yearHeader(rows);
   return true;
 }
 
@@ -129,7 +141,7 @@ function csvInto(text: string, em: Emitter, delim?: string): { rows: number; col
     em.row(header.map((h) => [h]), em.group(), true);
     return { rows: 0, cols: header.length, delim: d };
   }
-  new JsonWriter(em, { mainRows: MAX_ROWS }).table(objs, MAX_ROWS, undefined, { maxCols: MAX_COLS, keepOrder: true });
+  new JsonWriter(em, { mainRows: MAX_ROWS }).table(objs, MAX_ROWS, undefined, { maxCols: MAX_COLS, keepOrder: true, order: header });
   return { rows: objs.length, cols: header.length, delim: d };
 }
 
