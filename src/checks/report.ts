@@ -25,7 +25,7 @@ export const RULES: Record<string, { sc: string; what: string }> = {
 };
 
 /** Names an agent may use instead of listing rules. */
-export const GROUPS: Record<string, string[]> = {
+const GROUPS: Record<string, string[]> = {
   names: ['labels', 'placeholder', 'buttons', 'links'],
   forms: ['labels', 'placeholder'],
   images: ['alt'],
@@ -41,7 +41,7 @@ export const GROUPS: Record<string, string[]> = {
 };
 
 const DEFAULT_RULES: string[] = RULE_IDS.filter((id) => !OPT_IN_RULES.includes(id));
-export const RULE_LIST = [...RULE_IDS].join(', ');
+const RULE_LIST = [...RULE_IDS].join(', ');
 
 /** `contrast,names` -> rule ids. Empty or 'all' means every rule. */
 export function parseRules(spec: unknown): string[] {
@@ -57,7 +57,7 @@ export function parseRules(spec: unknown): string[] {
 }
 
 /** A hit as one short phrase, with the page view's own notation when the element is actionable: `<a.btn>[Book now]12`. */
-export function describeHit(h: Hit, acts: Map<number, Act>, refs: Refs | null): string {
+function describeHit(h: Hit, acts: Map<number, Act>, refs: Refs | null): string {
   const act = h.n !== undefined ? acts.get(h.n) : undefined;
   let s = h.tag;
   if (act && refs) s += renderAct(act, refs);

@@ -102,7 +102,7 @@ export function decodePng(buf: Uint8Array): Raster {
 }
 
 /** A 256-colour palette from the most popular colours (5 bits per channel) across the frames. */
-export function buildPalette(frames: Raster[]): Uint8Array {
+function buildPalette(frames: Raster[]): Uint8Array {
   const hist = new Uint32Array(32768);
   const sumR = new Uint32Array(32768);
   const sumG = new Uint32Array(32768);
@@ -133,7 +133,7 @@ export function buildPalette(frames: Raster[]): Uint8Array {
 }
 
 /** Palette index for every pixel of a frame (nearest palette colour, remembered per 5-bit colour). */
-export function quantize(f: Raster, pal: Uint8Array, memo: Int16Array): Uint8Array {
+function quantize(f: Raster, pal: Uint8Array, memo: Int16Array): Uint8Array {
   const out = new Uint8Array(f.w * f.h);
   for (let p = 0, i = 0; p < out.length; p++, i += 4) {
     const r = f.px[i];
@@ -166,7 +166,7 @@ export function quantize(f: Raster, pal: Uint8Array, memo: Int16Array): Uint8Arr
 }
 
 /** GIF's variable-width LZW over palette indices, minimum code size 8, returned as sub-blocks. */
-export function lzw(indices: Uint8Array): number[] {
+function lzw(indices: Uint8Array): number[] {
   const out: number[] = [];
   const MIN = 8;
   const CLEAR = 1 << MIN;
