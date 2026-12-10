@@ -49,11 +49,23 @@ and every agent config were not touched; agentweb stays optional.
   builder runs on Opus or Sonnet.
 - Not ours: a uoft-index `next dev -p 3211` from an old worktree has been up 1 d 10 h using about 1.5 GB.
 
+### Binary and process (79dc11f) — how to test
+- `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts` (20 pass; one test uses the real binary
+  when it is in ~/.cache/agentweb-lightpanda/1.0.7/ or AGENTWEB_LIGHTPANDA, else skips).
+- `AGENTWEB_HOME=/tmp/x node src/cli.ts lightpanda install` then `lightpanda status`: downloads 1.0.7 (77 MB), checks
+  sha256, prints the AGPL/telemetry note. Ran by the lead on 2026-12-10: ok.
+- Discovery order: `AGENTWEB_LIGHTPANDA=<path>` (`0`/`off` disables; a missing path does not fall back), the managed
+  copy `~/.agentweb/engines/lightpanda/<ver>/lightpanda`, then `lightpanda` on PATH. Never downloads on its own.
+- Risks: an `httpProxy` with a password is visible in `ps` (Lightpanda takes it only as a flag); if the parent is
+  SIGKILLed the Lightpanda child survives (an exit hook covers normal exits); a stale socket file makes it exit with
+  "address in use", hence a fresh 0700 dir per start.
+- Machine note: plain `npx tsc --noEmit` was killed twice while the machine was overloaded; `--singleThreaded` completes.
+
 ### Work in flight (wave 1)
 | Piece | Owner files | Status |
 |:--|:--|:--|
 | Shared types: `'lightpanda'` tier, `EngineCaps` | src/types.ts | done (245de73) |
-| Binary: find, pinned download + sha256, `agentweb lightpanda install/status`; process start over a unix socket | src/engines/lightpanda/{binary,process,index}.ts | building |
+| Binary: find, pinned download + sha256, `agentweb lightpanda install/status`; process start over a unix socket | src/engines/lightpanda/{binary,process,index}.ts | done (79dc11f; CLI hook in src/cli.ts by the lead) |
 | Engine: chrome engine with tier/caps, spawned-server launch, WebSocket over a unix socket, guard check | src/engines/chrome/*, src/engines/lightpanda/engine.ts | building |
 | Runtime: a single light slot (`AGENTWEB_LIGHT`), `needCap`, `engine('lightpanda')`, misfits per tier | src/runtime.ts, src/index.ts, src/render.ts, src/atlas | building |
 | CDP coverage, verb table, ghost vs lightpanda vs chrome placement data | bench/lightpanda, docs/research/LIGHTPANDA.md | building |
