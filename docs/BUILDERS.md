@@ -33,12 +33,12 @@ writing anything (and `src/inpage/extract.ts` if your module touches a live DOM)
 
 ## This machine
 
-- Shared box, no sudo, 8 cores, a 20 GB soft memory limit shared with other users. Keep test
+- Shared box, 8 cores, 16 GB of memory guaranteed (up to 28 GB while nobody else needs it). Keep test
   parallelism modest and do not leave processes running.
 - Never `pkill -f <pattern>` (it kills your own shell). Stop processes by PID.
-- Chromium: `~/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`; headless shell:
-  `~/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell`.
-  Always pass `--no-sandbox` on this machine.
+- Chromium: `~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome` (use the newest build); headless shell:
+  `~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell`.
+  Pass `--no-sandbox` to these. `/usr/bin/google-chrome` is also installed and runs headless with its sandbox.
 - If the machine or its setup costs you time (missing library, permission denied, port in use,
   killed process, registry error), log one line and keep going:
   `box issue --kind <slow|broken|missing|limit|confusing|other> "<what happened> | <workaround> | <cost>"`.
