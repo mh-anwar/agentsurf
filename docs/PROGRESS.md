@@ -1,236 +1,247 @@
 # Agentweb progress
 
-## 2026-12-10: Lightpanda push (branch `push/lightpanda`, not pushed) — HANDOFF, in progress
+## 2026-12-10: Lightpanda push (branch `push/lightpanda`, not pushed). TESTING PLAN for the next session
 
-Goal: Lightpanda (github.com/lightpanda-io/browser, Zig + V8, no layout or pixels, AGPL-3.0) as an engine tier driven
-over CDP by the chrome engine; "Lightpanda MCP" as a WebVoyager competitor column; tests and docs.
-Rules kept: their release binary is downloaded and run as a separate process (never bundled or linked);
-`LIGHTPANDA_DISABLE_TELEMETRY=true` is forced in code on every launch; the installed copy in ~/.local/share/agentweb
-and every agent config were not touched; agentweb stays optional.
+The push ended on 2026-12-10 at about 16:10 (owner's wrap-up after a usage limit). `push/lightpanda` has 127 commits on
+top of 9df41df (`t3/finish-fable-advisors`). Everything unfinished is on side branches, listed under "Unmerged work".
 
-### First probe (lead, 14:55)
-- Lightpanda 1.0.7 (sha256 9554918…3a4d16 for x86_64-linux), cached at ~/.cache/agentweb-lightpanda/1.0.7/.
-- The unchanged chrome engine pointed at `lightpanda serve` (AGENTWEB_CDP=ws://…) opened Hacker News in 1.3 s wall
-  and ran open+fill+press Enter+find on Wikipedia in 3.7 s. Ghost on HN: 2.0 s wall, 3.3 s CPU. The Lightpanda
-  server was 12 MB idle and 56 MB after two sites.
-- Lightpanda ignores `Emulation.setUserAgentOverride` when the UA contains "Mozilla", so sites see `Lightpanda/1.0`.
-  Link names on HN differed from Chrome's (layout-free name heuristics).
+What it is: [Lightpanda](https://github.com/lightpanda-io/browser) (Zig + V8, a DOM and JavaScript with no layout or
+pixels, AGPL-3.0) is an optional engine for agentweb's **light slot**, the rung between wire (HTTP) and the real
+browser. It is driven over CDP by the chrome engine code. "Lightpanda MCP" is a competitor column in the WebVoyager
+harness. Rules that held throughout:
+- the release binary is downloaded on request and run as a separate process (never bundled or linked);
+- `LIGHTPANDA_DISABLE_TELEMETRY=true` is forced on every launch;
+- `~/.local/share/agentweb` and every agent config were not touched;
+- nothing was pushed to GitHub.
 
-### Fable advisors (round 1)
-- **Architecture:** add the tier and reuse `createChromeEngine` with a capability profile (`EngineCaps`), launched
-  through a `launch.ts` branch so Pool's relaunch and idle shutdown work. Route steps that need a missing capability
-  to chrome *before* dispatch (`needCap`), with an engine-side `unsupported` throw as a backstop. One "light" slot
-  (ghost or lightpanda), never two light rungs in a row. Default stays ghost until measured. Blocking risks: the
-  guard (Fetch interception) must be verified; a TCP CDP port lets any local user read cookies; the UA changes when a
-  session moves between tiers.
-- **Agent experience:** never download inside a `web` call; an explicit install command plus an opt-in setup flag;
-  pinned tag + sha256; `[lightpanda]` in the page header, nothing added to the tool description; a silent
-  escalation; skip Lightpanda for sessions with sign-ins; for the benchmark, run their MCP as shipped, interleaved,
-  add an agentweb lightpanda-on/off ablation, report per-site and blocked counts, don't claim success wins at small n.
-- **Risk/testing** (probed the real binary):
-  - Fetch interception pauses documents, subresources, XHR/fetch, beacons, EventSource and redirect hops, so the
-    guard holds. WebSocket upgrades are not paused.
-  - A refused navigation leaves an empty page. Redirect hops have no `redirectedRequestId`.
-    `Network.setBlockedURLs` fails with MissingField.
-  - One browser context per CDP connection, so use one connection per session. Cookies are isolated between
-    connections. The default connection cap is 16.
-  - Always pass `--load-resources stylesheet` (external CSS is off by default, so CSS-hidden text reads as
-    visible), `--block-private-networks` when private addresses are refused, `--block-cidrs` for metadata ranges,
-    `--disable-metrics`. Never `--cookie-jar` or a shared cache. Use `--unix-socket` instead of TCP.
-  - `getComputedStyle` lies for opacity, font-size and clip-path; geometry is invented (stacked full-width
-    20 px boxes). This is the main silent-wrong risk: hidden text reaching the model.
-  - Decision rule: between ghost and chrome only if it wins at least 15% of ghost's failures at no more than half of
-    chrome's wall time and RSS, with zero silent wrong answers on the hidden-text and truth fixtures; it replaces
-    ghost only if it also matches ghost on ghost's pages.
+**Default unchanged:** `DEFAULT_LIGHT = 'ghost'` (src/runtime.ts). Users get Lightpanda only with
+`AGENTWEB_LIGHT=lightpanda|auto` or `engine('lightpanda')`, after `agentweb lightpanda install`.
 
-### Platform engineer (round 1)
-- Nothing to kill. Load 2.8 on 8 cores, 20 GB free. Flagged the Fable advisors against the saved "no Fable
-  delegates" rule. They were kept because the owner's push brief asks for Fable advisors explicitly; every
-  builder runs on Opus or Sonnet.
-- Not ours: a uoft-index `next dev -p 3211` from an old worktree has been up 1 d 10 h using about 1.5 GB.
+### Gate at wrap-up
+Run on giedi-prime at 16:10 against `push/lightpanda` at 0a378b4 (no linter is configured):
+- `tsc --noEmit --singleThreaded`: clean.
+- Tests: the 24 test files this push touched plus test/checks.test.ts and test/chrome.netcontrol.test.ts. Result: 369
+  tests, 358 pass, 9 todo (the known open bugs below), 2 fail.
+- Both failures were in test/lightpanda.runtime.test.ts. Its helper looked up "Add to cart (<product>" and 667d3c0
+  (pageview) now drops a hint that only repeats the control's own row (about 20% fewer tokens on feeds). This is a
+  display change, so the test was fixed to take the "[Add to cart]N" on the product's line instead (wrap-up commit).
+  Rerun of that file: 31 pass, 2 todo, 0 fail. The full gate is therefore green except for the 9 known todos.
 
-### 15:15 restart and the new machine rules (owner)
-- sietchtabr restarted at about 15:15 from overload: six project pushes ran full tsc, eslint and vitest at once
-  (load 150 on 8 cores). This push's builders survived. Before the restart our WebVoyager sample had started here; it
-  was stopped (two rows kept as a note: lightpanda-mcp *passed* Allrecipes--30 with 1.27M input tokens and 41 calls
-  while agentweb failed it; Allrecipes refuses data-centre IPs with a Chrome UA).
-- Applied: every builder wraps heavy commands in `flock /tmp/agentweb-heavy.lock <cmd>` (one heavy agentweb
-  process on sietchtabr at a time); one `tsc --noEmit --singleThreaded` per chunk; only the touched test files; no
-  load-polling loops. The lead runs the full gate.
-- **nar-shaddaa** (user radagast, 4 cores) runs this push's timed work: checkout at
-  `~/fast-work/agentweb-push-lightpanda` (git clone from a bundle of `push/lightpanda`; node_modules in the root and
-  bench/baselines; Lightpanda 1.0.7 in ~/.cache/agentweb-lightpanda; Chromium 1248/1255 from Playwright; `claude -p`
-  logged in). The WebVoyager sample and the placement timings run there. Results come back by git bundle.
+How to rerun it (from the worktree; heavy work goes to another machine):
+```sh
+AW_HOST=giedi-prime ~/keep/agentweb-2026-12-10/remote-check.sh 'npx tsc --noEmit --singleThreaded'
+AW_HOST=giedi-prime ~/keep/agentweb-2026-12-10/remote-check.sh 'AGENTWEB_LIGHTPANDA=$HOME/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux node --test --test-concurrency=2 test/lightpanda.*.test.ts test/runtime.lightslot.test.ts test/chrome.unixws.test.ts test/chrome.act.test.ts test/checks.test.ts test/chrome.netcontrol.test.ts test/testrunner.lightpanda.test.ts test/setup.test.ts test/sweep.*.test.ts test/convert.test.ts test/farm.tasks.test.ts'
+```
+`remote-check.sh` rsyncs the worktree to `~/fast-work/agentweb-check-<branch>` on the host, runs `npm ci` only when the
+lockfile changed, runs the command under one of two lock slots and prints the tail. The project has no linter
+configured, so there is no lint step. Then run `npm test` once as the full gate on a quiet machine (never on
+sietchtabr while other pushes run). Lightpanda 1.0.7 is cached at `~/.cache/agentweb-lightpanda/1.0.7/` on
+sietchtabr, nar-shaddaa, giedi-prime and minastirith.
 
-### Engine + runtime (wave 1 done) — how to test
-Commits: 1c4c31c (chrome engine: tier/caps, spawnServe, pagePerConnection, Lightpanda driver profile), be75d27
-(createLightpandaEngine), 1b5454b (extract `styleRules` for Lightpanda hidden text), 9b6b252/cb7f556/8d496f3/9aeb1db
-(runtime light slot, atlas, help, index), 5d0b788 (lead: js()/peek() stay in lightpanda unless they read layout;
-typed `signedIn`).
-- What it is: tier `lightpanda`, caps pixels/layout/coords/emulate/download/pdf = false, upload/intercept = true.
-  One `lightpanda serve` per variant (normal; strict = `--block-private-networks`) on a 0700 unix socket, one CDP
-  connection per session (Lightpanda allows one browser context per connection), metadata CIDRs always blocked, the
-  normal in-Node guard via Fetch interception; a refused navigation fails with `policy` and the page is discarded; a
-  killed process marks every session dead and restarts on the next call.
-- Runtime: `light` / `AGENTWEB_LIGHT=ghost|lightpanda|auto` (default ghost: `DEFAULT_LIGHT` in src/runtime.ts is the
-  one-line flip); `AGENTWEB_LIGHTPANDA_TRY_MS` (5 s); misfits per engine; skipped after wire saw a wall/challenge;
-  sign-in, emulation and engine('mine') sessions never auto-use it; `needCap` moves shot/coords/upload/pdf to chrome.
-- Tests: `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts test/lightpanda.engine.test.ts
-  test/chrome.unixws.test.ts test/runtime.lightslot.test.ts` (engine tests need the binary; 56/56 on 1.0.7). Run
-  them on nar-shaddaa: `~/keep/agentweb-2026-12-10/remote-check.sh '<cmd>'`.
-- By hand: `AGENTWEB_LIGHT=lightpanda AGENTWEB_LIGHTPANDA=<bin> node src/cli.ts run "open('https://news.ycombinator.com'); click('new')"`
-  → header `[lightpanda]`; add `shot()` → moves to `[chrome]`.
-- Risks: rules inside `@media` blocks are not read by styleRules (hidden text could leak there); a proxy with
-  credentials or SOCKS makes the engine unavailable; dialogs, downloads, iframes and popups were silent-wrong in the
-  probe (wave 2 fixes them); `js()` that reads layout through a name not in LAYOUT_JS gets made-up numbers.
+### What landed, and how to test each part
 
-### Wave 2 (started ~15:30)
-| Piece | Owner | Status |
-|:--|:--|:--|
-| Dialogs, downloads, iframes, popups, console on lightpanda | engine builder | building |
-| End-to-end tests on the farm (light=lightpanda), parity with chrome, hidden text | test builder (Opus) | building |
-| ARCHITECTURE, GUIDE, NOTICE, README bullet, `setup --with-lightpanda` | docs builder (Sonnet) | building |
-| Verb table + placement timings (nar-shaddaa) → LIGHTPANDA.md recommendation | probe builder | running |
-| WebVoyager sample, lightpanda-mcp vs agentweb, 6 tasks (nar-shaddaa) | bench agent (Sonnet) | running |
-| Cleanup round 3 (bench scripts, extension, scripts, checks) | cleanup agent | running |
-Remote runner for checks: `~/keep/agentweb-2026-12-10/remote-check.sh '<cmd>'` (rsync to
-nar-shaddaa:~/fast-work/agentweb-check-<branch>, npm ci only when the lockfile changes, two lock slots, prints the
-tail, exit code is the command's). Separate from the bench checkout so timed runs never see code change under them.
+**1. Binary, install, CLI** (79dc11f, 4bc07a7, 12edd94, 762bd5a, ca44398, 092ec0e)
+- What: pinned 1.0.7 with a sha256 per asset. Discovery order is `AGENTWEB_LIGHTPANDA=<path>` (`0`/`off` disables),
+  then the managed copy `~/.agentweb/engines/lightpanda/<ver>/`, then `PATH`. Commands:
+  - `agentweb lightpanda install [--from FILE] [--sha256 H] | status | path | uninstall`;
+  - `agentweb setup --with-lightpanda`;
+  - `agentweb doctor` prints one line: version, where it came from, tested or not, and "(light slot)".
+- Test: `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts test/setup.test.ts`. By hand:
+  `AGENTWEB_HOME=$(mktemp -d) node src/cli.ts lightpanda install && … lightpanda status`; `node src/cli.ts doctor`
+  with and without `AGENTWEB_LIGHT=lightpanda AGENTWEB_LIGHTPANDA=<bin>`.
+- Risks:
+  - `--sha256` lets a user trust any file (it is printed, never silent).
+  - A proxy password would be visible in `ps`, because Lightpanda takes the proxy only as a flag. The engine refuses
+    credentialed or SOCKS proxies.
+  - A SIGKILLed parent leaves the Lightpanda child running (an exit hook covers normal exits).
 
-### WebVoyager sample: Lightpanda MCP vs agentweb (nar-shaddaa, 6 tasks; report 02f3c78 cherry-picked)
-bench/reports/webvoyager-lightpanda-2026-12-10/. Haiku, 25 turns, 300 s, blind Sonnet judge, task-major, same machine.
-| | Lightpanda MCP | agentweb |
-|:--|--:|--:|
-| Passed | 3/6 | 4/6 (noise at n=6) |
-| Median input tokens per task | 225,625 | **36,883** |
-| Median tool calls | 10 | **4.5** |
-| Median wall | 28 s | **23 s** |
-| Tool definitions (real Claude input tokens per turn) | +17,626 (40 tools) | **+1,484** (1 tool) |
-Its failure modes: `interactiveElements`/`extract` results of 270–350k chars refused by the client; `acceptCookies` needs
-an LLM API key; answered BBC from link text. Lightpanda's own UA got HTTP 200 on Allrecipes where agentweb got 402
-(both failed the task). To check: rerun with `node bench/public/run.ts --tools lightpanda-mcp,agentweb --limit 6`
-on a quiet machine; compare with results.jsonl.
+**2. Engine** (1c4c31c, 32e919f, be75d27, 22463f6, b9ea7f2)
+- What:
+  - The chrome engine gained `tier` and `caps` (`EngineCaps` in src/types.ts: pixels, layout, coords, emulate and pdf
+    are false on Lightpanda; upload, download and intercept are true).
+  - Transport is a WebSocket over a 0700 unix socket (src/engines/chrome/unixws.ts).
+  - There is one `lightpanda serve` per variant (normal; strict = `--block-private-networks`), always with
+    `--load-resources stylesheet,iframe`, metadata CIDRs blocked, `--disable-metrics`, and
+    `--cdp-max-connections max(64, 2·contexts+8)`. Each session gets one CDP connection, because Lightpanda allows one
+    browser context per connection.
+  - The guard runs as usual via Fetch interception.
+  - Wave 2 (22463f6) brought these in line with Chrome: dialogs (a shim answers before the dialog opens), downloads
+    (saved like Chrome saves them), 204 and refused navigations (the current page is kept), same-origin iframes,
+    `window.open` (followed in the same page), and console errors in `problems()`.
+  - b9ea7f2: `js()` awaits a promise the script ends with, in chrome and lightpanda.
+- Test: `node --test test/lightpanda.engine.test.ts test/lightpanda.behaviour.test.ts test/chrome.unixws.test.ts
+  test/chrome.act.test.ts test/checks.test.ts test/chrome.netcontrol.test.ts`. They need the binary and Chromium.
+  `lightpanda.behaviour` runs every scenario on both engines and compares them.
+- Risks:
+  - WebSocket upgrades are not paused by Fetch, so the guard doesn't see them.
+  - Redirect hops lack `redirectedRequestId`.
+  - `getComputedStyle` and geometry are made up, so anything that reads layout must go to chrome.
+  - The UA override is dropped for any UA containing "Mozilla" on 1.0.7, so sites see Lightpanda's own UA (open item 4).
+  - The `checks.test.ts` "404 before boom one" ordering failed once and passed on rerun (timing).
 
-### Placement measurement (probe builder, 66df7de + 6261b69; docs/research/LIGHTPANDA.md, bench/lightpanda/results/)
-nar-shaddaa, one engine at a time, but a WebVoyager run shared the machine (load1 6–15 on 4 cores: trust ratios, not
-absolute times).
-| | chrome | lightpanda | ghost |
-|:--|--:|--:|--:|
-| farm pages good | 22/22 | 22/22 (text identical on 21) | 22/22 |
-| farm median cold ms | 521 | 363 | 541 |
-| farm engine CPU ms | 210 | 40 | 440 |
-| farm engine RSS MB | 866 (summed per process, overstated) | 46 | 283 |
-| live pages good | 13/13 | 9/13 (4 bot walls) | 8/13 |
-| live median cold ms | 2811 | 1728 | 10624 |
-**Decision (lead):** by the risk advisor's rule Lightpanda replaces ghost in the light slot (ghost stays the fallback
-when the binary is missing): flip `DEFAULT_LIGHT` to `'auto'` once (1) the engine's dialog/download/iframe/popup
-fixes and (2) bot-wall escalation from lightpanda (arXiv 403, Google Flights "unsupported", Reddit walls were reported
-as ok pages) land, and the agentweb on/off ablation shows no loss. Lightpanda stays optional to install, so the flip
-changes nothing for users who don't install it.
-To re-measure on a quiet machine: `node bench/lightpanda/placement.ts` (see bench/lightpanda/README.md), check load.
+**3. Runtime light slot** (9b6b252, cb7f556, 8d496f3, 9aeb1db, 5d0b788, d31e1d9)
+- What:
+  - `light` / `AGENTWEB_LIGHT=ghost|lightpanda|auto` gives one light rung, never two in a row. The ladder is
+    `wire → (ghost|lightpanda) → browser`.
+  - `needCap` moves shot/coords/pdf/emulate to chrome before dispatch, and typed values are put back.
+  - js()/peek() stay in Lightpanda unless the code matches `LAYOUT_JS`.
+  - Misfits are tracked per engine. `AGENTWEB_LIGHTPANDA_TRY_MS` (5 s) is how long Lightpanda gets.
+  - Identity rule: sessions with a profile, typed secrets, emulation or `engine('mine')` never use Lightpanda
+    automatically.
+  - The test runner gets a `# engine: lightpanda` tier, and layout steps are refused there.
+- Test: `node --test test/runtime.lightslot.test.ts test/lightpanda.runtime.test.ts test/testrunner.lightpanda.test.ts`.
+  The runtime file takes about 40 s and has 31 pass and 2 todo at merge. By hand:
+  `AGENTWEB_LIGHT=lightpanda AGENTWEB_LIGHTPANDA=<bin> node src/cli.ts run "open('https://news.ycombinator.com'); click('new')"`
+  shows the `[lightpanda]` header; add `shot()` and it moves to `[chrome]`.
+- Risks: the open runtime bugs below (items 2–3); a `js()` that reads layout through a name not in `LAYOUT_JS` gets
+  invented numbers.
 
-### Cleanup rounds 2–5 (all reviewed)
-Round 2 (7 commits: unexports in compile/usage/profiles/netcontrol, drop unused setTracing, controlLabel param, docs
-ladder comment), round 3 (6: expectloc `flag()` param, bench/sites dead helpers/unexports, test params), round 4 (2:
-PARITY.md path, BUILDERS.md machine facts), round 5 (05f21ba: test/farm.tasks used a hard-coded chromium-1248 and had
-been **silently skipping** "chromium renders the SPA"; now uses findBrowser(), 13/13 pass). Still hard-coded to the
-gone chromium-1248 on sietchtabr: bench/baselines/tools.ts:20 default and five mcp-configs JSONs (bench runs on the
-remote machines, where 1248 exists; fix when the bench agent is done with tools.ts).
+**4. Hidden text on Lightpanda** (1b5454b `styleRules` in src/inpage/extract.ts)
+- What: inline and stylesheet opacity, font-size, clip and clip-path hide text (Lightpanda's `getComputedStyle` ignores
+  stylesheets for these).
+- Test: `node --test test/lightpanda.hidden.test.ts test/lightpanda.parity.test.ts`. Parity: 15 farm pages give the
+  same text as chrome (Jaccard 1.000), with 7 todo.
+- Risk (open item 1): off-screen positioning, negative text-indent and zero-size `overflow:hidden` boxes still leak, and
+  so do rules inside `@media`.
 
-### Wave 3 (owner: scale up; started ~15:35) — about 18 agents
-| Piece | Owner | Where heavy work runs |
-|:--|:--|:--|
-| Fable review squad (effort max): chrome engine diff; lightpanda module + CLI/setup; runtime light slot (may fix); extract styleRules + cleanup commits + bench fairness | 4 Fable 5.2 reviewers | giedi-prime |
-| Ablation: agentweb (ghost) vs agentweb (AGENTWEB_LIGHT=lightpanda) vs lightpanda-mcp, same 6 tasks, one machine | bench agent (Sonnet) | giedi-prime |
-| Fleet: ghost vs lightpanda per-session RSS/p95 at N=10/50/200; the ~120 sessions/s plateau; sqlite vs redis | fleet builder (Opus) | giedi-prime |
-| `--from-playwright` conversion of the scoreboard spec, TODOs filled, catches vs hand-written | builder (Opus) | giedi-prime |
-| `agentweb test` + lightpanda (# engine:, summary, pinning, layout checks never on it) | builder (Sonnet) | giedi-prime |
-| DIFFERENTIATION "why not Lightpanda", bench/RESULTS.md, README numbers line | writer (Sonnet) | — |
-| Area sweep workflow wf_694eeb70-b5a: wire, ghost, playwright engines, page view tokens, readers, extract, server/store, search, guard (fix + skeptic each) | 18 workflow agents, 6 at a time | nar-shaddaa / giedi-prime |
-| Engine wave 2 (dialogs, downloads, iframes, popups, console), e2e tests, probe placement data, cleanup round 4 (docs) | as before | nar-shaddaa |
-`remote-check.sh` now takes `AW_HOST=giedi-prime` (default nar-shaddaa, which the extensions push also uses).
-
-### Landable-branch rule (owner, ~15:45) and merges since
-The rule: every builder commits each finished piece as soon as its targeted check passes, and holds at most one unmerged item. The lead merges as builders report, not in batches, and updates this file with each merge. Big items land in slices. All running builders have been told.
-
-| Commit(s) | What | How to test | Risk |
+**5. Benchmarks and research**
+| What | Where | Result | How to recheck |
 |:--|:--|:--|:--|
-| ca44398 | `agentweb lightpanda install --from FILE` (offline, still checked against the pin; `--sha256` override is announced); status says whether the version is the tested one; installs are atomic under concurrency; uninstall removes only the managed copy | `node --test test/lightpanda.binary.test.ts` (14/14 on giedi-prime) | `--sha256` lets a user trust any file. It is printed, never silent. |
-| 092ec0e | `agentweb doctor` prints one lightpanda line (version, source, tested or not, "(light slot)" when the ladder uses it); GUIDE documents `--from` | `node src/cli.ts doctor` with and without `AGENTWEB_LIGHTPANDA=<bin> AGENTWEB_LIGHT=lightpanda`. Checked: "lightpanda 1.0.7 available (AGENTWEB_LIGHTPANDA; telemetry off) (light slot)" | runs `<bin> version` only in doctor |
-| 217345b, 47d91d6, 84ccf8b | E2E: test/lightpanda.runtime.test.ts (31 pass, 2 todo), test/lightpanda.parity.test.ts (25 pass, 7 todo; 15 farm pages at Jaccard 1.000 vs chrome), runtime.lightslot 23/23 | on nar-shaddaa: `remote-check.sh 'node --test test/lightpanda.runtime.test.ts test/lightpanda.parity.test.ts'` (~40 s, needs the binary and chromium) | upload stays on lightpanda (it is a capability), which is not what the brief expected; correct |
-| f5229f4, 8f20c27, e777ec9, 81cbda9 | fleet: `--light ghost\|lightpanda`, `--store`, `--target stub`, CPU and loop-delay columns, lp-conns probe, cpuprof; giedi-prime report | read bench/fleet/reports/2026-12-10-giedi/*.md | giedi-prime load went 6 → 35 during the runs, so absolute latencies are noisy. The ghost-vs-lightpanda ratio was measured back to back. |
-| 0cb8b77 | `--from-playwright` reads relative imports, fixtures, error watchers, Mailpit readers | builder's targeted convert tests | more slices to come |
+| WebVoyager sample, Lightpanda MCP vs agentweb (6 tasks, Haiku, blind judge; b0cde45, 9becfc9) | bench/reports/webvoyager-lightpanda-2026-12-10 | passed 3/6 vs 4/6 (noise); median input tokens 225,625 vs 36,883; calls 10 vs 4.5; wall 28 vs 23 s | `node bench/public/run.ts --tools lightpanda-mcp,agentweb --limit 6` |
+| Light-slot ablation: agentweb (ghost) / agentweb-lightpanda / lightpanda-mcp (1dfe133, c14d3d6) | bench/reports/webvoyager-lightpanda-ablation-2026-12-10 | passed 5/6, 4/6, 4/6; median input 42k, 58k, 125k; total 256k, 499k, 1.67M. The lightpanda arm lost Amazon to a `bm-verify` wall (251k tokens) | `node bench/public/run.ts --tools agentweb,agentweb-lightpanda,lightpanda-mcp --limit 6` |
+| Placement on the farm and live pages (66df7de, 6261b69) | docs/research/LIGHTPANDA.md, bench/lightpanda/results | farm 22/22 on all three engines; engine CPU 210 / 40 / 440 ms and RSS 866 / 46 / 283 MB (chrome / lightpanda / ghost); live good pages 13 / 9 / 8 of 13 (Lightpanda lost 4 to bot walls) | `node bench/lightpanda/placement.ts` on a quiet machine |
+| Fleet, light share 0.3 (f5229f4, 8f20c27, e777ec9, 81cbda9) | bench/fleet/reports/2026-12-10-giedi | N=200: ghost completed 0 sessions (hit the 8 GB cap); lightpanda completed 200 in 631 MB, 33 sessions/s, 1.4 cores. One serve held 400 CDP sessions at 2.5 MB each | `node bench/fleet/run.ts --light lightpanda …` (see bench/fleet/README.md) |
+| Tool definition cost (tool-cost.ts) | bench/baselines | Lightpanda MCP: 40 tools, about 17.6k extra input tokens per turn; agentweb: one tool, about 1.5k | `node bench/baselines/tool-cost.ts` |
+| CDP coverage, verb table, upstream drafts (65896fb) | bench/lightpanda/results, docs/research/LIGHTPANDA-UPSTREAM.md | 6 drafts worth filing (JPEG screenshots, setBlockedURLs MissingField, proxy only as argv, getVersion claims Chrome 124 on Mac, getLayoutMetrics, emulation no-ops); 9 already upstream. Drafts only, not filed: the owner decides | read the doc |
+All live numbers are n=6 with one run each, on shared machines under load. Read pass counts as noise and trust only the
+token and resource ratios.
 
-**Fleet result (giedi-prime, light share 0.3, 6 steps/session).** This is the strongest case for flipping the light slot.
+**6. Docs:** ARCHITECTURE (light slot, EngineCaps, needCap, identity rule), GUIDE ("Lightpanda engine (optional)",
+`--from`), NOTICE (AGPL), the README bullet and numbers line, research/DIFFERENTIATION (why an engine tier and not their
+MCP), research/LIGHTPANDA.md, bench/RESULTS.md. To check: they still describe the default as ghost. The fleet and
+ablation numbers are in this file, but not yet in LIGHTPANDA.md and ARCHITECTURE (a docs refresh was cut off).
 
-| N | ghost: sessions done, p95 ms, tree RSS peak | lightpanda: sessions done, p95 ms, tree RSS peak |
-|--:|:--|:--|
-| 10 | 10, 1393, 730 MB | 10, 711, 214 MB |
-| 50 | 50, 5389, 2556 MB | 50, 1178, 332 MB |
-| 200 | **0** (8 GB memory cap hit) | **200**, 3362, 631 MB (33 sessions/s, 1.4 cores) |
-
-One `lightpanda serve` held 400 concurrent CDP sessions at 2.5 MB each, with no failures. The engine sets `--cdp-max-connections` to max(64, 2·contexts+8).
-
-**E2E bugs found, and who fixes them (each lands as its own commit with a test):**
-1. Hidden text leaks on lightpanda: `left:-9999px`, `top:-5000px`, `text-indent:-9999px`, and 0×0 or `height:0` boxes with `overflow:hidden`. The farm's "Skip to main content" leaks on every page. Fable reviewer 4 is fixing it in extract.ts styleRules; the parity todos become tests.
-2. chrome `js('Promise.resolve(42)')` returns `{}` instead of 42. Engine builder.
-3. `engine('lightpanda')` and then `engine('auto')`: the pin sticks through rec.tiers. Fable reviewer 3 (runtime.ts).
-4. `/hard/shadow` opened automatically stays on wire with no prices; wire should mark it a misfit. Fable reviewer 3.
-5. Frames on lightpanda: the same-origin frame's text is read only some of the time. Engine builder (iframes, wave 2).
-6. `cookies()` says "not available in this build". Not a bug: there is no `cookies()` verb, and the jar is checked through the server and `js('document.cookie')` (runtime tests 451/470).
-
-### Platform engineer (round 2, 15:25)
-- After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
-  no orphans, nothing killed. Before the restart four builders ran full `tsc` unlocked at once plus the public bench
-  on sietchtabr: the pattern behind the overload.
-- `tsc` is TypeScript 7.0.2 native: one `--singleThreaded` check peaks at 311 MB and takes 6 s; the default
-  multi-threaded run was killed at ~300 MB while memory was full. Keep `--singleThreaded`; `--incremental` would save
-  at most a few seconds (not added).
-- Fixed after its report: sleep/poll loops (`while kill -0; sleep`, `until …; sleep`) replaced by background
-  commands with notifications; test files are run once and their output grepped, not re-run; the probe builder's
-  verb/placement runs moved to nar-shaddaa; the dead pre-restart bench output moved to
-  `bench/out/aborted-sietchtabr-public-lightpanda-2026-12-10/`; the lead stops polling `task_status`.
-- Measured in passing (tool-cost.ts): **Lightpanda MCP exposes 40 tools: about 9.3k tokens of definitions (17.6k
-  more Claude input tokens per turn than no tools)**; agentweb's one tool is about 0.9k.
-
-### Cleanup agent (owner's request; behaviour unchanged, each a separate commit)
-Round 1, 23 commits, reviewed by the lead (diffs: 71 lines added, 185 removed; 421/421 tests of the touched modules
-pass):
-- dropped the unused devDependency `happy-dom` (package.json, lock, build externals);
-- dropped unused `rootOf` (readers/xmlutil), `UA_SUFFIX` (search/util), `isSessionName` (server/mcp),
-  `decodeBlobSync` (store/codec), the never-read `tabId` parameter of bridge `targetInfo`, two unused test imports;
-- one `squash` from tree.ts instead of an identical copy in guard/actions and inline
-  `replace(/\s+/g,' ').trim()` in test/runner, test/evidence, checks/expectloc;
-- 13 commits removing `export` from helpers only their own file uses (bridge, checks, ghost, extract, botauth,
-  net/decode, programs, readers, schedule, search/providers, server, sitemap, store, test).
-Left on purpose: a `clip`/`sleep` one-liner copied in ~8 files (no shared helper exists yet), dev scripts in
-scripts/ that nothing imports. **For the owner:** package.json says MIT and lists `LICENSE` in `files`, but the repo
-has no LICENSE file (only NOTICE).
-How to test: `git log --oneline` for the shas above; `npm test` in the full gate; `node scripts/build.mjs` (externals
-changed).
-
-### Binary and process (79dc11f) — how to test
-- `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts` (20 pass; one test uses the real binary
-  when it is in ~/.cache/agentweb-lightpanda/1.0.7/ or AGENTWEB_LIGHTPANDA, else skips).
-- `AGENTWEB_HOME=/tmp/x node src/cli.ts lightpanda install` then `lightpanda status`: downloads 1.0.7 (77 MB), checks
-  sha256, prints the AGPL/telemetry note. Ran by the lead on 2026-12-10: ok.
-- Discovery order: `AGENTWEB_LIGHTPANDA=<path>` (`0`/`off` disables; a missing path does not fall back), the managed
-  copy `~/.agentweb/engines/lightpanda/<ver>/lightpanda`, then `lightpanda` on PATH. Never downloads on its own.
-- Risks: an `httpProxy` with a password is visible in `ps` (Lightpanda takes it only as a flag); if the parent is
-  SIGKILLed the Lightpanda child survives (an exit hook covers normal exits); a stale socket file makes it exit with
-  "address in use", hence a fresh 0700 dir per start.
-- Machine note: plain `npx tsc --noEmit` was killed twice while the machine was overloaded; `--singleThreaded` completes.
-
-### Work in flight (wave 1)
-| Piece | Owner files | Status |
+**7. Area sweep fixes** (workflow wf_694eeb70-b5a; each commit has a test in test/sweep.<area>.test.ts)
+| Area | Commits | Skeptic review |
 |:--|:--|:--|
-| Shared types: `'lightpanda'` tier, `EngineCaps` | src/types.ts | done (245de73) |
-| Binary: find, pinned download + sha256, `agentweb lightpanda install/status`; process start over a unix socket | src/engines/lightpanda/{binary,process,index}.ts | done (79dc11f; CLI hook in src/cli.ts by the lead) |
-| Engine: chrome engine with tier/caps, spawned-server launch, WebSocket over a unix socket, guard check | src/engines/chrome/*, src/engines/lightpanda/engine.ts | building |
-| Runtime: a single light slot (`AGENTWEB_LIGHT`), `needCap`, `engine('lightpanda')`, misfits per tier | src/runtime.ts, src/index.ts, src/render.ts, src/atlas | building |
-| CDP coverage, verb table, ghost vs lightpanda vs chrome placement data | bench/lightpanda, docs/research/LIGHTPANDA.md | building |
-| Lightpanda MCP WebVoyager column (5 tasks) | bench/baselines, bench/public, bench/reports/webvoyager-lightpanda-2026-12-10 | building |
-| Cleanup (dead code, stale comments; behaviour unchanged) | areas no builder touches | running |
+| wire | 5712ce7, 6fc8f97, 31941dd, 0527b98, 3f667ab | did not run (usage limit) |
+| ghost | c280f05, 1c2d16c, 7619995; a script-navigation fix landed inside 5c8428b (shared index) | did not run |
+| playwright (firefox/webkit) | 6ca20fc, 1223f0e, 7fb7cc6, 7cd514f, 1f27694, b5bc6d3 | did not run |
+| extract, sitemap | 6a67233, 2eeaef6, d508da9, 5c8428b, 53e905b, 2662944 | ran: no regressions reported |
+| readers | d8d83e1, 7185740, 15931ad, bd20aed, e193b16, 4e79520, aaa8f99, 0a378b4 | ran: no regressions reported |
+| pageview | 667d3c0, 7a3f476, 39781b6, aaf665a | its fixer died mid-run; the committed slices are untested by a skeptic |
+| search | 757e7bb, 747ef22, e2dd4c4, 47654aa, f3e5910 | its fixer died mid-run; same |
+Test: `node --test test/sweep.*.test.ts`. The playwright tests use a scripted fake; also run
+`test/xbrowser*.test.ts` with real browsers. Sweep notes worth a ticket:
+- 7619995 serializes module linking across graphs, so parallel `import()` of independent graphs may be slower
+  (not measured).
+- Wire sends the redirecting URL as Referer to the next hop (src/net/http.ts:379), which can leak query tokens.
+- `test/net.http.test.ts:243` ("non-HTML over the limit") failed twice when the net suite ran together; it may be
+  load-flaky.
+- Playwright `createSlot` can go over `maxContexts` when sessions start at the same moment (engine.ts:215).
+- The ghost sweep found nothing to trim for tokens. Its best candidate: a poller that throws repeats
+  "script error: X" in every step's notes (child.ts ~585).
+
+**8. `--from-playwright`** (0cb8b77, 69cb3f5, 706ea18)
+- What: relative imports, fixtures, error watchers and Mailpit readers. bench/vs-playwright/agentweb-converted has
+  journeys.spec converted with 16 TODOs, filled by hand next to them.
+- Test: `node --test test/convert.test.ts`.
+- Risk: the builder was mid "mutant run" (catch rate of converted vs hand-written specs) when it stopped. That result
+  does not exist.
+
+**9. Cleanup** (about 40 small commits; behaviour unchanged, each reviewed by the lead)
+- What: happy-dom removed; unused exports, params and helpers dropped; `squash` from tree.ts reused; test/farm.tasks
+  silently skipped its chromium test on a hard-coded chromium-1248 path, fixed in 05f21ba.
+- Test: the full gate, plus `node scripts/build.mjs` (the build externals changed).
+
+### Where the light-slot decision stands
+Flip `DEFAULT_LIGHT` to `'auto'` (lightpanda when installed, else ghost) only when all three hold:
+1. **Engine gaps (dialogs, downloads, iframes, popups):** done, 22463f6.
+2. **Bot walls:** a wall or verification page served to Lightpanda is a misfit that goes to chrome and marks the origin.
+   Not done (open item 3). The ablation shows why: Amazon `bm-verify`.
+3. **No loss in the agentweb ablation:** not met yet (5/6 → 4/6, median input tokens 42k → 58k at n=6). Re-run after 2,
+   with more tasks (24+) and 2 repeats.
+For the flip: the fleet (memory per session, 8 GB vs 631 MB at N=200), farm parity, and CPU. Against it: live bot walls
+and the UA. The 1.0.8-rc1 release reportedly applies the UA override and emits `Log.entryAdded`; evaluating it was
+started and cut off (see Unmerged work).
+
+### Open bugs found by this push (none fixed yet)
+1. **Hidden text leaks on Lightpanda.** `left:-9999px`, `top:-5000px`, `text-indent:-9999px`, and 0×0 or `height:0`
+   boxes with `overflow:hidden` read as visible, so the farm's "Skip to main content" shows on every page. These are
+   prompt-injection channels, marked todo in test/lightpanda.parity.test.ts. Fix: extend `styleRules`/`declHides` in
+   src/inpage/extract.ts. A Lightpanda-only parity run is the check.
+2. **A pin sticks:** `engine('lightpanda'); open(a); engine('auto'); open(b)` still uses lightpanda, because the pin is
+   saved in `rec.tiers`. `engine('ghost')` probably does the same. In src/runtime.ts.
+3. **No escalation on walls.** A wall on the light slot doesn't escalate. Also `/hard/shadow` opened automatically
+   stays on wire with no prices; wire should mark it a misfit.
+4. **UA:** Lightpanda 1.0.7 sends its own UA. A workaround was planned and not started: set the agentweb UA on
+   `Fetch.continueRequest` headers and match `navigator.*` with an init script.
+5. **Frames:** same-origin frame text was read only some of the time before 22463f6 added `--load-resources iframe`.
+   Recheck with test/lightpanda.behaviour.test.ts.
+
+### Unmerged work (do not merge as is; all unverified)
+| Branch or place | What | State |
+|:--|:--|:--|
+| `wip/lightpanda-local-unverified` (ccf0e43, local) | (a) guard: actions.ts/policy.ts changes + test/sweep.guard.test.ts; (b) server: mcp.ts + test/sweep.server.test.ts; (c) compile.ts and a ghost modules.ts tweak, with sweep.ghost/pageview test additions — all from sweep fixers that died mid-run; (d) test/review.chrome-engine.test.ts (481 lines) and test/review.unixws.test.ts (293 lines) from the cut-off Fable reviewers; (e) the scratch probes .review-extract-probe.ts and .sweep-search-cjk.ts | Auto-committed when the usage limit hit; never typechecked. Review each part: (d) is likely the most useful (adversarial tests, run them and keep the green ones). Drop (e). |
+| `wip/nar-shaddaa-lightpanda` (37c788e; nar-shaddaa:~/fast-work/agentweb-push-lightpanda) | old bench checkout; its only new content is bench/lightpanda/results/placement-smoke.{json,md} | nothing needed |
+| minastirith:~/agentweb-lp (untracked) | bench/lightpanda/results/cdp-coverage-lightpanda.{json,md}: the start of the 1.0.8-rc1 evaluation | partial; rc1 may be downloaded under ~/.cache/agentweb-lightpanda/1.0.8-rc1 there. Also registered as T3 project "agentweb-lp (minastirith)" |
+| minastirith:~/fast-work/agentweb-farm-lp/bench/out/farm-lp-smoke | smoke run of the farm task benchmark (agentweb, agentweb-lightpanda, lightpanda-mcp; one task) | no report; the full `--tasks core` run never started |
+| giedi-prime:~/fast-work/agentweb-fleet, agentweb-bench-lp | clones used for the fleet and ablation | everything is merged (files identical) |
+Side refs fetched for reference: `side/minastirith-farm-lp`, `side/minastirith-agentweb-lp`, `side/giedi-bench-lp`,
+`side/giedi-fleet`. None of them has commits that aren't in `push/lightpanda`.
+
+### Next session, in order
+1. Run the gate above, then `npm test` once on a quiet remote machine.
+2. Fix open bugs 1–3 (each a small commit with the todo test turned green).
+3. Do the UA workaround (open item 4) or evaluate 1.0.8-rc1 and bump the pin if it passes the lightpanda test files.
+4. Re-run the ablation (24 tasks × 2 repeats) and the farm task benchmark (`node bench/run.ts --tools
+   agentweb,agentweb-lightpanda,lightpanda-mcp --tasks core`). Flip `DEFAULT_LIGHT` only if the rule above is met.
+5. Go through `wip/lightpanda-local-unverified` part by part.
+6. Refresh LIGHTPANDA.md and ARCHITECTURE with the fleet and ablation numbers.
+7. Owner decisions: file the upstream drafts or not; the missing LICENSE file (package.json says MIT and lists
+   LICENSE); bench/baselines/tools.ts and five mcp-configs still hard-code chromium-1248, which is gone on sietchtabr
+   but present on the remote machines.
+
+### Advisor recommendations (Fable, round 1; kept)
+- **Architecture:**
+  - Reuse the chrome engine with a capability profile, and route steps needing a missing capability to chrome
+    *before* dispatch, with an engine `unsupported` throw as a backstop.
+  - Keep one light slot, and the default stays ghost until measured.
+  - Use a unix socket, never a TCP CDP port, which any local user could read cookies through.
+- **Agent experience:**
+  - Never download inside a `web` call: an explicit install command, an opt-in setup flag, a pinned tag plus sha256.
+  - Show `[lightpanda]` in the page header and add nothing to the tool description.
+  - Escalate silently, and keep sign-in sessions off Lightpanda.
+  - In benchmarks, run their MCP as shipped, interleaved, and claim no success wins at small n.
+- **Risk and testing:**
+  - Always `--load-resources stylesheet`; never `--cookie-jar`.
+  - One connection per session (one context per connection; cookies are isolated between connections).
+  - Hidden text is the main silent-wrong risk.
+  - Decision rule: put Lightpanda between ghost and chrome only if it wins at least 15% of ghost's failures at no more
+    than half of chrome's wall time and RSS, with zero silent wrong answers on the hidden-text and truth fixtures. It
+    replaces ghost only if it also matches ghost on ghost's pages.
+
+### Platform engineer findings (rounds 1–2) and machine lessons
+- sietchtabr restarted at about 15:15 from overload: six pushes ran full tsc, eslint and vitest at once, at load 150 on
+  8 cores. After that:
+  - every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`;
+  - builders ran only targeted tests;
+  - timed work moved to nar-shaddaa, giedi-prime and minastirith;
+  - nothing was left orphaned or killed.
+- `tsc` is TypeScript 7 native. `--singleThreaded` peaks at 311 MB in about 6 s, while the default multi-threaded run
+  was killed under memory pressure. Keep `--singleThreaded`.
+- Fixed after its reports:
+  - sleep/poll loops (`while kill -0; sleep`) were replaced by one blocking background command with a notification;
+  - test files run once and their output is grepped;
+  - the lead stopped polling `task_status`.
+- Late lessons:
+  - Claude accounts on the remote machines have their own limits. minastirith hit its weekly limit and nar-shaddaa a
+    usage limit, killing every delegate there. Then the sietchtabr account's 5-hour limit ended the push.
+  - delegate_task on a linked machine cannot use worktree isolation: all agents share that project's checkout.
+  - A shared git index across agents once swept one agent's staged fix into another agent's commit (5c8428b). Commit
+    with `git commit -- <paths>` or a temporary `GIT_INDEX_FILE`.
+- At wrap-up no Lightpanda, Chrome or benchmark process from this push was running on sietchtabr, nar-shaddaa,
+  minastirith or giedi-prime. Checked by cwd and command line.
 
 ## 2026-12-05: the testing plan below was run (branch `t3/finish-fable-advisors`, not pushed)
 
