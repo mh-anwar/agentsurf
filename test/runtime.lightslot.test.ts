@@ -33,7 +33,6 @@ const opened: { tier: Tier; path: string }[] = [];
 const acted: { tier: Tier; what: string }[] = [];
 let n = 0;
 const fresh = () => 'ls' + ++n;
-const tiersFor = (path: string) => opened.filter((o) => o.path === path).map((o) => o.tier);
 
 function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; behave?: (path: string) => void } = {}): Engine {
   return {
@@ -52,6 +51,7 @@ function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; behave?: 
     },
     async act(ctx, action): Promise<Loaded> {
       acted.push({ tier, what: action.do });
+      if (action.do === 'js') return { url: ctx.url ?? '', status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 1, value: JSON.stringify(`${tier} ran it`) };
       const html = `<!doctype html><html><head><title>${tier}</title></head><body><main><h1>Acted in ${tier}</h1><p>${'content '.repeat(60)}</p></main></body></html>`;
       return { url: ctx.url ?? '', status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: html.length, ms: 5 };
     },
@@ -265,4 +265,51 @@ test('a site the atlas learned as lightpanda starts in the slot engine (ghost by
   const r = await rt.run(fresh(), `open('${base}/app')`);
   assert.equal(r.ok, true, r.text);
   assert.deepEqual(since(at, '/app'), ['ghost']);
+});
+
+test('js() and peek() stay in a live lightpanda page unless the code reads layout or computed style', async () => {
+  const rt = mk({ light: 'lightpanda' });
+  const s = fresh();
+  const r0 = await rt.run(s, `open('${base}/app')`);
+  assert.equal(r0.stats.tier, 'lightpanda', r0.text);
+  for (const code of ['document.title', 'document.querySelectorAll("a").length', '[...document.links].map(a => a.href)']) {
+    const at = opened.length;
+    const ac = acted.length;
+    const r = await rt.run(s, `js('${code.replaceAll("'", "\\'")}')`);
+    assert.equal(r.ok, true, r.text);
+    assert.match(r.text, /lightpanda ran it/, code);
+    assert.deepEqual(since(at, '/app'), [], `${code}: not re-opened`);
+    assert.deepEqual(acted.slice(ac).filter((a) => a.what === 'js').map((a) => a.tier), ['lightpanda'], code);
+  }
+  const ac = acted.length;
+  const p = await rt.run(s, `peek('document.title')`);
+  assert.match(p.text, /lightpanda ran it/);
+  assert.deepEqual(acted.slice(ac).map((a) => a.tier), ['lightpanda']);
+});
+
+for (const code of ['document.body.getBoundingClientRect().height', 'getComputedStyle(document.body).display', 'window.innerWidth', 'document.documentElement.scrollHeight', 'el.offsetWidth', 'matchMedia("(max-width: 600px)").matches']) {
+  test(`js('${code}') on a lightpanda page moves it to chrome (layout is made up there)`, async () => {
+    const rt = mk({ light: 'lightpanda' });
+    const s = fresh();
+    await rt.run(s, `open('${base}/app')`);
+    const at = opened.length;
+    const ac = acted.length;
+    const r = await rt.run(s, `js('${code.replaceAll("'", "\\'")}')`);
+    assert.equal(r.ok, true, r.text);
+    assert.match(r.text, /chrome ran it/);
+    assert.deepEqual(since(at, '/app'), ['chrome']);
+    assert.deepEqual(acted.slice(ac).filter((a) => a.what === 'js').map((a) => a.tier), ['chrome']);
+    assert.equal(r.stats.tier, 'chrome');
+  });
+}
+
+test('js() on a ghost page goes to chrome as before, even without layout reads', async () => {
+  const rt = mk();
+  const s = fresh();
+  const at = opened.length;
+  const r0 = await rt.run(s, `open('${base}/app')`);
+  assert.equal(r0.stats.tier, 'ghost', r0.text);
+  const r = await rt.run(s, `js('document.title')`);
+  assert.match(r.text, /chrome ran it/);
+  assert.deepEqual(since(at, '/app'), ['ghost', 'chrome']);
 });
