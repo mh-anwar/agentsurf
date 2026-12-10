@@ -385,6 +385,34 @@ export function decodeEntities(s: string): string {
 const PUNCT = /[!-/:-@[-`{-~]/;
 const WS = /\s/;
 
+/** The emphasis delimiter run of `*`, `_` or `~` at s[i]: its length and whether it can open or close. */
+function delimRun(s: string, i: number): { run: number; open: boolean; close: boolean } {
+  const c = s[i];
+  let run = 1;
+  while (s[i + run] === c) run++;
+  const prev = i > 0 ? s[i - 1] : ' ';
+  const next = i + run < s.length ? s[i + run] : ' ';
+  let open = !WS.test(next) && (!PUNCT.test(next) || WS.test(prev) || PUNCT.test(prev));
+  let close = !WS.test(prev) && (!PUNCT.test(prev) || WS.test(next) || PUNCT.test(next));
+  if ((c === '_' && /\w/.test(prev) && /\w/.test(next)) || (c === '~' && run === 1)) open = close = false; // snake_case, a lone ~
+  return { run, open, close };
+}
+
+/** For each delimiter character, where its last closing run starts (-1: none). */
+function lastClosers(s: string): Record<string, number> {
+  const last: Record<string, number> = { '*': -1, _: -1, '~': -1 };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') i++;
+    else if (c === '*' || c === '_' || c === '~') {
+      const d = delimRun(s, i);
+      if (d.close) last[c] = i;
+      i += d.run - 1;
+    }
+  }
+  return last;
+}
+
 /** Inline markdown → Inline[]: text plus link Acts. */
 export function inline(src: string, ctx: Ctx | { base: string; refs: Map<string, string> }): Inline[] {
   const out: Inline[] = [];
@@ -398,6 +426,9 @@ export function inline(src: string, ctx: Ctx | { base: string; refs: Map<string,
     }
   };
   const s = src;
+  // emphasis markers are dropped only in pairs: a lone `*` (5*3, *.ts, Footnote*) is text
+  const closers = /[*_~]/.test(s) ? lastClosers(s) : undefined;
+  const open: Record<string, number> = { '*': 0, _: 0, '~': 0 };
   let i = 0;
   while (i < s.length) {
     const c = s[i];
@@ -492,20 +523,10 @@ export function inline(src: string, ctx: Ctx | { base: string; refs: Map<string,
       }
     }
     if (c === '*' || c === '_' || c === '~') {
-      let run = 1;
-      while (s[i + run] === c) run++;
-      const prev = i > 0 ? s[i - 1] : ' ';
-      const next = i + run < s.length ? s[i + run] : ' ';
-      const leftFlank = !WS.test(next) && (!PUNCT.test(next) || WS.test(prev) || PUNCT.test(prev));
-      const rightFlank = !WS.test(prev) && (!PUNCT.test(prev) || WS.test(next) || PUNCT.test(next));
-      let delim = leftFlank || rightFlank;
-      if (c === '_' && /\w/.test(prev) && /\w/.test(next)) delim = false; // snake_case
-      if (c === '~' && run === 1) delim = false;
-      if (delim) {
-        i += run;
-        continue;
-      }
-      push(s.slice(i, i + run));
+      const { run, open: canOpen, close: canClose } = delimRun(s, i);
+      if (canClose && open[c] > 0) open[c]--;
+      else if (canOpen && closers![c] > i) open[c]++;
+      else push(s.slice(i, i + run));
       i += run;
       continue;
     }

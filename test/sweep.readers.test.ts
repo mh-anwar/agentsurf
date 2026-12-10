@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readCsv, readFeed } from '../src/readers/index.ts';
+import { readCsv, readFeed, readMarkdown } from '../src/readers/index.ts';
 import { lines } from './fixtures/readers/helpers.ts';
 
 const csv = (text: string) => readCsv({ url: 'https://x.example/d.csv', contentType: 'text/csv', text });
@@ -42,4 +42,18 @@ test('feed: Atom xhtml content keeps its paragraph and list boundaries', () => {
   });
   assert.equal(lines(out)[2], '2024-01-02 | E1 | First para. Second para; one; two');
   assert.equal(lines(out)[3], '2024-01-03 | E2 | Alpha; Beta');
+});
+
+const mdLine = (s: string) => lines(readMarkdown({ url: 'https://x.example/a.md', contentType: 'text/markdown', text: s })).join('\n');
+
+test('markdown: a lone * or ** with no partner is text (5*3, *.ts, Footnote*), paired ones are emphasis', () => {
+  // two intraword stars do pair up, as in CommonMark (5<em>3 = 15, so x</em>y)
+  assert.equal(mdLine('5*3 = 15, so x*y > 0'), '53 = 15, so xy > 0');
+  assert.equal(mdLine('Width is 5*3 = 15'), 'Width is 5*3 = 15');
+  assert.equal(mdLine('Match *.ts files'), 'Match *.ts files');
+  assert.equal(mdLine('Footnote* applies'), 'Footnote* applies');
+  assert.equal(mdLine('a **b c'), 'a **b c');
+  assert.equal(mdLine('a*b*c, *it*, **bold**, ***both*** and _under_ but snake_case'), 'abc, it, bold, both and under but snake_case');
+  assert.equal(mdLine('*outer **inner** outer*'), 'outer inner outer');
+  assert.equal(mdLine('one ~~two~~ three ~~ four'), 'one two three ~~ four');
 });
