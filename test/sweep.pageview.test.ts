@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHtml } from '../src/parse.ts';
 import { compile } from '../src/compile.ts';
-import { renderView, sectionRange, type Refs } from '../src/render.ts';
+import { renderRead, renderView, sectionRange, type Refs, type ViewState } from '../src/render.ts';
 import type { LNode } from '../src/tree.ts';
 import type { Act, Page } from '../src/types.ts';
 
@@ -94,4 +94,39 @@ test('a navigation region does not print the same line twice', () => {
   // and as its own view
   const only = renderView(p, { seq: 1, seen: {} }, numbering(), { budget: 4000, region: 'nav' }).text;
   assert.equal(only.match(/Previous topic/g)?.length, 1, only);
+});
+
+// read() promises "read() continues". A block larger than one read (a long code listing, a transcript with no
+// paragraph breaks) was clipped and then skipped: the next read() started at the block after it.
+const readAll = (p: Page, budget: number) => {
+  const st: ViewState = { seq: 1, seen: {} };
+  const refs = numbering();
+  const parts: string[] = [];
+  for (let k = 0; k < 60; k++) {
+    const t = renderRead(p, st, refs, { budget }).text;
+    parts.push(t);
+    if (/\(end of page\)$/.test(t)) break;
+    st.seq++;
+  }
+  return parts;
+};
+
+test('read() continues inside a block too large for one read, and reaches the end', () => {
+  // 300 lines stay under the compiler's 8000-character cap on one code block
+  const code = Array.from({ length: 300 }, (_, i) => `line ${i + 1} = compute(${i + 1})`).join('\n');
+  const parts = readAll(page(`<main><h1>Listing</h1><pre>${code}</pre><p>After the listing.</p></main>`), 300);
+  const all = parts.join('\n');
+  for (let n = 1; n <= 300; n++) assert.ok(all.includes(`line ${n} = compute(${n})`), `line ${n} never shown`);
+  assert.match(all, /After the listing\./);
+  assert.match(parts.at(-1)!, /\(end of page\)$/);
+  // each part of the listing is its own fenced block
+  for (const t of parts.slice(0, -1)) assert.equal((t.match(/```/g) ?? []).length % 2, 0, t);
+});
+
+test('read() continues inside one long paragraph', () => {
+  const words = Array.from({ length: 3000 }, (_, i) => `w${i}`).join(' ');
+  const parts = readAll(page(`<main><p>${words}</p><p>Closing line.</p></main>`), 500);
+  const seen = new Set(parts.join(' ').split(/\s+/));
+  for (let n = 0; n < 3000; n++) assert.ok(seen.has(`w${n}`), `w${n} never shown`);
+  assert.match(parts.join('\n'), /Closing line\./);
 });
