@@ -22,7 +22,7 @@ interface Flags {
 }
 
 /** options that never take a value: `agentweb run --stats "program"` must not read the program as the value of --stats */
-const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-ghost', 'no-cache', 'dry-run', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
+const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
 
 function parseArgs(argv: string[]): Flags {
   const f: Flags = { _: [] };
@@ -129,7 +129,7 @@ async function main() {
   if (cmd === 'setup' || cmd === 'install' || cmd === 'uninstall') {
     const { setup } = await import('./setup.ts');
     const agents = typeof f.agent === 'string' ? f.agent.split(',') : typeof f.agents === 'string' ? f.agents.split(',') : undefined;
-    const r = setup({ agents, dryRun: !!f['dry-run'], remove: cmd === 'uninstall' || !!f.remove });
+    const r = setup({ agents, dryRun: !!f['dry-run'], remove: cmd === 'uninstall' || !!f.remove, withLightpanda: !!f['with-lightpanda'] });
     return void console.log(r.text);
   }
 
