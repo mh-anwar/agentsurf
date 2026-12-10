@@ -551,6 +551,16 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (d.page.url() === before) await sleep(50);
   }
 
+  async function forward(d: PwDriver, deadline: number): Promise<void> {
+    const before = d.page.url();
+    // Playwright answers null when there is no later entry (and for a same-document one, after moving to it)
+    const r = await d.page.goForward({ waitUntil: 'commit', timeout: Math.max(500, deadline - Date.now()) }).catch((e: unknown) => {
+      if (isClosed(e)) throw e;
+      return false;
+    });
+    if (r === null && d.page.url() === before) throw new AwError('bad_request', 'there is no later page in this tab', 'forward() only follows back()');
+  }
+
   async function upload(d: PwDriver, id: number, files: { name: string; mime: string; data: string }[]): Promise<void> {
     if (!Array.isArray(files) || !files.length) throw new AwError('bad_request', 'upload needs at least one file');
     let total = 0;
@@ -644,6 +654,10 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       case 'back':
         slot.committed = true;
         await back(d, deadline);
+        return;
+      case 'forward':
+        slot.committed = true;
+        await forward(d, deadline);
         return;
       case 'upload':
         slot.committed = true;

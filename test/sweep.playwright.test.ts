@@ -384,3 +384,34 @@ describe('playwright engine: fill key by key', () => {
     assert.deepEqual(await fill({ do: 'fill', n: 3, value: 'hunter2' }, { combo: true, secret: true }), [['insertText', 'hunter2']]);
   });
 });
+
+// ── 6 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright engine: forward', () => {
+  it('follows back() to the later page', async () => {
+    const { engine, pages } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('fwd');
+      await engine.open(ctx, { url: 'https://app.test/' });
+      pages()[0].onForward = async (p) => {
+        p.commit('https://app.test/later');
+        return {};
+      };
+      const r = await engine.act(ctx, { do: 'forward' });
+      assert.equal(r.url, 'https://app.test/later');
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('with no later page is AwError(bad_request) that says so', async () => {
+    const { engine } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('fwd-none');
+      await engine.open(ctx, { url: 'https://app.test/' });
+      await assert.rejects(engine.act(ctx, { do: 'forward' }), (e: unknown) => e instanceof AwError && e.code === 'bad_request' && /no later page/.test(e.message));
+    } finally {
+      await engine.close();
+    }
+  });
+});
