@@ -177,7 +177,7 @@ One `lightpanda serve` held 400 concurrent CDP sessions at 2.5 MB each, with no 
 3. `engine('lightpanda')` and then `engine('auto')`: the pin sticks through rec.tiers. Fable reviewer 3 (runtime.ts).
 4. `/hard/shadow` opened automatically stays on wire with no prices; wire should mark it a misfit. Fable reviewer 3.
 5. Frames on lightpanda: the same-origin frame's text is read only some of the time. Engine builder (iframes, wave 2).
-6. `cookies()` says "not available in this build". Not yet assigned; to check.
+6. `cookies()` says "not available in this build". Not a bug: there is no `cookies()` verb, and the jar is checked through the server and `js('document.cookie')` (runtime tests 451/470).
 
 ### Platform engineer (round 2, 15:25)
 - After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
