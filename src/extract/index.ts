@@ -55,7 +55,7 @@ export function recordBlocks(page: Page, min = 3): Block[] {
  * A ranked list whose items take two rows ("1. Title (site)" then "92 points by x | 32 comments", as on Hacker News):
  * each numbered row and the row or two under it are one item. Other lists: one row, one item.
  */
-export function rankedItems(recs: Block[]): Block[][] {
+function rankedItems(recs: Block[]): Block[][] {
   const ranked = (b: Block) => /^\s*\d{1,4}\.(?:\s|$)/.test(blockText(b));
   const n = recs.filter(ranked).length;
   if (n < 5 || n === recs.length) return recs.map((b) => [b]);
@@ -192,7 +192,7 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
 
 // ───────────────────────────── each ─────────────────────────────
 
-export function pickLinks(page: Page, words: string, n: number): Act[] {
+function pickLinks(page: Page, words: string, n: number): Act[] {
   const q = [...new Set(terms(words))];
   const out: Act[] = [];
   const seen = new Set<string>();
