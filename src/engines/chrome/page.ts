@@ -7,7 +7,7 @@ import { release as osRelease } from 'node:os';
 import { join } from 'node:path';
 import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
-import { AwError, type CookieData, type Emulation, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
+import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { ALL_REQUESTS, blockedUrls, fetchPatterns, hasExoticHosts } from './intercept.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
@@ -45,6 +45,17 @@ export interface DriverOptions {
   downloadDir?: string | false;
   /** how a dialog is answered until the agent says otherwise */
   maxDownloadBytes?: number;
+  /** what the browser lacks (src/types.ts EngineCaps); undefined = a real browser that has everything */
+  caps?: EngineCaps;
+  /**
+   * Lightpanda's protocol differences (docs/research/LIGHTPANDA.md): it refuses a user agent containing "Mozilla" and
+   * ignores most Emulation calls, so neither is sent; it has no Network.setBlockedURLs, so tracker hosts are refused in
+   * Node on every paused request; a refused navigation cannot leave the old page standing (it commits an error page at
+   * the refused URL), so it is failed and the engine throws the page away; and a new window (target=_blank,
+   * window.open) never attaches or sends Page.windowOpen: it shows up as a Document request from a frame that is not
+   * the main one, which is refused and followed in this page like any popup.
+   */
+  lightpanda?: boolean;
 }
 
 /** Where the page stood when a lazy action began (PageDriver.mark). */
@@ -238,6 +249,8 @@ export class PageDriver {
   navError = '';
   crashed = '';
   popupUrl = '';
+  /** lightpanda: frames that attached to the page (iframes); a document request from any other frame is a new window */
+  private frames = new Set<string>();
   private acting = false;
   private preapproved = '';
   private navOverride: NavOverride | undefined;
@@ -307,20 +320,21 @@ export class PageDriver {
   async init(): Promise<void> {
     const s = this.s;
     const v = this.opts.viewport;
-    const tasks: Promise<unknown>[] = [
+    const emulates = this.opts.caps?.emulate !== false;
+    const tasks: (Promise<unknown> | undefined)[] = [
       s.send('Page.enable'),
       s.send('Runtime.enable'),
       // keep the response buffers small: bodies are only read for non-HTML documents
       s.send('Network.enable', { maxTotalBufferSize: 6_000_000, maxResourceBufferSize: 3_000_000 }),
       // everything is paused until begin() knows the session's guard and routes and narrows the patterns
       s.send('Fetch.enable', { patterns: ALL_REQUESTS, handleAuthRequests: true }),
-      s.send('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: false }),
-      s.send('Emulation.setFocusEmulationEnabled', { enabled: true }),
+      emulates ? s.send('Emulation.setDeviceMetricsOverride', { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: false }) : undefined,
+      emulates ? s.send('Emulation.setFocusEmulationEnabled', { enabled: true }) : undefined,
       s.send('Page.setInterceptFileChooserDialog', { enabled: true }).catch(noop),
       s.send('Page.addScriptToEvaluateOnNewDocument', { source: this.boot, worldName: WORLD }),
       s.send('Log.enable').catch(noop),
     ];
-    if (!this.opts.shared) tasks.push(this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: this.contextId, eventsEnabled: true }).catch(noop));
+    if (!this.opts.shared && this.opts.caps?.download !== false) tasks.push(this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: this.contextId, eventsEnabled: true }).catch(noop));
     if (this.opts.probe) {
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenerProbe.toString()})(self,${JSON.stringify(this.probeName)})` }));
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${webmcpShim.toString()})(self)` }));
@@ -359,6 +373,11 @@ export class PageDriver {
     s.on('Page.frameRequestedNavigation', (p) => {
       if (main(p.frameId)) this.navAsked++;
     });
+    if (this.opts.lightpanda) {
+      s.on('Page.frameAttached', (p) => {
+        if (this.frames.size < 500) this.frames.add(String(p.frameId));
+      });
+    }
     s.on('Page.frameNavigated', (p) => {
       const f = p.frame;
       if (!f || f.parentId) return;
@@ -568,6 +587,15 @@ export class PageDriver {
     try {
       const type: string = p.resourceType ?? 'Other';
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
+      if (this.opts.lightpanda && type === 'Document' && !mainDoc && !this.frames.has(String(p.frameId))) {
+        // a new window: never loaded on its own (nobody would see it); followed here like Chrome's popups
+        await fail();
+        if (/^https?:/i.test(url)) {
+          if (this.acting || this.pending) this.popupUrl = url;
+          else this.note(`the page tried to open a new window: ${clip(url, 160)}`);
+        }
+        return;
+      }
       if (!/^https?:/i.test(url)) {
         await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
         return;
@@ -602,9 +630,12 @@ export class PageDriver {
         else if (guard) v = await guard.checkUrl(url, why);
         if (!v.ok) {
           // Answer "204 No Content": the navigation is dropped and the page the agent was on stays intact.
+          // (Lightpanda commits an empty document at the refused URL instead: there it fails, and the engine throws
+          // the page away so the next call reopens the session's page from its cookies.)
           this.policy = { url, reason: v.reason };
           this.navOverride = undefined;
-          await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
+          if (this.opts.lightpanda) await fail();
+          else await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
           return;
         }
         if (v.warn) this.note(clip(v.warn, 200));
@@ -733,7 +764,8 @@ export class PageDriver {
     // headers('Accept-Language: …') of the session wins: the user-agent override below would otherwise overrule the header
     const asked = Object.entries(ctx.net?.headers ?? {}).find(([k]) => k.toLowerCase() === 'accept-language')?.[1];
     const lang = asked ?? (ctx.emulate?.locale ? `${ctx.emulate.locale},${ctx.emulate.locale.split('-')[0]};q=0.9` : 'en-US,en;q=0.9');
-    const ua = consistentUa(ctx.userAgent, this.opts.defaultUserAgent);
+    // a browser that cannot emulate keeps its own user agent (Lightpanda refuses any that says "Mozilla")
+    const ua = this.opts.caps?.emulate === false ? '' : consistentUa(ctx.userAgent, this.opts.defaultUserAgent);
     if (ua && (ua !== this.userAgent || lang !== this.langSig)) {
       this.userAgent = ua;
       this.langSig = lang;
@@ -777,7 +809,8 @@ export class PageDriver {
    */
   private async syncInterception(ctx: SessionCtx): Promise<void> {
     const hosts = this.opts.trackerHosts ?? [];
-    const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: hasExoticHosts(hosts), trackers: hosts };
+    // (Lightpanda has no Network.setBlockedURLs: trackers are refused in Node on every paused request, as for odd host names)
+    const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: !!this.opts.lightpanda || hasExoticHosts(hosts), trackers: hosts };
     const patterns = fetchPatterns(needs);
     const sig = JSON.stringify(patterns);
     if (sig !== this.icpSig) {
@@ -805,6 +838,12 @@ export class PageDriver {
   private async emulate(e: Emulation): Promise<void> {
     const sig = JSON.stringify(e);
     if (sig === this.emuSig) return;
+    if (this.opts.caps?.emulate === false) {
+      // the runtime keeps emulating sessions off such a browser; if one gets here, say so instead of ignoring it
+      if (Object.values(e).some((v) => v !== undefined && v !== false && v !== '')) throw new AwError('unsupported', 'this engine cannot emulate a device, viewport, locale, time zone or location', "engine('chrome') can");
+      this.emuSig = sig;
+      return;
+    }
     const s = this.s;
     const w = e.width ?? this.opts.viewport.width;
     const h = e.height ?? this.opts.viewport.height;
@@ -847,7 +886,7 @@ export class PageDriver {
   /** Files the page saves land in a folder of this session instead of being refused. */
   private async allowDownloads(session: string): Promise<void> {
     const root = this.opts.downloadDir;
-    if (!root || this.downloadPath || this.opts.shared) return;
+    if (!root || this.downloadPath || this.opts.shared || this.opts.caps?.download === false) return;
     const dir = join(root, session.replace(/[^\w.-]+/g, '_').slice(0, 64) || 'session');
     try {
       mkdirSync(dir, { recursive: true });
@@ -1376,7 +1415,8 @@ export class PageDriver {
   }
 
   async extract(deadline: number): Promise<Extracted> {
-    const opts = JSON.stringify({ layout: true, probe: this.opts.probe ? this.probeName : undefined });
+    // without real boxes (Lightpanda invents them) visibility comes from styles alone, as in the ghost engine
+    const opts = JSON.stringify({ layout: this.opts.caps?.layout !== false, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {

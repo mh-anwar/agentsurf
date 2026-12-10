@@ -5,7 +5,7 @@
 import { accessSync, constants, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import type { Action, ActOptions, Engine, Loaded, NavRequest, SessionCtx, SnapshotOptions } from '../../types.ts';
+import type { Action, ActOptions, Engine, EngineCaps, Loaded, NavRequest, SessionCtx, SnapshotOptions, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
 import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
@@ -33,7 +33,33 @@ export interface ChromeEngineOptions extends PoolOptions {
   fastSettle?: { noisyMs: number; gateMs: number };
   /** where files the page downloads are kept (default ~/.agentweb/downloads); false refuses downloads */
   downloadDir?: string | false;
+  /** the tier this engine is (default 'chrome'); src/engines/lightpanda runs this engine as 'lightpanda' */
+  tier?: Tier;
+  /**
+   * What the browser cannot do (default: everything it can). A step that needs a missing capability is refused with
+   * AwError('unsupported') before anything is sent; the runtime routes such steps to a real browser first, this is
+   * the backstop. Without coordinates a click is a scripted one and hover is synthesised.
+   */
+  caps?: EngineCaps;
+  /** Lightpanda's protocol differences (DriverOptions.lightpanda) */
+  lightpanda?: boolean;
+  /** with LaunchOptions.spawnServe: which server variant a session's page must live in (e.g. by its guard) */
+  variantFor?: (ctx: SessionCtx) => string | Promise<string>;
+  /** the variant prewarm() makes blank pages in ('' = default) */
+  prewarmVariant?: string;
 }
+
+/** what each capability is, for the refusal message */
+const CAP_WORDS: Record<keyof EngineCaps, string> = {
+  pixels: 'pixels (screenshots, screencasts)',
+  layout: 'layout (element boxes, overflow, contrast and target-size checks)',
+  coords: 'coordinates (pointing, dragging, mouse wheel at x,y)',
+  upload: 'file uploads',
+  download: 'downloads',
+  emulate: 'device, locale and user-agent emulation',
+  intercept: 'request interception',
+  pdf: 'PDF printing',
+};
 
 export interface ChromeEngine extends Engine {
   act(ctx: SessionCtx, action: Action, o?: ActOptions): Promise<Loaded>;
@@ -63,6 +89,12 @@ const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hov
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
 export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine {
+  const tier: Tier = opts.tier ?? 'chrome';
+  const caps = opts.caps;
+  /** Refuse a step this browser cannot do, before anything is sent to it. */
+  const need = (cap: keyof EngineCaps, what: string): void => {
+    if (caps && !caps[cap]) throw new AwError('unsupported', `${what} needs ${CAP_WORDS[cap]}, which the ${tier} engine does not have`, "engine('chrome') can do it");
+  };
   const hosts = opts.blockHosts === false ? [] : [...TRACKER_HOSTS, ...(opts.blockHosts ?? [])];
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
@@ -77,6 +109,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     defaultUserAgent: '',
     shared: !!opts.shared && !!opts.endpoint,
     downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'downloads'),
+    caps,
+    lightpanda: !!opts.lightpanda,
   };
   /** problems of pages the pool closed, by session id, until the runtime takes them */
   const gone = new Map<string, Problem[]>();
@@ -87,8 +121,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       const d = new PageDriver(slot.browser.cdp, slot.session, slot.contextId, slot.targetId, {
         ...driverOpts,
         // a headless shell says so in its user agent, which gets it refused before it is even looked at
-        defaultUserAgent: slot.browser.userAgent.replace('HeadlessChrome', 'Chrome'),
-        browserVersion: /Chrome\/([\d.]+)/.exec(slot.browser.product)?.[1],
+        // (a browser that cannot emulate keeps its own, and its Browser.getVersion is not to be believed)
+        defaultUserAgent: caps?.emulate === false ? '' : slot.browser.userAgent.replace('HeadlessChrome', 'Chrome'),
+        browserVersion: caps?.emulate === false ? undefined : /Chrome\/([\d.]+)/.exec(slot.browser.product)?.[1],
       });
       await d.init();
       return d;
@@ -110,6 +145,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   async function serve<R>(ctx: SessionCtx, body: (slot: Slot<PageDriver>, fresh: boolean, deadline: number) => Promise<R>, adopt?: string): Promise<R> {
     if (ctx.signal?.aborted) throw new AwError('timeout', 'the call was cancelled');
     const total = budget(ctx);
+    const variant = opts.variantFor ? await opts.variantFor(ctx) : '';
     return pool.use(ctx.id, total, async (slot, fresh) => {
       const deadline = Date.now() + total;
       const d = slot.data;
@@ -126,12 +162,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       } catch (e) {
         // A page in an unknown state is worth less than a fresh one: cookies and storage are safe in the session.
         if (ctx.signal?.aborted || d.crashed || (e instanceof AwError && e.code === 'gone')) pool.kill(slot, d.crashed || 'call abandoned');
+        // Lightpanda cannot keep the old page when a navigation is refused (it shows an error at the refused URL):
+        // the next call reopens the session's page instead
+        else if (opts.lightpanda && d.policy && e instanceof AwError && e.code === 'policy') pool.kill(slot, 'navigation refused');
         throw e;
       } finally {
         d.setActing(false);
         if (onAbort) ctx.signal!.removeEventListener('abort', onAbort);
       }
-    }, adopt);
+    }, adopt, variant);
   }
 
   /** Bring a new context up to the session: cookies in, localStorage queued for its origins. */
@@ -220,6 +259,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** Press on one element, move in steps, release on the other. HTML5 drag and drop needs the browser's drag events replayed. */
   async function drag(d: PageDriver, from: number, to: number): Promise<void> {
+    need('coords', 'dragging');
     const a = await d.call<any>('aim', from, false);
     const b = await d.call<any>('aim', to, false);
     if (!a.ok || !b.ok) throw new AwError('bad_request', 'cannot drag: the source or the destination is hidden or covered by something else');
@@ -266,6 +306,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return;
     }
     if (a.ariaDisabled) d.note('that control is marked disabled (aria-disabled)');
+    if (caps && !caps.coords) {
+      // no real boxes to aim at: the press and release a person's click sends, then the click itself, by script
+      if ((o.count ?? 1) > 1 || (o.button && o.button !== 'left')) need('coords', 'a double or right click');
+      await d.run(`__awh.pressClick(${JSON.stringify(id)})`, { gesture: true }).then((r: any) => {
+        if (r && r.err) throw new AwError(r.err, r.msg);
+      });
+      return;
+    }
     if (a.ok) {
       await mouseClick(d, a.x, a.y, o);
       return;
@@ -378,6 +426,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   }
 
   async function hover(d: PageDriver, id: number): Promise<void> {
+    if (caps && !caps.coords) {
+      await d.call('hoverSynth', id);
+      return;
+    }
     const a = await d.call<any>('aim', id, false).catch((e) => {
       // a disabled control can still be hovered (tooltips explain why it is disabled)
       if (e instanceof AwError && e.code === 'bad_request') return { ok: false, by: 'nothing' };
@@ -393,6 +445,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** A mouse-wheel turn at a point: what canvas UIs (maps, editors) listen to. Positive dy scrolls down. */
   async function wheel(d: PageDriver, dy: number, x?: number, y?: number): Promise<void> {
+    need('coords', 'a mouse-wheel turn');
     const v = d.viewport;
     await d.s.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: x ?? Math.round(v.width / 2), y: y ?? Math.round(v.height / 2), deltaX: 0, deltaY: dy, pointerType: 'mouse' });
     await sleep(60); // let the page act on it (smooth scrolling, a zoom animation)
@@ -513,6 +566,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   }
 
   async function upload(d: PageDriver, id: number, files: { name: string; mime: string; data: string }[]): Promise<void> {
+    need('upload', 'uploading a file');
     if (!Array.isArray(files) || !files.length) throw new AwError('bad_request', 'upload needs at least one file');
     let total = 0;
     const dir = mkdtempSync(join(tmpdir(), 'agentweb-upload-'));
@@ -566,6 +620,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   }
 
   async function shot(d: PageDriver, a: Extract<Action, { do: 'shot' }>, out: Out): Promise<Loaded['image'] | undefined> {
+    if (a.pdf) need('pdf', 'a PDF of the page');
+    else need('pixels', 'a screenshot');
     if (a.pdf) {
       const r = await d.s.send<{ data: string }>('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, 30_000);
       out.value = 'saved PDF: ' + keep(d, Buffer.from(r.data, 'base64'), 'page', 'pdf');
@@ -662,6 +718,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await fill(d, action.n, action.value, action.keys);
         return;
       case 'point':
+        need('coords', 'clicking at a point');
         slot.committed = true;
         await mouseClick(d, action.x, action.y, { count: action.count, button: action.button });
         return;
@@ -713,9 +770,12 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       case 'shot':
         return shot(d, action, out);
       case 'probe':
+        if (action.what === 'overflow' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
+        if (action.what === 'imgdiff') need('pixels', 'comparing images');
         out.value = await runCheck(d, action);
         return;
       case 'record':
+        need('pixels', 'recording the screen');
         out.value = action.op === 'start' ? await recordStart(d, action.name) : await recordStop(d);
         return;
       default:
@@ -726,10 +786,12 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   // ───────────────────────────── engine ─────────────────────────────
 
   return {
-    tier: 'chrome',
+    tier,
+    caps,
 
     async available() {
       if (pool.current()) return true;
+      if (opts.spawnServe) return true; // the owner of the server (src/engines/lightpanda) decides availability
       if (opts.endpoint) {
         // reachable means: something answers the DevTools handshake there right now
         try {
@@ -934,7 +996,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     },
 
     async prewarm(pages: number): Promise<void> {
-      await pool.prewarm(pages);
+      await pool.prewarm(pages, opts.prewarmVariant ?? '');
     },
 
     stats(): Record<string, number> {

@@ -446,6 +446,33 @@ export function installHelpers(win: any): void {
       return { ok: true };
     },
 
+    /**
+     * A click with no coordinates to aim at (an engine without layout): the pointer and mouse presses a person's click
+     * sends, focus, then the element's own click (which runs its activation behaviour: links, submit buttons, labels).
+     */
+    pressClick(id: number): any {
+      const el = node(id);
+      if (!el) return STALE;
+      keepInTab(el);
+      const V = viewOf(el);
+      const fireAll = (types: string[]) => {
+        for (const t of types) {
+          const P = t.startsWith('pointer') && typeof V.PointerEvent === 'function' ? V.PointerEvent : V.MouseEvent;
+          try {
+            el.dispatchEvent(new P(t, { bubbles: true, cancelable: true, composed: true, view: V, button: 0, buttons: t.endsWith('down') ? 1 : 0, detail: 1 }));
+          } catch {}
+        }
+      };
+      fireAll(['pointerover', 'mouseover', 'pointerdown', 'mousedown']);
+      try {
+        if (typeof el.focus === 'function') el.focus();
+      } catch {}
+      fireAll(['pointerup', 'mouseup']);
+      if (typeof el.click === 'function') el.click();
+      else el.dispatchEvent(new V.MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: V, detail: 1 }));
+      return { ok: true };
+    },
+
     /** choose the <option> that was "clicked" */
     pickOption(id: number): any {
       const el = node(id);
