@@ -150,6 +150,35 @@ remote machines, where 1248 exists; fix when the bench agent is done with tools.
 | Engine wave 2 (dialogs, downloads, iframes, popups, console), e2e tests, probe placement data, cleanup round 4 (docs) | as before | nar-shaddaa |
 `remote-check.sh` now takes `AW_HOST=giedi-prime` (default nar-shaddaa, which the extensions push also uses).
 
+### Landable-branch rule (owner, ~15:45) and merges since
+The rule: every builder commits each finished piece as soon as its targeted check passes, and holds at most one unmerged item. The lead merges as builders report, not in batches, and updates this file with each merge. Big items land in slices. All running builders have been told.
+
+| Commit(s) | What | How to test | Risk |
+|:--|:--|:--|:--|
+| ca44398 | `agentweb lightpanda install --from FILE` (offline, still checked against the pin; `--sha256` override is announced); status says whether the version is the tested one; installs are atomic under concurrency; uninstall removes only the managed copy | `node --test test/lightpanda.binary.test.ts` (14/14 on giedi-prime) | `--sha256` lets a user trust any file. It is printed, never silent. |
+| 092ec0e | `agentweb doctor` prints one lightpanda line (version, source, tested or not, "(light slot)" when the ladder uses it); GUIDE documents `--from` | `node src/cli.ts doctor` with and without `AGENTWEB_LIGHTPANDA=<bin> AGENTWEB_LIGHT=lightpanda`. Checked: "lightpanda 1.0.7 available (AGENTWEB_LIGHTPANDA; telemetry off) (light slot)" | runs `<bin> version` only in doctor |
+| 217345b, 47d91d6, 84ccf8b | E2E: test/lightpanda.runtime.test.ts (31 pass, 2 todo), test/lightpanda.parity.test.ts (25 pass, 7 todo; 15 farm pages at Jaccard 1.000 vs chrome), runtime.lightslot 23/23 | on nar-shaddaa: `remote-check.sh 'node --test test/lightpanda.runtime.test.ts test/lightpanda.parity.test.ts'` (~40 s, needs the binary and chromium) | upload stays on lightpanda (it is a capability), which is not what the brief expected; correct |
+| f5229f4, 8f20c27, e777ec9, 81cbda9 | fleet: `--light ghost\|lightpanda`, `--store`, `--target stub`, CPU and loop-delay columns, lp-conns probe, cpuprof; giedi-prime report | read bench/fleet/reports/2026-12-10-giedi/*.md | giedi-prime load went 6 → 35 during the runs, so absolute latencies are noisy. The ghost-vs-lightpanda ratio was measured back to back. |
+| 0cb8b77 | `--from-playwright` reads relative imports, fixtures, error watchers, Mailpit readers | builder's targeted convert tests | more slices to come |
+
+**Fleet result (giedi-prime, light share 0.3, 6 steps/session).** This is the strongest case for flipping the light slot.
+
+| N | ghost: sessions done, p95 ms, tree RSS peak | lightpanda: sessions done, p95 ms, tree RSS peak |
+|--:|:--|:--|
+| 10 | 10, 1393, 730 MB | 10, 711, 214 MB |
+| 50 | 50, 5389, 2556 MB | 50, 1178, 332 MB |
+| 200 | **0** (8 GB memory cap hit) | **200**, 3362, 631 MB (33 sessions/s, 1.4 cores) |
+
+One `lightpanda serve` held 400 concurrent CDP sessions at 2.5 MB each, with no failures. The engine sets `--cdp-max-connections` to max(64, 2·contexts+8).
+
+**E2E bugs found, and who fixes them (each lands as its own commit with a test):**
+1. Hidden text leaks on lightpanda: `left:-9999px`, `top:-5000px`, `text-indent:-9999px`, and 0×0 or `height:0` boxes with `overflow:hidden`. The farm's "Skip to main content" leaks on every page. Fable reviewer 4 is fixing it in extract.ts styleRules; the parity todos become tests.
+2. chrome `js('Promise.resolve(42)')` returns `{}` instead of 42. Engine builder.
+3. `engine('lightpanda')` and then `engine('auto')`: the pin sticks through rec.tiers. Fable reviewer 3 (runtime.ts).
+4. `/hard/shadow` opened automatically stays on wire with no prices; wire should mark it a misfit. Fable reviewer 3.
+5. Frames on lightpanda: the same-origin frame's text is read only some of the time. Engine builder (iframes, wave 2).
+6. `cookies()` says "not available in this build". Not yet assigned; to check.
+
 ### Platform engineer (round 2, 15:25)
 - After the restart every agentweb heavy command ran under `flock /tmp/agentweb-heavy.lock`; nothing outside it,
   no orphans, nothing killed. Before the restart four builders ran full `tsc` unlocked at once plus the public bench
