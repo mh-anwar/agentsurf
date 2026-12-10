@@ -1,0 +1,38 @@
+// Sweep of the ghost engine: regressions for lifecycle, network and settle bugs found by reading the code.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createGhostEngine } from '../src/engines/ghost/index.ts';
+import type { GhostFetch } from '../src/engines/ghost/net.ts';
+import { html, makeCtx, byId, textOf } from './ghost.helpers.ts';
+
+const engines: { close(): Promise<void> }[] = [];
+after(async () => {
+  await Promise.all(engines.map((e) => e.close()));
+});
+
+const enc = new TextEncoder();
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** an in-memory site: path -> [delay ms, content type, body] */
+function site(routes: Record<string, [number, string, string]>): GhostFetch {
+  return async (_ctx, req) => {
+    const u = new URL(req.url);
+    const r = routes[u.pathname];
+    if (!r) return { url: req.url, status: 404, headers: { 'content-type': 'text/plain' }, bytes: enc.encode('not found') };
+    if (r[0]) await wait(r[0]);
+    return { url: req.url, status: 200, headers: { 'content-type': r[1] }, bytes: enc.encode(r[2]) };
+  };
+}
+
+test('a script that redirects while the document is parsed is followed', async () => {
+  const eng = createGhostEngine({
+    fetch: site({
+      '/old': [0, 'text/html', html('<p>moved</p><script>location.replace("/new");</script>')],
+      '/new': [0, 'text/html', html('<h1 id="h">new home</h1>')],
+    }),
+  });
+  engines.push(eng);
+  const l = await eng.open(makeCtx(), { url: 'http://site.test/old' });
+  assert.equal(new URL(l.url).pathname, '/new');
+  assert.equal(textOf(byId(l.doc!.root, 'h')), 'new home');
+});

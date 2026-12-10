@@ -97,3 +97,14 @@ test('records says when the budget ran out before the next page', async () => {
   assert.match(r.text, /^10 records:/m);
   assert.match(r.text, /page 2 not read/);
 });
+
+test('each(crawl=1) filters mapped URLs whose path has a stray percent sign', async () => {
+  const s = sid();
+  const m = await rt.run(s, `map('${base}', save=1)`);
+  assert.ok(m.ok, m.text);
+  assert.match(m.text, /: 3 URLs from sitemap/);
+  const r = await rt.run(s, "each('wool', crawl=1)");
+  assert.ok(r.ok, r.text);
+  assert.match(r.text, /1 of 1 mapped page/);
+  assert.match(r.text, /## \/sale\/wool/);
+});

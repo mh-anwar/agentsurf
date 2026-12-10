@@ -781,7 +781,10 @@ async function onLoad(msg: LoadMsg): Promise<void> {
   current = null;
   const page = new Page(msg);
   current = page;
+  // an inline script may already have navigated while the document was parsed (a `location.replace(…)` redirect)
+  const parsedNav = page.nav;
   page.begin(msg.limits, msg.budgetMs - (performance.now() - t0));
+  page.nav = parsedNav;
   const st = await page.settle(msg.budgetMs - (performance.now() - t0) - 300);
   send(page.result(msg.id, st, true));
 }

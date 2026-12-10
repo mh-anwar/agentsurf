@@ -63,7 +63,14 @@ export async function eachCrawl(rc: RunCtx, step: Step): Promise<void> {
   const n = Math.max(1, Math.min(40, num(step.opts.n, 8)));
   const q = [...new Set(terms(words))];
   const candidates = q.length ? map.urls.filter((u) => {
-    const have = new Set(terms(decodeURIComponent(pathOf(u))));
+    const path = pathOf(u);
+    let have: Set<string>;
+    // a stray '%' ("/100%-cotton") is a legal path character but not an escape: match it as written
+    try {
+      have = new Set(terms(decodeURIComponent(path)));
+    } catch {
+      have = new Set(terms(path));
+    }
     return q.every((w) => have.has(w));
   }) : map.urls;
   const visit = candidates.slice(0, n);
