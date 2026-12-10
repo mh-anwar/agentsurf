@@ -441,7 +441,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await d.page.keyboard.press(pwKey(parseChord(spec)));
   }
 
-  async function fill(d: PwDriver, id: number, value: string): Promise<void> {
+  async function fill(d: PwDriver, id: number, value: string, keys = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
     if (p.kind === 'select') {
@@ -453,7 +453,9 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       return;
     }
     const want = p.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, '');
-    if (want) await d.page.keyboard.insertText(want);
+    // keys=1, or an autocomplete box (role=combobox / aria-autocomplete): one key event per character, as chrome does
+    if (want && (keys || (p.combo && !p.secret && want.length <= 80))) await d.page.keyboard.type(want);
+    else if (want) await d.page.keyboard.insertText(want);
     else if (!p.empty) await d.page.keyboard.press('Backspace');
     let got = String((await d.call<any>('fieldValue', id)).value ?? '');
     const same = (a: string, b: string) => a === b || a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
@@ -613,7 +615,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         return;
       case 'fill':
         slot.committed = true;
-        await fill(d, action.n, action.value);
+        await fill(d, action.n, action.value, !!action.keys);
         return;
       case 'select':
         slot.committed = true;

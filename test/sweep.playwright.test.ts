@@ -356,3 +356,31 @@ describe('playwright engine: click count and button', () => {
     assert.deepEqual(c, ['click', 10, 20, { button: 'left', clickCount: 2 }]);
   });
 });
+
+// ── 5 ─────────────────────────────────────────────────────────────────────────
+
+describe('playwright engine: fill key by key', () => {
+  const fill = async (action: Action, prep: Record<string, unknown> = {}) => {
+    const { engine, pages } = fakeEngine({ prewarm: false });
+    try {
+      const ctx = makeCtx('fill');
+      await engine.open(ctx, { url: 'https://app.test/' });
+      const p = pages()[0];
+      Object.assign(p.prep, prep);
+      await engine.act(ctx, action);
+      return p.calls.filter((c) => c[0] === 'type' || c[0] === 'insertText');
+    } finally {
+      await engine.close();
+    }
+  };
+
+  it('keys=1 sends one key event per character', async () => {
+    assert.deepEqual(await fill({ do: 'fill', n: 3, value: 'Ber', keys: true }), [['type', 'Ber']]);
+  });
+
+  it('an autocomplete box is typed into key by key, other fields get the text at once', async () => {
+    assert.deepEqual(await fill({ do: 'fill', n: 3, value: 'Ber' }, { combo: true }), [['type', 'Ber']]);
+    assert.deepEqual(await fill({ do: 'fill', n: 3, value: 'Ber' }), [['insertText', 'Ber']]);
+    assert.deepEqual(await fill({ do: 'fill', n: 3, value: 'hunter2' }, { combo: true, secret: true }), [['insertText', 'hunter2']]);
+  });
+});
