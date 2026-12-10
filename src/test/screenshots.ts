@@ -16,7 +16,7 @@ export const SCREENSHOT = /^\s*(?:await\s+)?screenshot\s*\(\s*(?:['"`]|\)|[a-z_]
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'test';
 
-export function screenshotPath(tc: TestCase, name: string, width: number, actual = false): string {
+function screenshotPath(tc: TestCase, name: string, width: number, actual = false): string {
   return join(dirname(tc.file), '__aw_screenshots__', baseName(tc.file), `${slug(tc.name)}.${slug(name)}.${width}${actual ? '.actual' : ''}.jpg`);
 }
 
