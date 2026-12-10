@@ -16,6 +16,10 @@ test('CSV: a header of years over a label column is a header, not a data row', (
   // years in the data rows too: no header (the first row is a record like the others)
   assert.equal(lines(csv('Paris,2019,2020\nLyon,2018,2021\nNice,2017,2022\n'))[0], 'col1 | col2 | col3');
   assert.equal(lines(csv('1,2,3\n4,5,6\n'))[0], 'col1 | col2 | col3');
+  // year-range values that are not in column order are a data row (calories, elevations)
+  assert.equal(lines(csv('Pizza,2000,1850\nSalad,300,450\n'))[0], 'col1 | col2 | col3');
+  assert.equal(lines(csv('Peak,1850,1920\nHill,300,450\n'))[0], 'col1 | col2 | col3');
+  assert.equal(lines(csv('Country,2010,2000,1990\nA,1,2,3\n'))[0], 'Country | 2010 | 2000 | 1990');
 });
 
 const rss = (items: string) => readFeed({ url: 'https://m.example/@a.rss', contentType: 'application/rss+xml', text: `<rss version="2.0"><channel><title>A</title>${items}</channel></rss>` });

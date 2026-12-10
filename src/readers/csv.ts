@@ -98,7 +98,9 @@ function yearHeader(rows: string[][]): boolean {
   const first = rows[0];
   const cols = first.map((c, i) => (NUMERIC.test(c) ? i : -1)).filter((i) => i >= 0);
   if (cols.length < 2 || NUMERIC.test(first[0]) || !cols.every((i) => YEAR.test(first[i]))) return false;
-  if (new Set(cols.map((i) => first[i])).size !== cols.length) return false;
+  // years label columns in order (2020,2021 or 1990,2000): '2000,1850' or '1850,1920' are values
+  const ys = cols.map((i) => +first[i]);
+  if (!ys.every((y, k) => !k || ((y - ys[k - 1]) * (ys[1] - ys[0]) > 0 && Math.abs(y - ys[k - 1]) <= 25))) return false;
   return !cols.every((i) => YEAR.test((rows[1][i] ?? '').trim()));
 }
 
