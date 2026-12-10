@@ -104,11 +104,11 @@ function serParams(p: [string, BareItem][]): string {
   return p.map(([k, v]) => (v === true ? `;${k}` : `;${k}=${serBare(v)}`)).join('');
 }
 
-export function serItem(i: Item): string {
+function serItem(i: Item): string {
   return serBare(i.v) + serParams(i.p);
 }
 
-export function serInnerList(l: InnerList): string {
+function serInnerList(l: InnerList): string {
   return '(' + l.list.map(serItem).join(' ') + ')' + serParams(l.p);
 }
 
