@@ -21,17 +21,12 @@ interface Frame {
 }
 
 const env = process.env.AGENTWEB_TEST_TRACE;
-let on = !!env && !/^(0|false|no|off)$/i.test(env);
+const on = !!env && !/^(0|false|no|off)$/i.test(env);
 let als: AsyncLocalStorage<Frame> | undefined;
 
-/** Is tracing on (AGENTWEB_TEST_TRACE set and not 0/false/no/off, or setTracing(true))? */
+/** Is tracing on (AGENTWEB_TEST_TRACE set and not 0/false/no/off)? */
 export function tracing(): boolean {
   return on;
-}
-
-/** For tests and embedders: switch tracing on or off at run time. */
-export function setTracing(v: boolean): void {
-  on = v;
 }
 
 const store = () => (als ??= new AsyncLocalStorage<Frame>());
