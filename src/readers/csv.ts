@@ -98,7 +98,7 @@ function hasHeader(rows: string[][]): boolean {
   return true;
 }
 
-export function csvInto(text: string, em: Emitter, delim?: string): { rows: number; cols: number; delim: string } {
+function csvInto(text: string, em: Emitter, delim?: string): { rows: number; cols: number; delim: string } {
   const d = delim ?? sniffDelimiter(text);
   const rows = parseCsv(text, d);
   if (!rows.length) return { rows: 0, cols: 0, delim: d };
