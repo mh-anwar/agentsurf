@@ -80,7 +80,7 @@ export const sameSite = (a: string, b: string): boolean => siteOf(a) === siteOf(
 
 const secureUrl = (u: URL) => u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
 
-export function cookieMatches(c: CookieData, u: URL, nowSec: number): boolean {
+function cookieMatches(c: CookieData, u: URL, nowSec: number): boolean {
   if (c.expires !== undefined && c.expires > 0 && c.expires <= nowSec) return false;
   const host = u.hostname.toLowerCase();
   const domain = String(c.domain || '').toLowerCase().replace(/^\./, '');
