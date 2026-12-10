@@ -278,7 +278,7 @@ const NAMED: Record<string, [string, string, number]> = {
   unidentified: ['Unidentified', '', 0],
 };
 
-export function parseKey(spec: string): KeySpec {
+function parseKey(spec: string): KeySpec {
   const parts = spec.length > 1 ? spec.split('+').map((s) => s.trim()) : [spec];
   let name = parts.pop() || '';
   if (name === '' && spec.endsWith('+')) name = '+';
