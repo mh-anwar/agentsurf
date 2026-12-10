@@ -1007,6 +1007,10 @@ export class PageDriver {
       if (!r2.exceptionDetails || !/^SyntaxError/.test(String(r2.exceptionDetails.exception?.description ?? ''))) r = r2;
     }
     if (!r.exceptionDetails && r.result?.type === 'function') r = await send(`(${code.replace(/;\s*$/, '')})()`);
+    // Lightpanda's replMode hands back the promise a script ends with instead of awaiting it (Chrome awaits it)
+    if (this.opts.lightpanda && !r.exceptionDetails && r.result?.subtype === 'promise' && r.result.objectId) {
+      r = await this.s.send<any>('Runtime.callFunctionOn', { objectId: r.result.objectId, functionDeclaration: 'function(){return this}', awaitPromise: true, returnByValue: false, objectGroup: 'aw-eval' }, 20_000);
+    }
     if (r.exceptionDetails) {
       const d = r.exceptionDetails;
       const msg = oneLine(d.exception?.description ?? d.exception?.value ?? d.text ?? 'error').split(' at ')[0];
