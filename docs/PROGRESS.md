@@ -111,6 +111,32 @@ an LLM API key; answered BBC from link text. Lightpanda's own UA got HTTP 200 on
 (both failed the task). To check: rerun with `node bench/public/run.ts --tools lightpanda-mcp,agentweb --limit 6`
 on a quiet machine; compare with results.jsonl.
 
+### Placement measurement (probe builder, 66df7de + 6261b69; docs/research/LIGHTPANDA.md, bench/lightpanda/results/)
+nar-shaddaa, one engine at a time, but a WebVoyager run shared the machine (load1 6–15 on 4 cores: trust ratios, not
+absolute times).
+| | chrome | lightpanda | ghost |
+|:--|--:|--:|--:|
+| farm pages good | 22/22 | 22/22 (text identical on 21) | 22/22 |
+| farm median cold ms | 521 | 363 | 541 |
+| farm engine CPU ms | 210 | 40 | 440 |
+| farm engine RSS MB | 866 (summed per process, overstated) | 46 | 283 |
+| live pages good | 13/13 | 9/13 (4 bot walls) | 8/13 |
+| live median cold ms | 2811 | 1728 | 10624 |
+**Decision (lead):** by the risk advisor's rule Lightpanda replaces ghost in the light slot (ghost stays the fallback
+when the binary is missing): flip `DEFAULT_LIGHT` to `'auto'` once (1) the engine's dialog/download/iframe/popup
+fixes and (2) bot-wall escalation from lightpanda (arXiv 403, Google Flights "unsupported", Reddit walls were reported
+as ok pages) land, and the agentweb on/off ablation shows no loss. Lightpanda stays optional to install, so the flip
+changes nothing for users who don't install it.
+To re-measure on a quiet machine: `node bench/lightpanda/placement.ts` (see bench/lightpanda/README.md), check load.
+
+### Cleanup rounds 2–5 (all reviewed)
+Round 2 (7 commits: unexports in compile/usage/profiles/netcontrol, drop unused setTracing, controlLabel param, docs
+ladder comment), round 3 (6: expectloc `flag()` param, bench/sites dead helpers/unexports, test params), round 4 (2:
+PARITY.md path, BUILDERS.md machine facts), round 5 (05f21ba: test/farm.tasks used a hard-coded chromium-1248 and had
+been **silently skipping** "chromium renders the SPA"; now uses findBrowser(), 13/13 pass). Still hard-coded to the
+gone chromium-1248 on sietchtabr: bench/baselines/tools.ts:20 default and five mcp-configs JSONs (bench runs on the
+remote machines, where 1248 exists; fix when the bench agent is done with tools.ts).
+
 ### Wave 3 (owner: scale up; started ~15:35) — about 18 agents
 | Piece | Owner | Where heavy work runs |
 |:--|:--|:--|
