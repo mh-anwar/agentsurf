@@ -789,7 +789,8 @@ This serves MCP (Streamable HTTP) at `/mcp` and REST at `POST /v1/run` with
 
 ```sh
 agentweb lightpanda install     # download, verify, keep under ~/.agentweb/engines/lightpanda
-agentweb lightpanda status      # where it is, its version, whether the checksum matches the pin
+agentweb lightpanda install --from ./lightpanda-x86_64-linux   # offline: copy a release binary you already have (still checked against the pin)
+agentweb lightpanda status      # where it is, its version (and whether that version is the tested one), whether the checksum matches the pin
 agentweb lightpanda path        # the binary agentweb would run (exit 1 if none)
 agentweb lightpanda uninstall   # remove the managed copy
 agentweb setup --with-lightpanda   # the same install, as part of setup
