@@ -62,6 +62,22 @@ and every agent config were not touched; agentweb stays optional.
   bench/baselines; Lightpanda 1.0.7 in ~/.cache/agentweb-lightpanda; Chromium 1248/1255 from Playwright; `claude -p`
   logged in). The WebVoyager sample and the placement timings run there. Results come back by git bundle.
 
+### Cleanup agent (owner's request; behaviour unchanged, each a separate commit)
+Round 1, 23 commits, reviewed by the lead (diffs: 71 lines added, 185 removed; 421/421 tests of the touched modules
+pass):
+- dropped the unused devDependency `happy-dom` (package.json, lock, build externals);
+- dropped unused `rootOf` (readers/xmlutil), `UA_SUFFIX` (search/util), `isSessionName` (server/mcp),
+  `decodeBlobSync` (store/codec), the never-read `tabId` parameter of bridge `targetInfo`, two unused test imports;
+- one `squash` from tree.ts instead of an identical copy in guard/actions and inline
+  `replace(/\s+/g,' ').trim()` in test/runner, test/evidence, checks/expectloc;
+- 13 commits removing `export` from helpers only their own file uses (bridge, checks, ghost, extract, botauth,
+  net/decode, programs, readers, schedule, search/providers, server, sitemap, store, test).
+Left on purpose: a `clip`/`sleep` one-liner copied in ~8 files (no shared helper exists yet), dev scripts in
+scripts/ that nothing imports. **For the owner:** package.json says MIT and lists `LICENSE` in `files`, but the repo
+has no LICENSE file (only NOTICE).
+How to test: `git log --oneline` for the shas above; `npm test` in the full gate; `node scripts/build.mjs` (externals
+changed).
+
 ### Binary and process (79dc11f) — how to test
 - `node --test test/lightpanda.binary.test.ts test/lightpanda.process.test.ts` (20 pass; one test uses the real binary
   when it is in ~/.cache/agentweb-lightpanda/1.0.7/ or AGENTWEB_LIGHTPANDA, else skips).
