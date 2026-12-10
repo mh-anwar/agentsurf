@@ -64,6 +64,7 @@ const HELP = `agentweb ${VERSION} - a browser for agents
   agentweb test [paths] [--base URL] [--json] [--update] [--record out.aw "program"] [--from-playwright x.spec.ts -o x.aw]   end-to-end tests (agentweb test --help)
   agentweb program list|show|save|run|delete   saved programs you can run again (agentweb program --help)
   agentweb schedule add|list|run|log|remove|daemon   programs on a timetable (agentweb schedule --help)
+  agentweb lightpanda install|status|uninstall|path   optional Lightpanda engine (a separate AGPL-3.0 program, telemetry off)
   agentweb extension             where the browser extension is and how to load it (lets agents use your own Chrome)
   agentweb bridge                run the extension bridge by itself and show who is connected
   agentweb tool [--format mcp|openai|anthropic]
@@ -113,6 +114,12 @@ async function main() {
   if (cmd === 'schedule') {
     const { scheduleCommand } = await import('./schedule/cli.ts');
     process.exitCode = await scheduleCommand(argv.slice(argv.indexOf('schedule') + 1));
+    return;
+  }
+
+  if (cmd === 'lightpanda') {
+    const { lightpandaCli } = await import('./engines/lightpanda/binary.ts');
+    process.exitCode = await lightpandaCli(argv.slice(argv.indexOf('lightpanda') + 1));
     return;
   }
 
@@ -277,7 +284,7 @@ async function main() {
   if (cmd === 'doctor') {
     const rt = await createAgentweb(config(f));
     const lines: string[] = [`agentweb ${BUILD} on node ${process.version}`];
-    for (const t of ['wire', 'ghost', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
+    for (const t of ['wire', 'ghost', 'lightpanda', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
     const r = await rt.run('doctor', "open('https://example.com')").catch((e) => ({ ok: false, text: String(e) }));
     lines.push(`network ${r.ok ? 'ok' : 'failed: ' + r.text.split('\n')[0]}`);
     console.log(lines.join('\n'));
