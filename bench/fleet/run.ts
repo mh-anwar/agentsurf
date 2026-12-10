@@ -17,6 +17,7 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFarm } from '../sites/farm.ts';
@@ -41,6 +42,18 @@ const OUT = opt('out', join(HERE, 'results'));
 const SEED = Number(opt('seed', '7'));
 const LAUNCH_PER_SEC = Number(opt('launch-per-sec', '0')); // 0 = all sessions start together
 const STEP_TIMEOUT = Number(opt('step-timeout-ms', '60000'));
+// which engine the light share (--ghost) runs on: ghost (in-process script engine) or lightpanda (one shared
+// `lightpanda serve`, one CDP connection per session)
+const LIGHT = opt('light', 'ghost') as 'ghost' | 'lightpanda';
+if (LIGHT !== 'ghost' && LIGHT !== 'lightpanda') throw new Error(`--light takes ghost or lightpanda, got ${LIGHT}`);
+const LIGHTPANDA_BIN = process.env.AGENTWEB_LIGHTPANDA ?? join(process.env.HOME ?? '', '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+// the session store of `serve`: memory (1 worker), sqlite (default with workers), or a redis:// URL
+const STORE = opt('store', '');
+// --target stub: a do-nothing HTTP server instead of `agentweb serve`, to measure the load generator's own ceiling
+const TARGET = opt('target', 'agentweb');
+const STUB_MS = Number(opt('stub-ms', '0'));
+const LABEL = opt('label', ''); // appended to the result file names
+const KILL_GRACE = Number(opt('kill-grace-ms', '500')); // after a stage, ms the server gets to exit before its group is killed
 const AW = process.env.AGENTWEB_CLI ? ['node', process.env.AGENTWEB_CLI] : ['node', join(REPO, 'src', 'cli.ts')];
 const PAGE_BYTES = 4096;
 
@@ -51,19 +64,22 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const pct = (a: number[], p: number) => (a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : NaN);
 
 // process tree measurement (same method as bench/vs-playwright/run.mjs)
+interface Proc { ppid: number; rss: number; comm: string; cpu: number }
 function procs() {
-  const m = new Map<number, { ppid: number; rss: number }>();
+  const m = new Map<number, Proc>();
   for (const d of readdirSync('/proc')) {
     if (!/^\d+$/.test(d)) continue;
     try {
       const st = readFileSync(`/proc/${d}/stat`, 'utf8');
       const rest = st.slice(st.lastIndexOf(')') + 2).split(' ');
-      m.set(Number(d), { ppid: Number(rest[1]), rss: Number(rest[21]) * PAGE_BYTES });
+      // rest[k] is field k+3 of proc(5): ppid 4, utime 14, stime 15, rss 24 (pages); cpu in clock ticks (100 Hz)
+      const comm = st.slice(st.indexOf('(') + 1, st.lastIndexOf(')'));
+      m.set(Number(d), { ppid: Number(rest[1]), rss: Number(rest[21]) * PAGE_BYTES, comm, cpu: Number(rest[11]) + Number(rest[12]) });
     } catch {}
   }
   return m;
 }
-function treeOf(root: number, all: Map<number, { ppid: number }>) {
+function treeOf(root: number, all: Map<number, Proc>) {
   const out = new Set([root]);
   for (let grew = true; grew; ) {
     grew = false;
@@ -79,9 +95,15 @@ function pss(pid: number): number | undefined {
     return undefined;
   }
 }
-interface Mem { rssNow: number; rssPeak: number; pssPeak: number; procsPeak: number }
+interface Mem { rssNow: number; rssPeak: number; pssPeak: number; procsPeak: number; lpRssPeak: number; lpProcs: number; cpu: Map<number, number> }
+/** CPU seconds the tree used since `from` (a snapshot of mem.cpu); a process that exited counts up to its last sample */
+const cpuSince = (mem: Mem, from: Map<number, number>) => {
+  let t = 0;
+  for (const [pid, c] of mem.cpu) t += c - (from.get(pid) ?? 0);
+  return t / 100;
+};
 function watchTree(root: () => number | undefined, onCap: () => void): { mem: Mem; stop(): void } {
-  const mem: Mem = { rssNow: 0, rssPeak: 0, pssPeak: 0, procsPeak: 0 };
+  const mem: Mem = { rssNow: 0, rssPeak: 0, pssPeak: 0, procsPeak: 0, lpRssPeak: 0, lpProcs: 0, cpu: new Map() };
   let n = 0;
   let capHit = false;
   const t = setInterval(() => {
@@ -90,7 +112,17 @@ function watchTree(root: () => number | undefined, onCap: () => void): { mem: Me
     const all = procs();
     const tree = treeOf(r, all);
     let rss = 0;
-    for (const p of tree) rss += all.get(p)?.rss ?? 0;
+    let lp = 0;
+    let lpn = 0;
+    for (const p of tree) {
+      const x = all.get(p);
+      if (!x) continue;
+      rss += x.rss;
+      mem.cpu.set(p, x.cpu);
+      if (x.comm.startsWith('lightpanda')) (lp += x.rss), lpn++;
+    }
+    mem.lpRssPeak = Math.max(mem.lpRssPeak, lp);
+    mem.lpProcs = Math.max(mem.lpProcs, lpn);
     mem.rssNow = rss;
     mem.rssPeak = Math.max(mem.rssPeak, rss);
     mem.procsPeak = Math.max(mem.procsPeak, tree.size);
@@ -117,13 +149,13 @@ const wireBlocks = (u: string) => [
   [`open('${u}/docs/')`, `find('configuration')`],
   [`open('${u}/forms/')`, `links()`],
 ];
-const scriptBlocks = (u: string, tier: 'ghost' | 'chrome') => [
+const scriptBlocks = (u: string, tier: 'ghost' | 'lightpanda' | 'chrome') => [
   [`engine('${tier}'); open('${u}/spa-preact/')`, `find('price')`],
   [`engine('${tier}'); open('${u}/spa-preact/')`, `read()`],
   [`engine('${tier}'); open('${u}/spa-preact/')`, `links()`],
 ];
-type Tier = 'wire' | 'ghost' | 'chrome';
-const tierOf = (i: number, n: number): Tier => (i < Math.round(n * CHROME) ? 'chrome' : i < Math.round(n * CHROME) + Math.round(n * GHOST) ? 'ghost' : 'wire');
+type Tier = 'wire' | 'ghost' | 'lightpanda' | 'chrome';
+const tierOf = (i: number, n: number): Tier => (i < Math.round(n * CHROME) ? 'chrome' : i < Math.round(n * CHROME) + Math.round(n * GHOST) ? LIGHT : 'wire');
 const programs = (u: string, tier: Tier, i: number) => {
   const bl = tier === 'wire' ? wireBlocks(u) : scriptBlocks(u, tier);
   const out: string[] = [];
@@ -139,6 +171,16 @@ interface StageResult {
   latency: Record<string, { n: number; p50: number; p95: number; p99: number }>;
   originRequests: number; runtimeFetches: number; originPerStep: number; originOverFetches: number;
   stoppedEarly?: string;
+  /** what ran: the light engine, the store, the target (agentweb or stub) */
+  light?: string; store?: string; target?: string;
+  /** lightpanda server process(es) in the tree: RSS peak (included in rssPeakMB) and how many */
+  lightpandaRssPeakMB?: number; lightpandaProcs?: number;
+  /** CPU seconds over the stage: the server tree, and this generator process (which also hosts the farm) */
+  serverCpuS?: number; genCpuS?: number;
+  /** the generator's event loop delay over the stage (ms): if this is high, latency measures the generator */
+  genLoopP99Ms?: number; genLoopMaxMs?: number;
+  /** the runtime's own counters from /metrics at the end of the stage (engine pools, store), summed over workers */
+  runtimeMetrics?: Record<string, number>;
 }
 type Farm = Awaited<ReturnType<typeof startFarm>>;
 
@@ -168,6 +210,34 @@ const kinds = (rows: Row[]) => {
 };
 const originTotal = (s: { misc: { requests: Record<string, number> } }) => Object.values(s.misc.requests).reduce((a, b) => a + b, 0);
 
+// FLUSHDB on a redis:// store before a stage, so sessions of the previous stage are not found
+async function flushRedis(url: string) {
+  const { connect } = await import('node:net');
+  const u = new URL(url);
+  const db = u.pathname.replace('/', '') || '0';
+  await new Promise<void>((resolve, reject) => {
+    const sock = connect(Number(u.port || 6379), u.hostname);
+    let got = '';
+    sock.on('data', (d) => {
+      got += d;
+      if ((got.match(/\+OK\r\n/g) ?? []).length >= 2) (sock.end(), resolve());
+      else if (got.startsWith('-')) (sock.end(), reject(new Error('redis: ' + got.trim())));
+    });
+    sock.on('error', reject);
+    sock.write(`*2\r\n$6\r\nSELECT\r\n$${db.length}\r\n${db}\r\n*1\r\n$7\r\nFLUSHDB\r\n`);
+  });
+}
+const storeFor = (home: string) => {
+  if (STORE === 'memory') return 'memory:';
+  if (STORE === 'sqlite') return `sqlite:${join(home, 'fleet.db')}`;
+  if (STORE) return STORE;
+  // with several workers a session lives in the store between steps, so it must be one they all share
+  return WORKERS && Number(WORKERS) !== 1 ? `sqlite:${join(home, 'fleet.db')}` : 'memory:';
+};
+// The stub target: answers /healthz and POST /v1/run with a fixed ok reply (after --stub-ms), nothing else.
+const STUB = `const http=require('http');const ms=Number(process.env.STUB_MS)||0;const body=JSON.stringify({ok:true,text:'x'.repeat(600),stats:{fetches:0}});
+http.createServer((q,r)=>{q.resume();q.on('end',()=>{const send=()=>{r.writeHead(200,{'content-type':'application/json'});r.end(body)};ms?setTimeout(send,ms):send()})}).listen(Number(process.env.PORT),'127.0.0.1');`;
+
 // agentweb stage
 async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
   // the per-tenant cap (32 runs) is split across workers, so with W workers put fewer sessions on each tenant
@@ -176,14 +246,14 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
   const keys = Array.from({ length: tenants }, (_, k) => `fleetkey${k}=t${k}`).join(',');
   const home = mkdtempSync(join(tmpdir(), 'aw-fleet-'));
   const port = await freePort();
-  const extra = [...(WORKERS ? ['--workers', WORKERS] : []), ...(CHROME === 0 ? ['--no-chrome'] : []), ...(CHROME === 0 && GHOST === 0 ? ['--no-ghost'] : [])];
-  const child: ChildProcess = spawn(AW[0], [...AW.slice(1), 'serve', '--port', String(port), ...extra], {
-    cwd: REPO,
-    detached: true,
-    stdio: ['ignore', 'ignore', 'pipe'],
-    // with several workers a session lives in the store between steps, so it must be one they all share
-    env: { ...process.env, AGENTWEB_STORE: WORKERS && Number(WORKERS) !== 1 ? `sqlite:${join(home, 'fleet.db')}` : 'memory:', AGENTWEB_HOME: home, AGENTWEB_KEYS: keys, AGENTWEB_SECRET: 'fleet-secret-0123456789abcdef', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' },
-  });
+  const extra = [...(WORKERS ? ['--workers', WORKERS] : []), ...(CHROME === 0 ? ['--no-chrome'] : []), ...((CHROME === 0 && GHOST === 0) || LIGHT !== 'ghost' ? ['--no-ghost'] : [])];
+  const store = storeFor(home);
+  if (TARGET !== 'stub' && store.startsWith('redis')) await flushRedis(store);
+  const env = { ...process.env, AGENTWEB_STORE: store, AGENTWEB_HOME: home, AGENTWEB_KEYS: keys, AGENTWEB_SECRET: 'fleet-secret-0123456789abcdef', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', ...(LIGHT === 'lightpanda' ? { AGENTWEB_LIGHT: 'lightpanda', AGENTWEB_LIGHTPANDA: LIGHTPANDA_BIN } : {}) };
+  const child: ChildProcess =
+    TARGET === 'stub'
+      ? spawn(process.execPath, ['-e', STUB], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PORT: String(port), STUB_MS: String(STUB_MS) } })
+      : spawn(AW[0], [...AW.slice(1), 'serve', '--port', String(port), ...extra], { cwd: REPO, detached: true, stdio: ['ignore', 'ignore', 'pipe'], env });
   let stderr = '';
   child.stderr!.on('data', (d) => {
     stderr = (stderr + d).slice(-4000);
@@ -205,10 +275,15 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
     await sleep(500);
     const rssIdle = w.mem.rssNow;
     w.mem.rssPeak = rssIdle;
+    w.mem.lpRssPeak = 0;
+    const cpu0 = new Map(w.mem.cpu);
+    const gen0 = process.cpuUsage();
+    const loop = monitorEventLoopDelay({ resolution: 10 });
+    loop.enable();
     farm.reset();
     const o0 = originTotal(farm.state());
     const rows: Row[] = [];
-    const tiers = { wire: 0, ghost: 0, chrome: 0 };
+    const tiers: Record<Tier, number> = { wire: 0, ghost: 0, lightpanda: 0, chrome: 0 };
     let done = 0;
     const t0 = performance.now();
     const session = async (i: number) => {
@@ -242,9 +317,25 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
     };
     await Promise.all(Array.from({ length: n }, (_, i) => session(i)));
     const wallS = (performance.now() - t0) / 1000;
+    loop.disable();
+    const g = process.cpuUsage(gen0);
+    const runtimeMetrics: Record<string, number> = {};
+    if (TARGET !== 'stub') {
+      try {
+        const txt = await (await fetch(`${base}/metrics`, { headers: { authorization: 'Bearer fleetkey0' }, signal: AbortSignal.timeout(10_000) })).text();
+        for (const line of txt.split('\n')) {
+          const m = /^(\S*(?:lightpanda|ghost|chrome|store)_\S+)\s+(\S+)$/.exec(line);
+          if (m) runtimeMetrics[m[1]] = Number(m[2]);
+        }
+      } catch {}
+    }
     const origin = originTotal(farm.state()) - o0;
     const fetches = rows.reduce((a, r) => a + r.fetches, 0);
     return {
+      light: LIGHT, store: store.split(':')[0], target: TARGET,
+      lightpandaRssPeakMB: w.mem.lpRssPeak / 1024 ** 2, lightpandaProcs: w.mem.lpProcs,
+      serverCpuS: cpuSince(w.mem, cpu0), genCpuS: (g.user + g.system) / 1e6,
+      genLoopP99Ms: loop.percentile(99) / 1e6, genLoopMaxMs: loop.max / 1e6, runtimeMetrics,
       tool: 'agentweb', n, steps: STEPS, tiers, wallS, sessionsDone: done, sessionsPerSec: done / wallS, stepsDone: rows.length,
       failures: rows.filter((r) => !r.ok).length, failureKinds: kinds(rows),
       rssIdleMB: rssIdle / 1024 ** 2, rssPeakMB: w.mem.rssPeak / 1024 ** 2, pssPeakMB: w.mem.pssPeak / 1024 ** 2,
@@ -254,6 +345,11 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
     };
   } finally {
     w.stop();
+    // the server first, so it shuts down its workers itself (and a --cpu-prof run writes its profiles), then the group
+    try {
+      process.kill(child.pid!, 'SIGTERM');
+    } catch {}
+    await sleep(KILL_GRACE);
     try {
       process.kill(-child.pid!, 'SIGTERM');
     } catch {}
@@ -351,7 +447,9 @@ async function main() {
     process.exit(2);
   }
   const farm = await startFarm({ seed: SEED });
-  console.error(`farm at ${farm.url}; ramp ${RAMP.join(',')}; ${STEPS} steps; ghost ${GHOST} chrome ${CHROME}; mem cap ${CAP_GB} GB`);
+  const uptime = () => readFileSync('/proc/loadavg', 'utf8').split(' ').slice(0, 3).join(' ');
+  const loadBefore = uptime();
+  console.error(`farm at ${farm.url}; ramp ${RAMP.join(',')}; ${STEPS} steps; light share ${GHOST} on ${LIGHT}, chrome ${CHROME}; store ${STORE || 'default'}; target ${TARGET}; mem cap ${CAP_GB} GB; load ${loadBefore}`);
   const results: StageResult[] = [];
   const tools = COMPARE ? (['agentweb', 'playwright-mcp'] as const) : (['agentweb'] as const);
   try {
@@ -374,7 +472,9 @@ async function main() {
   const md = [
     `# Fleet run ${new Date().toISOString()}`,
     '',
-    `steps/session ${STEPS}, think 0..${THINK} ms, ghost share ${GHOST}, chrome share ${CHROME}, memory cap ${CAP_GB} GB, seed ${SEED}, ${AW.join(' ')}`,
+    `steps/session ${STEPS}, think 0..${THINK} ms, light share ${GHOST} on ${LIGHT}, chrome share ${CHROME}, workers ${WORKERS || '-'}, store ${results[0]?.store ?? '-'}, target ${TARGET}${TARGET === 'stub' ? ` (${STUB_MS} ms)` : ''}, memory cap ${CAP_GB} GB, seed ${SEED}, ${AW.join(' ')}`,
+    '',
+    `load average (1/5/15 min) before ${loadBefore}, after ${uptime()}`,
     '',
     '| tool | N | sessions done | sessions/s | failed steps | step p50 / p95 / p99 ms | tree RSS idle MB | tree RSS peak MB | PSS peak MB | RSS per session MB | procs peak | origin requests | runtime fetches | origin per step | note |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
@@ -384,11 +484,20 @@ async function main() {
     '',
     ...results.filter((r) => r.tool === 'agentweb').map((r) => `- N=${r.n}: ` + Object.entries(r.latency).filter(([k]) => k !== 'all').map(([k, v]) => `${k} ${f(v.p50)} / ${f(v.p95)} / ${f(v.p99)} (${v.n})`).join('; ')),
     ...results.filter((r) => Object.keys(r.failureKinds).length).map((r) => `- failures ${r.tool} N=${r.n}: ` + JSON.stringify(r.failureKinds)),
+    ...results
+      .filter((r) => r.runtimeMetrics && Object.keys(r.runtimeMetrics).length)
+      .map((r) => `- runtime counters N=${r.n}: ` + Object.entries(r.runtimeMetrics!).filter(([k, v]) => v && /evictions|crashes|launches|contexts|waiting|busyRetries|errors/.test(k)).map(([k, v]) => `${k.replace(/^\S*?((?:lightpanda|ghost|chrome|store)_)/, '$1')} ${v}`).join(', ')),
+    '',
+    'CPU and the generator (server tree CPU s, its average cores = CPU s / wall s; generator = this process, which also serves the farm):',
+    '',
+    '| tool | N | wall s | server CPU s | server cores | generator CPU s | generator cores | generator loop delay p99 / max ms | lightpanda RSS peak MB (procs) |',
+    '|---|---|---|---|---|---|---|---|---|',
+    ...results.map((r) => `| ${r.tool} | ${r.n} | ${f(r.wallS, 1)} | ${f(r.serverCpuS ?? NaN, 1)} | ${f((r.serverCpuS ?? NaN) / r.wallS, 2)} | ${f(r.genCpuS ?? NaN, 1)} | ${f((r.genCpuS ?? NaN) / r.wallS, 2)} | ${f(r.genLoopP99Ms ?? NaN)} / ${f(r.genLoopMaxMs ?? NaN)} | ${r.lightpandaProcs ? `${f(r.lightpandaRssPeakMB ?? NaN)} (${r.lightpandaProcs})` : '-'} |`),
     '',
   ].join('\n');
   mkdirSync(OUT, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  writeFileSync(join(OUT, `${stamp}.json`), JSON.stringify({ config: { RAMP, STEPS, GHOST, CHROME, THINK, CAP_GB, SEED, WORKERS, COMPARE }, results }, null, 2));
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-') + (LABEL ? '-' + LABEL : '');
+  writeFileSync(join(OUT, `${stamp}.json`), JSON.stringify({ config: { RAMP, STEPS, GHOST, LIGHT, CHROME, THINK, CAP_GB, SEED, WORKERS, STORE, TARGET, STUB_MS, COMPARE, loadBefore, loadAfter: uptime() }, results }, null, 2));
   writeFileSync(join(OUT, `${stamp}.md`), md);
   console.log(md);
   console.error(`wrote ${join(OUT, stamp)}.{json,md}`);
