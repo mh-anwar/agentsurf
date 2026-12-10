@@ -17,6 +17,7 @@ import { VERBS as DSL_VERBS } from '../dsl.ts';
 import { waitForChange } from '../eventwait.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
+import { squash } from '../tree.ts';
 import { STATE_KEYS } from './keys.ts';
 import { span, tag } from '../trace.ts';
 import type { LocMatch, LocResult, LocSpec } from './locate.ts';
@@ -131,7 +132,7 @@ function stateChecks(o: Record<string, unknown>, focus: LocResult['focus']): Che
     const v = String(o.text);
     const re = /^\/(.*)\/([a-z]*)$/s.exec(v);
     c.push((m) => {
-      const ok = re ? new RegExp(re[1], re[2]).test(m.text) : m.text.toLowerCase().includes(v.replace(/\s+/g, ' ').trim().toLowerCase());
+      const ok = re ? new RegExp(re[1], re[2]).test(m.text) : m.text.toLowerCase().includes(squash(v).toLowerCase());
       return ok ? undefined : `${desc(m)} says '${clip(m.text, 120)}', expected it to contain '${v}'`;
     });
   }
@@ -234,7 +235,7 @@ function scopeText(r: LocResult, scope: string, own: string | undefined, not: st
   if (r.noScope) return not !== undefined && own === undefined ? undefined : r.noScope;
   const texts = r.matches.filter((m) => m.visible).map((m) => m.text);
   const all = texts.join(' \n ').toLowerCase();
-  const has = (s: string) => all.includes(s.replace(/\s+/g, ' ').trim().toLowerCase());
+  const has = (s: string) => all.includes(squash(s).toLowerCase());
   if (not !== undefined && has(not)) return `'${not}' is in ${scope} but should not be`;
   if (own !== undefined && !has(own)) return `'${own}' is not in ${scope}${texts.length ? ` (it says: '${clip(texts.sort((a, b) => b.length - a.length)[0] ?? '', 120)}')` : ' (it is not visible)'}`;
   return undefined;

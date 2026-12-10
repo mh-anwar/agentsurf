@@ -11,6 +11,7 @@ import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
 import { isBrowser, type RuntimeImpl } from '../runtime.ts';
 import type { Tier } from '../types.ts';
+import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
@@ -488,7 +489,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   let lazyAct: LastAction | undefined;
   const fail = async (st: TestStep, message: string, excerpt?: string) => {
     res.ok = false;
-    res.failure = { line: st.line, step: st.hook ? `${st.hook}: ${st.src}` : st.src, message: message.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
+    res.failure = { line: st.line, step: st.hook ? `${st.hook}: ${st.src}` : st.src, message: message.split('\n').map(squash).filter(Boolean).join('\n'), excerpt: excerpt ?? (await pageExcerpt(rt, cur, o.excerptTokens)) };
     // not for hooks and `# console:` (no page step), nor a check that already lists console errors or requests
     if (!st.src.startsWith('#') && !/\b(?:console|requests)\s*=/.test(st.src)) {
       const ev = await readEvidence(rt, cur, lastAct, res.failure.message + '\n' + res.failure.excerpt, started);
@@ -579,7 +580,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           vars['response.text'] = text.slice(0, 65536);
           vars['response.location'] = resp.headers.get('location') ?? '';
           const problems: string[] = [];
-          const shown = text.replace(/\s+/g, ' ').trim().slice(0, 160);
+          const shown = squash(text).slice(0, 160);
           if (q.opts.status !== undefined && String(resp.status) !== String(q.opts.status)) problems.push(`${method} ${target} answered ${resp.status}, expected ${q.opts.status}${resp.headers.get('location') ? ` (redirect to ${resp.headers.get('location')})` : ''}${shown ? `: '${shown}'` : ''}`);
           const holds = (want: string) => {
             const re = /^\/(.*)\/([a-z]*)$/s.exec(want);
@@ -904,7 +905,7 @@ async function readMail(o: { to: string; subject?: string; waitMs: number; api?:
         const text = String(m.Text ?? '');
         const html = String(m.HTML ?? '');
         const links = [...new Set([...html.matchAll(/href="(https?:[^"]+)"/g)].map((x) => x[1].replace(/&amp;/g, '&')).concat([...text.matchAll(/https?:\/\/[^\s<>")\]]+/g)].map((x) => x[0])))];
-        const out: Record<string, string> = { subject: String(m.Subject ?? ''), text: text.replace(/\s+/g, ' ').trim().slice(0, 2000), link: links[0] ?? '', links: links.slice(0, 10).join(' '), code: /(?<![\d\w])\d{4,8}(?![\d\w])/.exec(text || html.replace(/<[^>]+>/g, ' '))?.[0] ?? '' };
+        const out: Record<string, string> = { subject: String(m.Subject ?? ''), text: squash(text).slice(0, 2000), link: links[0] ?? '', links: links.slice(0, 10).join(' '), code: /(?<![\d\w])\d{4,8}(?![\d\w])/.exec(text || html.replace(/<[^>]+>/g, ' '))?.[0] ?? '' };
         return out;
       }
     } catch (e) {

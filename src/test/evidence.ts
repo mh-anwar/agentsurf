@@ -5,6 +5,7 @@ import { problemLines } from '../checks/index.ts';
 import type { Problem } from '../engines/chrome/problems.ts';
 import type { RuntimeImpl } from '../runtime.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
+import { squash } from '../tree.ts';
 
 /** The action a failure is measured from: its source text and when it started (Date.now()). */
 export interface LastAction {
@@ -40,13 +41,13 @@ function requestEntry(line: string): string {
  * Only errors that happened at or after `since.at`; nothing the failure already shows (`shown`: its message and excerpt).
  */
 export function evidenceLines(problems: readonly Problem[], o: { since: LastAction; url: string; shown: string; start?: number }): string[] {
-  const now = linesFrom(problems, o.since.at, `since ${clipLine(o.since.src.replace(/\s+/g, ' ').trim(), 60)}: `, o);
+  const now = linesFrom(problems, o.since.at, `since ${clipLine(squash(o.since.src), 60)}: `, o);
   if (now.length || o.start === undefined || o.start >= o.since.at) return now;
   // Nothing went wrong since the last action, but something did earlier in the test (a save that failed silently, then
   // a reload whose check fails): one line, labelled with the step it happened during.
   const before = problems.filter((p) => p.at !== undefined && p.at >= o.start! && p.at < o.since.at);
   const step = before.find((p) => p.level === 'error' && p.step)?.step;
-  return linesFrom(before, o.start, step ? `earlier, during ${clipLine(step.replace(/\s+/g, ' ').trim(), 60)}: ` : 'earlier in this test: ', o).slice(0, 1);
+  return linesFrom(before, o.start, step ? `earlier, during ${clipLine(squash(step), 60)}: ` : 'earlier in this test: ', o).slice(0, 1);
 }
 
 function linesFrom(problems: readonly Problem[], from: number, label: string, o: { url: string; shown: string }): string[] {
