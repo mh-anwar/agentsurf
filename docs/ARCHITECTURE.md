@@ -29,7 +29,7 @@ and [benchmark evidence](../bench/RESULTS.md) before making performance or featu
 
 | Layer | What it does | Where |
 |---|---|---|
-| Engines | Load a page three ways, cheapest first: `wire` (HTTP, no JS), `ghost` (JS + DOM, no pixels, virtual time), `chrome` (real Chromium over raw CDP) | `src/net`, `src/engines` |
+| Engines | Load a page cheapest first: `wire` (HTTP, no JS), then one *light slot* (`ghost`: JS + DOM, no pixels, virtual time; or the optional `lightpanda`, same idea in a separate binary), then a real browser (`chrome` over raw CDP, or firefox/webkit) | `src/net`, `src/engines` |
 | Compiler | Any document → a `Page`: a flat list of `Block`s with inline actionables (`Act`) | `src/parse.ts`, `src/compile.ts`, `src/readers` |
 | Renderer | `Page` → bounded text. Stable numeric refs, "never show the same line twice", `find` | `src/render.ts` |
 | Programs | The mini-language: several steps per call, fan-out, extraction, expectations | `src/dsl.ts`, `src/runtime.ts`, `src/extract` |
@@ -42,7 +42,7 @@ and [benchmark evidence](../bench/RESULTS.md) before making performance or featu
 Every engine produces the same thing: an `LNode` tree plus `DocMeta` (see `src/tree.ts`).
 
 - `wire` parses HTML text with `parseHtml` (`src/parse.ts`).
-- `ghost` and `chrome` run `extractPage` (`src/inpage/extract.ts`) inside the live document. It
+- `ghost`, `lightpanda` and `chrome` run `extractPage` (`src/inpage/extract.ts`) inside the live document. It
   adds computed visibility (`h`, `sr`), live values (`v`, `k`), "looks clickable" (`p`) and a
   live node id (`n`) that stays the same for as long as the element exists.
 
@@ -67,11 +67,42 @@ All engines implement `Engine` (`src/types.ts`).
 
 ### Tier selection (runtime)
 
+The ladder is `wire` → light slot → browser. The light slot holds one engine at a time, `ghost` or
+`lightpanda`, never both: a page that needs a browser never pays two light engines' try time.
+`AGENTWEB_LIGHT` / `options.light` picks it (`ghost`, `lightpanda`, `auto`); the default is `ghost`
+(`DEFAULT_LIGHT` in `src/runtime.ts`). If `lightpanda` is chosen but its binary is not installed,
+`ghost` fills the slot. The slot is decided per session by `RunCtx.lightSlot()`.
+
 `open` picks the cheapest tier the Atlas believes works for the origin (default `wire`). After
 loading, if the page is a shell (`Page.shell`) or the engine set `escalate`, the runtime retries
 one tier up **only if the request was a GET**. A step that needs scripting (an `Act` with
 `js: true`) from the wire tier re-opens the current page one tier up, again only if that page was
 reached by GET. A POST result is never replayed; the runtime fails loudly instead.
+
+**Capabilities.** Each engine declares `EngineCaps` (`src/types.ts`): `pixels`, `layout`, `coords`,
+`upload`, `download`, `emulate`, `intercept`, `pdf`. A missing cap is `false`; a browser without
+caps has all of them. A step that needs one (a screenshot needs `pixels`, a click at x,y needs
+`coords`, `pdf()` needs `pdf`, `js()` that reads layout or computed style needs `layout`) is
+checked **before dispatch** by `needCap` in `src/runtime.ts`. If the live page's engine lacks the
+cap, the page is re-opened in the first tier that has it, as for `needChrome`: GET pages only,
+what was typed is put back. Wire pages go to the light slot's engine first when it has the cap.
+The engine also refuses the call itself with `AwError('unsupported')` (hint: `engine('chrome')`).
+That is the backstop for what the runtime did not route, and for pinned sessions.
+
+**Identity rule.** A session that holds a sign-in (`profile()`, `login()`, a typed secret, the
+user's own browser) or emulates a device or user agent never moves into `lightpanda`
+automatically (`RunCtx.keepsIdentity()`). Lightpanda's user agent is fixed to `Lightpanda/1.0`
+(it drops any override that contains "Mozilla"), and a session cookie issued to one browser
+identity may be dropped when another presents it. These sessions use `ghost` or the browser.
+`engine('lightpanda')` still pins it on purpose.
+
+**Misfits.** Each light engine keeps its own per-process list of origins it did badly on (slow past
+its try time, out of memory, a bot wall, a script challenge). Escalation skips that engine on those
+origins and goes to the browser. An origin that is a misfit for `ghost` is not one for
+`lightpanda`: `ghost` is judged on page weight (`ghostUnfit`: script count and bytes), `lightpanda`
+only on a script challenge (HTTP 202 with scripts) up front, because it is not slow on large
+bundles the way jsdom is. `AGENTWEB_GHOST_TRY_MS` / `AGENTWEB_LIGHTPANDA_TRY_MS` set how long each
+gets.
 
 The top rung is a *real browser*: `chrome` (raw CDP, the default), or `firefox` / `webkit` (driven
 through Playwright, `src/engines/playwright`, when `playwright-core` and its browser builds are
@@ -83,11 +114,44 @@ installed browser. Playwright does not route redirect hops, so the firefox/webki
 hop as the browser follows it and retire the page if the guard refuses it (chrome refuses the hop
 before it is sent).
 
+### The lightpanda engine
+
+[Lightpanda](https://github.com/lightpanda-io/browser) is a separate program (Zig + V8: JavaScript
+and a DOM, no layout, no pixels; AGPL-3.0). agentweb never bundles it and runs only its release
+binary as its own process. `src/engines/lightpanda` finds or installs the binary (`binary.ts`,
+pinned release and sha256) and runs it (`process.ts`); `engine.ts` is the chrome engine with a
+capability profile (`LIGHTPANDA_CAPS`: no `pixels`, `layout`, `coords`, `download`, `emulate`,
+`pdf`; `upload` and `intercept` yes), registered as tier `lightpanda`. Measurements are in
+[research/LIGHTPANDA.md](research/LIGHTPANDA.md).
+
+- **Process model.** One shared `lightpanda serve` per variant, on a unix socket in a `0700`
+  directory (TCP only where unix sockets do not exist, because a TCP port lets any local user read
+  cookies). One CDP connection per session page: a Lightpanda connection holds one browser
+  context, and cookies are isolated between connections. The server stops after its last page
+  closes plus an idle time (default 60 s); if it dies, every connection closes and the next call starts it again.
+- **Variants.** The *open* server is for sessions whose guard allows private addresses. The
+  *strict* server runs with `--block-private-networks`, for every other session. Cloud metadata
+  ranges (`169.254.0.0/16`, `100.100.100.200`, `192.0.0.192`, `168.63.129.16`, two AWS IPv6
+  addresses) are always blocked in both, with `--block-cidrs`. This is in addition to the guard,
+  because Lightpanda resolves names again after Node checked them.
+- **Guard.** Fetch interception works for documents, redirect hops, subresources and XHR/fetch, so
+  `ctx.guard.checkUrl` applies as in chrome. WebSocket upgrades are not paused (same as chrome);
+  only the process-level blocks cover them.
+- **Flags every server gets.** `--load-resources stylesheet` (external CSS is off by default, and
+  CSS-hidden text would read as visible), `--disable-metrics`. Never a cookie jar or shared HTTP
+  cache on disk. `LIGHTPANDA_DISABLE_TELEMETRY=true` is forced on every launch, and the child sees
+  a filtered environment.
+- **Hidden text.** Lightpanda's `getComputedStyle` reports only inline values for opacity,
+  font-size and clip, so the extractor runs with `styleRules` there: it reads those from inline
+  styles and stylesheet rules itself, so text hidden that way is not shown to the model.
+- **Proxy.** Only a plain http(s) proxy without credentials; otherwise the engine is unavailable
+  and `ghost` fills the slot.
+
 ## Sessions are data
 
 A session is a JSON record in a `Store` (cookies, current `Page`, ref table, seen-set, history,
 guard state). A worker loads it, runs the program, and saves it. Any worker can serve any call for
-a session whose current page is in the `wire` tier. Sessions with a live `ghost`/`chrome` page
+a session whose current page is in the `wire` tier. Sessions with a live `ghost`/`lightpanda`/`chrome` page
 prefer the worker that holds it; if that worker is gone the page is re-opened from cookies and URL
 and the agent is told that in-page state was reset.
 
@@ -116,6 +180,7 @@ src/inpage/        in-page extractor shared by ghost and chrome
 src/net/           wire engine: HTTP client, cookie jar, shared page cache, politeness
 src/engines/chrome CDP client, launcher, context pool, Chromium engine
 src/engines/ghost  JS-without-pixels engine
+src/engines/lightpanda  optional Lightpanda engine: binary install and discovery, serve process, caps
 src/engines/playwright  Firefox and WebKit engines (optional playwright-core)
 src/readers/       JSON, feeds, CSV, markdown, PDF, embedded data → blocks
 src/guard/         policy, SSRF, secrets, data-flow, Web Bot Auth
