@@ -22,7 +22,7 @@ const checked = (name: string) => (fetch: Fetcher): Fetcher => async (r) => {
 
 // ───────────── Brave Search API (BRAVE_API_KEY) ─────────────
 
-export function parseBraveApi(data: any, n: number): SearchResult[] {
+function parseBraveApi(data: any, n: number): SearchResult[] {
   const rows = data?.web?.results;
   if (!Array.isArray(rows)) {
     if (data?.type === 'ErrorResponse' || data?.error) throw new AwError('internal', `brave-api: ${data?.error?.detail ?? data?.error?.code ?? 'error'}`);
@@ -48,7 +48,7 @@ export function braveApi(opts: { key?: string } = {}): Provider {
 
 // ───────────── SearXNG (SEARXNG_URL, instance must enable format=json) ─────────────
 
-export function parseSearxng(data: any, n: number): SearchResult[] {
+function parseSearxng(data: any, n: number): SearchResult[] {
   const rows = data?.results;
   if (!Array.isArray(rows)) throw new AwError('internal', 'searxng: unexpected response shape');
   return collect('searxng', n, rows.map((r: any): [string, string, string] => [stripTags(r.title), r.url, stripTags(r.content)]));
@@ -74,7 +74,7 @@ export function searxng(opts: { url?: string } = {}): Provider {
 
 // ───────────── Tavily (TAVILY_API_KEY) ─────────────
 
-export function parseTavily(data: any, n: number): SearchResult[] {
+function parseTavily(data: any, n: number): SearchResult[] {
   const rows = data?.results;
   if (!Array.isArray(rows)) throw new AwError('internal', `tavily: ${data?.detail?.error ?? data?.error ?? 'unexpected response shape'}`);
   return collect('tavily', n, rows.map((r: any): [string, string, string] => [r.title, r.url, r.content]));
@@ -98,7 +98,7 @@ export function tavily(opts: { key?: string } = {}): Provider {
 
 // ───────────── Serper, Google results (SERPER_API_KEY) ─────────────
 
-export function parseSerper(data: any, n: number): SearchResult[] {
+function parseSerper(data: any, n: number): SearchResult[] {
   const rows = data?.organic;
   if (!Array.isArray(rows)) throw new AwError('internal', `serper: ${data?.message ?? 'unexpected response shape'}`);
   return collect('serper', n, rows.map((r: any): [string, string, string] => [r.title, r.link, r.snippet]));
@@ -122,7 +122,7 @@ export function serper(opts: { key?: string } = {}): Provider {
 
 // ───────────── Google Programmable Search JSON API (AGENTWEB_GOOGLE_CSE_KEY + AGENTWEB_GOOGLE_CSE_CX) ─────────────
 
-export function parseGoogleCse(data: any, n: number): SearchResult[] {
+function parseGoogleCse(data: any, n: number): SearchResult[] {
   const rows = data?.items;
   if (!Array.isArray(rows)) {
     if (data?.error) throw new AwError('internal', `google-cse: ${data.error.message ?? data.error.status ?? 'error'}`);

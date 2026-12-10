@@ -15,7 +15,7 @@ const day = (s: string | number | undefined) => {
 
 // ───────────── Wikipedia ─────────────
 
-export function parseWikipedia(data: any, n: number, lang = 'en'): SearchResult[] {
+function parseWikipedia(data: any, n: number, lang = 'en'): SearchResult[] {
   if (data?.error) throw new AwError('internal', `wikipedia: ${data.error.info ?? data.error.code}`);
   const rows = data?.query?.search;
   if (!Array.isArray(rows)) throw new AwError('internal', 'wikipedia: unexpected response shape');
@@ -69,7 +69,7 @@ export function hackerNews(): Provider {
 
 // ───────────── GitHub repositories ─────────────
 
-export function parseGitHub(data: any, n: number): SearchResult[] {
+function parseGitHub(data: any, n: number): SearchResult[] {
   const items = data?.items;
   if (!Array.isArray(items)) throw new AwError('internal', `github: ${data?.message ?? 'unexpected response shape'}`);
   return collect('github', n, items.map((r: any): [string, string, string] => {

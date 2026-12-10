@@ -262,7 +262,7 @@ export function seznam(): Provider {
 
 interface MwmblHit { url: string; title: { value: string }[]; extract: { value: string }[] }
 
-export function parseMwmbl(data: unknown, n: number, source = 'mwmbl'): SearchResult[] {
+function parseMwmbl(data: unknown, n: number, source = 'mwmbl'): SearchResult[] {
   if (!Array.isArray(data)) throw new AwError('internal', 'mwmbl: unexpected response shape');
   const join = (xs: unknown) => (Array.isArray(xs) ? xs.map((x: any) => (typeof x?.value === 'string' ? x.value : '')).join('') : '');
   return collect(source, n, (data as MwmblHit[]).map((h): [string, string, string] => [join(h.title), h.url, join(h.extract)]));
