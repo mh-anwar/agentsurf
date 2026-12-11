@@ -57,3 +57,32 @@ is its slowest setting. Clockwork's own suite is the real-world half: its number
 - 24 bugs is a small sample; "caught" depends on what the journeys assert, which is the same in both suites by design,
   so this measures whether each tool can express and reliably run those assertions, not test design.
 - Single machine, shared with other users: wall time is noisy; compare medians and ranges, not single runs.
+
+## The Playwright suite, converted
+
+`agentweb-converted/journeys.aw` is `playwright/journeys.spec.ts` put through the converter and then finished by hand:
+
+```bash
+cd bench/vs-playwright && node ../../src/cli.ts test --from-playwright playwright/journeys.spec.ts -o out.aw
+AW_SUITE=agentweb-converted node run.mjs --runs 1 --only aw --no-table   # it against the fixture and every variant
+```
+
+- **What the converter does on its own** (16 TODO lines left out of 99 converted steps; it was 31 TODO before it read
+  `./harness`): it reads the spec's relative imports, so the `world` fixture (`use(await makeWorld(baseURL))`) becomes
+  `# setup: import app/world.mjs#makeWorld` under each test that uses it, `watchErrors(page)` plus
+  `expect(errors).toEqual([])` becomes `expect(console=0, requests=0, all=1)`, `newestMail()` (it calls Mailpit's API)
+  becomes `mail(to=…, subject=…, wait=15, api='${base}/mailpit')` with the code as `${mail.code}`,
+  `readFileSync(file).length` is the file's size, and `menus[path] = await …allInnerTexts()` compared across pages
+  becomes `expect(same='menus', of='nav [data-menu]')`.
+- **What was filled by hand** (each `# TODO:` line is kept, the line after it is marked `# filled by hand`):
+  `signInAs(context, world.sid)` sets a cookie, which agentweb has no step for, so it is `profile(file='${profile}')`;
+  the parent's `Date.now()` address is an `exec('echo parent-…')`; `checkDesign()` (axe, overflow, tap targets,
+  errors) is an `# after-open:` line, with `audit='target24'` only at 390 px as `{ touch }` does; the 10 s expect
+  wait comes from `playwright.config.ts`, which the converter does not read.
+- **Result** (giedi-prime, 2026-12-10, one run each, same build): the converted suite and `agentweb/journeys.aw`
+  both pass clean, raise no false alarm on the 5 benign variants, and catch and name the cause of all 24 planted bugs.
+  The one difference: `tap-small` fails only the 390 px sweep in the converted suite (the 1440 px one does not check
+  tap targets, as in Playwright), and both sweeps in the hand-written one.
+- **Size**: the converted file is about twice the hand-written one (133 counted lines and 5688 characters against 64
+  and 3332, the kept TODO lines included): one step per line, `role='button'` on every click, the sweep written out
+  per page instead of `# each:`.
