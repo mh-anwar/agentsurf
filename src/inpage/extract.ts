@@ -548,6 +548,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     let css: any = null;
     try {
       root = el.getRootNode ? el.getRootNode() : null;
+    } catch {}
+    try {
       css = el.getAttribute('style');
     } catch {}
     if (!root || (root.nodeType !== 9 && root.nodeType !== 11)) root = el.ownerDocument || doc;
