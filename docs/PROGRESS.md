@@ -96,13 +96,35 @@ sietchtabr, nar-shaddaa, giedi-prime and minastirith.
 - Risks: the open runtime bugs below (items 2–3); a `js()` that reads layout through a name not in `LAYOUT_JS` gets
   invented numbers.
 
-**4. Hidden text on Lightpanda** (1b5454b `styleRules` in src/inpage/extract.ts)
-- What: inline and stylesheet opacity, font-size, clip and clip-path hide text (Lightpanda's `getComputedStyle` ignores
-  stylesheets for these).
-- Test: `node --test test/lightpanda.hidden.test.ts test/lightpanda.parity.test.ts`. Parity: 15 farm pages give the
-  same text as chrome (Jaccard 1.000), with 7 todo.
-- Risk (open item 1): off-screen positioning, negative text-indent and zero-size `overflow:hidden` boxes still leak, and
-  so do rules inside `@media`.
+**4. Hidden text on Lightpanda** (1b5454b, then 4247a1f and 3a1e74c; the tests are e72c8b7 and 3a6c952)
+- What: `styleRules` in src/inpage/extract.ts. It is used only on Lightpanda; chrome/page.ts passes it only when
+  `opts.lightpanda` is set. It now resolves the cascade (specificity, order, `!important`, layers, `@media`,
+  `@supports`, nesting, shadow roots). It also hides what layout would hide: off-screen offsets, negative text-indent,
+  and zero-size clipped boxes and frames. The old first-match logic also hid visible text
+  (`.fade{opacity:0}.fade.in{opacity:1}`).
+- These came from Fable reviewer 4, which resumed on its own after the usage limit reset and landed them after the
+  wrap-up. Their commits carry a Fable co-author line.
+- Lead's check on giedi-prime: tsc clean. Across the extract, sweep.extract, lightpanda hidden/parity/runtime/
+  behaviour/engine, review.extract-cleanup, chrome.act, checks, farm.tasks and sweep.pageview files: 361 tests,
+  336 pass, 0 fail, 25 todo.
+- Test: `node --test test/lightpanda.hidden.test.ts test/lightpanda.parity.test.ts test/review.extract-cleanup.test.ts`.
+- Cost: on Lightpanda, 5,000 elements with 21,000 rules went from 56 to 245 ms per extraction. A budget of a million
+  selector tests fails open (text shown).
+- Lightpanda gaps left, as todo tests: `@import`, `var()`, `:host`, html-level rules, margin/transform/inset offsets,
+  blockified flex children, and an invalid value written after a valid one.
+- **Older bugs on every engine** (they predate the push; todo tests in test/review.extract-cleanup.test.ts; one patch
+  each in `~/keep/agentweb-2026-12-10/review-extract/`, not applied because they change what Chrome reads):
+  1. Chrome reads text in a `width=0 height=0` iframe, or a `height:0;overflow:hidden` box that has a border
+     (extract.ts:719 compares the border box).
+  2. Chrome drops a whole page when `body{overflow:hidden}` wraps a `position:fixed` root (line 720).
+  3. Every engine loses content that descendants set back from `visibility:hidden` or `font-size:0` (lines 693/695;
+     e.g. `.row{font-size:0} .cell{font-size:16px}` loses every cell).
+  4. A `height:0;overflow:auto` box leaks its text (line 115). Apply this patch only after patch 2.
+  With all four applied in a private copy, 33 test files gave 535 pass and 0 fail. Apply them one at a time and run
+  the full gate.
+- The same reviewer checked the cleanup commits: no behaviour change; the 78 dropped exports have no users; the public
+  names of src/index.ts and src/types.ts are unchanged; `node scripts/build.mjs` builds. It found the Lightpanda MCP
+  report fair; its one wrong number is agentweb's total wall time, 158 s, where the README says 157 s.
 
 **5. Benchmarks and research**
 | What | Where | Result | How to recheck |
@@ -179,11 +201,8 @@ For the flip: the fleet (memory per session, 8 GB vs 631 MB at N=200), farm pari
 and the UA. The 1.0.8-rc1 release reportedly applies the UA override and emits `Log.entryAdded`; evaluating it was
 started and cut off (see Unmerged work).
 
-### Open bugs found by this push (none fixed yet)
-1. **Hidden text leaks on Lightpanda.** `left:-9999px`, `top:-5000px`, `text-indent:-9999px`, and 0×0 or `height:0`
-   boxes with `overflow:hidden` read as visible, so the farm's "Skip to main content" shows on every page. These are
-   prompt-injection channels, marked todo in test/lightpanda.parity.test.ts. Fix: extend `styleRules`/`declHides` in
-   src/inpage/extract.ts. A Lightpanda-only parity run is the check.
+### Open bugs found by this push
+1. ~~Hidden text leaks on Lightpanda~~: fixed in 4247a1f (see part 4), which also lists the older engine-wide visibility bugs and their patches.
 2. **A pin sticks:** `engine('lightpanda'); open(a); engine('auto'); open(b)` still uses lightpanda, because the pin is
    saved in `rec.tiers`. `engine('ghost')` probably does the same. In src/runtime.ts.
 3. **No escalation on walls.** A wall on the light slot doesn't escalate. Also `/hard/shadow` opened automatically
@@ -206,7 +225,7 @@ Side refs fetched for reference: `side/minastirith-farm-lp`, `side/minastirith-a
 
 ### Next session, in order
 1. Run the gate above, then `npm test` once on a quiet remote machine.
-2. Fix open bugs 1–3 (each a small commit with the todo test turned green).
+2. Fix open bugs 2–3 (each a small commit with the todo test turned green), then apply the four review-extract patches one at a time.
 3. Do the UA workaround (open item 4) or evaluate 1.0.8-rc1 and bump the pin if it passes the lightpanda test files.
 4. Re-run the ablation (24 tasks × 2 repeats) and the farm task benchmark (`node bench/run.ts --tools
    agentweb,agentweb-lightpanda,lightpanda-mcp --tasks core`). Flip `DEFAULT_LIGHT` only if the rule above is met.
