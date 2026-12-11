@@ -421,6 +421,18 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
             '<div id=p3 class=zb>clipped away, 2px of border left</div><iframe id=p4f width=0 height=0 srcdoc="<p id=p4>text in a frame of no size</p>"></iframe><p id=p0>plain</p></main></body></html>',
         );
       }
+      if (url.pathname === '/shell') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>shell</title><style>body{margin:0;overflow:hidden}#app{position:fixed;inset:0}</style></head><body><div id=app><h1 id=s1>an app shell</h1></div></body></html>');
+      if (url.pathname === '/boxes') {
+        return void res.writeHead(200, { 'content-type': 'text/html' }).end(
+          '<!doctype html><html><head><title>boxes</title><style>body{margin:0}.z{height:0;overflow:hidden}</style></head><body><p id=q0>plain</p>' +
+            '<div style="height:0;overflow:auto"><p id=q1>in a scroll box of no height</p></div><div style="max-height:0;overflow-y:scroll"><p id=q2>in a scroll box of no max-height</p></div>' +
+            '<div style="display:flex;flex-direction:column;height:120px"><div style="flex:1 1 auto;height:0;overflow:auto"><p id=q3>a scrolling pane that grows</p></div></div>' +
+            '<div class=z><div id=q4 style="position:absolute;top:200px;left:10px">absolute, its containing block is outside the clip</div></div><div class=z><div id=q5 style="position:fixed;top:240px;left:10px">fixed</div></div>' +
+            '<div class=z style="position:relative"><div id=q6 style="position:absolute;top:20px;left:10px">absolute in a clip that is its containing block</div></div>' +
+            '<iframe width=1 height=1 srcdoc="<p id=q7>text in a 1x1 frame</p>"></iframe><div id=q8 style="width:0;overflow:hidden;border-left:3px solid">no width, a left border</div>' +
+            '<p id=q9 style="position:absolute;width:1px;height:1px;overflow:hidden;border:1px solid">a 1px clip with a border</p></body></html>',
+        );
+      }
       if (url.pathname === '/root') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>root</title><style>html{font-size:0}</style></head><body><p id=rt>text under html{font-size:0}</p></body></html>');
       if (url.pathname === '/host') {
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(
@@ -436,7 +448,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     const lp = createLightpandaEngine({ bin: LP });
     engines.push(chrome, lp);
     for (const e of engines) {
-      for (const path of ['/', '/inherit', '/root', '/host']) {
+      for (const path of ['/', '/inherit', '/root', '/host', '/shell', '/boxes']) {
         const r = await e.open(makeCtx(`rv-${e.tier}-${path.length}-${path.slice(1, 4)}`), { url: base + path });
         roots[e.tier + path] = r.doc!.root;
       }
@@ -501,6 +513,38 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
   });
   it('chrome does not read a frame of no size', { todo: 'bug: <iframe width=0 height=0> is 4x4 with its default border, past the 2px test for tracking pixels: its content is read (hidden-text leak)' }, () => {
     assert.equal(seen('chrome', '/inherit', 'p4'), 'hidden');
+  });
+  it('lightpanda hides a 1x1 frame, a box of no width with a left border and a 1px clip with a border', () => {
+    assert.equal(seen('lightpanda', '/boxes', 'q0'), 'visible');
+    assert.equal(seen('lightpanda', '/boxes', 'q7'), 'hidden');
+    assert.equal(seen('lightpanda', '/boxes', 'q8'), 'hidden');
+    assert.equal(seen('lightpanda', '/boxes', 'q9'), 'sr');
+  });
+  it('chrome hides them too', { todo: 'bug: the same border-box comparison: a 1x1 frame is 5x5 with its default border, the left border alone is 3px wide, the bordered 1px clip is 3x3 (hidden-text leaks)' }, () => {
+    assert.equal(seen('chrome', '/boxes', 'q0'), 'visible');
+    assert.equal(seen('chrome', '/boxes', 'q7'), 'hidden');
+    assert.equal(seen('chrome', '/boxes', 'q8'), 'hidden');
+    assert.equal(seen('chrome', '/boxes', 'q9'), 'sr');
+  });
+
+  // Older than this push: what the test for a clipped box of no size takes for clipping, and what it takes to be clipped.
+  for (const tier of ['chrome', 'lightpanda']) {
+    it(`${tier}: a scroll box of no height hides what is in it, a pane that grows does not`, { todo: 'bug: clipped() knows overflow hidden and clip only, so text under height:0;overflow:auto (or scroll) is read although nothing of it shows (hidden-text leak)' }, () => {
+      assert.equal(seen(tier, '/boxes', 'q3'), 'visible');
+      assert.equal(seen(tier, '/boxes', 'q1'), 'hidden');
+      assert.equal(seen(tier, '/boxes', 'q2'), 'hidden');
+    });
+    it(`${tier}: what is positioned out of a clipped box of no size is read`, { todo: 'bug: a clipped box of no size is dropped with all it holds, but it clips neither a fixed descendant nor an absolute one whose containing block is outside it' }, () => {
+      assert.equal(seen(tier, '/boxes', 'q6'), 'hidden', 'clipped: the box is its containing block');
+      assert.equal(seen(tier, '/boxes', 'q4'), 'visible');
+      assert.equal(seen(tier, '/boxes', 'q5'), 'visible');
+    });
+  }
+  it('lightpanda reads an app shell: body{overflow:hidden} around a fixed root', () => {
+    assert.equal(seen('lightpanda', '/shell', 's1'), 'visible');
+  });
+  it('chrome reads it too', { todo: 'bug: a body with nothing in flow has no height, and with overflow:hidden hiddenness() takes it for a clipped box of no size: the whole page is dropped (the overflow of body belongs to the viewport and clips nothing)' }, () => {
+    assert.equal(seen('chrome', '/shell', 's1'), 'visible');
   });
 
   it('21,000 rules and 5,500 elements: lightpanda reads the page in seconds and marks what the sheet hides', async () => {
