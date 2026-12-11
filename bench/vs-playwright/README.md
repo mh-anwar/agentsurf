@@ -67,7 +67,7 @@ cd bench/vs-playwright && node ../../src/cli.ts test --from-playwright playwrigh
 AW_SUITE=agentweb-converted node run.mjs --runs 1 --only aw --no-table   # it against the fixture and every variant
 ```
 
-- **What the converter does on its own** (16 TODO lines left out of 99 converted steps; it was 31 TODO before it read
+- **What the converter does on its own** (83 steps and 16 TODO lines; it was 31 TODO before it read
   `./harness`): it reads the spec's relative imports, so the `world` fixture (`use(await makeWorld(baseURL))`) becomes
   `# setup: import app/world.mjs#makeWorld` under each test that uses it, `watchErrors(page)` plus
   `expect(errors).toEqual([])` becomes `expect(console=0, requests=0, all=1)`, `newestMail()` (it calls Mailpit's API)
