@@ -142,12 +142,26 @@ Test: `node --test test/sweep.*.test.ts`. The playwright tests use a scripted fa
 - The ghost sweep found nothing to trim for tokens. Its best candidate: a poller that throws repeats
   "script error: X" in every step's notes (child.ts ~585).
 
-**8. `--from-playwright`** (0cb8b77, 69cb3f5, 706ea18)
-- What: relative imports, fixtures, error watchers and Mailpit readers. bench/vs-playwright/agentweb-converted has
-  journeys.spec converted with 16 TODOs, filled by hand next to them.
-- Test: `node --test test/convert.test.ts`.
-- Risk: the builder was mid "mutant run" (catch rate of converted vs hand-written specs) when it stopped. That result
-  does not exist.
+**8. `--from-playwright`** (0cb8b77, 69cb3f5, 706ea18, a86c000, ad40b19). Finished after the wrap-up, once the
+usage limit reset.
+- What the converter now handles:
+  - relative imports;
+  - `test.extend` fixtures, which become `# setup: import file#fn`;
+  - error watchers, which become `expect(console=0, requests=0, all=1)`;
+  - Mailpit helpers, which become `mail(...)` with `${mail.code}`;
+  - helpers written out when all of them convert;
+  - an uncomputable const, which becomes `${name}` with one TODO.
+- journeys.spec: TODOs went 31 → 16; the converted file has 83 steps, and the hand-filled lines are marked
+  `# filled by hand`.
+- On giedi-prime, converted vs hand-written `journeys.aw`:
+  - clean run: 9/9 for both;
+  - benign variants: 0/5 false alarms for both;
+  - planted bugs caught with the cause named: 24/24 for both. The converted suite flags `tap-small` only at 390 px,
+    as Playwright does.
+- The converted file is about twice as long. Details are in bench/vs-playwright/README.md.
+- Still not convertible: cookie helpers (`context.addCookies`: agentweb has no set-cookie step), composite checks
+  (`page.evaluate`, AxeBuilder), `Date.now()`/`Math.random()` values, and anything only in playwright.config.ts.
+- Test: `node --test test/convert.test.ts` (16/16). Rerun the comparison as in bench/vs-playwright/README.md.
 
 **9. Cleanup** (about 40 small commits; behaviour unchanged, each reviewed by the lead)
 - What: happy-dom removed; unused exports, params and helpers dropped; `squash` from tree.ts reused; test/farm.tasks
