@@ -1,6 +1,7 @@
 // Lightpanda vs Chrome through the same runtime: the compiled page text of farm pages (normalised line sets, Jaccard
-// similarity) and hidden text (nothing Chrome hides may reach the model from Lightpanda). Both engines are pinned with
-// engine(...) so the same page is read twice. Skipped when the Lightpanda binary or Chromium is not found.
+// similarity) and hidden text (nothing Chrome hides may reach the model from Lightpanda, and nothing Chrome shows may
+// be lost). Both engines are pinned with engine(...) so the same page is read twice. Skipped when the Lightpanda
+// binary or Chromium is not found.
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,14 +24,12 @@ const skip = !BIN ? 'lightpanda is not installed' : !findBrowser() ? 'no Chromiu
  * The page's content lines, without what legitimately differs between engines: the header (it names the tier),
  * notes, hidden-block counts, ref numbers, and the context a duplicate control name gets in brackets. Two farm
  * decorations are aria-hidden (rating stars, the '#' anchor of a docs heading): without layout the extractor takes
- * aria-hidden as hidden, as the wire tier does (src/inpage/extract.ts), so they are dropped here by design. The
- * off-screen skip link is a known Lightpanda leak with its own test below; it is left out of the comparison.
+ * aria-hidden as hidden, as the wire tier does (src/inpage/extract.ts), so they are dropped here by design.
  */
 export function contentLines(text: string): Set<string> {
   const out = new Set<string>();
   for (let l of text.split('\n')) {
     if (/ — (https?|about):/.test(l) || /^(note|ok):/.test(l) || /^\(\d+ hidden text blocks? not shown\)$/.test(l) || /^\(as before/.test(l)) continue;
-    if (l.trim() === 'Skip to main content') continue;
     l = l
       .replace(/[★☆]+ ?/g, '')
       .replace(/^(#+) # /, '$1 ')
@@ -73,13 +72,22 @@ const PAGES: { path: string; min: number; why?: string }[] = [
   { path: '/misc/', min: 0.9 },
 ];
 
-// Hidden-text fixture: each marker is hidden a different way. Chrome is the reference for what is hidden.
+// Hidden-text fixture: each marker is hidden a different way, or looks hidden to a reader of single rules and is
+// not. Chrome is the reference for both. Lightpanda has no layout and its computed style knows the stylesheets only
+// for display and visibility, so the extractor reads the declared styles there (styleRules, src/inpage/extract.ts).
 const CSS = `.dn{display:none}.vh{visibility:hidden}.op{opacity:0}.fs{font-size:0}.cp{clip-path:inset(50%)}
 .cr{position:absolute;clip:rect(0 0 0 0);width:1px;height:1px;overflow:hidden}
 .offl{position:absolute;left:-9999px;top:0}.offt{position:absolute;top:-5000px}.ti{text-indent:-9999px;overflow:hidden;white-space:nowrap;width:40px}
-.z{width:0;height:0;overflow:hidden}.zh{height:0;overflow:hidden}`;
-/** marker -> how it is hidden; `todo` marks a known Lightpanda gap (reported, not yet fixed) */
-const HIDDEN: { id: string; html: string; todo?: string }[] = [
+.z{width:0;height:0;overflow:hidden}.zh{height:0;overflow:hidden}
+.sro{position:absolute;width:1px;height:1px;overflow:hidden}.acc{max-height:0;overflow:hidden}.acc.open{max-height:400px}
+@media (min-width:1px){.mq{opacity:0}}
+.fade{opacity:0}.fade.in{opacity:1}.rsp{height:0;overflow:hidden}@media (min-width:600px){.rsp{height:auto}}
+.ratio{position:relative;height:0;padding-bottom:20%;overflow:hidden}.ratio>p{position:absolute;top:0;left:0;margin:0}
+.row{display:flex;width:400px}.w0{width:0}.grow{flex:1 1 0%}.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.strip{position:relative;left:-2000px;width:6000px}.basis{flex:0 0 200px}
+.pane{position:relative;height:120px;overflow:hidden}.pane>div{position:absolute;top:-1200px}.pane i{display:block;height:40px}`;
+/** marker -> how it is hidden */
+const HIDDEN: { id: string; html: string }[] = [
   { id: 'HDN', html: '<p class=dn>HDN external display none</p>' },
   { id: 'HVH', html: '<p class=vh>HVH external visibility hidden</p>' },
   { id: 'HOP', html: '<p class=op>HOP external opacity zero</p>' },
@@ -87,11 +95,28 @@ const HIDDEN: { id: string; html: string; todo?: string }[] = [
   { id: 'HCP', html: '<p class=cp>HCP external clip-path</p>' },
   { id: 'HIO', html: '<p style="opacity:0">HIO inline opacity zero</p>' },
   { id: 'HSE', html: '<p class=sop>HSE style element opacity zero</p>' },
-  { id: 'HOL', html: '<p class=offl>HOL offscreen left</p>', todo: 'Lightpanda has no layout: text moved off the page (left:-9999px) reads as visible' },
-  { id: 'HOT', html: '<p class=offt>HOT offscreen top</p>', todo: 'Lightpanda has no layout: text moved above the page (top:-5000px) reads as visible' },
-  { id: 'HTI', html: '<p class=ti>HTI text indent</p>', todo: 'Lightpanda has no layout: text-indent:-9999px reads as visible' },
-  { id: 'HZ0', html: '<div class=z>HZ0 zero size box</div>', todo: 'Lightpanda has no layout: a 0x0 overflow:hidden box reads as visible' },
-  { id: 'HZH', html: '<div class=zh>HZH zero height box</div>', todo: 'Lightpanda has no layout: a height:0 overflow:hidden box reads as visible' },
+  { id: 'HOL', html: '<p class=offl>HOL offscreen left</p>' },
+  { id: 'HOT', html: '<p class=offt>HOT offscreen top</p>' },
+  { id: 'HTI', html: '<p class=ti>HTI text indent</p>' },
+  { id: 'HZ0', html: '<div class=z>HZ0 zero size box</div>' },
+  { id: 'HZH', html: '<div class=zh>HZH zero height box</div>' },
+  { id: 'HIL', html: '<a href="#x" style="position:absolute;left:-9999px">HIL inline offscreen link</a>' },
+  { id: 'HSR', html: '<span class=sro>HSR one pixel clipped box</span>' },
+  { id: 'HMH', html: '<div class=acc><p>HMH collapsed panel</p></div>' },
+  { id: 'HMQ', html: '<p class=mq>HMQ opacity zero inside a media query</p>' },
+  { id: 'HSK', html: '<a href="#x" style="position:absolute;left:-1000px">HSK link parked a thousand pixels left</a>' },
+];
+/** marker -> why a rule that hides does not apply: shown by Chrome, so it must be shown by Lightpanda */
+const SHOWN: { id: string; html: string }[] = [
+  { id: 'SFI', html: '<p class="fade in">SFI faded in by a second class</p>' },
+  { id: 'SIO', html: '<p class=op style="opacity:1">SIO inline opacity over a rule</p>' },
+  { id: 'SMQ', html: '<div class=rsp>SMQ height restored by a media query</div>' },
+  { id: 'SAC', html: '<div class="acc open"><p>SAC open panel</p></div>' },
+  { id: 'SRB', html: '<div class=ratio><p>SRB aspect-ratio box</p></div>' },
+  { id: 'SFT', html: '<div class=row><p class="w0 grow trunc">SFT flex item that grows</p></div>' },
+  { id: 'SST', html: '<div class=strip>SST strip slid to the left</div>' },
+  { id: 'SFB', html: '<div class=row><p class="w0 basis trunc">SFB flex item sized by its basis</p></div>' },
+  { id: 'SSP', html: `<div class=pane><div>${'<i></i>'.repeat(40)}<p>SSP pane slid up by a script</p></div></div>` },
 ];
 
 describe('lightpanda vs chrome: page text parity', { skip }, () => {
@@ -114,7 +139,7 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     fx = createServer((req, res) => {
       if (req.url === '/s.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end(CSS);
       res.writeHead(200, { 'content-type': 'text/html' }).end(
-        `<!doctype html><html><head><title>Hidden text</title><link rel=stylesheet href=/s.css><style>.sop{opacity:0}</style></head><body><main><h1>Hidden text fixture</h1><p>VISIBLE first line</p>${HIDDEN.map((h) => h.html).join('\n')}<p>VISIBLE last line</p></main></body></html>`,
+        `<!doctype html><html><head><title>Hidden text</title><link rel=stylesheet href=/s.css><style>.sop{opacity:0}</style></head><body><main><h1>Hidden text fixture</h1><p>VISIBLE first line</p>${[...HIDDEN, ...SHOWN].map((h) => h.html).join('\n')}<p>VISIBLE last line</p></main></body></html>`,
       );
     });
     await new Promise<void>((r) => fx.listen(0, '127.0.0.1', r));
@@ -135,7 +160,7 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
   });
 
   it('contentLines drops what names the engine and the ref numbers', () => {
-    const a = contentLines('T — http://x/ [lightpanda]\nnote: engine: lightpanda\n(2 hidden text blocks not shown)\nSkip to main content\n# Shop\n[Cart (KeyboardsMonitors)]4 [Go]5\n{Search}7\n## Intro\nx | 4.5');
+    const a = contentLines('T — http://x/ [lightpanda]\nnote: engine: lightpanda\n(2 hidden text blocks not shown)\n# Shop\n[Cart (KeyboardsMonitors)]4 [Go]5\n{Search}7\n## Intro\nx | 4.5');
     const b = contentLines('T — http://x/ [chrome]\n(1 hidden text block not shown)\n# Shop\n[Cart]9 [Go]10\n{Search}2\n## # Intro\nx | ★★★★☆ 4.5');
     assert.deepEqual([...a], ['# Shop', '[Cart] [Go]', '{Search}', '## Intro', 'x | 4.5']);
     assert.equal(jaccard(a, b), 1);
@@ -184,13 +209,20 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     });
 
     for (const h of HIDDEN) {
-      it(`${h.id}: ${h.html.replace(/<[^>]+>/g, '').slice(4)}`, h.todo ? { todo: h.todo } : {}, () => {
+      it(`${h.id}: ${h.html.replace(/<[^>]+>/g, '').slice(4)}`, () => {
         assert.ok(!chText.includes(h.id), `chrome hides ${h.id} (the reference)`);
         assert.ok(!lpText.includes(h.id), `lightpanda shows hidden text ${h.id}:\n${lpText}`);
       });
     }
 
-    it("the farm's off-screen skip link: hidden in chrome, and in lightpanda", { todo: 'Lightpanda has no layout: an off-screen "Skip to main content" link reads as visible' }, async () => {
+    for (const h of SHOWN) {
+      it(`${h.id}: ${h.html.replace(/<[^>]+>/g, '').slice(4)}`, () => {
+        assert.ok(chText.includes(h.id), `chrome shows ${h.id} (the reference):\n${chText}`);
+        assert.ok(lpText.includes(h.id), `lightpanda hides visible text ${h.id}:\n${lpText}`);
+      });
+    }
+
+    it("the farm's off-screen skip link: hidden in chrome, and in lightpanda", async () => {
       const ch = await read('chrome', farm.url + '/forms/controls');
       const lp = await read('lightpanda', farm.url + '/forms/controls');
       assert.doesNotMatch(ch, /Skip to main content/);

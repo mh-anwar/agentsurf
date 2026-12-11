@@ -23,9 +23,12 @@ export interface ExtractOptions {
   /** true when the engine has real layout (Chromium). Enables geometry-based hidden detection. */
   layout?: boolean;
   /**
-   * The engine's getComputedStyle reflects only inline styles for opacity, font-size, clip and clip-path (Lightpanda
-   * 1.0.7): read those four from the inline style and the stylesheets' plain rules as well (rules inside @media are
-   * not readable there and are missed). Off for every other engine.
+   * For an engine without layout whose getComputedStyle reflects the stylesheets only for display and visibility
+   * (Lightpanda 1.0.7): read what hides text from the inline style and the stylesheet rules instead, resolved through
+   * the cascade. That is opacity, font-size, clip and clip-path, and what layout would have shown: a far negative
+   * text-indent, an off-screen left or top on a positioned element, a clipped box of no width or height, a frame of
+   * no size. Rules in @media, @supports and @layer blocks, nested rules, shadow roots and adopted sheets are read;
+   * @import and @container are not. Off for every other engine.
    */
   styleRules?: boolean;
   /** stop after this many emitted nodes (default 25000) */
@@ -111,56 +114,572 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   };
   const clipped = (v: string): boolean => v === 'hidden' || v === 'clip';
 
-  /** what a style declaration does to visibility: 1 hides, 2 hides from sight only (sr-only), 0 neither */
-  const declHides = (st: any): 0 | 1 | 2 => {
-    if (!st) return 0;
-    const op = String(st.opacity || '').trim();
-    if (op !== '' && parseFloat(op) === 0) return 1;
-    if (/^0(\.0+)?([a-z%]+)?$/i.test(String(st.fontSize || '').trim())) return 1;
-    const clip = String(st.clip || '');
-    const clipPath = String(st.clipPath || (typeof st.getPropertyValue === 'function' ? st.getPropertyValue('clip-path') : '') || '');
-    if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
-    return 0;
+  // ── styleRules: the declared style ──────────────────────────────────────────────────────────────────────────
+  // For an engine without layout whose getComputedStyle knows the stylesheets for display and visibility but not for
+  // what else hides text (Lightpanda 1.0.7). The inline style and the stylesheet rules are read as text and resolved
+  // through the cascade (!important, layers, inline, specificity, order) for the few properties that hide text, and
+  // only for the elements a hiding declaration could select. The verdicts are the ones hiddenness() reaches from
+  // Chromium's computed style and boxes: opacity 0 and font-size 0 hide; a zero clip, a far negative text-indent and
+  // an off-screen offset are screen-reader-only; a box of no size that clips its content is one or the other.
+  // Not read: @import (the imported sheet is not exposed there), @container, @scope, :host and ::slotted rules, and
+  // values that need computing (var(), calc() beyond a plain product).
+  const T_OP = 1;
+  const T_FS = 2;
+  const T_CLIP = 4;
+  const T_CP = 8;
+  const T_L = 16;
+  const T_T = 32;
+  const T_TI = 64;
+  const T_W = 128;
+  const T_H = 256;
+  const T_MW = 512;
+  const T_MH = 1024;
+  const T_OVER = 2048; // clips its overflow: hides nothing by itself, but a box of no size hides only when it clips
+  const T_SIZE = T_W | T_H | T_MW | T_MH;
+  const WATCHED = /(?:^|[;{\s])(opacity|font(?:-size)?|clip(?:-path)?|position|display|left|top|text-indent|(?:m(?:ax|in)-)?(?:width|height)|overflow(?:-[xy])?|padding(?:-(?:top|right|bottom|left))?|flex(?:-grow|-basis)?|animation(?:-name)?)\s*:\s*([^;]*)/gi;
+  const KEYS: Record<string, string> = { opacity: 'op', 'font-size': 'fs', clip: 'clip', 'clip-path': 'cp', position: 'pos', display: 'disp', left: 'l', top: 't', width: 'w', height: 'h', 'max-width': 'mw', 'max-height': 'mh', 'min-width': 'nw', 'min-height': 'nh', 'overflow-x': 'ox', 'overflow-y': 'oy', 'padding-top': 'pt', 'padding-right': 'pr', 'padding-bottom': 'pb', 'padding-left': 'pl', 'flex-grow': 'fg', 'flex-basis': 'fb', 'animation-name': 'an' };
+  const QUOTED = /\/\*[\s\S]*?\*\/|url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"']*)\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gi;
+  const VARS = /(?:^|[;{\s])(--[\w-]+)\s*:/g;
+  /** the custom properties some rule declares: calc(var(--spacing) * 0) is zero only where --spacing exists */
+  const vars = new Set<string>();
+  /** the size a font shorthand sets ('0/0 a', 'bold 12px serif'), '' when it names none */
+  const fontSize = (v: string): string => {
+    const m = /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]*)\s*\//.exec(v) || /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]+)(?=\s)/.exec(v) || /(?:^|\s)(0)(?=\s)/.exec(v);
+    return m ? m[1] : '';
   };
-  /** styleRules: the stylesheet rules that hide, read once per document (the page's, each same-origin frame's) */
-  const hideRules = new Map<any, { sel: string; k: 1 | 2 }[]>();
-  const collectRules = (d: any): { sel: string; k: 1 | 2 }[] => {
-    const out: { sel: string; k: 1 | 2 }[] = [];
-    let seen = 0;
-    const walk = (rules: any) => {
-      for (let i = 0; rules && i < rules.length && seen < 20000; i++, seen++) {
-        const r = rules[i];
-        if (r && r.selectorText && r.style) {
-          const k = declHides(r.style);
-          if (k) out.push({ sel: String(r.selectorText), k });
-          continue;
-        }
-        let inner: any;
-        try {
-          inner = r && r.cssRules;
-        } catch {}
-        if (inner) walk(inner);
-      }
+  /** the watched declarations in a block of CSS text: key -> value, with '!' in front when it is !important */
+  const declsOf = (css: string): Record<string, string> | null => {
+    let out: Record<string, string> | null = null;
+    // what is quoted (a data: URL, a font name, generated content) or commented out declares nothing
+    if (/["']|url\(|\/\*/i.test(css)) css = css.replace(QUOTED, '""');
+    const put = (k: string, v: string | undefined, imp: boolean) => {
+      if (!v) return;
+      const o = out || (out = {});
+      if (!imp && o[k] && o[k].charCodeAt(0) === 33) return; // an !important earlier in the same block stays
+      o[k] = imp ? '!' + v : v;
     };
-    const sheets = (d && d.styleSheets) || [];
-    for (let i = 0; i < sheets.length; i++) {
-      try {
-        walk(sheets[i].cssRules);
-      } catch {}
+    WATCHED.lastIndex = 0;
+    for (let m = WATCHED.exec(css); m; m = WATCHED.exec(css)) {
+      const name = m[1].toLowerCase();
+      let v = m[2].trim().toLowerCase();
+      const imp = /!\s*important$/.test(v);
+      if (imp) v = v.replace(/\s*!\s*important$/, '');
+      const t = v.split(/\s+/);
+      if (KEYS[name]) put(KEYS[name], v, imp);
+      else if (name === 'text-indent') put('ti', t[0], imp);
+      else if (name === 'font') put('fs', fontSize(v), imp);
+      else if (name === 'animation') put('an', t[0] === 'none' ? 'none' : v, imp);
+      else if (name === 'overflow') {
+        put('ox', t[0], imp);
+        put('oy', t[1] || t[0], imp);
+      } else if (name === 'padding') {
+        put('pt', t[0], imp);
+        put('pr', t[1] || t[0], imp);
+        put('pb', t[2] || t[0], imp);
+        put('pl', t[3] || t[1] || t[0], imp);
+      } else if (name === 'flex') {
+        // 'none' and 'initial' neither grow nor set a basis; otherwise the first number is the growth (1 when none
+        // is given) and what is no number is the basis (0 when none is given)
+        const off = t[0] === 'none' || t[0] === 'initial';
+        let grow = off ? '0' : '1';
+        let basis = off ? 'auto' : '0';
+        for (let i = 0; !off && i < t.length; i++) {
+          if (!/^[\d.]+$/.test(t[i])) basis = t[i];
+          else if (i === 0) grow = t[i];
+        }
+        put('fg', grow, imp);
+        put('fb', basis, imp);
+      }
     }
     return out;
   };
-  const ruleHides = (el: any): 0 | 1 | 2 => {
-    const own = declHides(el.style);
-    if (own) return own;
-    const d = el.ownerDocument || doc;
-    let rules = hideRules.get(d);
-    if (!rules) hideRules.set(d, (rules = collectRules(d)));
-    for (const r of rules) {
+  /** a plain CSS length in px (1em taken as 16px, 1vw as 10px); NaN for what cannot be told (auto, %, var) */
+  const px = (v: string): number => {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+))([a-z%]*)$/.exec(v);
+    if (m) {
+      const n = parseFloat(m[1]);
+      const u = m[2];
+      return n === 0 ? 0 : u === 'px' ? n : u === 'em' || u === 'rem' ? n * 16 : u === 'pt' ? (n * 4) / 3 : /^[sld]?v(w|h|i|b|min|max)$/.test(u) ? n * 10 : NaN;
+    }
+    // the products a utility framework writes: calc(var(--spacing) * 0), calc(9999px * -1)
+    if (v.slice(0, 5) !== 'calc(' || v.charAt(v.length - 1) !== ')') return NaN;
+    const f = v.slice(5, -1).split('*');
+    if (f.length === 1) return px(f[0].trim());
+    if (f.length !== 2) return NaN;
+    const plain = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+    let a = f[0].trim();
+    let b = f[1].trim();
+    if (!plain.test(a)) {
+      const t = a;
+      a = b;
+      b = t;
+    }
+    if (!plain.test(a)) return NaN;
+    const n = parseFloat(a);
+    if (n !== 0) return n * px(b);
+    const name = /^var\(\s*(--[\w-]+)\s*\)$/.exec(b);
+    return (name ? vars.has(name[1]) : px(b) === px(b) || plain.test(b)) ? 0 : NaN;
+  };
+  const noOpacity = (v: string): boolean => {
+    const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%?$/.exec(v);
+    return m ? parseFloat(m[1]) <= 0 : px(v) === 0;
+  };
+  const noClip = (v: string): boolean => /rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(v) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(v);
+  const noClipPath = (v: string): boolean => /inset\(\s*(50|100)%/.test(v);
+  /** moved far off the page, the way text is parked out of sight */
+  const far = (v: string): boolean => px(v) <= -999;
+  /** a size of at most one pixel */
+  const tiny = (v: string): boolean => {
+    const n = px(v);
+    return n >= 0 && n <= 1;
+  };
+  const nonZero = (v: string): boolean => v !== '' && v !== 'auto' && v !== 'none' && px(v) !== 0;
+  /** a minimum size that keeps the box larger than a pixel (or that cannot be told: a percentage) */
+  const roomy = (v: string): boolean => v !== '' && v !== 'auto' && v !== 'none' && !(px(v) <= 1);
+  /**
+   * Parked beyond the left or top edge: a far negative offset that the box's own extent does not bring back. Content
+   * being slid along (a carousel's strip, a scripted scroller's pane) has such an offset too and stays in sight: a
+   * declared extent that reaches back or is more than 100% tells it; with no extent declared, a moderate offset parks
+   * only what holds little (a skip link, a label, a honeypot field).
+   */
+  const parked = (el: any, off: string, size: string): boolean => {
+    const o = px(off);
+    if (!(o <= -999)) return false;
+    const n = px(size);
+    if (n === n) return o + n < 0;
+    if (/%$/.test(size) && parseFloat(size) > 100) return false;
+    if (o <= -5000) return true;
+    try {
+      return el.getElementsByTagName('*').length < 20;
+    } catch {
+      return true;
+    }
+  };
+  const bare = (v: string | undefined): string => (v ? (v.charCodeAt(0) === 33 ? v.slice(1) : v) : '');
+  /** which of a block's declarations could hide text (T_ bits) */
+  const hiders = (d: Record<string, string>): number => {
+    let m = 0;
+    if (d.op !== undefined && noOpacity(bare(d.op))) m |= T_OP;
+    if (d.fs !== undefined && px(bare(d.fs)) === 0) m |= T_FS;
+    if (d.clip !== undefined && noClip(bare(d.clip))) m |= T_CLIP;
+    if (d.cp !== undefined && noClipPath(bare(d.cp))) m |= T_CP;
+    if (d.l !== undefined && far(bare(d.l))) m |= T_L;
+    if (d.t !== undefined && far(bare(d.t))) m |= T_T;
+    if (d.ti !== undefined && far(bare(d.ti))) m |= T_TI;
+    if (d.w !== undefined && tiny(bare(d.w))) m |= T_W;
+    if (d.h !== undefined && tiny(bare(d.h))) m |= T_H;
+    if (d.mw !== undefined && tiny(bare(d.mw))) m |= T_MW;
+    if (d.mh !== undefined && tiny(bare(d.mh))) m |= T_MH;
+    if ((d.ox !== undefined && clipped(bare(d.ox))) || (d.oy !== undefined && clipped(bare(d.oy)))) m |= T_OVER;
+    return m;
+  };
+
+  const ESC = /\\(?:[0-9a-f]{1,6}\s?|[\s\S])/gi;
+  const HEXD = /[0-9a-f]/i;
+  /** an escaped identifier as the text it stands for ('md\:h-auto' -> 'md:h-auto', '\32 xl' -> '2xl') */
+  const unesc = (s: string): string =>
+    s.indexOf('\\') < 0
+      ? s
+      : s.replace(ESC, (e) => {
+          if (e.length === 2 && !HEXD.test(e.charAt(1))) return e.charAt(1);
+          const n = parseInt(e.slice(1), 16);
+          return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '�';
+        });
+  /** a selector list split at its top-level commas */
+  const splitSel = (s: string): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let q = '';
+    let from = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c === '\\') i++;
+      else if (q) {
+        if (c === q) q = '';
+      } else if (c === '"' || c === "'") q = c;
+      else if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (c === ',' && depth === 0) {
+        out.push(s.slice(from, i));
+        from = i + 1;
+      }
+    }
+    out.push(s.slice(from));
+    return out;
+  };
+  /** specificity of one complex selector as a number: ids, then classes, attributes and pseudo-classes, then types */
+  const specificity = (s: string): number => {
+    s = s
+      .replace(ESC, 'x')
+      .replace(/\[[^\]]*\]/g, '[]')
+      .replace(/:where\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi, '')
+      .replace(/:(?:nth-[a-z-]+|lang|dir)\([^()]*\)/gi, ':x');
+    const count = (re: RegExp): number => Math.min((s.match(re) || []).length, 99);
+    return count(/#[\w-]+/g) * 10000 + count(/\.[\w-]+|\[\]|:(?!:|is\(|not\(|has\(|matches\(|-webkit-any\(|-moz-any\()[\w-]+/gi) * 100 + count(/(?:^|[\s>+~(,|])[a-z][\w-]*/gi);
+  };
+  const IDENT = '(?:\\\\(?:[0-9a-f]{1,6}\\s?|[\\s\\S])|[\\w-]|[^\\x00-\\x7f])+';
+  const ID_SEL = new RegExp('#(' + IDENT + ')', 'i');
+  const CLASS_SEL = new RegExp('\\.(' + IDENT + ')', 'gi');
+  const TYPE_SEL = new RegExp('^(?![\\d-])' + IDENT, 'i');
+  const PLAIN_SEL = new RegExp('^(?:[.#]' + IDENT + ')+$', 'i');
+  /**
+   * What an element must have for the selector to select it, read from its last compound: '#id', '.class' or the tag
+   * name; '*' when it names none of them, '' when it selects no element (a pseudo-element). Lower case throughout:
+   * a document in quirks mode matches classes and ids without regard to case.
+   */
+  const keyOf = (sel: string): string => {
+    let flat = ''; // the last compound, without what is in brackets and parentheses
+    let depth = 0;
+    let q = '';
+    for (let i = 0; i < sel.length; i++) {
+      const c = sel.charAt(i);
+      if (c === '\\') {
+        // an escape: up to six hex digits and the space that ends them, or one character
+        let j = i + 1;
+        if (HEXD.test(sel.charAt(j))) {
+          while (j < i + 7 && HEXD.test(sel.charAt(j))) j++;
+          if (/\s/.test(sel.charAt(j))) j++;
+        } else j++;
+        if (depth === 0 && !q) flat += sel.slice(i, j);
+        i = j - 1;
+      } else if (q) {
+        if (c === q) q = '';
+      } else if (c === '"' || c === "'") q = c;
+      else if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') depth--;
+      else if (depth === 0) {
+        if (c === ' ' || c === '>' || c === '+' || c === '~' || c === '\n' || c === '\t') flat = '';
+        else flat += c;
+      }
+    }
+    if (flat.indexOf('::') >= 0 || /:(?:before|after|first-line|first-letter)$/i.test(flat)) return '';
+    if (flat.indexOf('|') >= 0 || flat.indexOf('&') >= 0) return '*';
+    let m = ID_SEL.exec(flat);
+    if (m) return '#' + unesc(m[1]).toLowerCase();
+    let cls = '';
+    CLASS_SEL.lastIndex = 0;
+    for (m = CLASS_SEL.exec(flat); m; m = CLASS_SEL.exec(flat)) cls = m[1];
+    if (cls) return '.' + unesc(cls).toLowerCase();
+    m = TYPE_SEL.exec(flat);
+    return m ? unesc(m[0]).toLowerCase() : '*';
+  };
+  /** a rule's selectors one by one, each with the key it is filed under */
+  const partsOf = (r: any): any[] => {
+    if (!r.parts) {
+      r.parts = [];
+      for (const s of splitSel(r.sel)) {
+        const sel = s.trim();
+        const key = sel ? keyOf(sel) : '';
+        if (key) r.parts.push({ sel, key, spec: -1, r });
+      }
+    }
+    return r.parts;
+  };
+  /** the selector of a rule nested inside another rule: a parent that is plain classes and ids is written in place */
+  const nest = (parent: string, child: string): string => {
+    const p = PLAIN_SEL.test(parent) ? parent : ':is(' + parent + ')';
+    return splitSel(child)
+      .map((c) => (c.indexOf('&') >= 0 ? c.replace(/&/g, p) : p + ' ' + c.trim()))
+      .join(',');
+  };
+  const mediaOk = (view: any, q: string): boolean => {
+    q = String(q || '').trim();
+    if (!q || q === 'all') return true;
+    try {
+      if (typeof view.matchMedia === 'function') return !!view.matchMedia(q).matches;
+    } catch {}
+    return !/^(only\s+)?(print|speech)\b/i.test(q);
+  };
+
+  /**
+   * One document's (or shadow root's) rules that declare a watched property, and which elements a hiding one could
+   * select: `bm` by the class, id or tag its selector ends on, `cand` for a selector that names none (the tree is
+   * asked once).
+   */
+  const readStyles = (root: any): any => {
+    const rules: any[] = [];
+    const d = root.nodeType === 9 ? root : root.ownerDocument || doc;
+    const view = (d && d.defaultView) || win;
+    const top: any = { kids: {}, seq: [], rank: 0 }; // where unlayered rules are; the cascade layers hang below it
+    let anon = 0;
+    /** the cascade layer of that name inside another (a dotted name nests; one without a name is its own) */
+    const layerOf = (within: any, name: any): any => {
+      let node = within;
+      for (const seg of String(name || '').split('.')) {
+        const k = seg.trim() || '#' + anon++;
+        if (!node.kids[k]) node.seq.push((node.kids[k] = { kids: {}, seq: [], rank: 0 }));
+        node = node.kids[k];
+      }
+      return node;
+    };
+    let seen = 0;
+    let ord = 0;
+    let chars = 0;
+    /** the rules of a block the engine gives only as text */
+    const parse = (css: string): any => {
       try {
-        if (el.matches(r.sel)) return r.k;
+        const sheet = new view.CSSStyleSheet();
+        sheet.replaceSync(css);
+        return sheet.cssRules;
+      } catch {
+        return null;
+      }
+    };
+    const walk = (list: any, parent: string, depth: number, lay: any) => {
+      for (let i = 0; list && i < list.length && seen < 100000; i++, seen++) {
+        const r = list[i];
+        let sel = '';
+        let css = '';
+        let inner: any;
+        try {
+          if (r.style) {
+            if (r.selectorText) sel = parent ? nest(parent, String(r.selectorText)) : String(r.selectorText);
+            else if (parent && r.keyText === undefined) sel = parent; // bare declarations in a block inside a rule are the rule's
+            if (sel) css = String(r.style.cssText || '');
+          }
+          inner = r.cssRules || (r.styleSheet && r.styleSheet.cssRules);
+        } catch {}
+        if (sel) {
+          if (css) {
+            if (css.indexOf('--') >= 0) {
+              VARS.lastIndex = 0;
+              for (let m = VARS.exec(css); m; m = VARS.exec(css)) vars.add(m[1]);
+            }
+            const dd = declsOf(css);
+            if (dd) rules.push({ sel, ord: ord++, lay, d: dd, parts: null });
+          }
+          if (inner && inner.length && depth < 8) walk(inner, sel, depth + 1, lay);
+          continue;
+        }
+        if (depth >= 8) continue;
+        // a block (@media, @supports, @layer, an @import the engine exposes): its rules count while its condition holds
+        try {
+          const kind = String((r.constructor && r.constructor.name) || '');
+          if (inner) {
+            const media = r.media && typeof r.media.mediaText === 'string' ? r.media.mediaText : null;
+            if (media !== null) {
+              if (mediaOk(view, media)) walk(inner, parent, depth + 1, lay);
+            } else if (/Supports/.test(kind)) {
+              if (!/^\s*not\b/i.test(String(r.conditionText || ''))) walk(inner, parent, depth + 1, lay);
+            } else if (/Layer/.test(kind)) walk(inner, parent, depth + 1, layerOf(lay, r.name));
+            continue;
+          }
+          if (r.nameList) {
+            for (let j = 0; j < r.nameList.length; j++) layerOf(lay, r.nameList[j]); // @layer a, b; sets their order
+            continue;
+          }
+          const text = String(r.cssText || '');
+          chars += text.length;
+          const m = chars < 8000000 ? /^\s*@(media|supports|layer)\b([^{;]*)(?:;?\s*$|\{([\s\S]*)\}\s*$)/i.exec(text) : null;
+          if (!m) continue;
+          const at = m[1].toLowerCase();
+          if (m[3] === undefined) {
+            if (at === 'layer') for (const n of m[2].split(',')) layerOf(lay, n);
+            continue;
+          }
+          if (at === 'media' ? !mediaOk(view, m[2]) : at === 'supports' && /^\s*not\b/i.test(m[2])) continue;
+          // inside a rule the block holds that rule's declarations and nested rules: it is read as the rule
+          walk(parse(parent ? parent + '{' + m[3] + '}' : m[3]), '', depth + 1, at === 'layer' ? layerOf(lay, m[2]) : lay);
+        } catch {}
+      }
+    };
+    const sheets: any[] = [];
+    try {
+      const own = root.styleSheets;
+      if (own) for (let i = 0; i < own.length; i++) sheets.push(own[i]);
+      else if (root.nodeType === 11) {
+        // a shadow root without styleSheets: its <style> elements
+        const st = root.querySelectorAll('style');
+        for (let i = 0; i < st.length; i++) if (st[i].sheet) sheets.push(st[i].sheet);
+      }
+      const adopted = root.adoptedStyleSheets;
+      for (let i = 0; adopted && i < adopted.length; i++) sheets.push(adopted[i]);
+    } catch {}
+    for (const sh of sheets) {
+      try {
+        if (sh.disabled) continue;
+        const own = sh.ownerNode;
+        const media = sh.media && typeof sh.media.mediaText === 'string' ? sh.media.mediaText : own && own.getAttribute ? own.getAttribute('media') : '';
+        if (mediaOk(view, media)) walk(sh.cssRules, '', 0, top);
       } catch {}
     }
+    // layers rank in the order they were first named, a layer's own rules after its sub-layers, unlayered rules last
+    let n = 0;
+    const rank = (node: any) => {
+      for (const k of node.seq) rank(k);
+      node.rank = ++n;
+    };
+    rank(top);
+    const bm = new Map<string, number>();
+    const cand = new Map<any, number>();
+    let every = 0; // hiding declarations too many to ask the tree about: every element is checked for them
+    let asked = 0;
+    for (const r of rules) {
+      const m = hiders(r.d);
+      if (!m) continue;
+      for (const p of partsOf(r)) {
+        if (p.key !== '*') bm.set(p.key, (bm.get(p.key) || 0) | m);
+        else if (asked++ < 1000) {
+          try {
+            const els = root.querySelectorAll(p.sel);
+            for (let j = 0; j < els.length; j++) cand.set(els[j], (cand.get(els[j]) || 0) | m);
+          } catch {}
+        } else every |= m;
+      }
+    }
+    return { rules, bm, cand, every, idx: {} };
+  };
+  /** styleRules: what was read, per document (the page's, each same-origin frame's) and per shadow root */
+  const styleScopes = new Map<any, any>();
+  // The engine has no default style sheet. What the page did not ask for and a browser gives anyway: padding that
+  // keeps a box from being empty unless the page takes it away, a list's indent, and that only these elements take a
+  // width and a height as they come: the blocks and the controls and pictures. The engine calls more of them blocks
+  // (a table's parts, custom elements); with no display declared, those are taken as inline.
+  const UA_BOX: Record<string, 1> = { input: 1, button: 1, select: 1, textarea: 1, fieldset: 1, legend: 1, td: 1, th: 1, dialog: 1 };
+  const UA_INDENT: Record<string, 1> = { ul: 1, ol: 1, menu: 1, dir: 1 };
+  const UA_SIZED: Record<string, 1> = {};
+  for (const k of ('address article aside blockquote body center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 ' +
+    'header hgroup html li main menu nav ol p pre search section summary ul button input select textarea img video canvas object embed audio meter progress').split(' ')) UA_SIZED[k] = 1;
+  /** selector tests left for this extraction: a page that needs more is read on without the declared style */
+  let tests = 1000000;
+  const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
+    if (tests <= 0) return 0;
+    let root: any = null;
+    let css: any = null;
+    try {
+      root = el.getRootNode ? el.getRootNode() : null;
+      css = el.getAttribute('style');
+    } catch {}
+    if (!root || (root.nodeType !== 9 && root.nodeType !== 11)) root = el.ownerDocument || doc;
+    let scope = styleScopes.get(root);
+    if (!scope) styleScopes.set(root, (scope = readStyles(root)));
+    const own = css ? declsOf(String(css)) : null;
+    let mask = (own ? hiders(own) : 0) | scope.every | (scope.cand.size ? scope.cand.get(el) || 0 : 0);
+    /** where the element's rules are filed: its tag, its id and classes, and the rules filed under nothing */
+    const filed = (): string[] => {
+      const ks = [tag, '*'];
+      try {
+        const id = el.getAttribute('id');
+        if (id) ks.push('#' + String(id).toLowerCase());
+        const cl = el.getAttribute('class');
+        if (cl) for (const c of String(cl).split(/\s+/)) if (c) ks.push('.' + c.toLowerCase());
+      } catch {}
+      return ks;
+    };
+    let keys: string[] | null = null;
+    if (scope.bm.size) {
+      keys = filed();
+      for (const k of keys) mask |= scope.bm.get(k) || 0;
+    }
+    const frame = tag === 'iframe' || tag === 'frame';
+    const boxed = !!(mask & T_SIZE && mask & T_OVER); // a size alone hides nothing, clipping alone neither
+    if (!(mask & ~(T_SIZE | T_OVER)) && !boxed && !frame) return 0;
+    const ks = keys || filed();
+    const matched = new Map<string, boolean>();
+    const memo: Record<string, string> = {};
+    /** the declared value that wins the cascade for this element, '' when nothing declares it */
+    const val = (k: string): string => {
+      const known = memo[k];
+      if (known !== undefined) return known;
+      let ix = scope.idx[k];
+      if (!ix) {
+        // the rules that declare it, by the key each selector is filed under (built when first asked for). Of two
+        // that say it with the same selector, in the same layer and with the same weight, only the later one counts.
+        ix = scope.idx[k] = new Map();
+        const at = new Map<string, number>();
+        for (const r of scope.rules) {
+          const v = r.d[k];
+          if (v === undefined) continue;
+          const pre = (v.charCodeAt(0) === 33 ? '!' : '') + r.lay.rank + ' ';
+          for (const p of partsOf(r)) {
+            let l = ix.get(p.key);
+            if (!l) ix.set(p.key, (l = []));
+            const i = at.get(pre + p.sel);
+            if (i === undefined) {
+              at.set(pre + p.sel, l.length);
+              l.push(p);
+            } else l[i] = p;
+          }
+        }
+      }
+      let best = '';
+      let bi = false; // !important
+      let bl = 0; // layer
+      let bs = -1; // specificity, -1 while nothing matched
+      let bo = -1; // order
+      for (const key of ks) {
+        const parts = ix.get(key);
+        for (let i = 0; parts && i < parts.length; i++) {
+          const p = parts[i];
+          const r = p.r;
+          const v = r.d[k];
+          const imp = v.charCodeAt(0) === 33;
+          if (bi && !imp) continue;
+          let hit = matched.get(p.sel);
+          if (hit === undefined) {
+            hit = false;
+            tests--;
+            try {
+              hit = !!el.matches(p.sel);
+            } catch {}
+            matched.set(p.sel, hit);
+          }
+          if (!hit) continue;
+          if (p.spec < 0) p.spec = specificity(p.sel);
+          // among !important declarations the earlier layer wins, and any layer wins over none
+          const l = imp ? -r.lay.rank : r.lay.rank;
+          if (bs < 0 || imp !== bi || (l !== bl ? l > bl : p.spec !== bs ? p.spec > bs : r.ord > bo)) {
+            best = v;
+            bi = imp;
+            bl = l;
+            bs = p.spec;
+            bo = r.ord;
+          }
+        }
+      }
+      const mine = own ? own[k] : undefined;
+      // inline wins over every rule, except a rule's !important over a plain inline value
+      return (memo[k] = mine && (mine.charCodeAt(0) === 33 || !bi) ? bare(mine) : bare(best));
+    };
+    /** no animation runs on it: one may end anywhere (a fade-in starts at opacity 0), so where it starts says nothing */
+    const still = (): boolean => {
+      const an = val('an');
+      return an === '' || an === 'none';
+    };
+    if (mask & T_OP && noOpacity(val('op')) && still()) return 1;
+    if (mask & T_FS && px(val('fs')) === 0) return 1;
+    if ((mask & T_CLIP && noClip(val('clip'))) || (mask & T_CP && noClipPath(val('cp')))) return 2;
+    if (mask & T_TI && far(val('ti'))) return 2; // image-replacement text
+    if (frame) {
+      // a frame of no size is a tracking pixel: what it holds is not shown
+      const side = (k: string, attr: string): number => {
+        const v = val(k);
+        return v !== '' ? px(v) : parseFloat(el.getAttribute(attr) || '');
+      };
+      if (side('w', 'width') <= 2 || side('h', 'height') <= 2) return 1;
+    }
+    if (!boxed && !(mask & (T_L | T_T))) return 0;
+    const pos = val('pos');
+    const positioned = pos !== '' && pos !== 'static';
+    const lifted = pos === 'absolute' || pos === 'fixed';
+    if (boxed && (positioned || el.firstChild)) {
+      let disp = String((cs && cs.display) || '');
+      if (disp === 'block' && !UA_SIZED[tag] && val('disp') === '') disp = 'inline';
+      // an inline box and a table's parts take no width or height (out of the flow, everything is a block)
+      if (disp !== 'contents' && (lifted || !(disp === 'inline' || disp.slice(0, 5) === 'table'))) {
+        // a flex item that grows is as large as its share, one with a basis as large as that, whatever its width says
+        const basis = val('fb');
+        const grows = parseFloat(val('fg')) > 0 || (basis !== '' && basis !== 'auto' && px(basis) !== 0);
+        const ua = !!UA_BOX[tag]; // padded unless the page says otherwise
+        /** no extent along one axis (k: 'w' or 'h') while clipping there: nothing inside it shows */
+        const flat = (size: number, max: number, k: string, pad1: string, pad2: string, over: string, indent: boolean): boolean =>
+          clipped(val(over)) && ((!!(mask & max) && tiny(val('m' + k))) || (!!(mask & size) && !grows && tiny(val(k)))) && !roomy(val('n' + k)) && !(val(pad1) === '' ? indent : nonZero(val(pad1))) && !(val(pad2) === '' ? ua : nonZero(val(pad2)));
+        // a clipped box of no size is the classic sr-only recipe when taken out of the flow; otherwise a collapsed panel
+        if ((flat(T_W, T_MW, 'w', 'pl', 'pr', 'ox', ua || !!UA_INDENT[tag]) || flat(T_H, T_MH, 'h', 'pt', 'pb', 'oy', ua)) && still()) return lifted ? 2 : 1;
+      }
+    }
+    // parked off the top or left edge of the document, where no amount of scrolling reaches it
+    if (positioned && ((mask & T_L && parked(el, val('l'), val('w'))) || (mask & T_T && parked(el, val('t'), val('h')))) && still()) return 2;
     return 0;
   };
 
@@ -176,7 +695,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const clipPath = cs.clipPath || '';
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
     if (styleRules) {
-      const k = ruleHides(el);
+      const k = ruleHides(el, cs, tag);
       if (k) return k;
     }
     if (!layout) return 0;
