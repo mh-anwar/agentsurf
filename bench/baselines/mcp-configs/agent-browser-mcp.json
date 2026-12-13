@@ -7,7 +7,7 @@
         "mcp"
       ],
       "env": {
-        "AGENT_BROWSER_EXECUTABLE_PATH": "/home/pippin/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+        "AGENT_BROWSER_EXECUTABLE_PATH": "/home/pippin/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome",
         "AGENT_BROWSER_ARGS": "--no-sandbox"
       }
     }
