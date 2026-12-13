@@ -33,7 +33,7 @@ node smoke.ts all|<id…>             # the six smoke runs → out/smoke/
 | agent-browser (Vercel) | `agent-browser` | 0.42.0 | native Rust binary over CDP |
 | Playwright CLI | `@playwright/cli` | 0.1.23 | playwright-core 1.65.0-alpha-2026-10-30 |
 | fetch baseline | `@mozilla/readability` 0.6.0, `turndown` 7.2.5, `jsdom` 31.0.0 | | Node 24 `fetch` |
-| Browser (all tools) | Chromium 156.0.8078.4 (`~/.cache/ms-playwright/chromium-1248`) | | |
+| Browser (all tools) | newest Playwright Chromium (`~/.cache/ms-playwright/chromium-*`, or `AW_BASELINE_CHROME`) | | |
 | Agent | Claude Code 2.1.318, model alias `haiku` = `claude-haiku-5-5` | | |
 
 `playwright-cli` on npm is a deprecated alias; the real package is `@playwright/cli`.

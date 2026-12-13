@@ -9,7 +9,7 @@
         "--isolated",
         "--no-sandbox",
         "--executable-path",
-        "/home/pippin/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome"
+        "/home/pippin/.cache/ms-playwright/chromium-1254/chrome-linux64/chrome"
       ]
     }
   }

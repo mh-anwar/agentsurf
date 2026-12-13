@@ -7,17 +7,30 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import type { McpServerSpec } from './mcp-client.ts';
+import { findBrowser } from '../../src/engines/chrome/launch.ts';
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = join(HERE, '..', '..');
 export const OUT = join(REPO, 'bench', 'out', 'baselines');
 export const NM = join(HERE, 'node_modules');
 
-export const CHROME =
-  process.env.AW_BASELINE_CHROME ?? join(homedir(), '.cache/ms-playwright/chromium-1248/chrome-linux64/chrome');
+/** The newest full Playwright Chromium (not the headless shell; builds come and go), else whatever findBrowser() finds. */
+function defaultChrome(): string {
+  const dir = join(homedir(), '.cache/ms-playwright');
+  const builds = existsSync(dir)
+    ? readdirSync(dir).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => Number(b.slice(9)) - Number(a.slice(9)))
+    : [];
+  for (const b of builds) {
+    const p = join(dir, b, 'chrome-linux64', 'chrome');
+    if (existsSync(p)) return p;
+  }
+  return findBrowser() ?? 'chrome';
+}
+
+export const CHROME = process.env.AW_BASELINE_CHROME ?? defaultChrome();
 
 /**
  * Lightpanda's own MCP server (`lightpanda mcp`, stdio): a single Zig binary with its own headless
