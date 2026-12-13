@@ -25,6 +25,8 @@ const pages: Record<string, { status?: number; html: string }> = {
   '/challenge': { status: 202, html: SHELL('<script src="/c.js"></script>') },
   '/heavy': { html: SHELL(Array.from({ length: 45 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
   '/walled': { html: SHELL('<script>1</script>') },
+  // a web component the page's own script fills in (its price is in a shadow root): wire reads the card empty
+  '/wc': { html: `<!doctype html><html><head><title>Range</title></head><body><main><h1>Kitchen range</h1><p>${'Kettles, toasters and blenders for every kitchen. '.repeat(10)}</p><product-card sku="1"><span slot="title">Fjord Kettle</span></product-card></main><script>class C extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<b>$29.99</b><slot></slot>'}}customElements.define('product-card',C)</script></body></html>` },
 };
 
 const NO_CAPS: EngineCaps = { pixels: false, layout: false, coords: false, upload: false, download: false, emulate: false, intercept: false, pdf: false };
@@ -209,6 +211,14 @@ for (const light of ['lightpanda', 'ghost'] as const) {
     assert.deepEqual(since(at2, '/app'), ['chrome']);
   });
 }
+
+test('web components filled in by the page\'s own script: wire hands the page to the light engine', async () => {
+  const rt = mk();
+  const at = opened.length;
+  const r = await rt.run(fresh(), `open('${base}/wc')`);
+  assert.equal(r.ok, true, r.text);
+  assert.deepEqual(since(at, '/wc'), ['ghost']);
+});
 
 test('pages too heavy for ghost still try lightpanda', async () => {
   const rt = mk({ light: 'lightpanda' });
