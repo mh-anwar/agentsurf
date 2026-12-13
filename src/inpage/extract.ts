@@ -685,14 +685,32 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return 0;
   };
 
-  /** 0 = visible, 1 = hidden, 2 = screen-reader-only */
-  const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
+  /** under visibility:hidden or font-size:0, does a descendant set them back? (the first 400 are asked) */
+  const shows = (el: any): boolean => {
+    try {
+      const all = el.getElementsByTagName('*');
+      for (let i = 0; i < all.length && i < 400; i++) {
+        const s = styleOf(all[i]);
+        if (s && s.display !== 'none' && s.visibility === 'visible' && s.fontSize !== '0px') return true;
+      }
+    } catch {}
+    return false;
+  };
+
+  /** 0 = visible, 1 = hidden, 2 = screen-reader-only, 3 = its own text is hidden and a descendant shows again */
+  const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 | 3 => {
     if (el.hidden && el.getAttribute('hidden') !== 'until-found') return 1;
     if (!layout && el.getAttribute('aria-hidden') === 'true') return 1;
     if (!cs) return 0;
-    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return 1;
+    if (cs.display === 'none') return 1;
+    // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || cs.fontSize === '0px') return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
+    return boxHides(el, cs, tag);
+  };
+
+  /** what hides an element and everything in it, whatever its descendants declare */
+  const boxHides = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
     if (cs.opacity === '0') return 1;
-    if (cs.fontSize === '0px') return 1;
     const clip = cs.clip || '';
     const clipPath = cs.clipPath || '';
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
@@ -878,6 +896,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const cs = styleOf(el);
     const type = tag === 'input' ? String(el.type || '').toLowerCase() : '';
     let hid = hiddenness(el, cs, tag);
+    const ownText = hid !== 3;
+    if (hid === 3) hid = 0;
     if (hid && (type === 'checkbox' || type === 'radio' || type === 'file') && reachableByLabel(el)) hid = 0;
     if (type === 'hidden') node.h = 1;
     else if (hid === 1) {
@@ -944,7 +964,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         const c = list[i];
         if (c.nodeType === 3) {
           let x: string = c.nodeValue;
-          if (!x) continue;
+          if (!x || (!ownText && /\S/.test(x))) continue; // the space between two children still separates them
           if (!pre) {
             if (!/\S/.test(x)) {
               // whitespace between elements separates words, but one space says it all
