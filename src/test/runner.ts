@@ -1134,7 +1134,7 @@ function followsHints(tc: TestCase, engine: string | undefined): boolean {
 
 /** The engine in this runtime's one light slot (ghost unless lightpanda was chosen and is configured). */
 export function lightSlotOf(rt: Pick<RuntimeImpl, 'ladder'>): 'ghost' | 'lightpanda' {
-  const l = rt.ladder.find(isLight);
+  const l = rt.ladder?.find(isLight);
   return l === 'lightpanda' ? 'lightpanda' : 'ghost';
 }
 
