@@ -438,6 +438,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
             '<div style="height:0;overflow:auto"><p id=q1>in a scroll box of no height</p></div><div style="max-height:0;overflow-y:scroll"><p id=q2>in a scroll box of no max-height</p></div>' +
             '<div style="display:flex;flex-direction:column;height:120px"><div style="flex:1 1 auto;height:0;overflow:auto"><p id=q3>a scrolling pane that grows</p></div></div>' +
             '<div class=z><div id=q4 style="position:absolute;top:200px;left:10px">absolute, its containing block is outside the clip</div></div><div class=z><div id=q5 style="position:fixed;top:240px;left:10px">fixed</div></div>' +
+            '<div id=q10 class=z>clipped text beside<p id=q11>clipped, in flow</p><div><span id=q12 style="position:fixed;top:280px;left:10px">fixed, two levels down</span></div><span id=q13 class=sr style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">sr label of a closed panel</span></div>' +
             '<div class=z style="position:relative"><div id=q6 style="position:absolute;top:20px;left:10px">absolute in a clip that is its containing block</div></div>' +
             '<iframe width=1 height=1 srcdoc="<p id=q7>text in a 1x1 frame</p>"></iframe><div id=q8 style="width:0;overflow:hidden;border-left:3px solid">no width, a left border</div>' +
             '<p id=q9 style="position:absolute;width:1px;height:1px;overflow:hidden;border:1px solid">a 1px clip with a border</p></body></html>',
@@ -549,10 +550,14 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
       assert.equal(seen(tier, '/boxes', 'q1'), 'hidden');
       assert.equal(seen(tier, '/boxes', 'q2'), 'hidden');
     });
-    it(`${tier}: what is positioned out of a clipped box of no size is read`, { todo: 'bug: a clipped box of no size is dropped with all it holds, but it clips neither a fixed descendant nor an absolute one whose containing block is outside it' }, () => {
+    it(`${tier}: what is positioned out of a clipped box of no size is read`, () => {
       assert.equal(seen(tier, '/boxes', 'q6'), 'hidden', 'clipped: the box is its containing block');
       assert.equal(seen(tier, '/boxes', 'q4'), 'visible');
       assert.equal(seen(tier, '/boxes', 'q5'), 'visible');
+      assert.equal(seen(tier, '/boxes', 'q12'), 'visible', 'fixed, under an element in flow');
+      assert.equal(seen(tier, '/boxes', 'q11'), 'hidden', 'what is in flow beside it stays clipped');
+      assert.equal(seen(tier, '/boxes', 'q13'), 'hidden', 'a screen-reader-only label positioned out of it is not what shows');
+      assert.ok(!JSON.stringify(byId(roots[tier + '/boxes'], 'q10')).includes('clipped text beside'), "the box's own text is clipped");
     });
   }
   it('lightpanda reads an app shell: body{overflow:hidden} around a fixed root', () => {
