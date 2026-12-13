@@ -198,6 +198,8 @@ class Page {
     if (parserInserted && !el.hasAttribute('async') && Array.isArray(docImpl._scriptsToExecuteAfterParsing)) {
       // deferred like the spec says: in document order, after parsing, before DOMContentLoaded
       this.work++;
+      // module scripts run one after the other, but their fetching need not
+      if (src !== null) this.modules.preload(src);
       docImpl._scriptsToExecuteAfterParsing.push({ ready: null, execute: () => run().finally(() => this.work--) });
     } else {
       const release = typeof docImpl._delayLoadEvent === 'function' ? docImpl._delayLoadEvent() : () => {};

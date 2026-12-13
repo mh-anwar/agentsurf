@@ -89,3 +89,32 @@ test('module graphs imported at the same time, sharing modules, all load', async
   const l = await eng.open(makeCtx(), { url: 'http://site.test/' });
   assert.equal(textOf(byId(l.doc!.root, 'out')), 'AxBxAx');
 });
+
+test('independent module graphs fetch their dependencies at the same time', async () => {
+  const js = 'text/javascript';
+  const routes: Record<string, [number, string, string]> = {
+    '/': [0, 'text/html', html('<p id="out"></p><script type="module" src="/a.js"></script><script type="module" src="/b.js"></script>')],
+    '/a.js': [0, js, `import { d } from '/da.js'; document.getElementById('out').textContent += 'A' + d;`],
+    '/b.js': [0, js, `import { d } from '/db.js'; document.getElementById('out').textContent += 'B' + d;`],
+    '/da.js': [300, js, `export const d = 1;`],
+    '/db.js': [300, js, `export const d = 2;`],
+  };
+  const inner = site(routes);
+  let now = 0;
+  let most = 0;
+  const eng = createGhostEngine({
+    fetch: async (ctx, req) => {
+      const dep = /\/d[ab]\.js$/.test(new URL(req.url).pathname);
+      if (dep) most = Math.max(most, ++now);
+      try {
+        return await inner(ctx, req);
+      } finally {
+        if (dep) now--;
+      }
+    },
+  });
+  engines.push(eng);
+  const l = await eng.open(makeCtx(), { url: 'http://site.test/' });
+  assert.equal(textOf(byId(l.doc!.root, 'out')), 'A1B2');
+  assert.equal(most, 2, 'the second graph waited for the first one to finish fetching');
+});
