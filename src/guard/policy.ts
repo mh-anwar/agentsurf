@@ -24,6 +24,7 @@
 // wins over allow; an empty allow list allows every host.
 
 import { readFileSync } from 'node:fs';
+import { domainToASCII } from 'node:url';
 import { AwError } from '../types.ts';
 import type { FlowLimits } from './flow.ts';
 import { parseSecrets, secretsFromCommand, secretsFromEnv, secretsFromFile, splitList, type SecretDef } from './secrets.ts';
@@ -67,20 +68,38 @@ export function defaultPolicy(mode: Mode = 'local'): Policy {
 
 // ───────────────────────────── host patterns ─────────────────────────────
 
-/** Normalise a list entry: strip scheme, path and port; lower-case. */
+/**
+ * Normalise a list entry: strip scheme, path and port; lower-case; then put the host in the form the
+ * URL parser gives the checked host (IDN → punycode, IPv6 compressed, IPv4 shorthand expanded), so
+ * an entry is never silently dead. A bare IPv6 address (`::1`) has no port.
+ */
 export function normPattern(p: string): string {
   let s = p.trim().toLowerCase();
   const i = s.indexOf('://');
   if (i >= 0) s = s.slice(i + 3);
   s = s.split(/[/?#]/)[0];
-  if (!s.startsWith('[')) s = s.replace(/:\d+$/, '');
+  const v6 = /^\[([^\]]*)\](?::\d*)?$/.exec(s);
+  if (v6) s = `[${v6[1]}]`;
+  else if (s.indexOf(':') !== s.lastIndexOf(':')) s = `[${s}]`;
+  else s = s.replace(/:\d*$/, '');
+  if (!s.includes('*')) {
+    try {
+      s = new URL(`http://${s}`).hostname;
+    } catch {}
+  } else if (/[^\x00-\x7f]/.test(s)) s = s.split('.').map((l) => (l.includes('*') ? l : domainToASCII(l) || l)).join('.');
   return normHost(s);
 }
 
 const reCache = new Map<string, RegExp>();
+const patCache = new Map<string, string>();
 
 export function hostMatches(pattern: string, host: string): boolean {
-  const p = normPattern(pattern);
+  let p = patCache.get(pattern);
+  if (p === undefined) {
+    p = normPattern(pattern);
+    if (patCache.size > 1000) patCache.clear();
+    patCache.set(pattern, p);
+  }
   const h = normHost(host);
   if (!p) return false;
   if (p === '*') return true;

@@ -65,6 +65,25 @@ const GET_PATH_RULES: [RegExp, Consequence][] = [
   [/(?:^|[/_\-.])(?:delete|destroy)(?:$|[/_\-.?])/, 'deletion'],
 ];
 
+/**
+ * A GET that reads about deleting or unsubscribing: documentation (MDN's `/docs/…/Methods/DELETE`),
+ * a wiki article (`/wiki/Delete_key`), a file in a code browser (`/blob/main/src/delete.ts`) or a
+ * source or text file. Only without a query string, which action links almost always carry.
+ */
+const READING_PATH = /\/(?:docs?|documentation|reference|manual|man|wiki|blob|raw)\//;
+const READING_FILE = /(?:unsubscribe|delete|destroy)[\w\-.]*\.(?:md|mdx|rst|txt|[cm]?[jt]sx?|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|ex|exs|sh|sql)$/;
+
+function readingLink(dest?: string): boolean {
+  if (!dest) return false;
+  try {
+    const u = new URL(dest);
+    const p = u.pathname.toLowerCase();
+    return !u.search && (READING_PATH.test(p) || READING_FILE.test(p));
+  } catch {
+    return false;
+  }
+}
+
 const NON_MUTATING = new Set(['open', 'goto', 'go', 'nav', 'navigate', 'back', 'forward', 'reload', 'scroll', 'hover', 'wait', 'find', 'read', 'extract', 'shot', 'screenshot', 'fill', 'type', 'select', 'check', 'uncheck', 'focus', 'search', 'follow', 'link']);
 
 /** Could this step change server-side state? */
@@ -92,6 +111,7 @@ export function classifyStep(s: StepInfo): { kind: Consequence; why: string } | 
   const mutating = isMutating(s);
   const path = pathOf(s.dest);
   if (!mutating) {
+    if (readingLink(s.dest)) return null;
     for (const [re, kind] of GET_PATH_RULES) if (re.test(path)) return { kind, why: `link to ${shortPath(path)}` };
     return null;
   }
