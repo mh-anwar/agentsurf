@@ -529,7 +529,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
 
   // Older than this push: what the test for a clipped box of no size takes for clipping, and what it takes to be clipped.
   for (const tier of ['chrome', 'lightpanda']) {
-    it(`${tier}: a scroll box of no height hides what is in it, a pane that grows does not`, { todo: 'bug: clipped() knows overflow hidden and clip only, so text under height:0;overflow:auto (or scroll) is read although nothing of it shows (hidden-text leak)' }, () => {
+    it(`${tier}: a scroll box of no height hides what is in it, a pane that grows does not`, () => {
       assert.equal(seen(tier, '/boxes', 'q3'), 'visible');
       assert.equal(seen(tier, '/boxes', 'q1'), 'hidden');
       assert.equal(seen(tier, '/boxes', 'q2'), 'hidden');
