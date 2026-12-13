@@ -46,6 +46,15 @@ test('a same-name hint the line already says is not repeated inside the control'
   assert.match(text, /90 points by \[bob\]\d+ 1 hour ago \| \[hide\]\d+/);
 });
 
+test('a hint is matched against the line whatever the spacing: the engine reads text as the DOM joins it', () => {
+  const p = page(
+    '<main><nav><a href="/docs">Docs</a><a href="/api">API</a><a href="/cli">CLI</a><a href="/changelog" data-hint="DocsAPICLI Community">Changelog</a><a href="/forum">Community</a></nav>' +
+      '<p>Read the <a href="/changelog" data-hint="Read the">Changelog</a> for this release.</p></main>',
+    'chrome',
+  );
+  assert.deepEqual(acts(p).filter((a) => a.l === 'Changelog').map((a) => a.h), [undefined, undefined]);
+});
+
 test('a hint stays when the line does not say it, or when two same-named controls share the line', () => {
   const p = page(
     '<main><p>Follow us <a href="/s/t" data-hint="Twitter logo">Share</a></p><p>Or here <a href="/s/f" data-hint="Facebook logo">Share</a></p>' +

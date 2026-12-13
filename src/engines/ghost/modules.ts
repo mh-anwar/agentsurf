@@ -105,6 +105,11 @@ export class ModuleLoader {
     throw new this.host.win.TypeError(`Failed to resolve module specifier "${spec}": bare specifiers need an import map`);
   }
 
+  /** start fetching a module script now (its run waits its turn); a failure shows when it runs */
+  preload(src: string): void {
+    this.load(src, undefined).catch(() => {});
+  }
+
   /** run a <script type=module> element; resolves when its graph has been evaluated */
   async runScript(el: any, inline: string | null, src: string | null, base: string): Promise<void> {
     const host = this.host;
@@ -245,6 +250,8 @@ export class ModuleLoader {
       importModuleDynamically: ((spec: string, _ref: unknown, attrs: unknown) => this.dynamic(spec, base, attrs)) as any,
     });
     this.urls.set(m, base);
+    // static imports are fetched now: links run one graph at a time, so fetching them while linking would make independent graphs wait on each other's network
+    for (const q of (m as any).moduleRequests ?? []) try { this.load(this.resolve(String(q.specifier), base), q.attributes).catch(() => {}); } catch {}
     return m;
   }
 }

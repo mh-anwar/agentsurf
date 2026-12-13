@@ -1261,9 +1261,9 @@ const hintWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter
 /**
  * A live engine names same-named controls by the first few words of their row, cut at 32 characters
  * ("upvote (1. Rust in producti)", "hide (90 points by ann 1)"). When the control's own line holds those words in
- * that order and says more besides, the hint is a clipped copy of the line next to it: drop it. Kept when the line
- * does not say it, when it is all the line says ("[Remove (USB hub $12)]" reads as a name), or when another
- * control of that name shares the line.
+ * that order, the hint is a copy of the line next to it: drop it. Kept when the line does not say it, when it is
+ * all the line says word for word ("[Remove (USB hub $12)]" reads as a name), or when another control of that
+ * name shares the line.
  */
 function dropEchoedHints(b: Block) {
   for (const x of b.i) {
@@ -1282,18 +1282,15 @@ function dropEchoedHints(b: Block) {
       }
     }
     if (twin) continue;
+    // compared without the spaces: the engine reads text as the DOM joins it ("DocsAPICLI" for three nav
+    // links), and a hint cut at a length ends in part of a word; both are still a run of the line's letters
     const rw = hintWords(rest);
-    if (rw.length <= hw.length) continue;
-    const last = hw.length - 1;
-    for (let i = 0; i + last < rw.length; i++) {
-      let j = 0;
-      while (j < last && rw[i + j] === hw[j]) j++;
-      // the hint is cut at a length, so its last word may be cut short
-      if (j === last && rw[i + last].startsWith(hw[last])) {
-        delete x.h;
-        break;
-      }
-    }
+    const hj = hw.join('');
+    const rj = rw.join('');
+    if (hj.length < 6 || !rj.includes(hj)) continue;
+    // all the line says, word for word: a clean name, kept ([Remove (USB hub $12)])
+    if (rj === hj && rw.join(' ') === hw.join(' ')) continue;
+    delete x.h;
   }
 }
 
