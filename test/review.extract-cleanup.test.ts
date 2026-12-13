@@ -195,6 +195,15 @@ describe('review: styleRules resolves the declared style (jsdom, Lightpanda-like
     }
   });
 
+  it('ghost (jsdom, no layout): a picture under font-size:0 is read, the text beside it is not', () => {
+    const dom = new JSDOM('<!doctype html><html><head><style>.f{font-size:0}</style></head><body><a id=a class=f href=/h>link text<img id=i alt="a picture" src="x.gif"></a><div id=d class=f><span>gone</span></div></body></html>', { pretendToBeVisual: true });
+    const root = read(dom.window, false);
+    assert.equal(verdict(root, 'i'), 'visible');
+    assert.equal(verdict(root, 'a'), 'visible');
+    assert.ok(!JSON.stringify(byId(root, 'a')).includes('link text'));
+    assert.equal(verdict(root, 'd'), 'hidden', 'text alone under font-size:0 is still hidden');
+  });
+
   it('without the option the extractor does not touch the stylesheets (chrome and ghost run none of it)', () => {
     const win = pageOf(CASCADE);
     const doc = win.document;
@@ -418,7 +427,8 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(
           '<!doctype html><html><head><title>inherit</title><style>.row{font-size:0}.row>.cell{font-size:16px}.vh{visibility:hidden}.vh b{visibility:visible}.zb{height:0;overflow:hidden;border:1px solid red}</style></head><body><main>' +
             '<div class=row><span id=p1 class=cell>cell that sets its font-size back</span></div><p class=vh>hidden <b id=p2>child that is visible again</b></p>' +
-            '<div id=p3 class=zb>clipped away, 2px of border left</div><iframe id=p4f width=0 height=0 srcdoc="<p id=p4>text in a frame of no size</p>"></iframe><p id=p0>plain</p></main></body></html>',
+            '<div id=p3 class=zb>clipped away, 2px of border left</div><iframe id=p4f width=0 height=0 srcdoc="<p id=p4>text in a frame of no size</p>"></iframe><p id=p0>plain</p>' +
+            '<a id=p5 href=/home style="font-size:0">link text<img id=p6 width=16 height=16 alt="a picture under font-size:0" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"></a></main></body></html>',
         );
       }
       if (url.pathname === '/shell') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>shell</title><style>body{margin:0;overflow:hidden}#app{position:fixed;inset:0}</style></head><body><div id=app><h1 id=s1>an app shell</h1></div></body></html>');
@@ -499,6 +509,11 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     });
     it(`${tier}: a visibility:visible child of a visibility:hidden parent is read`, () => {
       assert.equal(seen(tier, '/inherit', 'p2'), 'visible');
+    });
+    it(`${tier}: a picture under font-size:0 is read, the text beside it is not`, { todo: tier === 'lightpanda' ? 'bug: the declared-style reader (styleRules) drops the subtree under font-size:0, pictures with it' : undefined }, () => {
+      assert.equal(seen(tier, '/inherit', 'p6'), 'visible');
+      assert.equal(seen(tier, '/inherit', 'p5'), 'visible', 'the link stays: its picture is what it shows');
+      assert.ok(!JSON.stringify(byId(roots[tier + '/inherit'], 'p5')).includes('link text'), 'its own text is not read');
     });
   }
 
