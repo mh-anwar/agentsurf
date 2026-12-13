@@ -24,6 +24,7 @@ const pages: Record<string, { status?: number; html: string }> = {
   '/half': { html: SHELL('<script>1</script>') },
   '/challenge': { status: 202, html: SHELL('<script src="/c.js"></script>') },
   '/heavy': { html: SHELL(Array.from({ length: 45 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
+  '/walled': { html: SHELL('<script>1</script>') },
 };
 
 const NO_CAPS: EngineCaps = { pixels: false, layout: false, coords: false, upload: false, download: false, emulate: false, intercept: false, pdf: false };
@@ -45,7 +46,8 @@ function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; behave?: 
       opened.push({ tier, path });
       o.behave?.(path);
       // lightpanda reads /half as a page that has a heading but no body: hollow, a full browser is needed
-      const body = tier === 'lightpanda' && path === '/half' ? '<main><h1>Loading</h1></main>' : `<main><h1>Rendered by ${tier}</h1><p>${'content '.repeat(150)}</p><button>Go</button></main>`;
+      // the script engines are served a verification page on /walled (its title says nothing); chrome gets through
+      const body = tier === 'lightpanda' && path === '/half' ? '<main><h1>Loading</h1></main>' : path === '/walled' && isLight(tier) ? '<main><h1>One moment</h1><p>Please verify you are human to continue.</p></main>' : `<main><h1>Rendered by ${tier}</h1><p>${'content '.repeat(150)}</p><button>Go</button></main>`;
       const head = path === '/half' ? '<script>1</script>' : '';
       const html = `<!doctype html><html><head><title>${tier} ${path}</title>${head}</head><body>${body}</body></html>`;
       return { url: req.url, status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: html.length, ms: tier !== 'chrome' && path === '/slow' ? 5200 : 40 };
@@ -190,6 +192,23 @@ test('a script challenge seen by wire: lightpanda is skipped for the site', asyn
   assert.deepEqual(since(at, '/challenge'), ['chrome']);
   assert.equal(rt.misfits('lightpanda').has(base), true);
 });
+
+for (const light of ['lightpanda', 'ghost'] as const) {
+  test(`a verification page served to ${light}: on to chrome, and the site is a ${light} misfit`, async () => {
+    const rt = mk({ light });
+    const at = opened.length;
+    const r = await rt.run(fresh(), `open('${base}/walled')`);
+    assert.equal(r.ok, true, r.text);
+    assert.deepEqual(since(at, '/walled'), [light, 'chrome']);
+    assert.match(r.text, /Rendered by chrome/);
+    assert.equal(rt.misfits(light).has(base), true);
+    // the next page of the site that needs scripts skips the light engine
+    const at2 = opened.length;
+    const r2 = await rt.run(fresh(), `open('${base}/app')`);
+    assert.equal(r2.ok, true, r2.text);
+    assert.deepEqual(since(at2, '/app'), ['chrome']);
+  });
+}
 
 test('pages too heavy for ghost still try lightpanda', async () => {
   const rt = mk({ light: 'lightpanda' });

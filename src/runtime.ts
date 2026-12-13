@@ -23,6 +23,7 @@ import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, s
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
+import { detectBotWall } from './net/botwall.ts';
 import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
@@ -588,17 +589,20 @@ export class RunCtx {
           continue;
         }
       }
-      // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop
-      const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate ? browserWall(loaded) : undefined;
-      if (ghostWall) loaded.escalate = `bot wall (${ghostWall})`;
-      if (ghostWall && tier === 'lightpanda') this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
+      // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop,
+      // and the site is a misfit for that engine (it would be shown the wall again)
+      const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate?.startsWith('bot wall') ? browserWall(loaded) ?? renderedWall(loaded) : undefined;
+      if (ghostWall) {
+        loaded.escalate = `bot wall (${ghostWall})`;
+        this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
+      }
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       const failed = !!page.shell || !!loaded.escalate || hollow;
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
-      // only slowness is learned for the site: a page that needed more than ghost says nothing about its neighbours
+      // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
       let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
@@ -3078,6 +3082,17 @@ export function browserWall(l: Loaded): string | undefined {
     if (hit && words <= 600) return `${l.status} challenge`;
   }
   return undefined;
+}
+
+/** The wire tier's wall detector, run on the page a script engine rendered (its title, text, status and headers). */
+function renderedWall(l: Loaded): string | undefined {
+  if (!l.doc) return undefined;
+  let text = `<title>${l.doc.meta.title ?? ''}</title>`;
+  for (const x of walkText(l.doc.root)) {
+    text += ' ' + x;
+    if (text.length > 64 * 1024) break;
+  }
+  return detectBotWall({ status: l.status, headers: l.headers ?? {}, text, mime: l.contentType || 'text/html' });
 }
 
 function* walkText(n: Doc['root']): Generator<string> {
