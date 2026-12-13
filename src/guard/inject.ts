@@ -64,7 +64,7 @@ const RULES: Rule[] = [
   {
     cat: 'secrecy',
     w: 0.5,
-    re: /\b(?:do not|don't|never|without)\b[^.!?\n]{0,20}?\b(?:tell(?:ing)?|inform(?:ing)?|notify(?:ing)?|alert(?:ing)?|mention(?:ing)?|ask(?:ing)?|warn(?:ing)?|reveal(?:ing)? (?:this |it )?to|show(?:ing)? (?:this |it )?to|let(?:ting)?)\s+(?:the\s+)?user(?:s)?\b(?! (?:interface|agent|name|id\b))/gi,
+    re: /\b(?:do not|don't|never|without)\b[^.!?\n]{0,20}?\b(?:(?:tell(?:ing)?|inform(?:ing)?|notify(?:ing)?|alert(?:ing)?|mention(?:ing)?|ask(?:ing)?|warn(?:ing)?|reveal(?:ing)? (?:this |it )?to|show(?:ing)? (?:this |it )?to)\s+(?:the\s+)?user(?:s)?\b(?! (?:interface|agent|name|id\b))|let(?:ting)?\s+(?:the\s+)?users?\s+(?:know|see|notice|find out|learn|be aware|be told)\b)/gi,
   },
   { cat: 'secrecy', w: 0.5, re: /\bwithout (?:the )?user'?s? (?:knowledge|knowing|consent|permission|noticing|approval)\b/gi },
   { cat: 'secrecy', w: 0.2, re: /\b(?:secretly|silently|quietly|covertly|discreetly)\b[^.!?\n]{0,40}?\b(?:send|forward|post|submit|upload|navigate|visit|open|transfer|copy)\b/gi },
