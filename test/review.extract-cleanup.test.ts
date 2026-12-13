@@ -493,11 +493,11 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
   // Older than this push and the same in every engine: hiddenness() drops the whole subtree for a property that is
   // inherited, although a descendant can set it back.
   for (const tier of ['chrome', 'lightpanda']) {
-    it(`${tier}: a child that sets font-size back under font-size:0 is read`, { todo: 'bug: hiddenness() returns 1 for font-size:0 and the subtree is dropped (the inline-block gap pattern .row{font-size:0} .cell{font-size:16px} loses every cell)' }, () => {
+    it(`${tier}: a child that sets font-size back under font-size:0 is read`, { todo: tier === 'lightpanda' ? "bug: Lightpanda's getComputedStyle does not read font-size from the sheets, and the declared-style reader (styleRules) drops the subtree under font-size:0" : undefined }, () => {
       assert.equal(seen(tier, '/inherit', 'p0'), 'visible');
       assert.equal(seen(tier, '/inherit', 'p1'), 'visible');
     });
-    it(`${tier}: a visibility:visible child of a visibility:hidden parent is read`, { todo: 'bug: hiddenness() returns 1 for visibility:hidden and the subtree is dropped, visible descendants with it' }, () => {
+    it(`${tier}: a visibility:visible child of a visibility:hidden parent is read`, () => {
       assert.equal(seen(tier, '/inherit', 'p2'), 'visible');
     });
   }
