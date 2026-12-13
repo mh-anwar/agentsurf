@@ -89,6 +89,9 @@ const MAX_PROGRAM_CHARS = 100_000;
 const MAX_BUDGET = 1_000_000;
 const NAME_RE = /^[A-Za-z0-9._:@+~-]{1,128}$/;
 const KNOWN_ARGS = new Set(['run', 'session', 'budget', 'fork']);
+/** names a busy-session copy can take (`<session>-2` … `<session>-99`) */
+const COPY_NAME_RE = /-[1-9]\d?$/;
+const MAX_NAMED = 10_000;
 const RUN_ALIASES = ['program', 'code', 'script', 'command', 'commands', 'input', 'query', 'steps', 'url'];
 
 /** `name` or `scope/name` (scope = another MCP session's scope, or `rest`). */
@@ -217,6 +220,11 @@ export class McpCore {
   #inflight = new Map<string, AbortController>();
   /** runtime session id -> tool calls running on it now */
   #busy = new Map<string, number>();
+  /**
+   * runtime session ids of the form `name-N` that the agent called by name: a busy-session copy (which replaces its
+   * target) never takes one of these, or it would wipe the agent's work there. Oldest dropped past MAX_NAMED.
+   */
+  #named = new Set<string>();
 
   constructor(runtime: Runtime, opts: McpOptions = {}) {
     this.runtime = runtime;
@@ -337,10 +345,15 @@ export class McpCore {
     // replace the page under the first one, so it runs in a copy of the session under a free name, and says so.
     let moved: string | undefined;
     let sid = ctx.sessionId(session);
+    if (COPY_NAME_RE.test(session) && !this.#named.has(sid)) {
+      if (this.#named.size >= MAX_NAMED) this.#named.delete(this.#named.values().next().value!);
+      this.#named.add(sid);
+    }
     if (fork === undefined && (this.#busy.get(sid) ?? 0) > 0) {
       for (let i = 2; i < 100; i++) {
         const name = `${session.slice(0, 120)}-${i}`;
-        if ((this.#busy.get(ctx.sessionId(name)) ?? 0) > 0) continue;
+        const cand = ctx.sessionId(name);
+        if ((this.#busy.get(cand) ?? 0) > 0 || this.#named.has(cand)) continue;
         moved = sid;
         session = name;
         sid = ctx.sessionId(name);
