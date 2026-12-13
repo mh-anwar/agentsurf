@@ -112,7 +112,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       return null;
     }
   };
-  const clipped = (v: string): boolean => v === 'hidden' || v === 'clip';
+  const clipped = (v: string): boolean => v === 'hidden' || v === 'clip' || v === 'auto' || v === 'scroll';
 
   // ── styleRules: the declared style ──────────────────────────────────────────────────────────────────────────
   // For an engine without layout whose getComputedStyle knows the stylesheets for display and visibility but not for
