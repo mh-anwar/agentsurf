@@ -50,7 +50,7 @@ test('# headers: unknown, malformed, misplaced', () => {
   assert.deepEqual(msgs("# timout: 5\nopen('/')"), ["1: unknown header '# timout:' (did you mean timeout?)"]);
   assert.deepEqual(msgs("# Note: this is a comment about the file\n# The same journeys as the other file: yes\nopen('/')"), []);
   assert.deepEqual(msgs("# timeout: soon\nopen('/')"), ["1: # timeout: 'soon' is not a number of seconds (30, 2.5, 500ms)"]);
-  assert.deepEqual(msgs("# engine: crome\nopen('/')"), ["1: # engine: 'crome' is not one of auto, chrome, ghost, wire, firefox, webkit (did you mean chrome?)"]);
+  assert.deepEqual(msgs("# engine: crome\nopen('/')"), ["1: # engine: 'crome' is not one of auto, chrome, ghost, lightpanda, wire, firefox, webkit (did you mean chrome?)"]);
   assert.deepEqual(msgs("# each: path /a\nopen('/')"), ['1: # each: \'path /a\' is not "name in value, value, …"']);
   assert.equal(msgs("# console: loud\nopen('/')").length, 1);
   assert.deepEqual(msgs("# base http://x:3000\nopen('/')"), ["1: '# base …' is read as a comment: a header needs a colon, '# base: http://x:3000'"]);
