@@ -716,8 +716,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (positioned || frame || (el.firstChild && (clipped(ox) || clipped(oy)))) {
       const r = rectOf(el);
       if (r) {
-        if (frame && (r.width <= 2 || r.height <= 2)) return 1; // tracking pixels
-        if (cs.display !== 'contents' && ((r.width <= 1 && clipped(ox)) || (r.height <= 1 && clipped(oy)))) {
+        // the box without its border: <iframe width=0 height=0> is 4x4 with the default border, a clipped box of no height 2px with a 1px one
+        const w = r.width - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
+        const h = r.height - (parseFloat(cs.borderTopWidth) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
+        if (frame && (w <= 2 || h <= 2)) return 1; // tracking pixels
+        if (cs.display !== 'contents' && ((w <= 1 && clipped(ox)) || (h <= 1 && clipped(oy)))) {
           // a 1px clipped box is the classic sr-only recipe when positioned; otherwise it is a collapsed panel
           return cs.position === 'absolute' || cs.position === 'fixed' ? 2 : 1;
         }

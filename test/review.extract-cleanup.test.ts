@@ -508,10 +508,10 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     assert.equal(seen('lightpanda', '/inherit', 'p3'), 'hidden');
     assert.equal(seen('lightpanda', '/inherit', 'p4'), 'hidden');
   });
-  it('chrome hides a clipped box of no height that has a border', { todo: 'bug: hiddenness() compares the border box (2px with a 1px border) with 1px, so height:0;overflow:hidden;border:1px text is read (hidden-text leak)' }, () => {
+  it('chrome hides a clipped box of no height that has a border', () => {
     assert.equal(seen('chrome', '/inherit', 'p3'), 'hidden');
   });
-  it('chrome does not read a frame of no size', { todo: 'bug: <iframe width=0 height=0> is 4x4 with its default border, past the 2px test for tracking pixels: its content is read (hidden-text leak)' }, () => {
+  it('chrome does not read a frame of no size', () => {
     assert.equal(seen('chrome', '/inherit', 'p4'), 'hidden');
   });
   it('lightpanda hides a 1x1 frame, a box of no width with a left border and a 1px clip with a border', () => {
@@ -520,7 +520,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     assert.equal(seen('lightpanda', '/boxes', 'q8'), 'hidden');
     assert.equal(seen('lightpanda', '/boxes', 'q9'), 'sr');
   });
-  it('chrome hides them too', { todo: 'bug: the same border-box comparison: a 1x1 frame is 5x5 with its default border, the left border alone is 3px wide, the bordered 1px clip is 3x3 (hidden-text leaks)' }, () => {
+  it('chrome hides them too', () => {
     assert.equal(seen('chrome', '/boxes', 'q0'), 'visible');
     assert.equal(seen('chrome', '/boxes', 'q7'), 'hidden');
     assert.equal(seen('chrome', '/boxes', 'q8'), 'hidden');
