@@ -596,6 +596,8 @@ export class RunCtx {
         loaded.escalate = `bot wall (${ghostWall})`;
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
+      // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
+      if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;

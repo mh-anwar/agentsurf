@@ -40,6 +40,8 @@ export interface DocMeta {
   links: { rel: string; href: string; type?: string; title?: string }[];
   /** text found inside <noscript> (used for "needs JavaScript" detection) */
   noscript: string;
+  /** the page's own scripts define web components with shadow roots, and some are on the page: their content needs scripts */
+  shadow?: boolean;
 }
 
 export interface Doc {

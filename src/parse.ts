@@ -66,6 +66,8 @@ function inlineState(js: string, meta: DocMeta) {
   }
 }
 
+const DEFINE_ELEMENT = /customElements\.define\(\s*['"]([a-z][\w.]*-[\w.-]*)['"]/g;
+
 /** Index just past the bracket that closes the one at `start`, respecting strings; -1 if unbalanced. */
 function balancedEnd(s: string, start: number): number {
   let depth = 0;
@@ -91,6 +93,9 @@ export function parseHtml(html: string): Doc {
   const meta: DocMeta = { title: '', scripts: 0, json: [], links: [], noscript: '' };
   const root: LNode = { t: 'html', c: [] };
   let ogTitle = '';
+  /** custom elements on the page, and those an inline script that attaches shadow roots defines */
+  const custom = new Set<string>();
+  const defined = new Set<string>();
 
   const rawText = (el: any): string => {
     let s = '';
@@ -116,6 +121,7 @@ export function parseHtml(html: string): Doc {
             const js = rawText(n);
             meta.jsBytes = (meta.jsBytes ?? 0) + js.length;
             if (meta.json.length < 12) inlineState(js, meta);
+            if (js.includes('attachShadow')) for (const m of js.matchAll(DEFINE_ELEMENT)) defined.add(m[1]);
           }
         }
         continue;
@@ -145,6 +151,7 @@ export function parseHtml(html: string): Doc {
         continue;
       }
       if (tag === 'html' && at.lang) meta.lang = at.lang;
+      if (tag.includes('-')) custom.add(tag);
 
       const node: LNode = { t: tag };
       let a: Record<string, string> | undefined;
@@ -185,5 +192,6 @@ export function parseHtml(html: string): Doc {
 
   conv(dom.children as any[], root.c!, 0, false);
   if (!meta.title) meta.title = ogTitle;
+  if ([...defined].some((t) => custom.has(t))) meta.shadow = true;
   return { root, meta };
 }

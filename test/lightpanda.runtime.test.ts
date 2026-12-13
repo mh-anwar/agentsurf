@@ -181,6 +181,13 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     }
   });
 
+  it('/hard/shadow opened automatically leaves wire (its prices are in shadow roots) and reads every price in lightpanda', async () => {
+    const r = await rt.run(fresh('shadow'), `open('${farm.url}/hard/shadow')`);
+    assert.equal(r.ok, true, r.text);
+    assert.equal(r.stats.tier, 'lightpanda', r.text);
+    for (const p of farm.truth.hard.shadow) assert.ok(r.text.includes(money(p.priceCents)), `${p.name} ${money(p.priceCents)}`);
+  });
+
   it('a page that needs no script stays on wire', async () => {
     for (const path of ['/forms/contact', '/shop/', '/news/']) {
       const r = await rt.run(fresh('wire'), `open('${farm.url}${path}')`);
