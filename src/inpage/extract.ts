@@ -685,13 +685,18 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return 0;
   };
 
+  /** what shows as a picture, whatever the font size (an <img> is drawn, its alt is what it says) */
+  const PICTURE: Record<string, 1> = { img: 1, svg: 1, video: 1, canvas: 1, iframe: 1, object: 1, embed: 1 };
+  /** font-size:0 hides the text of an element, not a picture */
+  const noFont = (cs: any, tag: string): boolean => cs.fontSize === '0px' && !PICTURE[tag];
+
   /** under visibility:hidden or font-size:0, does a descendant set them back? (the first 400 are asked) */
   const shows = (el: any): boolean => {
     try {
       const all = el.getElementsByTagName('*');
       for (let i = 0; i < all.length && i < 400; i++) {
         const s = styleOf(all[i]);
-        if (s && s.display !== 'none' && s.visibility === 'visible' && s.fontSize !== '0px') return true;
+        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(s, (all[i].localName || '').toLowerCase())) return true;
       }
     } catch {}
     return false;
@@ -704,7 +709,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (!cs) return 0;
     if (cs.display === 'none') return 1;
     // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
-    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || cs.fontSize === '0px') return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(cs, tag)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
     return boxHides(el, cs, tag);
   };
 
