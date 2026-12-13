@@ -70,6 +70,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const F_POINTER = 1; // an ancestor already carries the pointer cursor
   const F_NATIVE = 2; // inside a native control (a, button, label …): the control is the target
   const F_PRE = 4; // whitespace is significant
+  const F_CLIP = 8; // inside a clipped box of no size: only what is positioned out of it shows
 
   const reg = (win.__aw ||= { ids: new WeakMap(), nodes: new Map(), next: 1 });
   // drop registry entries whose element has left the document
@@ -542,7 +543,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     'header hgroup html li main menu nav ol p pre search section summary ul button input select textarea img video canvas object embed audio meter progress').split(' ')) UA_SIZED[k] = 1;
   /** selector tests left for this extraction: a page that needs more is read on without the declared style */
   let tests = 1000000;
-  const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
+  const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
     if (tests <= 0) return 0;
     let root: any = null;
     let css: any = null;
@@ -677,7 +678,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         const flat = (size: number, max: number, k: string, pad1: string, pad2: string, over: string, indent: boolean): boolean =>
           clipped(val(over)) && ((!!(mask & max) && tiny(val('m' + k))) || (!!(mask & size) && !grows && tiny(val(k)))) && !roomy(val('n' + k)) && !(val(pad1) === '' ? indent : nonZero(val(pad1))) && !(val(pad2) === '' ? ua : nonZero(val(pad2)));
         // a clipped box of no size is the classic sr-only recipe when taken out of the flow; otherwise a collapsed panel
-        if ((flat(T_W, T_MW, 'w', 'pl', 'pr', 'ox', ua || !!UA_INDENT[tag]) || flat(T_H, T_MH, 'h', 'pt', 'pb', 'oy', ua)) && still()) return lifted ? 2 : 1;
+        if ((flat(T_W, T_MW, 'w', 'pl', 'pr', 'ox', ua || !!UA_INDENT[tag]) || flat(T_H, T_MH, 'h', 'pt', 'pb', 'oy', ua)) && still()) return lifted ? 2 : 4;
       }
     }
     // parked off the top or left edge of the document, where no amount of scrolling reaches it
@@ -702,8 +703,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return false;
   };
 
-  /** 0 = visible, 1 = hidden, 2 = screen-reader-only, 3 = its own text is hidden and a descendant shows again */
-  const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 | 3 => {
+  /**
+   * 0 = visible, 1 = hidden, 2 = screen-reader-only, 3 = its own text is hidden and a descendant shows again,
+   * 4 = a clipped box of no size: hidden, except what is positioned out of it (see escapers)
+   */
+  const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 | 3 | 4 => {
     if (el.hidden && el.getAttribute('hidden') !== 'until-found') return 1;
     if (!layout && el.getAttribute('aria-hidden') === 'true') return 1;
     if (!cs) return 0;
@@ -714,7 +718,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   };
 
   /** what hides an element and everything in it, whatever its descendants declare */
-  const boxHides = (el: any, cs: any, tag: string): 0 | 1 | 2 => {
+  const boxHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
     if (cs.opacity === '0') return 1;
     const clip = cs.clip || '';
     const clipPath = cs.clipPath || '';
@@ -746,7 +750,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         // not the body: its overflow goes to the viewport, and a page of fixed or absolute boxes leaves it no height
         if (cs.display !== 'contents' && tag !== 'body' && ((w <= 1 && clipped(ox)) || (h <= 1 && clipped(oy)))) {
           // a 1px clipped box is the classic sr-only recipe when positioned; otherwise it is a collapsed panel
-          return cs.position === 'absolute' || cs.position === 'fixed' ? 2 : 1;
+          return cs.position === 'absolute' || cs.position === 'fixed' ? 2 : 4;
         }
         if (positioned) {
           // parked off the top or left edge of the document, where no amount of scrolling reaches it
@@ -756,6 +760,50 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       }
     }
     return 0;
+  };
+
+  /**
+   * A box's overflow clips what it is the containing block of, and what sits in it in flow. A fixed descendant and an
+   * absolute one whose containing block is outside the box are not clipped by it: of a clipped box of no size, those
+   * show, unless something else hides them. They go to `escaping`, the elements between them and the box to
+   * `carrying`; false when there are none (the first 400 descendants are asked). Inside another such box (within),
+   * only what escapes that one too can show.
+   */
+  const escaping = new WeakSet<any>(); // shows, although inside a clipped box of no size
+  const carrying = new WeakSet<any>(); // between such a box and what escapes it: its own text is clipped away
+  const escapers = (box: any, within: boolean): boolean => {
+    /** is a the containing block of a descendant positioned that way? */
+    const holds = (a: any, pos: string): boolean => {
+      const s = styleOf(a);
+      if (!s) return false;
+      const t = s.transform;
+      if ((t && t !== 'none') || (s.filter && s.filter !== 'none') || (s.perspective && s.perspective !== 'none') || /paint|layout|strict|content/.test(s.contain || '')) return true;
+      return pos === 'absolute' && !!s.position && s.position !== 'static';
+    };
+    let found = false;
+    try {
+      const all = box.getElementsByTagName('*');
+      for (let i = 0; i < all.length && i < 400; i++) {
+        const d = all[i];
+        const s = styleOf(d);
+        const pos = s ? String(s.position || '') : '';
+        if ((pos !== 'fixed' && pos !== 'absolute') || (within && !escaping.has(d))) continue;
+        let out = true;
+        for (let a = d.parentElement; a; a = a.parentElement) {
+          if (holds(a, pos)) {
+            out = false;
+            break;
+          }
+          if (a === box) break;
+        }
+        // a screen-reader-only label positioned out of a closed panel still belongs to the panel: only what shows counts
+        if (!out || boxHides(d, s, (d.localName || '').toLowerCase())) continue;
+        found = true;
+        escaping.add(d);
+        for (let a = d.parentElement; a && a !== box && !carrying.has(a); a = a.parentElement) carrying.add(a);
+      }
+    } catch {}
+    return found;
   };
 
   /** a hidden checkbox, radio or file input with a visible label is still operable through that label */
@@ -901,8 +949,22 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const cs = styleOf(el);
     const type = tag === 'input' ? String(el.type || '').toLowerCase() : '';
     let hid = hiddenness(el, cs, tag);
-    const ownText = hid !== 3;
+    let ownText = hid !== 3;
     if (hid === 3) hid = 0;
+    let down = flags;
+    if (flags & F_CLIP) {
+      // inside a clipped box of no size: only what is positioned out of it shows, and the way down to it
+      if (escaping.has(el)) down &= ~F_CLIP;
+      else if (carrying.has(el)) ownText = false;
+      else hid = 1;
+    }
+    if (hid === 4) {
+      if (escapers(el, !!(down & F_CLIP))) {
+        hid = 0;
+        ownText = false;
+        down |= F_CLIP;
+      } else hid = 1;
+    }
     if (hid && (type === 'checkbox' || type === 'radio' || type === 'file') && reachableByLabel(el)) hid = 0;
     if (type === 'hidden') node.h = 1;
     else if (hid === 1) {
@@ -925,7 +987,6 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       node.n = idOf(el);
     }
     if (a && !NATIVE[tag] && (a.draggable === 'true' || a.ondrop !== undefined)) node.p = 1;
-    let down = flags;
     if (NATIVE[tag] && tag !== 'option') down |= F_NATIVE;
     if (tag === 'pre' || (cs && typeof cs.whiteSpace === 'string' && cs.whiteSpace.slice(0, 3) === 'pre')) down |= F_PRE;
     else if (cs && cs.whiteSpace) down &= ~F_PRE;
