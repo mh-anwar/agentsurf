@@ -42,9 +42,18 @@ export interface Frame {
 /** Incremental frame reader: feed bytes, get whole frames (unmasked). Exported for tests. */
 export class FrameReader {
   private buf: Buffer = Buffer.alloc(0);
+  /** chunks of a frame that is not whole yet: joined once, when enough bytes are there (not on every chunk) */
+  private chunks: Buffer[] = [];
+  private have = 0;
+  private need = 2;
 
   push(chunk: Buffer): Frame[] {
-    this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
+    this.chunks.push(chunk);
+    this.have += chunk.length;
+    if (this.have < this.need) return [];
+    this.buf = this.chunks.length > 1 ? Buffer.concat(this.chunks, this.have) : chunk;
+    this.chunks = [];
+    this.need = 2;
     const out: Frame[] = [];
     for (;;) {
       const b = this.buf;
@@ -55,11 +64,17 @@ export class FrameReader {
       let len = b[1] & 0x7f;
       let off = 2;
       if (len === 126) {
-        if (b.length < 4) break;
+        if (b.length < 4) {
+          this.need = 4;
+          break;
+        }
         len = b.readUInt16BE(2);
         off = 4;
       } else if (len === 127) {
-        if (b.length < 10) break;
+        if (b.length < 10) {
+          this.need = 10;
+          break;
+        }
         const big = b.readBigUInt64BE(2);
         if (big > BigInt(MAX_MESSAGE)) throw new Error(`frame of ${big} bytes is too large`);
         len = Number(big);
@@ -67,7 +82,10 @@ export class FrameReader {
       }
       const maskAt = off;
       if (masked) off += 4;
-      if (b.length < off + len) break;
+      if (b.length < off + len) {
+        this.need = off + len;
+        break;
+      }
       let payload = b.subarray(off, off + len);
       if (masked) {
         payload = Buffer.from(payload);
@@ -76,6 +94,12 @@ export class FrameReader {
       out.push({ fin, opcode, payload });
       this.buf = b.subarray(off + len);
     }
+    // what is left over waits for more bytes
+    if (this.buf.length) {
+      this.chunks = [this.buf];
+      this.have = this.buf.length;
+      this.need = Math.max(this.need, this.have + 1);
+    } else this.have = 0;
     return out;
   }
 }
@@ -181,6 +205,7 @@ export async function unixWsTransport(socketPath: string, path = '/', timeoutMs 
           } catch {}
         }
         sock.end();
+        setTimeout(() => sock.destroy(), 1000).unref(); // a server that keeps the socket open does not hold ours
         end('browser socket closed');
         return;
       }
@@ -217,10 +242,16 @@ export async function unixWsTransport(socketPath: string, path = '/', timeoutMs 
       }
     }
   };
+  // bytes that came with the handshake answer are read first, before any later chunk
+  if (rest.length) sock.pause();
   sock.on('data', onFrames);
   sock.on('close', () => end('browser socket closed'));
   sock.on('error', (e) => end(`browser socket error: ${e.message}`));
   // (after the caller has had the chance to set onMessage)
-  if (rest.length) setImmediate(() => onFrames(rest));
+  if (rest.length)
+    setImmediate(() => {
+      onFrames(rest);
+      sock.resume();
+    });
   return t;
 }
