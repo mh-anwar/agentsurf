@@ -720,7 +720,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         const w = r.width - (parseFloat(cs.borderLeftWidth) || 0) - (parseFloat(cs.borderRightWidth) || 0);
         const h = r.height - (parseFloat(cs.borderTopWidth) || 0) - (parseFloat(cs.borderBottomWidth) || 0);
         if (frame && (w <= 2 || h <= 2)) return 1; // tracking pixels
-        if (cs.display !== 'contents' && ((w <= 1 && clipped(ox)) || (h <= 1 && clipped(oy)))) {
+        // not the body: its overflow goes to the viewport, and a page of fixed or absolute boxes leaves it no height
+        if (cs.display !== 'contents' && tag !== 'body' && ((w <= 1 && clipped(ox)) || (h <= 1 && clipped(oy)))) {
           // a 1px clipped box is the classic sr-only recipe when positioned; otherwise it is a collapsed panel
           return cs.position === 'absolute' || cs.position === 'fixed' ? 2 : 1;
         }

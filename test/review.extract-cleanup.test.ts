@@ -543,7 +543,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
   it('lightpanda reads an app shell: body{overflow:hidden} around a fixed root', () => {
     assert.equal(seen('lightpanda', '/shell', 's1'), 'visible');
   });
-  it('chrome reads it too', { todo: 'bug: a body with nothing in flow has no height, and with overflow:hidden hiddenness() takes it for a clipped box of no size: the whole page is dropped (the overflow of body belongs to the viewport and clips nothing)' }, () => {
+  it('chrome reads it too', () => {
     assert.equal(seen('chrome', '/shell', 's1'), 'visible');
   });
 
