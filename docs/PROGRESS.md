@@ -1,5 +1,46 @@
 # Agentweb progress
 
+## 2026-12-13: Lightpanda push synced to GitHub main (PRs #1-#8, all merged)
+
+Everything from `push/lightpanda` and its side branches is on `main` at github.com/mh-anwar/agentweb, merged as
+stacked rebase PRs:
+- #1 cleanups (33 behaviour-neutral commits), #2 area-sweep fixes (40), #3 `--from-playwright` fixtures and the
+  converted suite, #4 Lightpanda as an optional light engine (plus a fix: `lightSlotOf` tolerates the test runner's
+  stub runtimes, and the lint test lists lightpanda; these 18 failures showed up only in the full suite).
+- #5 LICENSE (MIT, as package.json said) and bench/baselines finding the newest installed Chromium instead of the
+  gone chromium-1248.
+- #6 open bugs 2 and 3 below: a pin no longer sticks after `engine('auto')`; a wall on the light slot (lightpanda or
+  ghost) escalates to chrome and marks the site, using the wire tier's `detectBotWall` on the rendered page; a page
+  that defines shadow-root web components inline leaves wire (`/hard/shadow` shows its prices).
+- #7 `wip/lightpanda-local-unverified` salvaged part by part (chrome pool/unixws adversarial tests and three unixws
+  fixes; guard, server, compile, ghost module preload). Scratch probes dropped.
+- #8 the four review-extract visibility patches plus two more (pictures under `font-size:0`; what is positioned out
+  of a clipped box of no size).
+
+Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#7): 1940 tests, 1897 pass, 0 fail,
+15 skipped, 28 todo. #8 had its own full run before merging (see its PR).
+
+### Still open
+- **UA (bug 4): not fixable on our side.** Lightpanda 1.0.7 and 1.0.8 (stable, 2026-12-11) refuse any UA containing
+  "Mozilla" from every route: `Emulation.setUserAgentOverride` (refused with a log entry in 1.0.8), header edits on
+  `Fetch.continueRequest` and `Network.setExtraHTTPHeaders` (ignored), `--http-header` (refused), `--user-agent`
+  (forbids Mozilla). Options: an honest non-Mozilla `--user-agent "agentweb/…"`; fulfil requests from Node with
+  `Fetch.fulfillRequest` (large: cookies, redirects, streaming); ask upstream. Patching only `navigator.userAgent`
+  was rejected: page JS and request headers would disagree. 1.0.8 sha256 (from the downloads): x86_64-linux
+  7352e539aa1e2f86355a1e29f07c93f39567302f183f0bc2ec36ffc6f1792eaa, aarch64-linux
+  9f43f78b8737c4ac37b031a48b2943a9d81680a2c54bdca91d3db21517a981c8, x86_64-macos
+  33569afbbd53eeea26f883abdc8e5de454620e2f84ed3fac43fcfd88dcf6ea00, aarch64-macos
+  578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774. The pin stays 1.0.7 (1.0.8 doesn't fix this).
+- Chrome pool: four todo tests in test/review.chrome-engine.test.ts (`served()` kills the shared server on a refused
+  connection; `lostBrowser()` fails every pending page creation); they need a design change in pool.ts.
+- Lightpanda visibility gaps (todo tests): a child that sets `font-size` back under `font-size:0`, and pictures under
+  `font-size:0`; on Lightpanda a stylesheet `transform` isn't seen, so a fixed child under it counts as escaping.
+- `rt.tierHints` (the test runner's shared per-page memory) still learns from pinned engines.
+- The live Amazon `bm-verify` wall was not rechecked against the new wall escalation.
+- Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
+  LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
+  the UA refusal to it).
+
 ## 2026-12-10: Lightpanda push (branch `push/lightpanda`, not pushed). TESTING PLAN for the next session
 
 The push ended on 2026-12-10 at about 16:10 (owner's wrap-up after a usage limit). `push/lightpanda` has 127 commits on
