@@ -19,6 +19,7 @@ const SHELL = (scripts: string) => `<!doctype html><html><head><title>App</title
 const pages: Record<string, { status?: number; html: string }> = {
   '/app': { html: SHELL('<script>document.getElementById("root").textContent="hi"</script>') },
   '/slow': { html: SHELL('<script>1</script>') },
+  '/plain': { html: `<!doctype html><html><head><title>Plain</title></head><body><main><h1>Plain</h1><p>${'words '.repeat(150)}</p></main></body></html>` },
   '/crash': { html: SHELL('<script>1</script>') },
   '/half': { html: SHELL('<script>1</script>') },
   '/challenge': { status: 202, html: SHELL('<script src="/c.js"></script>') },
@@ -257,6 +258,20 @@ test("engine('lightpanda') pins it; not installed: unsupported, and engine('auto
   const r3 = await none.run(fresh(), `engine('nope')`);
   assert.doesNotMatch(r3.text, /lightpanda/, 'not offered when it is not installed');
 });
+
+for (const pin of ['lightpanda', 'ghost'] as const) {
+  test(`engine('${pin}') then engine('auto'): the pin is not remembered as what the site needs`, async () => {
+    const rt = mk({ light: 'lightpanda' });
+    const s = fresh();
+    const at = opened.length;
+    const r = await rt.run(s, `engine('${pin}'); open('${base}/slow')`);
+    assert.equal(r.stats.tier, pin, r.text);
+    const r2 = await rt.run(s, `engine('auto'); open('${base}/plain')`);
+    assert.equal(r2.ok, true, r2.text);
+    assert.equal(r2.stats.tier, 'wire', r2.text);
+    assert.deepEqual(since(at, '/plain'), [], 'no light engine opened the plain page');
+  });
+}
 
 test('a site the atlas learned as lightpanda starts in the slot engine (ghost by default)', async () => {
   const atlas: Atlas = { site: async (origin) => ({ origin, updated: Date.now(), tier: 'lightpanda', tierConf: 0.9 }), observe: () => {}, flush: async () => {} };

@@ -392,7 +392,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     assert.equal(r.stats.tier, 'wire', r.text);
   });
 
-  it("after engine('lightpanda') and engine('auto'), a plain page of the same site opens on wire again", { todo: 'the pinned tier is remembered as what the site needs (rec.tiers), so the session keeps opening that origin in lightpanda' }, async () => {
+  it("after engine('lightpanda') and engine('auto'), a plain page of the same site opens on wire again", async () => {
     const s = fresh('pin');
     await rt.run(s, `engine('lightpanda'); open('${farm.url}/forms/contact')`);
     const r = await rt.run(s, `engine('auto'); open('${farm.url}/shop/')`);
