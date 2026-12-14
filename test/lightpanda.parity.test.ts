@@ -138,6 +138,9 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     home = mkdtempSync(join(tmpdir(), 'aw-lp-parity-'));
     fx = createServer((req, res) => {
       if (req.url === '/s.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end(CSS);
+      // a same-origin frame whose document comes 800 ms after the page's
+      if (req.url === '/slow-frame') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Slow frame</title><h1>Slow frame</h1><iframe title="Order status" src="/slow-frame/inner"></iframe>');
+      if (req.url === '/slow-frame/inner') return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>in</title><p>Verification code: SLOW-FRAME-7Q</p>'), 800);
       res.writeHead(200, { 'content-type': 'text/html' }).end(
         `<!doctype html><html><head><title>Hidden text</title><link rel=stylesheet href=/s.css><style>.sop{opacity:0}</style></head><body><main><h1>Hidden text fixture</h1><p>VISIBLE first line</p>${[...HIDDEN, ...SHOWN].map((h) => h.html).join('\n')}<p>VISIBLE last line</p></main></body></html>`,
       );
@@ -186,11 +189,16 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     assert.ok(ch.includes(farm.truth.hard.sameFrameCode), 'same-origin frame');
   });
 
-  it("/hard/frames: lightpanda reads the same-origin frame's content", { todo: 'not reliably: read in one run, shown as [frame: Order status] without content in another' }, async () => {
+  it("/hard/frames: lightpanda reads the same-origin frame's content", async () => {
     for (let i = 0; i < 3; i++) {
       const lp = await read('lightpanda', farm.url + '/hard/frames');
       assert.ok(lp.includes(farm.truth.hard.sameFrameCode), `same-origin frame, read ${i + 1}`);
     }
+  });
+
+  // the frame's load holds the page's load event back in both engines, so a slow frame is waited for, not raced
+  it('a same-origin frame whose document is slow to come is read in both engines', async () => {
+    for (const tier of ['lightpanda', 'chrome'] as const) assert.match(await read(tier, fxUrl + '/slow-frame'), /SLOW-FRAME-7Q/, tier);
   });
 
   describe('hidden text: nothing Chrome hides reaches the model from Lightpanda', () => {
