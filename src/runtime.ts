@@ -644,7 +644,8 @@ export class RunCtx {
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
     // an engine the agent pinned says nothing about what the site needs: after engine('auto') the choice is made afresh
     if (tier !== 'wire' && method === 'GET' && !this.rec.engine && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
-    if (tier !== 'wire' && method === 'GET' && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
+    // nor does it teach the run's shared per-page memory (rt.tierHints) where the page starts for the tests after this one
+    if (tier !== 'wire' && method === 'GET' && !this.rec.engine && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
     if (loaded_meta(page) && this.rt.deps.atlas) {
       this.rt.deps.atlas.observe({ type: 'forms', origin: originOf(page.url), url: page.url, forms: page.forms });
       this.rt.deps.atlas.observe({ type: 'meta', origin: originOf(page.url), url: page.url, links: page.meta?.links ?? [], markdown: page.kind === 'markdown' });

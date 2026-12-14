@@ -195,6 +195,24 @@ test('a page lightpanda could not do and chrome did is pinned to chrome for the 
   assert.equal(res[1].engine, 'chrome');
 });
 
+test("a test pinned with engine('…') teaches the run nothing: the next test on the page climbs as if it had never run", async () => {
+  const rt = mk({ light: 'lightpanda' });
+  for (const e of ['chrome', 'lightpanda']) {
+    const pinned = await run(rt, `## pinned\nengine('${e}')\nopen('/app')\nexpect('Rendered by ${e}')\n`);
+    assert.equal(pinned[0].ok, true, JSON.stringify(pinned[0].failure));
+    assert.equal(rt.tierHints.has(`${base}/app`), false, `engine('${e}'): nothing learned`);
+  }
+  // pinned to lightpanda on a page it cannot read: no climb, and no lightpanda entry for /half
+  await run(rt, "## pinned\nengine('lightpanda')\nopen('/half')\n");
+  assert.equal(rt.tierHints.has(`${base}/half`), false);
+  // the unpinned test after them climbs from the start and is the one that teaches
+  const at = opened.length;
+  const res = await run(rt, "## auto\nopen('/app')\nexpect('Rendered by lightpanda')\n");
+  assert.equal(res[0].ok, true, JSON.stringify(res[0].failure));
+  assert.deepEqual(since(at), ['lightpanda/app'], 'not started in chrome');
+  assert.equal(rt.tierHints.get(`${base}/app`), 'lightpanda');
+});
+
 test('a test with a stored view never runs on lightpanda: with that slot it starts in ghost; with the ghost slot nothing changes', async () => {
   const lp = mk({ light: 'lightpanda' });
   const at = opened.length;
