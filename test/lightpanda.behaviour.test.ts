@@ -1,6 +1,7 @@
 // Behaviour Lightpanda gets wrong on its own, made to match Chrome (src/engines/chrome/page.ts, lightpanda profile):
 // dialogs (its confirm() returned false before the dialog event), downloads (it navigated to the file), a 204 (it
-// committed an empty page), iframes (it loaded none), window.open (no new target) and console problems (no
+// committed an empty page), iframes (it loaded none), window.open (no new target), redirect hops (no
+// redirectedRequestId: the guard was asked about each as a new navigation) and console problems (no
 // Log.entryAdded). Every scenario runs on Chrome and on Lightpanda and the results must be the same.
 // Skipped when either browser is missing.
 
@@ -64,6 +65,14 @@ describe('lightpanda behaves as chrome does', { skip }, () => {
       if (u === '/popup') return html(`<button id=w onclick="window.open('/popped')">open</button>`);
       if (u === '/popped') return html('<h1 id=p>popped page</h1>');
       if (u === '/console') return html(`<p>c</p><script>console.error('boom happened');setTimeout(function(){throw new Error('uncaught one')},0)</script>`);
+      // a redirect chain (a cookie set on a hop), and a form posted to a 303 and to a 307
+      const hop = (to: string, more: Record<string, string> = {}) => res.writeHead(u === '/p7' ? 307 : u === '/p' ? 303 : 302, { location: to, ...more }).end();
+      if (u === '/r1') return hop('/r2');
+      if (u === '/r2') return hop('/r3', { 'set-cookie': 'hop=1; Path=/' });
+      if (u === '/r3') return html(`<p id=r>landed ${req.headers.cookie ?? 'no cookie'}</p>`);
+      if (u === '/form') return html('<form method=post action=/p><button id=s>send</button></form><form method=post action=/p7><button id=s7>send7</button></form>');
+      if (u === '/p' || u === '/p7') return hop('/done');
+      if (u === '/done') return html(`<p id=d>done by ${req.method}</p>`);
       html('<p>404</p>');
     });
     base = await listen(server);
@@ -168,6 +177,29 @@ describe('lightpanda behaves as chrome does', { skip }, () => {
       a = await e.act!(one, { do: 'wait', ms: 0 });
       return [a.url.replace(base, ''), text(a, 'home'), b.url.replace(base, ''), text(b, 'p'), e.live(sid), e.live(sid + '~2')];
     });
+  });
+
+  it('a redirect chain lands on the same page, and the guard is asked about each hop as a redirect', async () => {
+    const r = await same('redirects', async (e, sid) => {
+      const ctx = makeCtx(sid);
+      const page = (p: Loaded, id: string) => [p.url.replace(base, ''), p.status, p.method, text(p, id)];
+      const got: unknown[] = [page(await e.open(ctx, { url: base + '/r1' }), 'r')];
+      for (const b of ['s', 's7']) {
+        const p = await e.open(ctx, { url: base + '/form' });
+        got.push(page(await e.act!(ctx, { do: 'click', n: idOf(p, b) }), 'd'));
+      }
+      got.push(page(await e.open(ctx, { url: base + '/p', method: 'POST', body: 'a=1' }), 'd'));
+      // (Lightpanda's engine also asks about two private addresses when it starts: only this site's URLs count)
+      got.push(ctx.guard.seen.filter((x) => x.url.startsWith(base)).map((x) => `${x.why} ${x.url.replace(base, '')}`));
+      return got;
+    });
+    assert.deepEqual(r, [
+      ['/r3', 200, 'GET', 'landed hop=1'],
+      ['/done', 200, 'GET', 'done by GET'],
+      ['/done', 200, 'POST', 'done by POST'],
+      ['/done', 200, 'GET', 'done by GET'],
+      ['open /r1', 'redirect /r2', 'redirect /r3', 'open /form', 'submit /p', 'redirect /done', 'open /form', 'submit /p7', 'redirect /done', 'submit /p', 'redirect /done'],
+    ]);
   });
 
   it('console errors and uncaught exceptions reach problems()', async () => {

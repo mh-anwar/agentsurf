@@ -258,6 +258,8 @@ export class PageDriver {
   private acting = false;
   private preapproved = '';
   private navOverride: NavOverride | undefined;
+  /** lightpanda: the networkId of the main document whose response was a redirect (its next request is the hop) */
+  private redirectNet = '';
   private noisyDoc = -1;
   private subVerdicts = new Map<string, Promise<Verdict>>();
   private blockedOrigins = new Set<string>();
@@ -668,7 +670,10 @@ export class PageDriver {
       if (mainDoc) {
         const o0 = originOf(url);
         if (o0) this.navOrigin = o0;
-        const redirect = !!p.redirectedRequestId;
+        // (Lightpanda leaves redirectedRequestId out: there a hop is the next request of the document whose response
+        // was a redirect, which keeps its networkId)
+        const redirect = !!p.redirectedRequestId || (!!this.redirectNet && String(p.networkId ?? '') === this.redirectNet);
+        this.redirectNet = '';
         const why = redirect ? 'redirect' : p.request?.method === 'POST' ? 'submit' : 'open';
         let v: Verdict = { ok: true };
         if (!redirect && this.preapproved && sameUrl(this.preapproved, url)) this.preapproved = '';
@@ -755,7 +760,10 @@ export class PageDriver {
     for (const h of p.responseHeaders ?? []) headers[String(h.name).toLowerCase()] = String(h.value);
     const status = Number(p.responseStatusCode) || 0;
     if (mainDoc && (status === 204 || status === 205)) return void (await abort());
-    if (status >= 300 && status < 400) return void (await pass());
+    if (status >= 300 && status < 400) {
+      if (mainDoc && headers.location && p.networkId) this.redirectNet = String(p.networkId);
+      return void (await pass());
+    }
     const disposition = headers['content-disposition'] ?? '';
     const mime = (headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     if (!/^\s*attachment/i.test(disposition) && displayable(mime)) return void (await pass());
