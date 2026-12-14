@@ -31,8 +31,10 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   9f43f78b8737c4ac37b031a48b2943a9d81680a2c54bdca91d3db21517a981c8, x86_64-macos
   33569afbbd53eeea26f883abdc8e5de454620e2f84ed3fac43fcfd88dcf6ea00, aarch64-macos
   578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774.
-- Chrome pool: four todo tests in test/review.chrome-engine.test.ts (`served()` kills the shared server on a refused
-  connection; `lostBrowser()` fails every pending page creation); they need a design change in pool.ts.
+- ~~Chrome pool: four todo tests~~: fixed in f74a661. Pages being opened and sessions are tracked per connection;
+  the server is killed only when it is really gone, and a refused connect is retried (3 times, 50/100/200 ms). Over
+  TCP a refusal still can't be told from "nothing listening", so it counts as dead only if the process exited or no
+  other connection is open.
 - Lightpanda visibility gaps (todo tests): a child that sets `font-size` back under `font-size:0`, and pictures under
   `font-size:0`; on Lightpanda a stylesheet `transform` isn't seen, so a fixed child under it counts as escaping.
 - ~~`rt.tierHints` learns from pinned engines~~: fixed in ee43f05. The flaky Lightpanda frame todo and the Chrome `js()`
