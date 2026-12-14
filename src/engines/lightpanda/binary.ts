@@ -398,6 +398,12 @@ export async function lightpandaDoctorLine(env: NodeJS.ProcessEnv = process.env)
   return `lightpanda ${cleanVersion(version)} available (${where}; telemetry off${tested ? '' : `; ${untestedNote(version)}`})`;
 }
 
+/** `agentweb doctor`'s licence line when a Lightpanda binary is installed; undefined when there is none. */
+export function lightpandaLicenceLine(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (lightpandaDisabled(env) || !findLightpanda(env)) return undefined;
+  return 'lightpanda is AGPL-3.0 software, run unmodified as a separate process (see NOTICE)';
+}
+
 // ───────────────────────────── CLI ─────────────────────────────
 
 export interface CliIo {

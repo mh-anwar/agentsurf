@@ -11,7 +11,8 @@
     "dist",
     "extension",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22.6"
