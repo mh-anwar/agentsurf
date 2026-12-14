@@ -6,7 +6,7 @@ import { compareCollection, type CollectionSnapshot } from '../extract/compare.t
 import { bestLines } from '../extract/index.ts';
 import type { CollectedRow, Selector } from '../extract/collect.ts';
 import type { Step } from '../dsl.ts';
-import { terms } from '../render.ts';
+import { terms, titleText } from '../render.ts';
 import { flagInjections, type RunCtx, type VerbHandler } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
 import { AwError, type Page } from '../types.ts';
@@ -97,11 +97,11 @@ export async function eachCrawl(rc: RunCtx, step: Step): Promise<void> {
         continue;
       }
       if (r.reason) {
-        results[i] = `## ${label} ${r.page.title}\n✗ ${r.message}`;
+        results[i] = `## ${label} ${titleText(r.page.title || '')}\n✗ ${r.message}`;
         continue;
       }
       visited++;
-      const title = r.page.title || label;
+      const title = titleText(r.page.title || '') || label;
       const ls = bestLines(r.page, query, per - estimateTokens(title) - 8);
       results[i] = `## ${label} ${title}\n${ls.length ? ls.join('\n') : query ? `no match for '${query}'` : '(no text)'}`;
       rc.guard.observe(new URL(r.page.url).origin, ls.join('\n'), rc.jar.has(r.page.url));

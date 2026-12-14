@@ -10,7 +10,7 @@
 // The existing open/read/outline handlers do the real work; these wrap them.
 
 import { blockText } from '../blocks.ts';
-import { renderRead } from '../render.ts';
+import { lineText, renderRead, titleText } from '../render.ts';
 import type { RunCtx, RuntimeImpl } from '../runtime.ts';
 import { normalizeUrl } from '../runtime.ts';
 import type { Step } from '../dsl.ts';
@@ -79,13 +79,13 @@ export function sections(page: Page): { intro: number; list: Section[]; total: n
 }
 
 function header(page: Page): string {
-  let title = page.title || '(untitled)';
-  if (title.length > 90) title = title.slice(0, 89) + '…';
+  const title = titleText(page.title || '') || '(untitled)';
+  const url = lineText(page.url);
   const tags: string[] = [];
   if (page.tier !== 'wire') tags.push(page.tier);
   if (page.status >= 400 || page.status === 0) tags.push('HTTP ' + page.status);
   if (page.kind !== 'html') tags.push(page.kind);
-  return `${title} — ${page.url.length > 220 ? page.url.slice(0, 219) + '…' : page.url}${tags.length ? ` [${tags.join(', ')}]` : ''}`;
+  return `${title} — ${url.length > 220 ? url.slice(0, 219) + '…' : url}${tags.length ? ` [${tags.join(', ')}]` : ''}`;
 }
 
 /** The outline within `budget` tokens: when it does not fit, the deepest headings are dropped first. */
