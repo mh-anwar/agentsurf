@@ -1,4 +1,4 @@
-export const VERSION = '0.1.0';
+export const VERSION = '0.1.1';
 
 // The commit the bundle was built from, put in by scripts/build.mjs. Absent when run from source.
 declare const __AW_COMMIT__: string | undefined;
