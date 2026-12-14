@@ -2,7 +2,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { mkdtempSync, existsSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -182,6 +184,40 @@ describe('server helper', () => {
   it('times out with the command output when the URL never answers, and leaves nothing running', async () => {
     const port = await free();
     await assert.rejects(startServer({ cmd: 'echo starting; sleep 30', waitUrl: `http://127.0.0.1:${port}/`, timeoutMs: 600, intervalMs: 50 }), /did not answer within.*starting/s);
+  });
+
+  it('Ctrl-C (SIGINT) or SIGTERM on `agentweb test` stops the --server command too', async () => {
+    const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
+    for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+      const port = await free();
+      const dir = mkdtempSync(join(tmpdir(), 'aw-sig-'));
+      // /ok answers (the server is up); /hang never does, so the run is still going when the signal comes
+      const srv = `node -e "require('http').createServer((q,r)=>{if(q.url!=='/hang')r.end('ok')}).listen(${port},'127.0.0.1')"`;
+      writeFileSync(join(dir, 't.aw'), `open('http://127.0.0.1:${port}/hang')\n`);
+      const child = spawn(process.execPath, [cli, 'test', dir, '--server', srv, '--wait-url', `http://127.0.0.1:${port}/ok`], {
+        env: { ...process.env, AGENTWEB_TEST_MEMORY: '0', AGENTWEB_TEST_PREWARM: '0' },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      try {
+        await new Promise<void>((res, rej) => {
+          let err = '';
+          child.stderr!.on('data', (d) => {
+            err += d;
+            if (/is up/.test(err)) setTimeout(res, 500);
+          });
+          child.once('exit', () => rej(new Error('the run ended on its own: ' + err)));
+        });
+        assert.equal(await answers(`http://127.0.0.1:${port}/ok`), true);
+        const ended = new Promise<number | null>((r) => child.once('exit', (code) => r(code)));
+        child.kill(sig);
+        assert.equal(await ended, sig === 'SIGINT' ? 130 : 143);
+        const until = Date.now() + 3000;
+        while (Date.now() < until && (await answers(`http://127.0.0.1:${port}/ok`, 300))) await new Promise((r) => setTimeout(r, 100));
+        assert.equal(await answers(`http://127.0.0.1:${port}/ok`, 300), false, `the server is still running after ${sig}`);
+      } finally {
+        child.kill('SIGKILL');
+      }
+    }
   });
 
   it('a 5xx does not count as up', async () => {

@@ -316,20 +316,39 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const t0 = performance.now();
   if (tracing()) resetTotals();
   let server: RunningServer | undefined;
+  // Ctrl-C or a SIGTERM ends the process without its 'exit' event: the --server command (its own process group, so the terminal's
+  // Ctrl-C never reached it) and the browsers have to be stopped here. A second signal kills at once.
+  let stopServer: ((graceMs?: number) => Promise<void>) | undefined;
+  let closeRuntime: (() => Promise<void>) | undefined;
+  const onSignal = (sig: NodeJS.Signals) => {
+    unwatchSignals();
+    const code = sig === 'SIGINT' ? 130 : 143;
+    setTimeout(() => process.exit(code), 8000).unref();
+    void Promise.allSettled([closeRuntime?.(), stopServer?.(1000)]).then(() => process.exit(code));
+  };
+  const unwatchSignals = () => {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
   if (f.str.server) {
     try {
-      server = await startServer({ cmd: f.str.server, waitUrl: f.str['wait-url'], timeoutMs: (Number(f.str['server-timeout']) || 60) * 1000, reuse: !f.bool.has('no-reuse-server') });
+      server = await startServer({ cmd: f.str.server, waitUrl: f.str['wait-url'], timeoutMs: (Number(f.str['server-timeout']) || 60) * 1000, reuse: !f.bool.has('no-reuse-server'), onSpawn: (stop) => (stopServer = stop) });
       if (!f.bool.has('quiet')) io.err(server.reused ? `server: ${f.str['wait-url']} already answers, reusing it` : `server: ${f.str['wait-url']} is up`);
     } catch (e) {
+      unwatchSignals();
       io.err(`agentweb test: ${(e as Error).message}`);
       return 1;
     }
   }
   const watch = watchResources();
   const rt = await mk().catch(async (e) => {
+    unwatchSignals();
     await server?.stop();
     throw e;
   });
+  closeRuntime = () => rt.close();
   // which engine each site needed, remembered between runs (a week at most) so a suite does not re-learn it every time
   const mem = env.AGENTWEB_TEST_MEMORY;
   const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'engines.json') : undefined;
@@ -356,6 +375,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     // measured before the browser is closed: after that its processes are gone from the tree
     resources = watch.stop();
     if (memory && tierMemory) saveTierMemory(memory, rt, tierMemory);
+    unwatchSignals();
     await rt.close();
     await server?.stop();
   }
