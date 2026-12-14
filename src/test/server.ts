@@ -13,6 +13,8 @@ export interface ServerOptions {
   env?: Record<string, string | undefined>;
   /** poll interval (ms) */
   intervalMs?: number;
+  /** called as soon as the command is running (before it answers), with the function that stops it */
+  onSpawn?: (stop: (graceMs?: number) => Promise<void>) => void;
 }
 
 export interface RunningServer {
@@ -78,6 +80,7 @@ export async function startServer(o: ServerOptions): Promise<RunningServer> {
     child.stderr?.destroy();
   };
 
+  o.onSpawn?.(stop);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (exited) {
