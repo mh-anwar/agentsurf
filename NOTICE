@@ -15,3 +15,6 @@ This product includes ideas, and in places small adaptations of code, from:
   - Not bundled and not linked. `agentweb lightpanda install` (or `setup --with-lightpanda`) downloads its release binary on the user's request, and agentweb runs it unmodified as a separate process (src/engines/lightpanda). Its telemetry is always disabled.
 
 The re-implementations are written in agentweb's own style; the Apache License 2.0 applies to the originals.
+
+The npm packages bundled into dist/ (htmlparser2, undici and their dependencies) are listed with their licences in
+dist/THIRD_PARTY_NOTICES.md, which the build writes (scripts/build.mjs).

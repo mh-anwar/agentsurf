@@ -285,8 +285,10 @@ async function main() {
     const rt = await createAgentweb(config(f));
     const lines: string[] = [`agentweb ${BUILD} on node ${process.version}`];
     for (const t of ['wire', 'ghost', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
-    const { lightpandaDoctorLine } = await import('./engines/lightpanda/binary.ts');
+    const { lightpandaDoctorLine, lightpandaLicenceLine } = await import('./engines/lightpanda/binary.ts');
     lines.push(`${await lightpandaDoctorLine()}${rt.ladder[1] === 'lightpanda' ? ' (light slot)' : ''}`);
+    const licence = lightpandaLicenceLine();
+    if (licence) lines.push(licence);
     const r = await rt.run('doctor', "open('https://example.com')").catch((e) => ({ ok: false, text: String(e) }));
     lines.push(`network ${r.ok ? 'ok' : 'failed: ' + r.text.split('\n')[0]}`);
     console.log(lines.join('\n'));

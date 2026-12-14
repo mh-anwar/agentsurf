@@ -21,7 +21,7 @@ import {
   LIGHTPANDA_NOTE,
   LIGHTPANDA_VERSION,
 } from '../src/engines/lightpanda/index.ts';
-import { lightpandaDoctorLine, lightpandaStatus, uninstallLightpanda } from '../src/engines/lightpanda/binary.ts';
+import { lightpandaDoctorLine, lightpandaLicenceLine, lightpandaStatus, uninstallLightpanda } from '../src/engines/lightpanda/binary.ts';
 import { AwError } from '../src/types.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-lightpanda.cjs', import.meta.url));
@@ -302,11 +302,15 @@ test('status and doctor line: managed pinned version is quiet, any other version
   resetLightpandaCache();
   assert.equal(await lightpandaDoctorLine({ ...base, PATH: '' }), 'lightpanda not installed (optional: agentweb lightpanda install)');
   assert.equal(await lightpandaDoctorLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: '0' }), 'lightpanda off (AGENTWEB_LIGHTPANDA=0)');
+  // doctor names Lightpanda's licence only when it is installed
+  assert.equal(lightpandaLicenceLine({ ...base, PATH: '' }), undefined);
   assert.match(await lightpandaDoctorLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: join(d, 'nope') }), /^lightpanda not available: AGENTWEB_LIGHTPANDA=.*nope is not an executable file$/);
 
   versionBin(join(home, 'engines', 'lightpanda', LIGHTPANDA_VERSION), LIGHTPANDA_VERSION);
   resetLightpandaCache();
   assert.equal(await lightpandaDoctorLine({ ...base, PATH: '' }), `lightpanda ${LIGHTPANDA_VERSION} available (managed; telemetry off)`);
+  assert.match(lightpandaLicenceLine({ ...base, PATH: '' }) ?? '', /^lightpanda is AGPL-3\.0 software, run unmodified as a separate process/);
+  assert.equal(lightpandaLicenceLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: '0' }), undefined);
   const s = await lightpandaStatus({ ...base, PATH: '' });
   assert.equal(s.tested, true);
   assert.equal(s.note, undefined);
