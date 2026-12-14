@@ -67,6 +67,8 @@ class FakeCdp {
   failVersion = 0;
   /** while set, Target.createTarget is not answered (the page is "being opened") until letGo() */
   hold = false;
+  /** while set, Target.createTarget is answered at once but the page's attach event waits for letGo() */
+  holdAttach = false;
   /** how many Target.createTarget calls were held so far */
   heldCount = 0;
   exitReason = '';
@@ -144,10 +146,17 @@ class FakeCdp {
     }
     if (m.method === 'Target.createBrowserContext') return reply({ browserContextId: 'BID-1' });
     if (m.method === 'Target.createTarget') {
+      const attach = () => c.emit('Target.attachedToTarget', { sessionId: 'SID-1', targetInfo: { targetId: 'TID-1', type: 'page', title: '', url: 'about:blank', attached: true, browserContextId: m.params?.browserContextId }, waitingForDebugger: false });
       const go = () => {
-        c.emit('Target.attachedToTarget', { sessionId: 'SID-1', targetInfo: { targetId: 'TID-1', type: 'page', title: '', url: 'about:blank', attached: true, browserContextId: m.params?.browserContextId }, waitingForDebugger: false });
+        attach();
         reply({ targetId: 'TID-1' });
       };
+      if (this.holdAttach) {
+        reply({ targetId: 'TID-1' });
+        this.held.push(attach);
+        this.heldCount++;
+        return;
+      }
       if (!this.hold) return go();
       this.held.push(go);
       this.heldCount++;
@@ -158,6 +167,7 @@ class FakeCdp {
 
   letGo(): void {
     this.hold = false;
+    this.holdAttach = false;
     for (const go of this.held.splice(0)) go();
   }
 
@@ -288,7 +298,6 @@ describe('review: launch() with spawnServe (one connection to a server we own)',
 
   it(
     'a live server that refuses one connection is not killed under the connections it already has',
-    { todo: 'bug: served() kills the shared server on any connect failure, so one refused connection (connection cap, full accept queue) takes every session’s page down' },
     async () => {
       const w = await world();
       const first = await launch({ spawnServe: w.spawnServe });
@@ -309,7 +318,6 @@ describe('review: launch() with spawnServe (one connection to a server we own)',
 describe('review: Pool pagePerConnection', () => {
   it(
     'closing one session’s connection does not fail the page another session is opening',
-    { todo: 'bug: lostBrowser() resolves every pending page creation as gone, not only those of the connection that closed' },
     async () => {
       const w = await world();
       const pool = w.pool();
@@ -327,13 +335,13 @@ describe('review: Pool pagePerConnection', () => {
 
   it(
     'two sessions ending while a third opens its page do not fail the third',
-    { todo: 'bug: same cause; the second close lands on the retry and the call fails with "the browser went away while opening a page"' },
     async () => {
       const w = await world();
       const pool = w.pool();
       await pool.use('a', 5000, async () => 1);
       await pool.use('c', 5000, async () => 1);
-      w.fake.hold = true;
+      // (createTarget answered, the attach still to come: with `hold` b would sit on the answer and retry only after letGo)
+      w.fake.holdAttach = true;
       const b = pool.use('b', 5000, async () => 'b ok').catch((e: Error) => `failed: ${e.message}`);
       assert.ok(await until(() => w.fake.heldCount === 1));
       await pool.release('a');
@@ -346,7 +354,6 @@ describe('review: Pool pagePerConnection', () => {
 
   it(
     'a page closed on one connection marks that session dead, not the session that holds the same session id on another connection',
-    { todo: 'bug: bySession is keyed by session id alone, and every connection hands out the same ids: the last page made is the one marked dead' },
     async () => {
       const w = await world();
       const pool = w.pool();
@@ -358,6 +365,16 @@ describe('review: Pool pagePerConnection', () => {
       assert.deepEqual({ a: pool.live('a'), b: pool.live('b') }, { a: false, b: true });
     },
   );
+
+  it('a connection the live server refuses is asked for again; the server and the pages on it are left alone', async () => {
+    const w = await world();
+    const pool = w.pool();
+    await pool.use('a', 5000, async () => 1);
+    w.fake.refuse = 2;
+    assert.equal(await pool.use('b', 5000, async () => 'b ok'), 'b ok');
+    assert.equal(w.kills, 0);
+    assert.deepEqual({ a: pool.live('a'), b: pool.live('b') }, { a: true, b: true });
+  });
 
   it('a popup is the business of the session on that connection only (same context id everywhere)', async () => {
     const w = await world();

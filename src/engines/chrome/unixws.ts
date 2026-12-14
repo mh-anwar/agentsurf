@@ -140,7 +140,9 @@ export async function unixWsTransport(socketPath: string, path = '/', timeoutMs 
       fail(new AwError('net', `browser socket ${socketPath} closed during the WebSocket handshake`));
     }
     function onError(e: Error) {
-      fail(new AwError('net', `could not connect to the browser at ${socketPath} (${e.message})`));
+      const err = new AwError('net', `could not connect to the browser at ${socketPath} (${e.message})`);
+      err.cause = e; // (ENOENT, ECONNREFUSED: nothing listens there)
+      fail(err);
     }
     sock.on('data', onData);
     sock.once('error', onError);
