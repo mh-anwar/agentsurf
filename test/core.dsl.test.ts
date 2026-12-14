@@ -177,3 +177,34 @@ test('a CSS selector is the element (css=), not the words in its name', () => {
   assert.throws(() => parseProgram("press('Enter', '.search')"), /not a CSS selector/);
   assert.equal(cssOf('Sign in'), undefined);
 });
+
+test("Playwright's expect(…).not / .toX(): written as this DSL's form, or refused; never expect('Total') for its opposite", () => {
+  // the negative assertion that used to run as its inverse
+  assert.deepEqual(p("expect(page.getByText('Total')).not.toBeVisible()"), [['expect', { not: 'Total' }]]);
+  assert.deepEqual(p("await expect(page.getByText('Total')).toBeHidden()"), [['expect', { not: 'Total' }]]);
+  assert.deepEqual(p("expect(page.getByText('Total')).not.toBeHidden()"), [['expect', 'Total']]);
+  assert.deepEqual(p("expect(page.getByText('Total')).toBeVisible({ timeout: 10000 })"), [['expect', 'Total', { timeout: 10000 }]]);
+  assert.deepEqual(p("expect(page.locator('#total')).not.toBeVisible(); expect(page.locator('#total')).toBeVisible()"), [['expect', { css: '#total', hidden: 1 }], ['expect', { css: '#total' }]]);
+  // text, state, count, address
+  assert.deepEqual(p("expect(page.locator('.toast')).toHaveText('Saved'); expect(page.locator('.toast')).not.toContainText('Error'); expect(page.getByText('Cart')).not.toHaveText('Empty')"), [
+    ['expect', { css: '.toast', text: 'Saved' }], ['expect', { not: 'Error', in: 'css=.toast' }], ['expect', { not: 'Empty' }],
+  ]);
+  assert.deepEqual(p("expect(page.getByLabel('Kiosk')).toBeChecked(); expect(page.getByRole('button', { name: 'Save' })).not.toBeDisabled(); expect(page.locator('#email')).toBeFocused(); expect(page.getByText('Pay')).toBeEnabled()"), [
+    ['expect', { name: 'Kiosk', checked: 1 }], ['expect', { name: 'Save', disabled: 0 }], ['expect', { css: '#email', focused: 1 }], ['expect', { name: 'Pay', enabled: 1 }],
+  ]);
+  assert.deepEqual(p("expect(page.getByLabel('Email')).toHaveValue('a@b.co'); expect(page.locator('li.item')).toHaveCount(3); expect(page.getByText('Item')).toHaveCount(2); expect(page.locator('a.nav')).toHaveAttribute('aria-current', 'page')"), [
+    ['expect', { name: 'Email', value: 'a@b.co' }], ['expect', { css: 'li.item', n: 3 }], ['expect', 'Item', { n: 2 }], ['expect', { css: 'a.nav', attr: 'aria-current=page' }],
+  ]);
+  assert.deepEqual(p("expect(page).toHaveURL('/cart'); expect(page).toHaveTitle('Cart'); expect.soft(page.getByText('Hi')).toBeVisible()"), [
+    ['expect', { url: '/cart' }], ['expect', { title: 'Cart' }], ['expect', 'Hi', { soft: 1 }],
+  ]);
+  // what has no form here is an error that says which form to write, not a dropped matcher
+  const refused = (e: any) => e.name === 'AwError' && /expect\(not='text'\)/.test(e.hint) && /expect\(role='button', name='Save', disabled=1\)/.test(e.hint);
+  assert.throws(() => parseProgram("expect(page).not.toHaveURL('/login')"), (e: any) => refused(e) && /no negative url/.test(e.message));
+  assert.throws(() => parseProgram("expect(page.getByText('x')).toBeInViewport()"), (e: any) => refused(e) && /toBeInViewport\(\) has no form/.test(e.message));
+  assert.throws(() => parseProgram("expect(page.getByText('x')).not.toHaveCount(0)"), refused);
+  assert.throws(() => parseProgram("expect(page.getByText('x')).toHaveText(['a', 'b'])"), refused);
+  assert.throws(() => parseProgram("expect(page.getByText('x')).not"), refused);
+  // plain expect() is untouched
+  assert.deepEqual(p("expect('Total'); expect(not='Error'); expect(page.getByText('Order placed')).toBeVisible()"), [['expect', 'Total'], ['expect', { not: 'Error' }], ['expect', 'Order placed']]);
+});
