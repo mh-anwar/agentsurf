@@ -137,6 +137,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const T_MW = 512;
   const T_MH = 1024;
   const T_OVER = 2048; // clips its overflow: hides nothing by itself, but a box of no size hides only when it clips
+  const T_SC = 4096; // a transform that scales the box to nothing
   const T_SIZE = T_W | T_H | T_MW | T_MH;
   const WATCHED = /(?:^|[;{\s])(opacity|font(?:-size)?|clip(?:-path)?|position|display|left|top|inset(?:-(?:inline|block)(?:-start)?)?|margin(?:-(?:top|left|inline-start|block-start))?|text-indent|(?:m(?:ax|in)-)?(?:width|height)|overflow(?:-[xy])?|padding(?:-(?:top|right|bottom|left))?|flex(?:-grow|-basis)?|animation(?:-name)?|transform|filter|perspective|contain|will-change)\s*:\s*([^;]*)/gi;
   const KEYS: Record<string, string> = { opacity: 'op', 'font-size': 'fs', clip: 'clip', 'clip-path': 'cp', position: 'pos', display: 'disp', left: 'l', top: 't', 'inset-inline-start': 'l', 'inset-block-start': 't', 'margin-left': 'ml', 'margin-top': 'mt', 'margin-inline-start': 'ml', 'margin-block-start': 'mt', width: 'w', height: 'h', 'max-width': 'mw', 'max-height': 'mh', 'min-width': 'nw', 'min-height': 'nh', 'overflow-x': 'ox', 'overflow-y': 'oy', 'padding-top': 'pt', 'padding-right': 'pr', 'padding-bottom': 'pb', 'padding-left': 'pl', 'flex-grow': 'fg', 'flex-basis': 'fb', 'animation-name': 'an', transform: 'tf', filter: 'fi', perspective: 'pe', contain: 'ct', 'will-change': 'wc' };
@@ -279,6 +280,32 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const name = /^var\(\s*(--[\w-]+)\s*\)$/.exec(b);
     return (name ? vars.has(name[1]) : px(b) === px(b) || plain.test(b)) ? 0 : NaN;
   };
+  /**
+   * A transform (or the scale property) that shrinks the box to nothing along an axis: scale(0), scaleY(0), a
+   * matrix of zero determinant (the computed form, 'matrix(0, 0, 0, 0, 0, 0)'). Same reading as src/style.ts.
+   */
+  const zeroScale = (v: string): boolean => {
+    if (!v || v === 'none') return false;
+    const zero = (x: string | undefined): boolean => x !== undefined && /^[+-]?0*\.?0*%?$/.test(x.trim()) && /0/.test(x);
+    if (v.indexOf('(') < 0) {
+      const t = v.trim().split(/\s+/);
+      return t.length <= 3 && (zero(t[0]) || zero(t[1]));
+    }
+    const re = /(scale(?:3d|x|y)?|matrix(?:3d)?)\(([^()]*)\)/gi;
+    for (let m = re.exec(v); m; m = re.exec(v)) {
+      const a = m[2].split(/\s*,\s*|\s+/);
+      const f = m[1].toLowerCase();
+      if (f === 'scale' && (zero(a[0]) || zero(a[1] === undefined ? a[0] : a[1]))) return true;
+      if ((f === 'scalex' || f === 'scaley') && zero(a[0])) return true;
+      if (f === 'scale3d' && (zero(a[0]) || zero(a[1]))) return true;
+      if (f === 'matrix' || f === 'matrix3d') {
+        const n = a.map(Number);
+        const k = f === 'matrix' ? [0, 1, 2, 3] : [0, 1, 4, 5];
+        if (n.length >= (f === 'matrix' ? 4 : 16) && n.every((x) => x === x) && Math.abs(n[k[0]] * n[k[3]] - n[k[1]] * n[k[2]]) < 1e-9) return true;
+      }
+    }
+    return false;
+  };
   const noOpacity = (v: string): boolean => {
     const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)%?$/.exec(v);
     return m ? parseFloat(m[1]) <= 0 : px(v) === 0;
@@ -354,6 +381,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (d.mw !== undefined && tiny(bare(d.mw))) m |= T_MW;
     if (d.mh !== undefined && tiny(bare(d.mh))) m |= T_MH;
     if ((d.ox !== undefined && clipped(bare(d.ox))) || (d.oy !== undefined && clipped(bare(d.oy)))) m |= T_OVER;
+    if (d.tf !== undefined && zeroScale(bare(d.tf))) m |= T_SC;
     return m;
   };
 
@@ -914,6 +942,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       return an === '' || an === 'none';
     };
     if (mask & T_OP && noOpacity(val('op')) && still()) return 1;
+    if (mask & T_SC && zeroScale(val('tf')) && still()) return 1;
     if ((mask & T_CLIP && noClip(val('clip'))) || (mask & T_CP && noClipPath(val('cp')))) return 2;
     if (mask & T_TI && far(val('ti'))) return 2; // image-replacement text
     if (frame) {
@@ -971,12 +1000,84 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const noFont = (el: any, cs: any, tag: string): boolean => !PICTURE[tag] && (styleRules ? fsZero(el) : cs.fontSize === '0px');
 
   /** under visibility:hidden or font-size:0, does a descendant set them back? (the first 400 are asked) */
+  // ── ink: text drawn in the colour of what is behind it, or in no colour at all ─────────────────────────────
+  // Only with layout (the computed colours are real there). The background is the nearest one an ancestor (or the
+  // element) paints; an image or something positioned that may be drawn between (a hero picture, an overlay) leaves
+  // it unknown, and text with a shadow, a stroke or a background clipped to it always shows. src/style.ts reads the
+  // same from the declared style for the wire tier, with the same threshold.
+  const rgba = (v: string): number[] | null => {
+    const m = /^rgba?\(([^()]*)\)$/.exec(String(v || '').trim());
+    if (!m) return v === 'transparent' ? [0, 0, 0, 0] : null;
+    const p = m[1].split(/\s*[,/]\s*|\s+/).filter((x) => x !== '');
+    const n = p.map((x) => (x.slice(-1) === '%' ? parseFloat(x) / 100 : parseFloat(x)));
+    if (n.length < 3 || n.some((x) => x !== x)) return null;
+    return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+  };
+  const blend = (t: number[], u: number[]): number[] => [t[0] * t[3] + u[0] * (1 - t[3]), t[1] * t[3] + u[1] * (1 - t[3]), t[2] * t[3] + u[2] * (1 - t[3]), 1];
+  const lum = (c: number[]): number => {
+    const ch = (x: number) => (x / 255 <= 0.03928 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
+  };
+  const INKLESS = 1.06;
+  const MEDIA_SEL = 'img,picture,video,canvas,svg,iframe,object,embed,[style*="background"]';
+  /** behind an element: { c: the opaque colour (null: cannot be told), over: something positioned may be between, text: a background clipped to text } */
+  const behindMemo = new WeakMap<any, { c: number[] | null; over: boolean; text: boolean }>();
+  const behind = (el: any): { c: number[] | null; over: boolean; text: boolean } => {
+    let b = behindMemo.get(el);
+    if (b) return b;
+    const up = el.parentElement;
+    let under: { c: number[] | null; over: boolean; text: boolean };
+    if (up) under = behind(up);
+    else {
+      // the canvas: white, unless the page asks for a dark scheme only
+      let dark = false;
+      try {
+        dark = /^dark\b/.test(String(styleOf(el)?.colorScheme || '')) && !/light/.test(String(styleOf(el)?.colorScheme || ''));
+      } catch {}
+      under = { c: dark ? null : [255, 255, 255, 1], over: false, text: false };
+    }
+    const s = styleOf(el);
+    b = { c: under.c, over: under.over, text: under.text };
+    if (s) {
+      const clip = String(s.webkitBackgroundClip || s.backgroundClip || '');
+      if (clip === 'text') b.text = true;
+      const img = String(s.backgroundImage || 'none');
+      const c = rgba(String(s.backgroundColor || ''));
+      if (img !== 'none' || !c) b = { c: null, over: false, text: b.text };
+      else if (c[3] >= 1) b = { c, over: false, text: b.text };
+      else if (c[3] > 0) b.c = b.c ? blend(c, b.c) : null;
+      const pos = String(s.position || 'static');
+      if (pos === 'absolute' || pos === 'fixed') b.over = true;
+      else if (pos !== 'static') {
+        try {
+          if (el.querySelector(MEDIA_SEL)) b.over = true;
+        } catch {}
+      }
+    }
+    behindMemo.set(el, b);
+    return b;
+  };
+  const inkless = (el: any, cs: any): boolean => {
+    if (!layout || !cs) return false;
+    const ink = rgba(String(cs.webkitTextFillColor || cs.color || ''));
+    if (!ink) return false;
+    if (String(cs.textShadow || 'none') !== 'none' || parseFloat(cs.webkitTextStrokeWidth || '0') > 0) return false;
+    const b = behind(el);
+    if (b.text) return false;
+    if (ink[3] === 0) return true;
+    if (!b.c || b.over) return false;
+    const seen = ink[3] < 1 ? blend(ink, b.c) : ink;
+    const x = lum(seen);
+    const y = lum(b.c);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < INKLESS;
+  };
+
   const shows = (el: any): boolean => {
     try {
       const all = el.getElementsByTagName('*');
       for (let i = 0; i < all.length && i < 400; i++) {
         const s = styleOf(all[i]);
-        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(all[i], s, (all[i].localName || '').toLowerCase())) return true;
+        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(all[i], s, (all[i].localName || '').toLowerCase()) && !inkless(all[i], s)) return true;
       }
     } catch {}
     return false;
@@ -992,13 +1093,15 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (!cs) return 0;
     if (cs.display === 'none') return 1;
     // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
-    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(el, cs, tag)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(el, cs, tag) || inkless(el, cs)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
     return boxHides(el, cs, tag);
   };
 
   /** what hides an element and everything in it, whatever its descendants declare */
   const boxHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
     if (cs.opacity === '0') return 1;
+    // scaled to nothing (a closed pop-over's resting state): no box to see; an animation may grow it from there
+    if ((zeroScale(String(cs.transform || '')) || zeroScale(String(cs.scale || ''))) && !(cs.animationName && cs.animationName !== 'none')) return 1;
     const clip = cs.clip || '';
     const clipPath = cs.clipPath || '';
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
