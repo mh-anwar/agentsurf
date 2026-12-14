@@ -126,6 +126,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   let spare: Promise<{ b: any; context: any; page: any; d: PwDriver }> | undefined;
   const prewarm = opts.prewarm !== false;
   const slots = new Map<string, Slot>();
+  let making = 0; // contexts createSlot is in the middle of making
   const locks = new Map<string, Promise<void>>();
 
   // ───────────────────────────── browser and contexts ─────────────────────────────
@@ -211,29 +212,36 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   }
 
   async function createSlot(id: string): Promise<Slot> {
-    // make room: the least recently used idle context goes
-    while (slots.size >= maxContexts) {
+    // make room: the least recently used idle context goes. Contexts being made count too: two
+    // sessions starting at once would each see room for themselves and together go over the limit.
+    while (slots.size + making >= maxContexts) {
       let victim: Slot | undefined;
       for (const s of slots.values()) if (!s.busy && (!victim || s.lastUsed < victim.lastUsed)) victim = s;
       if (!victim) break;
       n.evictions++;
       await drop(victim, 'evicted');
     }
-    // taken before the await: two sessions starting at once must not both be handed the same page
-    const ready = spare;
-    spare = undefined;
-    let fresh = ready ? await ready.catch(() => undefined) : undefined;
-    if (fresh && (fresh.b !== browser || !browser?.isConnected())) {
-      void fresh.context.close().catch(noop);
-      fresh = undefined;
+    making++;
+    let slot: Slot;
+    try {
+      // taken before the await: two sessions starting at once must not both be handed the same page
+      const ready = spare;
+      spare = undefined;
+      let fresh = ready ? await ready.catch(() => undefined) : undefined;
+      if (fresh && (fresh.b !== browser || !browser?.isConnected())) {
+        void fresh.context.close().catch(noop);
+        fresh = undefined;
+      }
+      const { context, page, d } = fresh ?? (await blankPage());
+      slot = { id, context, page, d, lastUsed: Date.now(), busy: false, dead: '', committed: false };
+      slots.set(id, slot);
+    } finally {
+      making--;
     }
-    const { context, page, d } = fresh ?? (await blankPage());
-    const slot: Slot = { id, context, page, d, lastUsed: Date.now(), busy: false, dead: '', committed: false };
-    slots.set(id, slot);
     n.created++;
     ensureTimer();
     // a new page costs a content process (most of a second); have the next one ready
-    if (prewarm && slots.size < maxContexts && !closed) {
+    if (prewarm && slots.size + making < maxContexts && !closed) {
       const p = blankPage();
       p.catch(noop);
       spare = p;
