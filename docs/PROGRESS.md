@@ -32,9 +32,9 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   33569afbbd53eeea26f883abdc8e5de454620e2f84ed3fac43fcfd88dcf6ea00, aarch64-macos
   578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774.
 - ~~Chrome pool: four todo tests~~: fixed in f74a661. Pages being opened and sessions are tracked per connection;
-  the server is killed only when it is really gone, and a refused connect is retried (3 times, 50/100/200 ms). Over
-  TCP a refusal still can't be told from "nothing listening", so it counts as dead only if the process exited or no
-  other connection is open.
+  the server is killed only when it is really gone, and a refused connect is retried (3 times, 50/100/200 ms). A
+  server that turns a connection away (its connection cap) only does so while we hold others to it, and then it is
+  left alone; ECONNREFUSED/ENOENT (nothing listens, TCP or unix) or an exit kill it. No known gap left.
 - ~~Lightpanda visibility gaps~~: fixed in c501cc7 (html{font-size:0} inherited, :host rules, pictures under
   font-size:0, a stylesheet transform making the containing block, var(), margin/translate/inset off-screen, flex/grid
   children as blocks) and @import (the sheet Lightpanda does not expose is fetched once per page through the page, at
