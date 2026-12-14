@@ -99,16 +99,52 @@ function inlineStr(b: Block, refs: Refs | null, o?: LineOpts): string {
   return s;
 }
 
+// ───────────────────────────── page text vs agentweb's own lines ─────────────────────────────
+
+/** Page text on one line: no line breaks, control or invisible formatting characters (bidi overrides, zero widths). */
+export function lineText(s: string): string {
+  return s
+    .replace(/[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+/g, '')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Page text for the title slot of a header: one line, and no em dash, which is the header's own separator before the address. */
+export function titleText(s: string): string {
+  let t = lineText(s).replace(/[—―⸺⸻]/g, '-');
+  if (t.length > 90) t = t.slice(0, 89) + '…';
+  return t;
+}
+
+/**
+ * A page line that starts like one of agentweb's own lines (a note in parentheses, a ⚠ warning, an ! alert, a ✗
+ * failure, a … trailer, removed:/form:/note:/nav: lines, a tab or page header) is printed with a leading backslash.
+ * agentweb never starts a line with one, so page text cannot pass for agentweb's notes.
+ */
+const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
+
+/** A code fence longer than any run of backticks in the code, so the code cannot close it and print lines of its own. */
+export function fenceFor(code: string): string {
+  let n = 3;
+  if (code.includes('```')) for (const m of code.matchAll(/`{3,}/g)) n = Math.max(n, m[0].length + 1);
+  return '`'.repeat(n);
+}
+
 export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
   if (b.k === 'pre') {
     let t = b.i[0] as string;
+    const fence = fenceFor(t);
     if (o?.maxPreLines) {
       const lines = t.split('\n');
       if (lines.length > o.maxPreLines + 2) t = lines.slice(0, o.maxPreLines).join('\n') + `\n… (+${lines.length - o.maxPreLines} lines)`;
     }
-    return '```\n' + t + '\n```';
+    return fence + '\n' + t + '\n' + fence;
   }
   let s = inlineStr(b, refs, o);
+  // text is squashed when the page is read, but a block built elsewhere must not break the line either
+  if (/[\n\r\u0085\u2028\u2029]/.test(s)) s = s.replace(/[\n\r\u0085\u2028\u2029]+/g, ' ');
+  if (!b.sus && b.r !== 'dialog' && b.k !== 'h' && b.k !== 'li' && b.k !== 'q' && OWN_LINE.test(s)) s = '\\' + s;
   if (b.sus) s = '⚠ ' + s;
   if (o?.maxWords && (b.k === 'p' || b.k === 'q' || b.k === 'li') && !b.g) {
     const w = words(s);
@@ -141,9 +177,8 @@ export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
 }
 
 function header(page: Page): string {
-  let title = page.title || '(untitled)';
-  if (title.length > 90) title = title.slice(0, 89) + '…';
-  let url = page.url;
+  const title = titleText(page.title || '') || '(untitled)';
+  let url = lineText(page.url);
   if (url.length > 220) url = url.slice(0, 219) + '…';
   let h = title + ' — ' + url;
   const tags: string[] = [];
@@ -194,7 +229,7 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   const notes = [...page.notes];
   const blocks = page.blocks;
   if (blocks.some((b) => b.r === 'cookie')) notes.push('cookie banner hidden');
-  if (notes.length) push('(' + notes.join('; ') + ')');
+  if (notes.length) push('(' + notes.map(lineText).join('; ') + ')');
 
   if (o.region) {
     const idx: number[] = [];
@@ -668,7 +703,8 @@ export function renderRead(page: Page, st: ViewState, refs: Refs, o: ReadOpts): 
     const at = resume;
     resume = 0;
     // a code block keeps its fence in every part; prose says it is a continuation
-    const lead = at ? (b.k === 'pre' ? '```\n' : '… ') : '';
+    const fence = b.k === 'pre' ? fenceFor(b.i[0] as string) : '';
+    const lead = at ? (fence ? fence + '\n' : '… ') : '';
     const line = lead + full.slice(at);
     const est = estimateTokens(line) + 1;
     if (est > left) {
@@ -682,7 +718,7 @@ export function renderRead(page: Page, st: ViewState, refs: Refs, o: ReadOpts): 
         }
         let next = at + cut.length - lead.length;
         while (full.charCodeAt(next) === 32 || full.charCodeAt(next) === 10) next++;
-        out.push(cut + (b.k === 'pre' ? '\n```' : '') + ' …');
+        out.push(cut + (fence ? '\n' + fence : '') + ' …');
         if (next > at && next < full.length) st.part = { hx: b.hx, at: next };
         else i++;
       }
