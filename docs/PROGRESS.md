@@ -1,10 +1,8 @@
 # Agentsurf progress (formerly agentweb)
 
-**2026-12-14: renamed agentweb → agentsurf** before the first npm release: npm refused "agentweb" as too close to
-the existing "agent-web". Everything below this note predates the rename and keeps the old name (paths, env vars,
-commands): read agentweb as agentsurf, AGENTWEB_* as AGENTSURF_* and ~/.agentweb as ~/.agentsurf. src/legacy.ts
-keeps old setups working (AGENTWEB_* copied to AGENTSURF_*, ~/.agentweb moved, setup replaces an `agentweb` MCP
-entry).
+**2026-12-14: renamed agentweb → agentsurf** before the first npm release (npm refused "agentweb" as too close to the
+existing "agent-web"). Everything below this note predates the rename and keeps the old name: read agentweb as
+agentsurf, AGENTWEB_* as AGENTSURF_* and ~/.agentweb as ~/.agentsurf.
 
 ## 2026-12-13: Lightpanda push synced to GitHub main (PRs #1-#8, all merged)
 

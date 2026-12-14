@@ -10,7 +10,6 @@
 //   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
 //   agentsurf usage [--days N] summary of the usage log
 
-import './legacy.ts'; // first: old AGENTWEB_* settings and ~/.agentweb are adopted before anything reads them
 import { createAgentsurf, type AgentsurfConfig } from './index.ts';
 import { TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';

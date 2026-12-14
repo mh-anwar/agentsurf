@@ -1,7 +1,6 @@
 // Composition root: wires the modules into one Runtime. Everything else in src/ depends on
 // interfaces only; this is the single place that knows the concrete pieces.
 
-import './legacy.ts'; // first: old AGENTWEB_* settings and ~/.agentweb are adopted before anything reads them
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { mkdirSync } from 'node:fs';

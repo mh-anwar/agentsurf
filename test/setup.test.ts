@@ -130,34 +130,3 @@ test('setup --with-lightpanda --dry-run downloads nothing and touches no agent c
   assert.match(r.text, /Lightpanda: would be installed/);
   assert.ok(!existsSync(join(h, '.cursor', 'mcp.json')));
 });
-
-test('the old name: setup replaces an agentweb entry with agentsurf, uninstall removes either; AGENTWEB_* and ~/.agentweb are adopted', async () => {
-  const h = home();
-  mkdirSync(join(h, '.cursor'));
-  mkdirSync(join(h, '.codex'));
-  writeFileSync(join(h, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { agentweb: { command: 'old' }, other: { command: 'x' } } }));
-  writeFileSync(join(h, '.codex', 'config.toml'), '[mcp_servers.agentweb]\ncommand = "old"\n\n[mcp_servers.agentweb.env]\nA = "1"\n\n[other]\nx = 1\n');
-  const r = setup(base(h));
-  assert.deepEqual(r.changes.map((c) => c.action), ['added', 'added']);
-  const cur = JSON.parse(readFileSync(join(h, '.cursor', 'mcp.json'), 'utf8')).mcpServers;
-  assert.deepEqual(Object.keys(cur).sort(), ['agentsurf', 'other']);
-  const toml = readFileSync(join(h, '.codex', 'config.toml'), 'utf8');
-  assert.ok(!toml.includes('agentweb') && toml.includes('[mcp_servers.agentsurf]') && /\[other\]\nx = 1/.test(toml), toml);
-
-  const h2 = home();
-  mkdirSync(join(h2, '.cursor'));
-  writeFileSync(join(h2, '.cursor', 'mcp.json'), JSON.stringify({ mcpServers: { agentweb: { command: 'old' } } }));
-  assert.deepEqual(setup({ ...base(h2), remove: true }).changes.map((c) => c.action), ['removed']);
-  assert.deepEqual(JSON.parse(readFileSync(join(h2, '.cursor', 'mcp.json'), 'utf8')).mcpServers, {});
-
-  const { adoptLegacyName } = await import('../src/legacy.ts');
-  const h3 = home();
-  mkdirSync(join(h3, '.agentweb'));
-  writeFileSync(join(h3, '.agentweb', 'state.db'), 'x');
-  const env: NodeJS.ProcessEnv = { AGENTWEB_LIGHT: 'lightpanda', AGENTWEB_STORE: 'old', AGENTSURF_STORE: 'new' };
-  adoptLegacyName(env, h3);
-  assert.equal(env.AGENTSURF_LIGHT, 'lightpanda');
-  assert.equal(env.AGENTSURF_STORE, 'new', 'a value under the new name wins');
-  assert.equal(readFileSync(join(h3, '.agentsurf', 'state.db'), 'utf8'), 'x');
-  assert.ok(!existsSync(join(h3, '.agentweb')));
-});
