@@ -61,6 +61,8 @@ class Page {
   state = { hovered: null as any };
   events: string[] = [];
   errors: string[] = [];
+  /** script errors already told to the agent for this document: a poller that throws every tick is news once */
+  private told = new Set<string>();
   nav: NavIntent | undefined;
   failedModule = '';
   cpuKills = 0;
@@ -586,8 +588,10 @@ class Page {
       if (boot) escalate = this.escalation(x.words, hasControls(doc.root));
     }
     if (st.stop === 'wall') this.event('the page was still busy when the time budget ran out');
-    if (!boot) for (const e of this.errors.slice(0, 3)) this.event('script error: ' + e);
+    const fresh = this.errors.filter((e) => !this.told.has(e));
+    if (!boot) for (const e of fresh.slice(0, 3)) this.event('script error: ' + e);
     else if (this.errors.length && !escalate) this.event(`${this.errors.length} script error(s) while booting; first: ${this.errors[0]}`);
+    for (const e of this.errors) if (this.told.size < 100) this.told.add(e);
     const res: PageResult = {
       t: 'res', id, ok: true,
       url: String(this.win.location.href),
