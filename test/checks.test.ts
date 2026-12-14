@@ -49,11 +49,12 @@ const SITE: Record<string, string> = {
     'Clean',
     `<main><h1>Clean</h1><h2>Sub</h2><p style="color:#222;background:#fff">Readable text.</p><img src="/p.png" alt="Logo" width="10" height="10"><label>Email <input name="e"></label><button>Go</button><a href="/ok" style="display:inline-block;padding:12px">Home</a></main>`,
   ),
+  // its errors come one after another, so the report's order is the page's: the image's 404 (the preload scanner
+  // fetches it, and it raced the first script), then at load the two console errors, the failed fetch, the late throw
   '/noisy': page(
     'Noisy',
-    `<main><h1>Noisy</h1></main><script>console.log('hello');console.warn('careful');console.error('boom one');console.error('boom one');setTimeout(()=>{throw new Error('late failure')},10)</script>
-<img src="/missing.png" alt="x" width="5" height="5"><script src="https://www.google-analytics.com/analytics.js"></script><link rel="icon" href="/favicon.ico">
-<script>fetch('/api/items').catch(()=>{});fetch('/api/broken').catch(()=>{})</script>`,
+    `<main><h1>Noisy</h1></main><script>console.log('hello');console.warn('careful');addEventListener('load',()=>{console.error('boom one');console.error('boom one');fetch('/api/items').then(()=>fetch('/api/broken')).catch(()=>{}).then(()=>setTimeout(()=>{throw new Error('late failure')},10))})</script>
+<img src="/missing.png" alt="x" width="5" height="5"><script src="https://www.google-analytics.com/analytics.js"></script><link rel="icon" href="/favicon.ico">`,
   ),
   '/quiet': page('Quiet', `<main><h1>Quiet</h1></main><script>console.log('only a log');fetch('/api/items')</script><script src="https://www.google-analytics.com/analytics.js"></script>`),
   '/warnonly': page('Warn', `<main><h1>Warn</h1></main><script>console.warn('deprecated thing')</script>`),
