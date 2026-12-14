@@ -35,7 +35,8 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   connection; `lostBrowser()` fails every pending page creation); they need a design change in pool.ts.
 - Lightpanda visibility gaps (todo tests): a child that sets `font-size` back under `font-size:0`, and pictures under
   `font-size:0`; on Lightpanda a stylesheet `transform` isn't seen, so a fixed child under it counts as escaping.
-- `rt.tierHints` (the test runner's shared per-page memory) still learns from pinned engines.
+- ~~`rt.tierHints` learns from pinned engines~~: fixed in ee43f05. The flaky Lightpanda frame todo and the Chrome `js()`
+  promise todo were stale (fixed by 22463f6 and 02602da); the todos are now tests (f7aaf2c, d535233).
 - The live Amazon `bm-verify` wall was not rechecked against the new wall escalation.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
   LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
