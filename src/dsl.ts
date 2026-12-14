@@ -84,7 +84,14 @@ type Tok =
   | { t: 'word'; v: string }
   | { t: 'p'; v: string }; // punctuation: ( ) { } [ ] , . = :
 
-function tokenize(src: string): Tok[] {
+/** What may follow a closing quote: a space, or punctuation that ends or separates a value. */
+const AFTER_QUOTE = ' \t\r\n,)]}.;:=|';
+
+/**
+ * `problems` collects quote mistakes (a quote never closed, text glued to a closing quote: 'O'Brien'); a caller that
+ * reads the step as arguments reports them, one that keeps the text as code (js) ignores them.
+ */
+function tokenize(src: string, problems: string[] = []): Tok[] {
   const toks: Tok[] = [];
   let i = 0;
   const n = src.length;
@@ -106,6 +113,8 @@ function tokenize(src: string): Tok[] {
           j += 2;
         } else s += src[j++];
       }
+      if (j >= n) problems.push(`the quote ${c} at character ${i + 1} is never closed`);
+      else if (j + 1 < n && !AFTER_QUOTE.includes(src[j + 1])) problems.push(`the quote closing at character ${j + 1} is followed by ${JSON.stringify(src[j + 1])}: a quote inside a value ends it`);
       toks.push({ t: 'str', v: s });
       i = j + 1;
       continue;
@@ -119,7 +128,7 @@ function tokenize(src: string): Tok[] {
     // a bare word: runs until whitespace or punctuation. Dots stay inside (urls, page.goto).
     let j = i;
     let depthGuard = 0;
-    while (j < n && !' \t\r\n(),{}[]"\'`'.includes(src[j]) && depthGuard++ < 4000) {
+    while (j < n && (!' \t\r\n(),{}[]"\'`'.includes(src[j]) || (src[j] === "'" && j > i && /\w/.test(src[j - 1]) && /[A-Za-z]/.test(src[j + 1] ?? ''))) && depthGuard++ < 4000) {
       if (src[j] === '=' && j > i && /^[A-Za-z_]\w*$/.test(src.slice(i, j))) break; // name=value
       if (src[j] === ':' && j > i && /^[A-Za-z_]\w*$/.test(src.slice(i, j)) && src[j + 1] !== '/') break; // name: value (not http://)
       j++;
@@ -146,7 +155,9 @@ export function splitStatements(src: string): string[] {
       else if (c === quote) quote = '';
       continue;
     }
-    if (c === '"' || c === "'" || c === '`') {
+    // an apostrophe inside a bare word (Don't, it's) opens nothing, as in the tokenizer
+    const apostrophe = c === "'" && i > 0 && /\w/.test(src[i - 1]) && /[A-Za-z]/.test(src[i + 1] ?? '');
+    if ((c === '"' || c === "'" || c === '`') && !apostrophe) {
       quote = c;
       cur += c;
       continue;
@@ -378,12 +389,20 @@ export function canonical(name: string): string {
   return ALIAS[n] ?? n;
 }
 
+/** the verbs whose argument is code, not a value: their quotes are the code's own */
+const JS_HEAD = /^(?:[\w$]+\.)*(?:js|eval|evaluate|evaluatescript|runjs|executescript|runcode|javascript|script|peek|init|addinitscript|initscript|evaluateonnewdocument)\b/i;
+
 function parseStatement(src: string): Step | undefined {
   let s = src.trim().replace(/^(await|return|const \w+ =|let \w+ =|var \w+ =)\s+/i, '').replace(/^\d+[.)]\s+/, '');
   if (!s || s.startsWith('//') || s.startsWith('#')) return undefined;
   // expect(page.getByText('x')).toBeVisible() -> expect('x')
-  const toks = tokenize(s);
+  const problems: string[] = [];
+  const toks = tokenize(s, problems);
   if (!toks.length) return undefined;
+  // js('…') keeps its code as written; any other step with a quote gone wrong is refused, not split at the stray quote
+  if (problems.length && !JS_HEAD.test(s)) {
+    throw new AwError('bad_request', `quote problem in ${src.length > 100 ? src.slice(0, 100) + '…' : src}: ${problems[0]}`, "put a value that holds an apostrophe in double quotes, fill('Name', \"O'Brien\"), or escape it, fill('Name', 'O\\'Brien'); close every quote you open");
+  }
   const p = new P(toks, s);
   const first = toks[0];
   if (first.t !== 'word') throw new AwError('bad_request', `cannot read step: ${src}`, hintFor());
