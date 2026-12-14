@@ -6,6 +6,7 @@
 
 import { AwError } from '../types.ts';
 import type { RunOptions, RunResult, Runtime, ToolSpec } from '../types.ts';
+import { VERSION } from '../version.ts';
 
 // ───────────────────────────── protocol constants ─────────────────────────────
 
@@ -302,7 +303,7 @@ export class McpCore {
         const result: Record<string, unknown> = {
           protocolVersion: negotiateVersion(params.protocolVersion),
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: this.#opts.serverName ?? 'agentsurf', version: this.#opts.serverVersion ?? '0.1.0' },
+          serverInfo: { name: this.#opts.serverName ?? 'agentsurf', version: this.#opts.serverVersion ?? VERSION },
         };
         if (this.#opts.instructions) result.instructions = this.#opts.instructions;
         return ok(result);
