@@ -94,6 +94,7 @@ document.getElementById('i').addEventListener('keydown',function(e){if(e.key==='
         );
       }
       if (p === '/store') return html(`<p id=v></p><script>document.getElementById('v').textContent='was:'+localStorage.getItem('k');localStorage.setItem('k','v1')</script>`);
+      if (p === '/ua') return html(`<p id=hdr>${String(req.headers['user-agent'] ?? '')}</p><p id=js></p><script>document.getElementById('js').textContent=navigator.userAgent</script>`);
       if (p === '/popped') return html('<h1 id=p>popped</h1>');
       if (p === '/redirect') {
         res.writeHead(302, { location: `${secret.base}/redirected` });
@@ -156,6 +157,17 @@ var f=document.createElement('form');f.method='POST';f.action='${secret.base}/fo
     const r2 = await e.open(b, { url: site.base + '/' });
     assert.equal(text(r2, 'srvcookie'), '', 'a second session sees none of the first one’s cookies');
     assert.equal(b.jar.get('pre'), undefined);
+  });
+
+  it('pages see an honest user agent, the same in the request header and in navigator.userAgent', async () => {
+    const e = make();
+    const ctx = makeCtx('ua');
+    ctx.userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
+    const r = await e.open(ctx, { url: site.base + '/ua' });
+    const hdr = text(r, 'hdr');
+    assert.match(hdr, /^Lightpanda\/[\d.]+ agentweb\/[\w.+-]+$/);
+    assert.doesNotMatch(hdr, /Mozilla/);
+    assert.equal(text(r, 'js'), hdr);
   });
 
   it('localStorage goes into the session and comes back in a new page', async () => {

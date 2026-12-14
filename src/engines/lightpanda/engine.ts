@@ -23,6 +23,7 @@ import { createChromeEngine, type ChromeEngine, type ChromeEngineOptions } from 
 import type { BrowserMemory, ServeHandle } from '../chrome/launch.ts';
 import { findLightpanda, lightpandaDisabled } from './binary.ts';
 import { lightpandaServer, type LightpandaProcess, type LightpandaServer } from './process.ts';
+import { VERSION } from '../../version.ts';
 
 /**
  * What Lightpanda 1.0.7 cannot do. Its boxes are invented (every element full width, 20 px tall), so there is no
@@ -116,6 +117,9 @@ export function createLightpandaEngine(opts: LightpandaEngineOptions = {}): Chro
       // every page is a connection: room for all of them plus the blank ones made ahead
       maxConnections: Math.max(64, maxContexts * 2 + 8),
       logLevel: 'warn',
+      // Lightpanda refuses any UA that says "Mozilla" (1.0.7, 1.0.8), so pages see an honest one: Lightpanda/X.Y agentweb/V.
+      // A --user-agent in serveArgs replaces it (the two flags may not be combined).
+      userAgentSuffix: (opts.serveArgs ?? []).includes('--user-agent') ? undefined : `agentweb/${VERSION}`,
       idleMs: opts.serverIdleMs,
       args: [...BASE_ARGS, ...(opts.serveArgs ?? [])],
     });
