@@ -155,6 +155,32 @@ function installExitHook(): void {
   });
 }
 
+/**
+ * The 'exit' hook cannot run when we are killed (SIGKILL, the OOM killer), and Node has no
+ * PR_SET_PDEATHSIG: the child would run on, reparented to init, with its socket dir left behind.
+ * So a small detached `sh` watches both pids: once we are gone it ends the child (SIGTERM, then
+ * SIGKILL after 2 s) and removes the dir; once the child is gone it just ends.
+ */
+const WATCHER = [
+  'p=$1; c=$2; d=$3',
+  'while kill -0 "$p" 2>/dev/null && kill -0 "$c" 2>/dev/null; do sleep 1; done',
+  'if kill -0 "$c" 2>/dev/null; then',
+  '  kill -TERM "$c" 2>/dev/null',
+  '  i=0; while [ $i -lt 8 ] && kill -0 "$c" 2>/dev/null; do sleep 0.25; i=$((i+1)); done',
+  '  kill -KILL "$c" 2>/dev/null',
+  'fi',
+  'case "$d" in */agentweb-lp-*) rm -rf "$d" ;; esac',
+].join('\n');
+
+function watchChild(pid: number, dir: string | undefined): void {
+  if (process.platform === 'win32') return;
+  try {
+    const w = spawn('/bin/sh', ['-c', WATCHER, 'sh', String(process.pid), String(pid), dir ?? ''], { detached: true, stdio: 'ignore' });
+    w.on('error', () => {});
+    w.unref();
+  } catch {}
+}
+
 // ───────────────────────────── start ─────────────────────────────
 
 /** a TCP port nobody listens on right now (it can be taken before we use it: callers retry) */
@@ -253,6 +279,7 @@ async function startOnce(bin: string, o: StartOptions, unix: boolean): Promise<{
   const own: Owned = { child, dir };
   owned.add(own);
   installExitHook();
+  if (child.pid !== undefined) watchChild(child.pid, dir);
   child.stdout!.setEncoding('utf8').on('data', (d: string) => tail.push(d));
   child.stderr!.setEncoding('utf8').on('data', (d: string) => tail.push(d));
 

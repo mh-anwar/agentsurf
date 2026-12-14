@@ -231,6 +231,35 @@ test('the child does not outlive the parent process (SIGTERM, SIGKILL after 2 s)
   assert.ok(gone(pid), `lightpanda ${pid} still running`);
 });
 
+test('the child does not outlive a parent that was SIGKILLed, and its socket dir goes too', { skip: process.platform !== 'linux' }, async (t) => {
+  const bin = fakeBin(tmp(t));
+  const script = `
+    const { startLightpanda } = await import(${JSON.stringify(PROCESS_TS)});
+    const p = await startLightpanda({ bin: ${JSON.stringify(bin)} });
+    console.log(p.pid + ' ' + p.socketPath);
+    setInterval(() => {}, 1000);`;
+  const parent = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => parent.kill('SIGKILL'));
+  let out = '';
+  const line = new Promise<void>((r) => parent.stdout.on('data', (d) => ((out += d), out.includes('\n') && r())));
+  await line;
+  const [pidText, sock] = out.trim().split(' ');
+  const pid = Number(pidText);
+  assert.ok(pid > 0, out);
+  t.after(() => {
+    try {
+      process.kill(pid, 'SIGKILL');
+    } catch {}
+  });
+  assert.ok(!gone(pid), 'the child runs while its parent lives');
+  parent.kill('SIGKILL');
+  await new Promise((r) => parent.on('exit', r));
+  const deadline = Date.now() + 6000;
+  while ((!gone(pid) || existsSync(dirname(sock))) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+  assert.ok(gone(pid), `lightpanda ${pid} still running after its parent was killed`);
+  assert.ok(!existsSync(dirname(sock)), 'the socket dir is removed');
+});
+
 // ───────────────────────────── the real binary, when present ─────────────────────────────
 
 const REAL = (() => {
