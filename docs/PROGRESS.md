@@ -35,8 +35,11 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   the server is killed only when it is really gone, and a refused connect is retried (3 times, 50/100/200 ms). Over
   TCP a refusal still can't be told from "nothing listening", so it counts as dead only if the process exited or no
   other connection is open.
-- Lightpanda visibility gaps (todo tests): a child that sets `font-size` back under `font-size:0`, and pictures under
-  `font-size:0`; on Lightpanda a stylesheet `transform` isn't seen, so a fixed child under it counts as escaping.
+- ~~Lightpanda visibility gaps~~: fixed in c501cc7 (html{font-size:0} inherited, :host rules, pictures under
+  font-size:0, a stylesheet transform making the containing block, var(), margin/translate/inset off-screen, flex/grid
+  children as blocks) and @import (the sheet Lightpanda does not expose is fetched once per page through the page, at
+  most 16 a read). Left: `.x{opacity:0;opacity:wrong}` (Lightpanda's CSS parser keeps the invalid declaration and drops
+  the valid one; needs our own declaration parser or a Lightpanda fix).
 - ~~`rt.tierHints` learns from pinned engines~~: fixed in ee43f05. The flaky Lightpanda frame todo and the Chrome `js()`
   promise todo were stale (fixed by 22463f6 and 02602da); the todos are now tests (f7aaf2c, d535233).
 - The live Amazon `bm-verify` wall was not rechecked against the new wall escalation.

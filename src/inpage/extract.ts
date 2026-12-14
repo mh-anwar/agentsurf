@@ -29,7 +29,7 @@ export interface ExtractOptions {
    * negative text-indent, a positioned element moved off-screen (left, top, inset, margin, a translation), a clipped
    * box of no width or height, a frame of no size, and which ancestor is the containing block (a transform makes
    * one). Rules in @media, @supports and @layer blocks, nested rules, shadow roots, their :host rules and adopted
-   * sheets are read, and var(); @import and @container are not. Off for every other engine.
+   * sheets are read, and var() and @import (fetched once per page, at most 16 a read); @container is not. Off for every other engine.
    */
   styleRules?: boolean;
   /** stop after this many emitted nodes (default 25000) */
@@ -123,7 +123,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   // only for the elements a hiding declaration could select. The verdicts are the ones hiddenness() reaches from
   // Chromium's computed style and boxes: opacity 0 and font-size 0 hide (font-size inherited, see fsZero); a zero clip,
   // a far negative text-indent and an off-screen offset are screen-reader-only; a box of no size that clips its
-  // content is one or the other. Not read: @import (the imported sheet is not exposed there), @container, @scope,
+  // content is one or the other. An @import whose sheet is not exposed is fetched and read. Not read: @container, @scope,
   // ::slotted rules, and values that need computing beyond var() and a plain product in calc().
   const T_OP = 1;
   const T_FS = 2;
@@ -474,6 +474,37 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         return null;
       }
     };
+    // the imported sheets' text, kept on the window so a page is fetched once; at most 16 a read, each fetched
+    // synchronously through the page (so the guard and the page's cookies apply), never cross-origin without CORS
+    let fetched = 0;
+    let base = String((d && d.baseURI) || '');
+    const imported = (href: string, from: string): { css: string } | null => {
+      let url = '';
+      try {
+        url = new view.URL(href, from).href;
+      } catch {
+        return null;
+      }
+      let cache: any = view.__agentwebImports;
+      if (!cache) {
+        cache = new view.Map();
+        try {
+          Object.defineProperty(view, '__agentwebImports', { value: cache, enumerable: false, configurable: true });
+        } catch {}
+      }
+      if (cache.has(url)) return cache.get(url);
+      if (fetched >= 16 || !/^https?:/.test(url)) return null;
+      fetched++;
+      let got: { css: string } | null = null;
+      try {
+        const x = new view.XMLHttpRequest();
+        x.open('GET', url, false);
+        x.send();
+        if (x.status >= 200 && x.status < 300) got = { css: String(x.responseText || '').slice(0, 2000000) };
+      } catch {}
+      cache.set(url, got);
+      return got;
+    };
     const walk = (list: any, parent: string, depth: number, lay: any) => {
       for (let i = 0; list && i < list.length && seen < 100000; i++, seen++) {
         const r = list[i];
@@ -515,6 +546,16 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
           }
           const text = String(r.cssText || '');
           chars += text.length;
+          // an @import whose sheet the engine does not expose (Lightpanda): its text is fetched and read in its place
+          // ([m] keeps the word import out of the built page function, which must not reach outside itself)
+          const imp = /^\s*@i[m]port\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?\s*([^;]*)/i.exec(text);
+          if (imp) {
+            const cond = imp[3].trim();
+            if (/\b(layer|supports)\s*\(/i.test(cond) || !mediaOk(view, cond)) continue;
+            const got = imported(String(r.href || imp[2]), base);
+            if (got) walk(parse(got.css), parent, depth + 1, lay);
+            continue;
+          }
           const m = chars < 8000000 ? /^\s*@(media|supports|layer)\b([^{;]*)(?:;?\s*$|\{([\s\S]*)\}\s*$)/i.exec(text) : null;
           if (!m) continue;
           const at = m[1].toLowerCase();
@@ -545,6 +586,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         if (sh.disabled) continue;
         const own = sh.ownerNode;
         const media = sh.media && typeof sh.media.mediaText === 'string' ? sh.media.mediaText : own && own.getAttribute ? own.getAttribute('media') : '';
+        base = String(sh.href || (d && d.baseURI) || '');
         if (mediaOk(view, media)) walk(sh.cssRules, '', 0, top);
       } catch {}
     }
