@@ -136,15 +136,18 @@ async function main() {
   if (cmd === 'extension') {
     const { extensionDir, EXTENSION_HELP } = await import('./setup.ts');
     const dir = extensionDir();
-    return void console.log(dir ? EXTENSION_HELP(dir) : 'agentweb: the extension folder is missing from this install');
+    if (!dir) return void console.log('agentweb: the extension folder is missing from this install');
+    const { bridgeKey } = await import('./bridge/hub.ts');
+    return void console.log(EXTENSION_HELP(dir, bridgeKey()));
   }
 
   if (cmd === 'bridge') {
-    const { bridgeEndpoint, ownHub } = await import('./bridge/hub.ts');
+    const { bridgeEndpoint, bridgeKey, ownHub } = await import('./bridge/hub.ts');
     await bridgeEndpoint();
     const hub = await ownHub();
-    if (!hub) return void console.log('agentweb: a bridge is already running on this machine (another agentweb process owns it)');
-    console.error(`agentweb bridge listening on 127.0.0.1:${hub.port}; waiting for the browser extension (Ctrl-C to stop)`);
+    const pairing = `pairing code for the extension's popup (paste it once): ${hub?.pairCode ?? bridgeKey()}`;
+    if (!hub) return void console.log(`agentweb: a bridge is already running on this machine (another agentweb process owns it)\n${pairing}`);
+    console.error(`agentweb bridge listening on 127.0.0.1:${hub.port}; waiting for the browser extension (Ctrl-C to stop)\n${pairing}`);
     let last = '';
     const tick = setInterval(() => {
       const st = hub.status();

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { createChromeEngine } from '../src/engines/chrome/index.ts';
 import { connect } from '../src/engines/chrome/cdp.ts';
 import { startHub, type Hub } from '../src/bridge/hub.ts';
+import { acceptWs } from '../src/bridge/ws.ts';
 import { createAgentweb } from '../src/index.ts';
 import { byText, makeCtx, textOf } from './chrome.helpers.ts';
 
@@ -66,7 +67,8 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     const ext = join(dir, 'ext');
     cpSync(new URL('../extension', import.meta.url), ext, { recursive: true });
     const bg = join(ext, 'background.js');
-    writeFileSync(bg, readFileSync(bg, 'utf8').replace('const DEFAULT_PORT = 4466;', `const DEFAULT_PORT = ${hub.port};`));
+    // the person pastes the pairing code into the popup once; here it is the extension's default
+    writeFileSync(bg, readFileSync(bg, 'utf8').replace('const DEFAULT_PORT = 4466;', `const DEFAULT_PORT = ${hub.port};`).replace("const DEFAULT_CODE = '';", `const DEFAULT_CODE = '${hub.pairCode}';`));
     child = spawn(exe!, ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, 'about:blank'], { stdio: 'ignore', detached: true });
     await waitFor('the browser to publish its port', () => {
       try {
@@ -303,6 +305,48 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
       }
       await user.send('Target.closeTarget', { targetId: popup }).catch(() => {});
       user.close('done');
+    }
+  });
+
+  it('the extension sends nothing to a program on its port that cannot prove it holds the pairing code', async () => {
+    await waitFor('the extension to connect', () => hub.status().extension);
+    // something else listening where the extension looks for agentweb: it answers the handshake without the code
+    const heard: string[] = [];
+    const impostor = createServer();
+    impostor.on('upgrade', (req, socket, head) => {
+      const conn = acceptWs(req, socket, head);
+      if (!conn) return;
+      conn.onMessage = (t) => void heard.push(t);
+      conn.send(JSON.stringify({ event: 'auth', nonce: 'a'.repeat(32), proof: '0'.repeat(64) }));
+    });
+    await new Promise<void>((r) => impostor.listen(0, '127.0.0.1', r));
+    const user = await connect(`http://127.0.0.1:${debugPort}`);
+    const targets = async () => (await user.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets')).targetInfos;
+    const evalIn = async (targetId: string, expression: string) => {
+      const { sessionId } = await user.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+      const r = await user.send<any>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { sessionId });
+      await user.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+      return r.result?.value;
+    };
+    let extId: string | undefined;
+    for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
+      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentweb') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
+    }
+    assert.ok(extId);
+    const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
+    await waitFor('the popup page', async () => (await evalIn(popup, 'typeof chrome !== "undefined" && !!chrome.runtime && document.readyState').catch(() => '')) === 'complete');
+    const say = (msg: object) => evalIn(popup, `chrome.runtime.sendMessage(${JSON.stringify(msg)}).then((r) => JSON.stringify(r))`);
+    try {
+      await say({ type: 'settings', port: (impostor.address() as AddressInfo).port, enabled: true });
+      await waitFor('the extension to see through it', async () => /not your agentweb/.test(JSON.parse(await say({ type: 'status' })).pairError ?? ''), 10_000);
+      assert.deepEqual(heard, [], 'no hello, no events, no tab offers');
+      assert.equal(JSON.parse(await say({ type: 'status' })).connected, false);
+    } finally {
+      await say({ type: 'settings', port: hub.port, enabled: true }).catch(() => {});
+      await waitFor('the extension to come back', () => hub.status().extension, 10_000);
+      await user.send('Target.closeTarget', { targetId: popup }).catch(() => {});
+      user.close('done');
+      await new Promise<void>((r) => impostor.close(() => r()));
     }
   });
 });

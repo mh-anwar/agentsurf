@@ -10,7 +10,9 @@ async function draw() {
   const s = await ask({ type: 'status' });
   const tab = await current();
   $('dot').className = 'dot' + (s.connected ? ' on' : '');
-  $('state').textContent = !s.enabled ? 'Switched off' : s.connected ? 'Connected to agentweb' : 'Waiting for agentweb on this computer…';
+  $('state').textContent = !s.enabled ? 'Switched off' : s.connected ? 'Connected to agentweb' : !s.paired ? 'Not paired with agentweb yet' : 'Waiting for agentweb on this computer…';
+  $('pair').hidden = s.connected || (s.paired && !s.pairError);
+  $('pairWhy').textContent = s.pairError || 'Paste the pairing code agentweb shows, so only your agentweb can use this browser.';
   $('port').value = s.port;
   $('waiting').hidden = !s.waiting;
   $('waiting').textContent = s.waiting ? 'The agent is waiting for you: ' + s.waiting : '';
@@ -82,6 +84,14 @@ $('stop').onclick = async () => {
 };
 $('start').onclick = async () => {
   await ask({ type: 'settings', port: $('port').value, enabled: true });
+  setTimeout(draw, 600);
+};
+$('pairBtn').onclick = async () => {
+  const code = $('code').value.trim();
+  if (!code) return;
+  const s = await ask({ type: 'status' });
+  await ask({ type: 'settings', port: s.port, enabled: s.enabled, code });
+  $('code').value = '';
   setTimeout(draw, 600);
 };
 $('save').onclick = async () => {

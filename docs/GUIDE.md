@@ -810,8 +810,9 @@ The agentweb browser extension lets an agent work in the Chrome you already use,
 the way Claude for Chrome or Playwright's extension bridge do. Nothing is copied out of the browser:
 no cookies, no storage.
 
-1. `agentweb extension` prints the folder. In `chrome://extensions` switch on Developer mode, press
-   "Load unpacked" and choose it. (Any Chromium browser from version 125: Chrome, Edge, Brave, Arc.)
+1. `agentweb extension` prints the folder and a pairing code. In `chrome://extensions` switch on Developer
+   mode, press "Load unpacked" and choose it. (Any Chromium browser from version 125: Chrome, Edge, Brave, Arc.)
+   Then open the extension's toolbar button and paste the pairing code, once.
 2. The agent starts a task with `engine('mine')`. That session's browser pages now open as tabs in
    your browser, in a tab group named `agentweb`. Other sessions, and this one after `engine('auto')`,
    stay in agentweb's own isolated browser. `AGENTWEB_EXTENSION=1` sends every session to your browser.
@@ -837,8 +838,11 @@ How it connects: the extension dials out to a small hub on `127.0.0.1:4466`
 (`AGENTWEB_EXTENSION_PORT`, and the same port in the extension's popup) that the first agentweb
 process to need it starts; other agentweb processes join it. The hub accepts DevTools connections only
 with a token kept in `~/.agentweb/bridge.json` (readable by you alone) and refuses any connection that
-carries a web page's `Origin`, so a site cannot reach it. `agentweb bridge` runs the hub by itself and
-prints who is connected. The guard still applies: `AGENTWEB_ALLOW` / `AGENTWEB_DENY`, confirmations
+carries a web page's `Origin`, so a site cannot reach it. The extension end is paired: the hub and the
+extension share the pairing code (made once, kept in `~/.agentweb/bridge-key`, readable by you alone) and
+each proves it holds it without sending it, so another program on your computer can neither pose as the
+extension (and receive the agent's tabs) nor pose as agentweb to the extension. `agentweb bridge` runs the
+hub by itself, prints the pairing code and who is connected. The guard still applies: `AGENTWEB_ALLOW` / `AGENTWEB_DENY`, confirmations
 before purchases and transfers, and the prompt-injection flags. An agent acting in your browser acts
 as you, so keep the allow list as narrow as the work needs.
 

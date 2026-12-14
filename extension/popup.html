@@ -32,6 +32,11 @@
     <div class="row"><button class="go" id="start" hidden>Switch on</button></div>
     <div class="row"><label><input type="checkbox" id="ask" /> Ask me before an agent uses a new site</label></div>
     <div id="sites"></div>
+    <div id="pair" hidden>
+      <div id="pairWhy" class="ask"></div>
+      <div class="row"><input id="code" placeholder="Pairing code" spellcheck="false" autocomplete="off" style="flex:1;font:inherit;padding:3px 5px" /><button id="pairBtn">Pair</button></div>
+      <small>Run <code>agentweb bridge</code> on this computer (or ask your agent) to see the code. You paste it once.</small>
+    </div>
     <div class="row"><small>Bridge port</small><input type="number" id="port" min="1" max="65535" /><button id="save">Save</button></div>
     <small>Agents work only in tabs they open (the "agentweb" group) and tabs you share here.</small>
     <script src="popup.js"></script>

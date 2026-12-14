@@ -332,12 +332,15 @@ export function extensionDir(entry: string = realSafe(process.argv[1] ?? '')): s
   return dir && existsSync(join(dir, 'manifest.json')) ? dir : undefined;
 }
 
-export const EXTENSION_HELP = (dir: string) =>
+export const EXTENSION_HELP = (dir: string, pairCode?: string) =>
   [
     'Let agents use your own Chrome, with your sign-ins (optional):',
     '  1. Open chrome://extensions and switch on "Developer mode" (top right).',
     `  2. Press "Load unpacked" and choose this folder: ${dir}`,
-    "  3. The agent then starts a task with engine('mine'). It works in tabs it opens (a tab group named agentweb)",
+    pairCode
+      ? `  3. Open the extension's toolbar button and paste this pairing code once: ${pairCode}`
+      : "  3. Open the extension's toolbar button and paste the pairing code that `agentweb extension` shows (once).",
+    "  4. The agent then starts a task with engine('mine'). It works in tabs it opens (a tab group named agentweb)",
     '     and tabs you share from the extension\'s toolbar button. "Stop the agent" there takes every tab back.',
   ].join('\n');
 
