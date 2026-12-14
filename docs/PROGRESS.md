@@ -38,8 +38,12 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
 - ~~Lightpanda visibility gaps~~: fixed in c501cc7 (html{font-size:0} inherited, :host rules, pictures under
   font-size:0, a stylesheet transform making the containing block, var(), margin/translate/inset off-screen, flex/grid
   children as blocks) and @import (the sheet Lightpanda does not expose is fetched once per page through the page, at
-  most 16 a read). Left: `.x{opacity:0;opacity:wrong}` (Lightpanda's CSS parser keeps the invalid declaration and drops
-  the valid one; needs our own declaration parser or a Lightpanda fix).
+  most 16 a read). `.x{opacity:0;opacity:wrong}` fixed in dda3e33: values invalid for the
+  watched properties are dropped and such a sheet is re-read from its source text, so the last valid one wins. Not
+  validated (always taken as valid): clip, clip-path, transform, filter, font, animation, the flex shorthand.
+- ~~Lightpanda redirect hops lack `redirectedRequestId`~~: the only effect was the guard's reason for a hop (`open`/
+  `submit` instead of `redirect`); fixed in 9192648 by the response's networkId. ~~checks.test.ts "404 before boom
+  one" flake~~: a race in the test page, made sequential in dcd36d1 (20/20).
 - ~~`rt.tierHints` learns from pinned engines~~: fixed in ee43f05. The flaky Lightpanda frame todo and the Chrome `js()`
   promise todo were stale (fixed by 22463f6 and 02602da); the todos are now tests (f7aaf2c, d535233).
 - ~~Amazon `bm-verify` wall~~: rechecked live on 2026-12-14. Amazon serves the search page with results and Add to
