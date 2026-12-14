@@ -453,7 +453,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     assert.match(r.text, /(^|\n)42\n/);
   });
 
-  it('js() gives the value a script ends with when it is a promise, in chrome', { todo: "chrome's evalJs: replMode hands back the promise (serialised as {}); the comment says Chrome awaits it" }, async () => {
+  it('js() gives the value a script ends with when it is a promise, in chrome', async () => {
     const r = await rt.run(fresh('prom'), `engine('chrome'); open('${farm.url}/spa/'); js('Promise.resolve(6 * 7)')`);
     assert.equal(r.stats.tier, 'chrome', r.text);
     assert.match(r.text, /(^|\n)42\n/);
