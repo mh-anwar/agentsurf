@@ -20,6 +20,7 @@ const CAPTCHA_WIDGET = /class="g-recaptcha|www\.google\.com\/recaptcha\/(?:api|e
 const HUMAN_CHECK = /verify (?:that )?you(?:'re| are) (?:a )?human|are you a (?:human|robot)|confirm you are not a robot|i(?:'m| am) not a robot|unusual traffic from your computer|automated (?:queries|requests|access)|please (?:complete|solve) the (?:security check|captcha)|security check to access|enable javascript and cookies to continue|bot (?:detection|protection|check)|access to this page has been denied|checking if the site connection is secure|ddos protection by/i;
 const JS_REQUIRED = /enable javascript|javascript is (?:disabled|required)|requires javascript|turn on javascript/i;
 
+const AKAMAI_INTERSTITIAL = /\/_sec\/verify\?provider=interstitial|http-equiv=["']?refresh["']?[^>]*[?&]bm-verify=/i;
 const SUSPECT = /errors\.edgesuite\.net|access denied|just a moment|attention required|please wait|checking (?:your browser|if the site)|_cf_chl|challenge-platform|cf-browser-verification|cf-error-details|turnstile|captcha|_px|perimeterx|press\s*(?:&amp;|&)\s*hold|edgesuite|ak_bmsc|bm-verify|_abck|incapsula|imperva|awswaf|aws-waf|recaptcha|hcaptcha|arkoselabs|geetest|human|robot|unusual traffic|automated (?:queries|requests|access)|security check|enable javascript|javascript is|requires javascript|turn on javascript|bot (?:detection|protection|check)|has been denied|ddos protection|dd=\{|access denied/i;
 
 const visibleLength = (html: string) =>
@@ -53,6 +54,8 @@ export function detectBotWall(r: WallInput): string | undefined {
   if (DATADOME_BODY.test(t) && (challengeStatus || t.length < 20_000)) return 'datadome';
   if (PX_BODY.test(t) && (challengeStatus || /px-captcha|_pxCaptcha/i.test(t))) return 'perimeterx';
   if (AKAMAI_BODY.test(t) && challengeStatus) return 'akamai';
+  // Akamai's interstitial (Amazon's bm-verify) comes with a 200 and a page that only posts a proof of work and reloads
+  if (AKAMAI_INTERSTITIAL.test(t) && visibleLength(t) < 1500) return 'akamai';
   if (IMPERVA_BODY.test(t) && (challengeStatus || /incapsula incident id|_incapsula_resource/i.test(t))) return 'imperva';
   if (challengeStatus && /awswaf|aws-waf-token|token\.awswaf\.com/i.test(t)) return 'aws waf';
 

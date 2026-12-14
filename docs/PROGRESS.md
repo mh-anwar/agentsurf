@@ -42,7 +42,10 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   the valid one; needs our own declaration parser or a Lightpanda fix).
 - ~~`rt.tierHints` learns from pinned engines~~: fixed in ee43f05. The flaky Lightpanda frame todo and the Chrome `js()`
   promise todo were stale (fixed by 22463f6 and 02602da); the todos are now tests (f7aaf2c, d535233).
-- The live Amazon `bm-verify` wall was not rechecked against the new wall escalation.
+- ~~Amazon `bm-verify` wall~~: rechecked live on 2026-12-14. Amazon serves the search page with results and Add to
+  cart to `Lightpanda/1.0 agentweb/0.1.0` and on the lightpanda engine. The check did find a gap: Akamai's
+  interstitial (the bench/fixtures/amazon.html page) comes with a 200, and detectBotWall only knew it on 403/429/503,
+  so a light slot that got it would not escalate. Now recognised at any status on a page with little visible text.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
   LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
   the UA refusal to it).
