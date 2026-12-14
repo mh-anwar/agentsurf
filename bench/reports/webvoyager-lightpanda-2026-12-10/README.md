@@ -26,7 +26,7 @@ This is a small run: 6 tasks, one run per tool and task. It cannot show a succes
 | Booking--43 | pass | 283,946 | 14 | 40 s | pass | 31,412 | 2 | 30 s |
 | **Passed** | 3/6 | | | | 4/6 | | | |
 | **Median** | | 225,625 | 10 | 28 s | | 36,883 | 4.5 | 23 s |
-| **Total** | | 2,119,213 | 70 | 194 s | | 284,669 | 26 | 157 s |
+| **Total** | | 2,119,213 | 70 | 194 s | | 284,669 | 26 | 158 s |
 
 Cost at list prices: Lightpanda MCP $0.06, agentweb $0.02 (6 runs each). Pass rates are 50% [19%-81%] and 67% [30%-90%]. The intervals overlap almost entirely, so this run does not support a claim about success.
 
