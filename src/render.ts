@@ -214,16 +214,18 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   const prev = o.prev;
   const samePage = !o.full && prev && st.last && stripHash(st.last.url) === stripHash(page.url) && st.seq - st.last.seq <= RECENT;
   if (samePage) {
-    const before = new Set(prev!.blocks.map((b) => b.hx));
-    const now = new Set(blocks.map((b) => b.hx));
-    const changed: number[] = [];
-    let visible = 0;
-    blocks.forEach((b, i) => {
-      if (b.r === 'cookie') return;
-      visible++;
-      if (!before.has(b.hx)) changed.push(i);
-    });
-    const removed = prev!.blocks.filter((b) => b.r !== 'cookie' && !now.has(b.hx));
+    // Lines are matched in order, not by set membership: a line whose new text also sits elsewhere on the page
+    // ("Price: $10" on two items) is still a change where it changed, and one row less among identical rows is a removal.
+    const cur: number[] = [];
+    blocks.forEach((b, i) => b.r !== 'cookie' && cur.push(i));
+    const old = prev!.blocks.filter((b) => b.r !== 'cookie');
+    const { added, gone } = alignLines(
+      old.map((b) => b.hx),
+      cur.map((i) => blocks[i].hx),
+    );
+    const visible = cur.length;
+    const changed = added.map((j) => cur[j]);
+    const removed: Removed[] = gone.map(([k, at]) => ({ b: old[k] as Block, at: at < cur.length ? cur[at] : blocks.length }));
     if (!changed.length && !removed.length) {
       push('(no visible change on the page)');
       for (const b of blocks) markSeen(st, b);
@@ -473,25 +475,51 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
     void total;
   }
 
-  function diffView(changed: number[], removed: Block[]) {
+  function diffView(changed: number[], removed: Removed[]) {
     let allowance = budget - used - 30;
-    const shownHead = new Set<number>();
+    const shown = new Set<number>();
+    const isChanged = new Set(changed);
+    // how often each line occurs on the page: a changed line that reads like another one needs the line above it
+    const occurs = new Map<string, number>();
+    for (const b of blocks) occurs.set(b.hx, (occurs.get(b.hx) ?? 0) + 1);
+    const done = new Set<Removed>();
+    let shownRemoved = 0;
+    const removedLine = (r: Removed) => {
+      done.add(r);
+      if (shownRemoved >= 6 || allowance < 20) return;
+      let t = blockText(r.b);
+      if (t.length > 90) t = t.slice(0, 89) + '…';
+      const line = 'removed: ' + t;
+      push(line);
+      allowance -= estimateTokens(line) + 1;
+      shownRemoved++;
+    };
     let last = -2;
+    let start = -1;
     let formShown = -1;
     let k = 0;
     for (; k < changed.length; k++) {
       const i = changed[k];
       const b = blocks[i];
       if (i !== last + 1) {
+        start = i;
         // context: the nearest heading above, if it is not itself part of the change
+        let head = -1;
         for (let j = i - 1; j >= 0 && j >= i - 25; j--) {
           if (blocks[j].k === 'h') {
-            if (!shownHead.has(j) && !changed.includes(j)) {
-              shownHead.add(j);
+            head = j;
+            if (!shown.has(j) && !isChanged.has(j)) {
+              shown.add(j);
               push(renderLine(blocks[j], refs));
             }
             break;
           }
+        }
+        // the same words elsewhere on the page: the unchanged line just above says which one changed
+        const above = i - 1;
+        if ((occurs.get(b.hx) ?? 0) > 1 && above >= 0 && above !== head && !shown.has(above) && !isChanged.has(above) && blocks[above].r === b.r) {
+          shown.add(above);
+          push(renderLine(blocks[above], refs, { maxWords: 20 }));
         }
       }
       const est = estimateTokens(renderLine(b, DUMMY)) + 1;
@@ -504,20 +532,105 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
       push(line, est);
       allowance -= est;
       last = i;
+      // the end of a run of changed lines: what it replaced is printed under it
+      if (changed[k + 1] !== i + 1) for (const r of removed) if (!done.has(r) && r.at >= start && r.at <= i + 1) removedLine(r);
     }
     if (k < changed.length) push(`… +${changed.length - k} more changed lines: view() shows the whole page`);
-    let shownRemoved = 0;
-    for (const b of removed) {
-      if (shownRemoved >= 6 || allowance < 20) break;
-      let t = blockText(b);
-      if (t.length > 90) t = t.slice(0, 89) + '…';
-      const line = 'removed: ' + t;
-      push(line);
-      allowance -= estimateTokens(line) + 1;
-      shownRemoved++;
-    }
+    for (const r of removed) if (!done.has(r)) removedLine(r);
     if (removed.length > shownRemoved) push(`… +${removed.length - shownRemoved} more removed lines`);
   }
+}
+
+/** A line of the previous view that is gone, and the index of the line now in its place (the next line both views share). */
+interface Removed {
+  b: Block;
+  at: number;
+}
+
+const ALIGN_CELLS = 4_000_000;
+
+/**
+ * Which lines of `now` are new or changed (`added`, indices into now) and which lines of `before` are gone
+ * (`gone`: index into before, and the index into now of the next line the two share). Lines are paired in
+ * order (a longest common subsequence), so identical lines at different places on the page stay distinct.
+ */
+export function alignLines(before: string[], now: string[]): { added: number[]; gone: [number, number][] } {
+  const n = before.length;
+  const m = now.length;
+  const match = new Int32Array(n).fill(-1); // before index -> now index
+  const used = new Uint8Array(m);
+  // the common head and tail cost nothing to pair
+  let lo = 0;
+  while (lo < n && lo < m && before[lo] === now[lo]) {
+    match[lo] = lo;
+    used[lo] = 1;
+    lo++;
+  }
+  let hiA = n;
+  let hiB = m;
+  while (hiA > lo && hiB > lo && before[hiA - 1] === now[hiB - 1]) {
+    hiA--;
+    hiB--;
+    match[hiA] = hiB;
+    used[hiB] = 1;
+  }
+  // in the middle, only lines both sides hold can pair
+  const inNow = new Set(now.slice(lo, hiB));
+  const inBefore = new Set(before.slice(lo, hiA));
+  const a: number[] = [];
+  const b: number[] = [];
+  for (let k = lo; k < hiA; k++) if (inNow.has(before[k])) a.push(k);
+  for (let k = lo; k < hiB; k++) if (inBefore.has(now[k])) b.push(k);
+  if (a.length && b.length) {
+    if ((a.length + 1) * (b.length + 1) <= ALIGN_CELLS) {
+      const w = b.length + 1;
+      const L = new Uint16Array((a.length + 1) * w);
+      for (let x = a.length - 1; x >= 0; x--) {
+        for (let y = b.length - 1; y >= 0; y--) {
+          L[x * w + y] = before[a[x]] === now[b[y]] ? L[(x + 1) * w + y + 1] + 1 : Math.max(L[(x + 1) * w + y], L[x * w + y + 1]);
+        }
+      }
+      let x = 0;
+      let y = 0;
+      while (x < a.length && y < b.length) {
+        if (before[a[x]] === now[b[y]]) {
+          match[a[x]] = b[y];
+          used[b[y]] = 1;
+          x++;
+          y++;
+        } else if (L[(x + 1) * w + y] >= L[x * w + y + 1]) x++;
+        else y++;
+      }
+    } else {
+      // too large to align exactly (most of the page changed anyway): pair each line with the first unpaired
+      // occurrence after the last pair
+      const at = new Map<string, { q: number[]; p: number }>();
+      for (const x of a) {
+        const e = at.get(before[x]);
+        if (e) e.q.push(x);
+        else at.set(before[x], { q: [x], p: 0 });
+      }
+      let after = -1;
+      for (const y of b) {
+        const e = at.get(now[y])!;
+        while (e.p < e.q.length && e.q[e.p] <= after) e.p++;
+        if (e.p >= e.q.length) continue;
+        after = e.q[e.p++];
+        match[after] = y;
+        used[y] = 1;
+      }
+    }
+  }
+  const added: number[] = [];
+  for (let y = 0; y < m; y++) if (!used[y]) added.push(y);
+  const gone: [number, number][] = [];
+  let next = m;
+  for (let x = n - 1; x >= 0; x--) {
+    if (match[x] >= 0) next = match[x];
+    else gone.push([x, next]);
+  }
+  gone.reverse();
+  return { added, gone };
 }
 
 function approx(n: number): string {
