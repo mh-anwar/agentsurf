@@ -95,3 +95,12 @@ test('js("…"): a quote escaped inside a string of the code survives (JSON past
   // a regex keeps its backslashes
   assert.equal(parseProgram(String.raw`js('/\d+\\/.test("a1")')`)[0].args[0], String.raw`/\d+\\/.test("a1")`);
 });
+
+test('nesting is capped: a tower of brackets or calls is an error, never a stack overflow', () => {
+  const tooDeep = (e: unknown) => e instanceof Error && e.name === 'AwError' && /nested more than \d+ levels/.test(e.message) && !!(e as any).hint;
+  assert.throws(() => parseProgram('a('.repeat(2000)), tooDeep);
+  assert.throws(() => parseProgram(`click(${'['.repeat(2000)}1${']'.repeat(2000)})`), tooDeep);
+  assert.throws(() => parseProgram(`click(${'{a:'.repeat(2000)}1${'}'.repeat(2000)})`), tooDeep);
+  // what a real step nests (a locator inside expect, an object inside it) is far below the cap
+  assert.deepEqual(p("expect(page.getByRole('button', { name: 'Save' })).toBeVisible()"), [['expect', 'Save']]);
+});

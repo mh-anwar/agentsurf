@@ -179,11 +179,16 @@ interface Call {
   /** nested calls among the arguments, flattened to their carried string */
 }
 
+/** Deepest nesting of brackets and calls a step may have (real steps reach 4). */
+const MAX_DEPTH = 24;
+
 class P {
   toks: Tok[];
   i = 0;
-  constructor(toks: Tok[]) {
+  src: string;
+  constructor(toks: Tok[], src = '') {
     this.toks = toks;
+    this.src = src;
   }
   peek(k = 0): Tok | undefined {
     return this.toks[this.i + k];
@@ -193,8 +198,20 @@ class P {
     return !!t && t.t === 'p' && t.v === v;
   }
 
+  /** how deep the values being read are nested: a program is a few steps, never a tower of brackets */
+  private depth = 0;
+
   /** value := string | number | word | call | { k: v, ... } | [ v, ... ] */
   value(opts: Record<string, Arg>): Arg | undefined {
+    if (++this.depth > MAX_DEPTH) throw new AwError('bad_request', `nested more than ${MAX_DEPTH} levels deep in: ${this.src.slice(0, 60)}…`, "a step takes plain values: click('Save'), fill('Email', 'a@b.co'), getByRole('button', { name: 'Save' }); close every ( [ { you open");
+    try {
+      return this.value1(opts);
+    } finally {
+      this.depth--;
+    }
+  }
+
+  private value1(opts: Record<string, Arg>): Arg | undefined {
     const t = this.peek();
     if (!t) return undefined;
     if (t.t === 'str') {
@@ -366,7 +383,7 @@ function parseStatement(src: string): Step | undefined {
   // expect(page.getByText('x')).toBeVisible() -> expect('x')
   const toks = tokenize(s);
   if (!toks.length) return undefined;
-  const p = new P(toks);
+  const p = new P(toks, s);
   const first = toks[0];
   if (first.t !== 'word') throw new AwError('bad_request', `cannot read step: ${src}`, hintFor());
 
