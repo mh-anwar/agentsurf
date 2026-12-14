@@ -667,7 +667,13 @@ export class RunCtx {
     // a page opened again: whatever a lazy action set off on the old one is over
     this.rec.lazy = undefined;
     this.rt.prePages.delete(this.ctx.id);
-    this.setPage(await this.toPage(loaded, p.tier), { push: false });
+    const page = await this.toPage(loaded, p.tier);
+    // the engine had lost the page (it crashed, or was evicted): say so in the run's notes, which outlive this read
+    // (the step that needed the page reads it again, and a page note would go with the page it replaces)
+    const reset = page.notes.find((n) => /in-page state was reset/.test(n));
+    page.notes = page.notes.filter((n) => n !== reset);
+    this.note(reset ?? `the ${p.tier} engine had lost the page; it was opened again and in-page state was reset`);
+    this.setPage(page, { push: false });
   }
 
   async live(action: Action): Promise<Loaded> {
@@ -1110,6 +1116,9 @@ export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): 
   const dirty = rc.isLive() ? undefined : { ...(rc.rec.dirty ?? {}) };
   await rc.navigate({ url: p.url }, { tier: target, push: false });
   await rc.ensureLive();
+  // the agent set this session's engine: a move off it is never silent
+  const pin = rc.rec.engine;
+  if (pin && pin !== target) rc.note(`page re-opened in ${target} for ${what}, which engine('${pin}') cannot do; open() uses ${pin} again`);
   if (filled) await refill(rc, filled, `the page was re-opened in ${target}`);
   await refillDirty(rc, dirty ?? {});
 }
