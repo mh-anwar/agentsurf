@@ -59,6 +59,14 @@ export interface PoolHooks<T> {
   dispose?(slot: Slot<T>, reason: string): void;
   /** The page opened a new window; it has already been closed. */
   popup?(slot: Slot<T>): void;
+  /**
+   * A shared or service worker started in the slot's context, attached and paused before its script runs. Put the
+   * session's checks on it and resume it; a rejection stops the worker (it is closed, never resumed). Only for a
+   * browser whose contexts are ours (not the user's own profile, not one connection per page).
+   */
+  worker?(slot: Slot<T>, session: CdpSession, info: { targetId: string; type: string; url: string }): Promise<void>;
+  /** a worker handed to worker() is gone */
+  workerGone?(slot: Slot<T>, sessionId: string): void;
 }
 
 const noop = () => {};
@@ -78,6 +86,13 @@ export class Pool<T> {
   /** shared mode: attach events of pages that may be ours, held until createTarget names the target */
   private held = new Map<string, any>();
   private waitHeld = new Map<string, (p: any) => void>();
+  /** shared and service workers handed to hooks.worker: ck(browser, sessionId) -> the slot whose context they run in */
+  private workerOwners = new Map<string, Slot<T>>();
+  /**
+   * Contexts this pool made, ck(browser, browserContextId), until their disposal is done: a worker that starts in one
+   * of them while it has no live slot (being disposed) is stopped, not let go.
+   */
+  private ours = new Set<string>();
   /** contexts being created: ck(browser, browserContextId) -> the browser and the resolver for the page's session */
   private expecting = new Map<string, { b: Browser; resolve: (v: { sessionId: string; targetId: string }) => void }>();
   private locks = new Map<string, Promise<void>>();
@@ -102,6 +117,11 @@ export class Pool<T> {
   /** pages open in the browser's default context (the user's profile) and are closed one by one */
   private get shared(): boolean {
     return !!this.opts.shared && !!this.opts.endpoint;
+  }
+
+  /** shared and service workers are attached at the browser and handed to the context's slot (see hooks.worker) */
+  private get attachesWorkers(): boolean {
+    return !!this.hooks.worker && !this.shared && !this.opts.pagePerConnection;
   }
 
   constructor(opts: PoolOptions, hooks: PoolHooks<T>) {
@@ -304,7 +324,16 @@ export class Pool<T> {
     const cdp = b.cdp;
     cdp.on('Target.attachedToTarget', (p) => this.onAttached(b, p));
     cdp.on('Target.detachedFromTarget', (p) => {
-      const slot = this.bySession.get(this.ck(b, p.sessionId));
+      const key = this.ck(b, p.sessionId);
+      const owner = this.workerOwners.get(key);
+      if (owner) {
+        this.workerOwners.delete(key);
+        try {
+          this.hooks.workerGone?.(owner, String(p.sessionId));
+        } catch {}
+        return;
+      }
+      const slot = this.bySession.get(key);
       if (slot && !slot.dead) slot.dead = 'the page was closed';
     });
     cdp.on('Target.targetCrashed', (p) => {
@@ -316,8 +345,11 @@ export class Pool<T> {
     });
     try {
       // Every new page is attached paused, so nothing runs before the engine has set it up, and a
-      // popup can be closed before it loads anything.
-      await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page', exclude: false }] });
+      // popup can be closed before it loads anything. So are shared and service workers: the page's own request
+      // interception does not see their requests, so each gets the checks of the session whose context it runs in.
+      const filter = [{ type: 'page', exclude: false }];
+      if (this.attachesWorkers) filter.push({ type: 'shared_worker', exclude: false }, { type: 'service_worker', exclude: false });
+      await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter });
     } catch (e) {
       await b.close();
       throw e;
@@ -380,6 +412,8 @@ export class Pool<T> {
       slot.dead ||= 'browser gone';
       this.forget(slot, 'browser gone');
     }
+    for (const [k, slot] of [...this.workerOwners]) if (slot.browser === b) this.workerOwners.delete(k);
+    if (this.browser === b) this.ours.clear(); // (only a browser of all pages attaches workers: its context ids are plain)
     for (const sp of this.spares) if (sp.slot?.browser === b) this.forget(sp.slot, 'browser gone');
     this.spares = this.spares.filter((sp) => !sp.slot || sp.slot.browser !== b);
     // only the pages being opened on this browser (pagePerConnection: on this connection) are gone with it
@@ -396,6 +430,7 @@ export class Pool<T> {
   private onAttached(b: Browser, p: any): void {
     const info = p.targetInfo ?? {};
     const sessionId: string = p.sessionId;
+    if (info.type === 'shared_worker' || info.type === 'service_worker') return this.onWorkerAttached(b, p);
     if (this.shared) return this.onAttachedShared(b, p);
     const ctx = this.ck(b, info.browserContextId ?? '');
     const expect = this.expecting.get(ctx);
@@ -415,6 +450,34 @@ export class Pool<T> {
     // Not ours (a shared remote browser): let it go on its way.
     void b.cdp.send('Runtime.runIfWaitingForDebugger', undefined, { sessionId }).catch(noop);
     void b.cdp.send('Target.detachFromTarget', { sessionId }).catch(noop);
+  }
+
+  /**
+   * A shared or service worker, paused before its script runs. One in a context of ours is the business of the
+   * session whose page lives there (a context holds one session's page); one in a context of ours that has no live
+   * page (it is being disposed), or whose checks could not be put in place, is closed and never resumed. One in a
+   * context that is not ours (a remote browser's other contexts) goes on its way.
+   */
+  private onWorkerAttached(b: Browser, p: any): void {
+    const info = p.targetInfo ?? {};
+    const sessionId = String(p.sessionId ?? '');
+    const ctx = this.ck(b, String(info.browserContextId ?? ''));
+    const owner = this.attachesWorkers ? this.byContext.get(ctx) : undefined;
+    if (!owner && !this.ours.has(ctx) && !this.expecting.has(ctx)) return this.letGo(b, sessionId);
+    const stop = () => {
+      const key = this.ck(b, sessionId);
+      if (this.workerOwners.get(key) === owner) this.workerOwners.delete(key);
+      void b.cdp.send('Target.closeTarget', { targetId: info.targetId }).catch(noop);
+    };
+    if (!owner || owner.dead || !owner.data || !this.hooks.worker) return stop();
+    this.workerOwners.set(this.ck(b, sessionId), owner);
+    let run: Promise<void>;
+    try {
+      run = this.hooks.worker(owner, b.cdp.session(sessionId), { targetId: String(info.targetId ?? ''), type: String(info.type), url: String(info.url ?? '') });
+    } catch (e) {
+      run = Promise.reject(e);
+    }
+    run.catch(stop);
   }
 
   /**
@@ -526,6 +589,7 @@ export class Pool<T> {
     const b = slot.browser;
     if (this.opts.pagePerConnection) return this.dropConn(slot, reason);
     if (send && b.alive()) await b.cdp.send('Target.disposeBrowserContext', { browserContextId: slot.contextId }, { timeoutMs: 3000 }).catch(noop);
+    this.ours.delete(this.ck(b, slot.contextId));
     if (b.alive()) b.cdp.dropSession(slot.session.id, reason);
   }
 
@@ -598,6 +662,7 @@ export class Pool<T> {
         const made = await cdp.send<{ browserContextId: string }>('Target.createBrowserContext', { disposeOnDetach: false });
         contextId = made.browserContextId;
         const key = this.ck(b, contextId);
+        if (this.attachesWorkers) this.ours.add(key);
         const conn = b;
         attached = new Promise<{ sessionId: string; targetId: string }>((resolve) => this.expecting.set(key, { b: conn, resolve }));
         targetId = (await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', browserContextId: contextId })).targetId;
@@ -645,7 +710,10 @@ export class Pool<T> {
     } catch (e) {
       this.expecting.delete(this.ck(b, contextId));
       if (this.opts.pagePerConnection && b) void this.closeConn(b);
-      else if (contextId && b && b.alive()) void b.cdp.send('Target.disposeBrowserContext', { browserContextId: contextId }).catch(noop);
+      else if (contextId && b && b.alive()) {
+        const key = this.ck(b, contextId);
+        void b.cdp.send('Target.disposeBrowserContext', { browserContextId: contextId }).catch(noop).finally(() => this.ours.delete(key));
+      }
       if (sharedTarget) {
         this.waitHeld.delete(sharedTarget);
         if (b && b.alive()) void b.cdp.send('Target.closeTarget', { targetId: sharedTarget }).catch(noop);
@@ -701,6 +769,7 @@ export class Pool<T> {
 
   private forget(slot: Slot<T>, reason: string): void {
     const key = this.ck(slot.browser, slot.contextId);
+    for (const [k, owner] of [...this.workerOwners]) if (owner === slot) this.workerOwners.delete(k);
     if (this.slots.get(slot.id) === slot) this.slots.delete(slot.id);
     if (this.byContext.get(key) === slot) this.byContext.delete(key);
     const sk = this.ck(slot.browser, slot.session.id);
@@ -726,6 +795,7 @@ export class Pool<T> {
       else if (this.shared) await b.cdp.send('Target.closeTarget', { targetId: slot.targetId }, { timeoutMs: 10_000 });
       else await b.cdp.send('Target.disposeBrowserContext', { browserContextId: slot.contextId }, { timeoutMs: 10_000 });
     } catch {}
+    this.ours.delete(this.ck(b, slot.contextId));
     b.cdp.dropSession(slot.session.id, reason);
     this.wake();
   }

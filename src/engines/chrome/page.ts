@@ -260,7 +260,10 @@ export class PageDriver {
   private netCond: NetCond | undefined;
   /** the network rules this page and its workers have ('' = none of ours) */
   private rulesSig = '';
-  /** Chrome: the page's dedicated workers, attached paused so the rules and the gate are in before their scripts run */
+  /**
+   * Chrome: the page's workers, attached paused so the rules and the gate are in before their scripts run: dedicated
+   * ones through the page, shared and service workers of the page's context through the pool (adoptWorker)
+   */
   private workers = new Map<string, CdpSession>();
   /** the gate's requests, kept out of the network log */
   private gateIds = new Set<string>();
@@ -369,7 +372,7 @@ export class PageDriver {
     if (this.opts.lightpanda) tasks.push(s.send('Runtime.addBinding', { name: this.dialogBinding }).then(() => this.installDialogShim()));
     if (this.opts.lightpanda) {
       // no per-URL network control in Lightpanda: the gate alone keeps refused WebSockets from connecting
-      tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, false) }));
+      tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, false, false) }));
     } else {
       // every WebSocket is cut off until begin() knows the guard (Network.enable above is sent first); where this
       // Chrome has no per-URL rules the gate alone decides, refusing whatever it cannot ask about
@@ -384,7 +387,7 @@ export class PageDriver {
           () => {
             this.wsEnforce = false;
           },
-        ).then(() => s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, this.backstop) })),
+        ).then(() => s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, this.backstop, this.refusesWorkers) })),
       );
       tasks.push(s.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'worker', exclude: false }] }).catch(noop));
     }
@@ -396,6 +399,7 @@ export class PageDriver {
   }
 
   dispose(): void {
+    for (const sid of [...this.workers.keys()]) this.dropWorker(sid);
     for (const d of this.tmpDirs.splice(0)) {
       try {
         rmSync(d, { recursive: true, force: true });
@@ -639,8 +643,8 @@ export class PageDriver {
       if (p.type === 'Document' && !p.canceled && p.errorText && this.docMethods.has(p.requestId)) this.navError = String(p.errorText);
     });
 
-    s.on('Fetch.requestPaused', (p) => void this.onPaused(p));
-    s.on('Fetch.authRequired', (p) => void this.onAuth(p));
+    s.on('Fetch.requestPaused', (p) => void this.onPaused(p, s));
+    s.on('Fetch.authRequired', (p) => void this.onAuth(p, s));
   }
 
   /** What the agent hears of a dialog the page opened (answered with dialogAnswer). */
@@ -678,15 +682,15 @@ export class PageDriver {
 
   // ───────────────────────────── policy ─────────────────────────────
 
-  private async onPaused(p: any): Promise<void> {
-    const s = this.s;
+  /** A paused request of the page, or of one of its workers that has interception of its own (`s` answers it). */
+  private async onPaused(p: any, s: CdpSession): Promise<void> {
     const id = p.requestId;
     const url: string = p.request?.url ?? '';
     const fail = () => s.send('Fetch.failRequest', { requestId: id, errorReason: 'BlockedByClient' }).catch(noop);
     try {
       const type: string = p.resourceType ?? 'Other';
       if (p.responseStatusCode === undefined && type !== 'Document' && this.isGate(url)) {
-        await this.onGate(id, url);
+        await this.onGate(id, url, s);
         return;
       }
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
@@ -752,7 +756,7 @@ export class PageDriver {
         if (origin) this.subVerdicts.set(origin, Promise.resolve({ ok: true }));
         if (routed) {
           this.navOverride = undefined; // a mocked answer needs no reshaped request
-          await this.serveRoute(p, routed);
+          await this.serveRoute(p, routed, s);
           return;
         }
         const o = this.navOverride;
@@ -782,7 +786,7 @@ export class PageDriver {
         return;
       }
       if (routed) {
-        await this.serveRoute(p, routed);
+        await this.serveRoute(p, routed, s);
         return;
       }
       await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
@@ -827,12 +831,13 @@ export class PageDriver {
   }
 
   /**
-   * The gate asks whether the page may open a WebSocket to `u` (k=ws), or start a shared or service worker (k=worker).
+   * The gate asks whether the page may open a WebSocket to `u` (k=ws), or (in the user's own browser, see
+   * refusesWorkers) start a shared or service worker (k=worker).
    * A socket is put to the guard as the http(s) request its handshake is, one verdict per origin like everything else
    * the page loads; once approved, its origin passes the network rules before the answer goes back. Answered here,
    * never sent to the site.
    */
-  private async onGate(id: string, url: string): Promise<void> {
+  private async onGate(id: string, url: string, s: CdpSession): Promise<void> {
     let ok = false;
     try {
       const q = new URL(url).searchParams;
@@ -854,7 +859,7 @@ export class PageDriver {
     } catch {
       ok = false; // rules that could not be put in place: the socket would be cut off anyway
     }
-    await this.s
+    await s
       .send('Fetch.fulfillRequest', {
         requestId: id,
         responseCode: 200,
@@ -905,9 +910,10 @@ export class PageDriver {
   /**
    * Chrome: a dedicated worker of the page (or of one of its workers), attached paused. Before its script runs it gets
    * the network rules and the gate; then its own workers are attached the same way. One whose rules could not be put
-   * in place while the guard enforces is left paused: it never runs.
+   * in place while the guard enforces is left paused: it never runs. The page's request interception covers the
+   * dedicated workers of its documents; one started by a shared or service worker (`own`) gets interception of its own.
    */
-  private async onWorker(p: any): Promise<void> {
+  private async onWorker(p: any, own = false): Promise<void> {
     const sid = String(p.sessionId ?? '');
     const info = p.targetInfo ?? {};
     if (!sid) return;
@@ -917,18 +923,22 @@ export class PageDriver {
       return;
     }
     this.workers.set(sid, w);
-    w.on('Target.attachedToTarget', (q) => void this.onWorker(q));
+    w.on('Target.attachedToTarget', (q) => void this.onWorker(q, own));
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
     try {
+      if (own) {
+        this.intercept(w);
+        await w.send('Fetch.enable', { patterns: [...ALL_REQUESTS], handleAuthRequests: true }, 5000);
+      }
       await w.send('Network.enable', undefined, 5000);
       const rules = this.backstop ? this.currentRules() : null;
       await Promise.all([
         rules ? w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }, 5000) : undefined,
-        w.send('Runtime.evaluate', { expression: wsGateSource(this.gatePath, this.backstop) }, 5000),
+        w.send('Runtime.evaluate', { expression: wsGateSource(this.gatePath, this.backstop, this.refusesWorkers) }, 5000),
         w.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'worker', exclude: false }] }, 5000).catch(noop),
       ]);
     } catch {
-      if (this.backstop && this.wsEnforce) {
+      if ((this.backstop && this.wsEnforce) || (own && guardChecksSubresources(this.ctx?.guard))) {
         this.note('a worker of the page was stopped: its connections could not be checked against the policy');
         return;
       }
@@ -936,9 +946,67 @@ export class PageDriver {
     await w.send('Runtime.runIfWaitingForDebugger').catch(noop);
   }
 
-  private dropWorker(sid: string): void {
+  /** a worker's own paused requests (and auth prompts) go through the page's checks, answered on the worker's session */
+  private intercept(w: CdpSession): void {
+    w.on('Fetch.requestPaused', (q) => void this.onPaused(q, w));
+    w.on('Fetch.authRequired', (q) => void this.onAuth(q, w));
+  }
+
+  /**
+   * Chrome: a shared or service worker started in this page's context (the pool attached it at the browser, paused).
+   * The page's request interception does not reach it, so it gets the same checks as the page before its script runs:
+   * every request it makes is paused and put to the session's guard (onPaused, as a subresource of the page), its
+   * WebSockets are under the network rules, a shared worker gets the gate, and workers it starts are attached the same
+   * way. Rejects when that could not be done: the pool then closes the worker, which never runs. Its script was
+   * fetched by the browser before it existed: it is same-origin with the page that registered it.
+   */
+  async adoptWorker(w: CdpSession, type: string): Promise<void> {
+    const sid = w.id;
+    const enforce = guardChecksSubresources(this.ctx?.guard);
+    const kind = type === 'service_worker' ? 'service' : 'shared';
+    // before the session's first call there is no guard to ask; a Chrome without per-URL network rules cannot keep a
+    // service worker's WebSockets (it has no gate: no synchronous XHR there) from a refused host
+    if (!this.ctx || (enforce && !this.backstop && type === 'service_worker')) {
+      this.note(`a ${kind} worker of the page was stopped: its requests could not be checked against the policy`);
+      throw new AwError('unsupported', `${kind} worker refused`);
+    }
+    this.workers.set(sid, w);
+    this.intercept(w);
+    w.on('Target.attachedToTarget', (q) => void this.onWorker(q, true));
+    w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
+    try {
+      // (Fetch first: a shared worker whose Network domain is already on when Fetch.enable arrives is not intercepted)
+      await w.send('Fetch.enable', { patterns: [...ALL_REQUESTS], handleAuthRequests: true }, 5000);
+      await w.send('Network.enable', undefined, 5000);
+      const rules = this.backstop ? this.currentRules() : null;
+      await Promise.all([
+        rules ? w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }, 5000) : undefined,
+        type === 'shared_worker' ? w.send('Runtime.evaluate', { expression: wsGateSource(this.gatePath, this.backstop, false) }, 5000) : undefined,
+        w.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'worker', exclude: false }] }, 5000).catch(noop),
+      ]);
+    } catch (e) {
+      if (enforce || (this.backstop && this.wsEnforce)) {
+        this.workers.delete(sid);
+        this.note(`a ${kind} worker of the page was stopped: its requests could not be checked against the policy`);
+        throw e;
+      }
+    }
+    await w.send('Runtime.runIfWaitingForDebugger');
+  }
+
+  /** a worker is gone: its session is forgotten */
+  dropWorker(sid: string): void {
     if (!sid || !this.workers.delete(sid)) return;
     this.cdp.dropSession(sid, 'worker gone');
+  }
+
+  /**
+   * The page's documents refuse shared and service workers (wsgate.ts) only in the user's own browser: there they run
+   * in the user's profile, shared with the user's own tabs, so no worker can be told to belong to this session. In a
+   * context of ours the pool attaches them and adoptWorker puts them under the guard; Lightpanda runs no worker scripts.
+   */
+  private get refusesWorkers(): boolean {
+    return !this.opts.lightpanda && !!this.opts.shared;
   }
 
   /**
@@ -994,8 +1062,7 @@ export class PageDriver {
     return matchRoute(routes, String(p.request?.url ?? ''), method);
   }
 
-  private async serveRoute(p: any, route: import('../../types.ts').NetRoute): Promise<void> {
-    const s = this.s;
+  private async serveRoute(p: any, route: import('../../types.ts').NetRoute, s: CdpSession): Promise<void> {
     const reqHeaders: Record<string, string> = p.request?.headers ?? {};
     const preflight = p.request?.method === 'OPTIONS' && !!headerOf(reqHeaders, 'Access-Control-Request-Method');
     if (!preflight) route.hits++;
@@ -1009,8 +1076,7 @@ export class PageDriver {
   }
 
   /** A basic-auth prompt: answered with the session's credentials for the page's own origin (or the origins auth() named). */
-  private async onAuth(p: any): Promise<void> {
-    const s = this.s;
+  private async onAuth(p: any, s: CdpSession): Promise<void> {
     const id = String(p.requestId);
     const ch = p.authChallenge ?? {};
     const answer = (response: string, extra: Record<string, unknown> = {}) => s.send('Fetch.continueWithAuth', { requestId: id, authChallengeResponse: { response, ...extra } }).catch(noop);
@@ -1204,7 +1270,7 @@ export class PageDriver {
 
   /**
    * The session's network emulation. Network.emulateNetworkConditions also clears the WebSocket rules, so where the
-   * page has them they are sent again right behind it, with the emulation folded in.
+   * page has them they are sent again right behind it, with the emulation folded in (to its workers too).
    */
   private emulateNetwork(c: NetCond): Promise<unknown> {
     this.netCond = c;
@@ -1214,7 +1280,11 @@ export class PageDriver {
     const rules = this.currentRules();
     if (!rules) return sent;
     this.rulesSig = JSON.stringify(rules);
-    return Promise.all([sent, s.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch(() => void (this.rulesSig = ''))]);
+    return Promise.all([
+      sent,
+      s.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch(() => void (this.rulesSig = '')),
+      ...[...this.workers.values()].map((w) => w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch(noop)),
+    ]);
   }
 
   // ───────────────────────────── downloads, logs, scripts ─────────────────────────────

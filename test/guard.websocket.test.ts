@@ -205,10 +205,16 @@ for (const tier of ['chrome', 'lightpanda'] as const) {
       assert.deepEqual(refused.upgrades, [], 'the refused server saw no upgrade');
     });
 
-    it('shared workers are refused while the guard enforces; a permissive guard lets every socket through', async () => {
+    it('a shared worker never reaches a refused host (Lightpanda runs none); a permissive guard lets every socket through', async () => {
       const ctx = guarded('w3');
       await e.open(ctx, { url: site.base + '/' });
-      assert.equal(await js(ctx, `(() => { if (typeof SharedWorker !== 'function') return 'none'; try { new SharedWorker('data:text/javascript,0'); return 'started'; } catch (x) { return x.name; } })()`).then((v) => v === 'none' ? 'SecurityError' : v), 'SecurityError');
+      // Chrome runs them under the guard (test/guard.workers.test.ts); Lightpanda makes one but never runs its script:
+      // if a later Lightpanda does, nothing puts its requests to the guard and this fails
+      const code = `fetch('http://${refused.host}/from-shared').catch(() => {}); new WebSocket('ws://${refused.host}/from-shared'); onconnect = (e) => e.ports[0].postMessage('ran');`;
+      const ran = await js(ctx, `new Promise((r) => { try { const s = new SharedWorker(${JSON.stringify('data:text/javascript,' + encodeURIComponent(code))}); s.port.onmessage = (e) => r(e.data); } catch (x) { r('threw ' + x.name); } setTimeout(() => r('never ran'), 1500); })`);
+      assert.equal(ran, tier === 'chrome' ? 'ran' : 'never ran');
+      await settle();
+      assert.deepEqual([refused.hits, refused.upgrades], [[], []], 'the refused server heard from the shared worker');
       const open = makeCtx('w4', { guard: permissiveGuard() as any });
       await e.open(open, { url: site.base + '/' });
       assert.equal(await js(open, `tryWs('ws://${refused.host}/permissive')`), 'hello');
