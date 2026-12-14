@@ -708,18 +708,38 @@ async function remote(endpoint: string, t0: number): Promise<Browser> {
  * One connection to a CDP server we started (Lightpanda). Unlike remote(), the browser is ours: it has a pid, its
  * memory is measured, kill() kills it, and its death (the connection closing) is a crash the pool relaunches after.
  */
+/** connections to each server (by its socket or endpoint) that are open or being opened, across every launch() */
+const serverConns = new Map<string, number>();
+
 async function served(spawnServe: (variant: string) => Promise<ServeHandle>, variant: string, t0: number, timeoutMs: number): Promise<Browser> {
   const h = await spawnServe(variant);
+  const key = `${h.pid ?? ''}|${h.socketPath ?? h.endpoint ?? ''}`;
+  serverConns.set(key, (serverConns.get(key) ?? 0) + 1);
+  let counted = true;
+  const uncount = () => {
+    if (!counted) return;
+    counted = false;
+    const n = (serverConns.get(key) ?? 1) - 1;
+    if (n > 0) serverConns.set(key, n);
+    else serverConns.delete(key);
+  };
   let cdp: Cdp;
   let version: { product: string; userAgent: string };
   try {
     cdp = new Cdp(h.socketPath ? await unixWsTransport(h.socketPath, '/', timeoutMs) : await wsTransport(await resolveEndpoint(h.endpoint ?? '', timeoutMs), timeoutMs));
   } catch (e) {
     h.release();
+    uncount();
     if (e instanceof AwError && e.code === 'net') {
-      // A server that refuses connections has died, perhaps so recently that its owner has not noticed and handed it
-      // out again. Make sure it is gone, wait for its exit to be seen, and report 'gone': the pool then tries once more
-      // (nothing was sent yet), which starts a new server.
+      // The server may have died, perhaps so recently that its owner has not noticed and handed it out again: it has
+      // exited, nothing listens on its socket, or it refuses us while we hold no other connection to it (no use to
+      // anyone). Make sure it is gone, wait for its exit to be seen, and report 'gone': the pool then tries once more
+      // (nothing was sent yet), which starts a new server. A live server that refuses one more connection (its
+      // connection cap, a full accept queue) is left alone: killing it would take every other session's page down.
+      const errno = (e.cause as NodeJS.ErrnoException | undefined)?.code;
+      const nothingListens = errno === 'ENOENT' || errno === 'ECONNREFUSED';
+      if (h.exited()) throw new AwError('gone', `the browser server stopped (browser process ${h.exited()})`);
+      if (!nothingListens && serverConns.has(key)) throw e;
       h.kill();
       await new Promise<void>((resolve) => {
         const t = setTimeout(done, 2000);
@@ -739,6 +759,7 @@ async function served(spawnServe: (variant: string) => Promise<ServeHandle>, var
   } catch (e) {
     cdp.close('handshake failed');
     h.release();
+    uncount();
     throw e;
   }
   let dead = '';
@@ -756,6 +777,7 @@ async function served(spawnServe: (variant: string) => Promise<ServeHandle>, var
     offExit();
     cdp.close(dead);
     release();
+    uncount();
     for (const fn of exitFns.splice(0)) {
       try {
         fn(dead);
