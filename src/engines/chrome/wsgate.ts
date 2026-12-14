@@ -6,11 +6,17 @@
 //      `new WebSocket(url)` first asks Node, with a synchronous same-origin XHR to a secret path that the engine
 //      pauses and answers itself (it never reaches the site). Node puts the URL to the guard (as the http(s) URL the
 //      handshake is) and answers ok or no; a refused socket fails the way an unreachable server does (error, then close
-//      1006), and the server never sees it. SharedWorker and service worker registration are refused while the guard
-//      enforces anything: their requests are not paused, so they could reach any host.
+//      1006), and the server never sees it. A shared worker gets the gate too; a service worker cannot ask (it has no
+//      synchronous XHR) and is left to the backstop.
 //   2. Chrome only, the network-level backstop: while the guard enforces anything, every ws:// and wss:// connection of
-//      the page and its dedicated workers is cut off (Network.emulateNetworkConditionsByRule, offline), except the
-//      origins the gate approved. Page code that gets hold of an unwrapped WebSocket still cannot reach a refused host.
+//      the page and its workers (dedicated, shared and service) is cut off (Network.emulateNetworkConditionsByRule,
+//      offline), except the origins the gate approved. Page code that gets hold of an unwrapped WebSocket still cannot
+//      reach a refused host.
+//
+// In Chrome, shared and service workers are attached paused at the browser (pool.ts) and handed to the page of the
+// context they run in, which pauses their requests like its own (page.ts adoptWorker). Only in the user's own browser
+// (shared mode, the default context of the user's profile) can a worker not be told to belong to a session: there the
+// gate refuses `new SharedWorker()` and `navigator.serviceWorker.register()` while the guard enforces anything.
 //
 // Lightpanda has no per-URL network control (no emulateNetworkConditionsByRule, and its --block-urls does not apply to
 // WebSockets), so there the gate is the enforcement. It captures every built-in it uses before any page script runs,
@@ -78,8 +84,8 @@ export function wsRules(approved: Iterable<string>, cond?: NetCond): NetRule[] {
 }
 
 /** the gate's script for one document or worker: `path` is the page's secret check path, see wsGate */
-export function wsGateSource(path: string, failOpen: boolean): string {
-  return `(()=>{var __name=(f)=>f;(${wsGate.toString()})(self,${JSON.stringify(path)},${failOpen ? 'true' : 'false'})})()`;
+export function wsGateSource(path: string, failOpen: boolean, refuseWorkers: boolean): string {
+  return `(()=>{var __name=(f)=>f;(${wsGate.toString()})(self,${JSON.stringify(path)},${failOpen ? 'true' : 'false'},${refuseWorkers ? 'true' : 'false'})})()`;
 }
 
 /**
@@ -90,8 +96,10 @@ export function wsGateSource(path: string, failOpen: boolean): string {
  * `failOpen`: when the question cannot be asked (an opaque origin, sync XHR forbidden by the page's Permissions
  * Policy, a CSP that refuses the path), connect anyway and let the network-level backstop decide (Chrome); otherwise
  * the socket is refused (Lightpanda, popups).
+ * `refuseWorkers`: shared and service workers ask first (k=worker) and are refused unless the engine says ok (Chrome
+ * in the user's own browser, where they cannot be put under the guard).
  */
-export function wsGate(g: any, path: string, failOpen: boolean): void {
+export function wsGate(g: any, path: string, failOpen: boolean, refuseWorkers: boolean): void {
   // built-ins the page cannot change from here on: captured before any page script runs
   const R = g.Reflect;
   const apply = R.apply;
@@ -259,8 +267,8 @@ export function wsGate(g: any, path: string, failOpen: boolean): void {
     } catch {}
     defineProperty(w, 'WebSocket', desc({ value: W, configurable: true, writable: true }));
 
-    // shared and service workers: nothing of theirs is paused, so none while the guard enforces anything
-    const SW = w.SharedWorker;
+    // shared and service workers, where nothing of theirs can be paused: none while the guard enforces anything
+    const SW = refuseWorkers ? w.SharedWorker : undefined;
     if (typeof SW === 'function') {
       const S = function SharedWorker(this: any) {
         if (!new.target) throw new TypeErr("Failed to construct 'SharedWorker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
@@ -273,7 +281,7 @@ export function wsGate(g: any, path: string, failOpen: boolean): void {
       } catch {}
       defineProperty(w, 'SharedWorker', desc({ value: S, configurable: true, writable: true }));
     }
-    const SWC = w.ServiceWorkerContainer;
+    const SWC = refuseWorkers ? w.ServiceWorkerContainer : undefined;
     if (typeof SWC === 'function' && typeof SWC.prototype.register === 'function') {
       const nativeRegister = SWC.prototype.register;
       defineProperty(

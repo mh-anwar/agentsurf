@@ -9,7 +9,7 @@ import type { Action, ActOptions, Engine, EngineCaps, Loaded, NavRequest, Sessio
 import { AwError } from '../../types.ts';
 import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
-import { connect } from './cdp.ts';
+import { connect, type CdpSession } from './cdp.ts';
 import { labelsOff, labelsOn, relayout, runCheck } from './checks.ts';
 import { recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
@@ -137,6 +137,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       }
       slot.data?.dispose();
     },
+    // shared and service workers run in the session's context, out of reach of the page's request interception: each
+    // gets the session's checks itself (Lightpanda runs no worker scripts)
+    ...(driverOpts.lightpanda
+      ? {}
+      : {
+          worker: (slot: Slot<PageDriver>, session: CdpSession, info: { type: string }) => slot.data.adoptWorker(session, info.type),
+          workerGone: (slot: Slot<PageDriver>, sessionId: string) => slot.data?.dropWorker(sessionId),
+        }),
   });
 
   const budget = (ctx: SessionCtx) => Math.max(1000, ctx.timeoutMs > 0 ? ctx.timeoutMs : 30_000);

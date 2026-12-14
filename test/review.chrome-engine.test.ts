@@ -51,6 +51,8 @@ interface Conn {
   sock: Socket;
   /** CDP methods this connection was sent, in order */
   methods: string[];
+  /** the same, with their session and parameters */
+  calls: { method: string; sessionId: string; params: any }[];
   open: boolean;
   emit(method: string, params: Record<string, unknown>): void;
 }
@@ -105,6 +107,7 @@ class FakeCdp {
       const c: Conn = {
         sock,
         methods: [],
+        calls: [],
         open: true,
         emit: (method, params) => {
           if (c.open) sock.write(textFrame(JSON.stringify({ method, params })));
@@ -131,8 +134,9 @@ class FakeCdp {
     }
   }
 
-  private command(c: Conn, m: { id: number; method: string; params?: Record<string, unknown> }): void {
+  private command(c: Conn, m: { id: number; method: string; params?: Record<string, unknown>; sessionId?: string }): void {
     c.methods.push(m.method);
+    c.calls.push({ method: m.method, sessionId: m.sessionId ?? '', params: m.params });
     const send = (o: unknown) => {
       if (c.open) c.sock.write(textFrame(JSON.stringify(o)));
     };
@@ -499,5 +503,71 @@ describe('review: Pool pagePerConnection', () => {
     assert.deepEqual({ a: pool.live('a'), b: pool.live('b'), c: pool.live('c') }, { a: false, b: true, c: true });
     assert.ok(await until(() => !w.fake.conns[0].open));
     assert.deepEqual([pool.stats().evictions, pool.stats().crashes, w.leases - w.releases], [1, 0, 2]);
+  });
+});
+
+describe('review: Pool, shared and service workers', () => {
+  const worker = (sessionId: string, type: string, browserContextId: string) => ({
+    sessionId,
+    targetInfo: { targetId: 'T-' + sessionId, type, title: '', url: 'http://a.test/w.js', attached: true, browserContextId },
+    waitingForDebugger: true,
+  });
+
+  it("each is handed to the page of the context it runs in; one of no page of ours goes its way, one of a dead page is closed", async () => {
+    const w = await world();
+    const handed: string[] = [];
+    const gone: string[] = [];
+    let refuse = false;
+    const pool = w.pool(
+      { pagePerConnection: false },
+      {
+        worker: async (slot, session, info) => {
+          handed.push(`${slot.id} ${session.id} ${info.type}`);
+          if (refuse) throw new Error('checks could not be put in place');
+        },
+        workerGone: (slot, sessionId) => void gone.push(`${slot.id} ${sessionId}`),
+      },
+    );
+    const slot = await pool.use('s1', 5000, async (s) => s);
+    const c = w.fake.conns[0];
+    const auto = c.calls.find((x) => x.method === 'Target.setAutoAttach')!;
+    assert.deepEqual(auto.params.filter.map((f: any) => f.type), ['page', 'shared_worker', 'service_worker']);
+    assert.equal(auto.params.waitForDebuggerOnStart, true);
+    const on = (sid: string) => c.calls.filter((x) => x.sessionId === sid || x.params?.sessionId === sid || x.params?.targetId === 'T-' + sid).map((x) => x.method);
+
+    c.emit('Target.attachedToTarget', worker('W1', 'service_worker', 'BID-1'));
+    assert.ok(await until(() => handed.length === 1));
+    assert.deepEqual(handed, ['s1 W1 service_worker']);
+    c.emit('Target.detachedFromTarget', { sessionId: 'W1', targetId: 'T-W1' });
+    assert.ok(await until(() => gone.length === 1));
+    assert.deepEqual(gone, ['s1 W1']);
+    assert.ok(pool.live('s1'), 'a worker going away is not the page closing');
+
+    // checks that could not be put in place: closed, never resumed
+    refuse = true;
+    c.emit('Target.attachedToTarget', worker('W2', 'shared_worker', 'BID-1'));
+    assert.ok(await until(() => on('W2').includes('Target.closeTarget')));
+    assert.ok(!on('W2').includes('Runtime.runIfWaitingForDebugger'));
+
+    // a context that is not ours (a remote browser's own): let go
+    c.emit('Target.attachedToTarget', worker('W3', 'service_worker', 'SOMEONE-ELSES'));
+    assert.ok(await until(() => on('W3').includes('Target.detachFromTarget')));
+    assert.deepEqual(on('W3'), ['Runtime.runIfWaitingForDebugger', 'Target.detachFromTarget']);
+
+    // our context, its page dead: closed, not handed over
+    refuse = false;
+    pool.kill(slot, 'test');
+    c.emit('Target.attachedToTarget', worker('W4', 'shared_worker', 'BID-1'));
+    assert.ok(await until(() => on('W4').includes('Target.closeTarget')));
+    assert.ok(!on('W4').includes('Runtime.runIfWaitingForDebugger'));
+    assert.equal(handed.length, 2);
+  });
+
+  it('one connection per page (Lightpanda) attaches pages only', async () => {
+    const w = await world();
+    const pool = w.pool({}, { worker: async () => {} });
+    await pool.use('s1', 5000, async () => 1);
+    const auto = w.fake.conns[0].calls.find((x) => x.method === 'Target.setAutoAttach')!;
+    assert.deepEqual(auto.params.filter.map((f: any) => f.type), ['page']);
   });
 });
