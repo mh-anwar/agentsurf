@@ -19,7 +19,7 @@ import { CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms } from './render.ts';
+import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -2410,7 +2410,7 @@ VERBS.bug = async (rc, step) => {
 
 // Tabs: several pages kept open in one session, sharing its cookies and storage. tabs() lists them,
 // tab('new', url) opens one, tab(2) goes to one, tab('close') closes the current one.
-const tabLine = (n: number, page: Page | undefined, cur: boolean) => `${cur ? '*' : ' '} tab ${n}: ${page ? `${page.title || '(untitled)'} - ${page.url}` : '(empty)'}`;
+const tabLine = (n: number, page: Page | undefined, cur: boolean) => `${cur ? '*' : ' '} tab ${n}: ${page ? `${titleText(page.title || '') || '(untitled)'} - ${page.url}` : '(empty)'}`;
 /** Tabs of the user's own browser that this session may take over (they shared them from the extension). */
 async function sharedTabs(rc: RunCtx): Promise<{ id: string; title: string; url: string }[]> {
   const eng = rc.rt.deps.engines.chrome;
@@ -2428,7 +2428,7 @@ VERBS.tabs = async (rc) => {
   const all = [{ n: cur, page: rec.page }, ...(rec.tabs ?? [])].sort((a, b) => a.n - b.n);
   const lines = all.map((t) => tabLine(t.n, t.page, t.n === cur));
   const shared = await sharedTabs(rc);
-  if (shared.length) lines.push("shared by the user from their browser (tab('shared') takes the first, tab('shared', 'words') picks one):", ...shared.slice(0, 8).map((t) => `  ${t.title || '(untitled)'} - ${t.url}`));
+  if (shared.length) lines.push("shared by the user from their browser (tab('shared') takes the first, tab('shared', 'words') picks one):", ...shared.slice(0, 8).map((t) => `  ${titleText(t.title || '') || '(untitled)'} - ${t.url}`));
   rc.emit(lines.join('\n') + "\n(tab(N) goes to one, tab('new', 'url') opens one, tab('close') closes this one)");
 };
 
