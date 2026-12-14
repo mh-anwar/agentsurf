@@ -39,6 +39,7 @@ before(async () => {
     '/microloop': html(`<p>spinning</p><script>setTimeout(() => { (function f() { Promise.resolve().then(f); })(); }, 10)</script>`),
     '/oom': html(`<script>const keep = []; for (;;) keep.push(new Array(1 << 20).fill(Math.random()));</script>`),
     '/throws': html(`<div id="app"></div><script>window.__start = 1; throw new TypeError('cannot read the config');</script>`),
+    '/ticker-throws': html(`<h1>Article</h1><p>${'Plenty of server-rendered words here. '.repeat(10)}</p><button>Go</button><script>setInterval(() => { undefinedTick() }, 30)</script>`),
     '/throws-ok': html(`<h1>Article</h1><p>${'Plenty of server-rendered words here. '.repeat(10)}</p><script>undefinedFunction()</script>`),
     '/socket': html(`<h1>Results</h1><div id="r">Computing…</div><script>try { new WebSocket('ws://' + location.host + '/live'); } catch {}</script>`),
     '/socket3p': html(`<h1>Article</h1><p>${'Plenty of server-rendered words here. '.repeat(10)}</p><script>try { new WebSocket('wss://chat.widget-vendor.example/ws'); } catch {}</script>`),
@@ -144,6 +145,17 @@ test('uncaught errors while booting, empty bodies, unloadable modules and WebGL 
   assert.match(l.escalate || '', /module could not be loaded: .*bare specifier/);
   l = await eng.open(ctx, { url: srv.url + '/webgl' });
   assert.match(l.escalate || '', /WebGL/);
+});
+
+test('a poller that throws every tick is reported once for the document, not in every step', async () => {
+  const ctx = makeCtx();
+  let l = await eng.open(ctx, { url: srv.url + '/ticker-throws' });
+  assert.ok((l.events || []).some((e) => /undefinedTick/.test(e)), 'told on open: ' + JSON.stringify(l.events));
+  const button = findNode(l.doc!.root, (x: any) => x.t === 'button') as any;
+  for (let i = 0; i < 3; i++) {
+    l = await eng.act!(ctx, { do: 'click', n: button.n });
+    assert.ok(!(l.events || []).some((e) => /undefinedTick/.test(e)), `step ${i} repeats the error: ` + JSON.stringify(l.events));
+  }
 });
 
 test('import maps, top-level await with dynamic import(), and nomodule fallbacks are skipped', async () => {
