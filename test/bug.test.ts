@@ -160,6 +160,15 @@ test("Akamai's bare refusal page is recognised as a bot wall; an ordinary 403 is
   assert.equal(detectBotWall({ status: 403, headers: { 'content-type': 'text/html' }, text: '<html><title>Forbidden</title><body><h1>Members only</h1><p>Sign in to see this page.</p></body></html>', mime: 'text/html' } as any), undefined);
 });
 
+test("Akamai's interstitial (Amazon's bm-verify) is a wall even with a 200; a page that only mentions bm-verify is not", async () => {
+  const { detectBotWall } = await import('../src/net/botwall.ts');
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../bench/fixtures/amazon.html', import.meta.url), 'utf8');
+  for (const status of [200, 202]) assert.equal(detectBotWall({ status, headers: { 'content-type': 'text/html' }, text: page, mime: 'text/html' } as any), 'akamai', String(status));
+  const article = `<html><title>How bot managers work</title><body><article>${'<p>Akamai pages post to /_sec/verify?provider=interstitial and reload with bm-verify. '.repeat(40)}</p></article></body></html>`;
+  assert.equal(detectBotWall({ status: 200, headers: { 'content-type': 'text/html' }, text: article, mime: 'text/html' } as any), undefined);
+});
+
 test('a control answers to its role: click(role=, name=), and role alone when the page has one', async () => {
   const html = '<html><head><title>T</title></head><body><main><h1>Docs</h1><p><a href="/a">Save</a></p><form action="/saved"><input name="email" aria-label="Email"><input type="checkbox" name="ok" aria-label="Agree"><button>Save</button></form></main></body></html>';
   const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/a' ? '<title>A</title><h1>Link page</h1>' : req.url!.startsWith('/saved') ? '<title>S</title><h1>Saved ' + req.url + '</h1>' : html));
