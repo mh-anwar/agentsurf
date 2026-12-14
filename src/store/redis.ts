@@ -375,6 +375,17 @@ function globEscape(s: string): string {
   return s.replace(/[*?[\]\\]/g, (c) => '\\' + c);
 }
 
+/**
+ * cas() in one atomic step on the server: the key must still hold the bytes that were read (or be absent), then it is
+ * set (with an expiry in ms, 0 = none) or deleted. KEYS[1]; ARGV: 'absent' | 'same', the bytes read, 'set' | 'del',
+ * the new bytes, px.
+ */
+export const CAS_SCRIPT =
+  "local cur = redis.call('GET', KEYS[1]) " +
+  "if ARGV[1] == 'absent' then if cur then return 0 end elseif cur ~= ARGV[2] then return 0 end " +
+  "if ARGV[3] == 'del' then redis.call('DEL', KEYS[1]) elseif ARGV[5] == '0' then redis.call('SET', KEYS[1], ARGV[4]) " +
+  "else redis.call('SET', KEYS[1], ARGV[4], 'PX', ARGV[5]) end return 1";
+
 export class RedisStore implements Store {
   readonly client: RedisClient;
   private readonly owns: boolean;
@@ -445,6 +456,33 @@ export class RedisStore implements Store {
     checkNsKey(ns, key);
     const n = await this.pending.run(() => this.cmd('DEL', this.rkey(ns, key)));
     if (n) this.c.dels++;
+  }
+
+  async cas<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean> {
+    this.live();
+    checkNsKey(ns, key);
+    const exp = expiryFor(ttlSec, 0);
+    const want = toJson(expect);
+    const next = toJson(value);
+    const k = this.rkey(ns, key);
+    return this.pending.run(async () => {
+      const blob = next === undefined ? Buffer.alloc(0) : await encodeBlob(next, this.opts);
+      let seen: Buffer = Buffer.alloc(0);
+      if (want !== undefined) {
+        // compare the value here (it may be compressed), then let the server swap only if those exact bytes are still there
+        const v = await this.read('GET', k);
+        if (!Buffer.isBuffer(v)) return false;
+        let cur: string | undefined;
+        try {
+          cur = await decodeBlob(v);
+        } catch {}
+        if (cur !== want) return false;
+        seen = v;
+      }
+      const r = await this.cmd('EVAL', CAS_SCRIPT, 1, k, want === undefined ? 'absent' : 'same', seen, next === undefined ? 'del' : 'set', blob, exp || 0);
+      if (Number(r) === 1 && next !== undefined) this.c.sets++;
+      return Number(r) === 1;
+    });
   }
 
   async keys(ns: string, prefix?: string, limit?: number): Promise<string[]> {

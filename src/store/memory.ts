@@ -107,6 +107,18 @@ export class MemoryStore implements Store {
     this.delSync(ns, key);
   }
 
+  async cas<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean> {
+    this.live();
+    checkNsKey(ns, key);
+    const exp = expiryFor(ttlSec, this.now());
+    const next = toJson(value);
+    // one synchronous read and write: nothing else runs in between
+    if (this.getJson(ns, key) !== toJson(expect)) return false;
+    if (next === undefined) this.delSync(ns, key);
+    else this.setJson(ns, key, next, exp);
+    return true;
+  }
+
   async keys(ns: string, prefix?: string, limit?: number): Promise<string[]> {
     this.live();
     checkNs(ns);

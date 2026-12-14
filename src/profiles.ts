@@ -4,7 +4,10 @@
 // the session's current sign-in out. Values never reach the model: only counts are reported.
 //
 // Files live in AGENTWEB_PROFILES (default ~/.config/agentweb/profiles), one <name>.json each.
-// AGENTWEB_PROFILES=off disables the verb (e.g. on a shared multi-tenant server).
+// A run on behalf of a tenant (an HTTP server's API key) has its own folder, tenants/<tenant>/, so one
+// tenant's profile('bob') is never another's. The one tenant of a server without keys ("anon") is the
+// machine's own user and shares the main folder with the CLI and stdio. AGENTWEB_PROFILES=off
+// disables the verb.
 
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -38,10 +41,14 @@ function profileDir(env: Record<string, string | undefined> = process.env): stri
   return d || join(homedir(), '.config', 'agentweb', 'profiles');
 }
 
-function pathFor(name: string, env?: Record<string, string | undefined>): string {
-  const dir = profileDir(env);
+/** the tenant's folder name: every character outside [A-Za-z0-9_-] as ~xx, so ".", ".." and "a:b" are plain names */
+const tenantDir = (t: string) => t.replace(/[^A-Za-z0-9_-]/g, (c) => '~' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+
+function pathFor(name: string, env?: Record<string, string | undefined>, tenant?: string): string {
+  let dir = profileDir(env);
   if (!dir) throw new AwError('policy', 'saved sign-ins are turned off on this server (AGENTWEB_PROFILES=off)');
   if (!/^[\w.-]{1,64}$/.test(name) || name.startsWith('.')) throw new AwError('bad_request', `profile names are letters, digits, '-', '_' and '.', got '${name}'`);
+  if (tenant !== undefined && tenant !== 'anon') dir = join(dir, 'tenants', tenantDir(tenant));
   return join(dir, name.endsWith('.json') ? name : name + '.json');
 }
 
@@ -99,8 +106,8 @@ export function serializeProfile(p: Profile): string {
   return JSON.stringify(state, null, 2) + '\n';
 }
 
-export function loadProfile(name: string, env?: Record<string, string | undefined>): Profile {
-  const path = pathFor(name, env);
+export function loadProfile(name: string, env?: Record<string, string | undefined>, tenant?: string): Profile {
+  const path = pathFor(name, env, tenant);
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
@@ -110,8 +117,8 @@ export function loadProfile(name: string, env?: Record<string, string | undefine
   return parseProfile(text);
 }
 
-export function saveProfile(name: string, p: Profile, env?: Record<string, string | undefined>): string {
-  const path = pathFor(name, env);
+export function saveProfile(name: string, p: Profile, env?: Record<string, string | undefined>, tenant?: string): string {
+  const path = pathFor(name, env, tenant);
   mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
   writeFileSync(path, serializeProfile(p), { mode: 0o600 });
   chmodSync(path, 0o600);

@@ -754,7 +754,11 @@ agentweb serve --port 4455 --workers 8 --store redis://localhost:6379 --keys k1=
 ```
 
 This serves MCP (Streamable HTTP) at `/mcp` and REST at `POST /v1/run` with
-`{ "run": "...", "session": "..." }`. Workers share sessions and the page cache through the store.
+`{ "run": "...", "session": "..." }`. Workers share sessions and the page cache through the store; calls on
+one session take turns across workers (a lease in the store), so no run's changes to the session are lost.
+Each key is a tenant: its sessions, saved sign-ins and `/v1/events` stream are its own. Without `--keys` the
+server has one anonymous tenant, listens on loopback only, and streams `/v1/events` and serves `/metrics` (unless
+a metrics token is set) to callers on the same machine only, also when it is opened to the network on purpose.
 
 ## Configuration
 
@@ -769,7 +773,7 @@ This serves MCP (Streamable HTTP) at `/mcp` and REST at `POST /v1/run` with
 | `AGENTWEB_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTWEB_CHROME=/path/to/chrome`, `AGENTWEB_CDP=ws://…` | use this Chromium, or attach to a running one |
 | `AGENTWEB_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
-| `AGENTWEB_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentweb/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model |
+| `AGENTWEB_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentweb/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
 | `AGENTWEB_PROXY=http://host:port` (or `socks5://…`), `AGENTWEB_VIEWPORT=1280x800`, `AGENTWEB_DEVICE='iPhone 15'`, `AGENTWEB_IGNORE_HTTPS_ERRORS=1`, `AGENTWEB_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentweb/downloads`; the path is shown to the agent) |
 | `AGENTWEB_GHOST_TRY_MS=5000`, `AGENTWEB_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTWEB_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
 | `AGENTWEB_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |

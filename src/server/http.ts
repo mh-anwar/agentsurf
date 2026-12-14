@@ -3,6 +3,12 @@
 // Stateless by design: an MCP session id is a signed token (see token.ts), so any worker that
 // shares the secret can serve any request. Tenancy comes from bearer keys; every runtime session
 // id is `${tenant}/${scope}/${name}` where scope is the MCP session's random id or `rest`.
+//
+// What one tenant sees of others: nothing. /v1/events streams only the runs of the caller's own
+// tenant. Without keys there is one anonymous tenant, and /v1/events and /metrics (unless a
+// metricsToken is set) answer only callers on this machine (a loopback peer), also when
+// allowPublicAnonymous binds a public address: on such a server anyone can run programs, but
+// not watch what the others run.
 
 import http from 'node:http';
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from 'node:http';
@@ -76,6 +82,11 @@ export function createHttpServer(runtime: Runtime, opts: HttpOptions = {}): Http
 }
 
 const isLoopbackHost = (h: string) => h === 'localhost' || h === '[::1]' || h === '::1' || /^127\.\d+\.\d+\.\d+$/.test(h);
+/** the request comes from this machine (the TCP peer, not a header) */
+const loopbackPeer = (req: IncomingMessage) => {
+  const a = (req.socket.remoteAddress ?? '').replace(/^::ffff:/i, '');
+  return a === '::1' || /^127\.\d+\.\d+\.\d+$/.test(a);
+};
 
 function hostOnly(h: string): string {
   if (h.startsWith('[')) {
@@ -126,6 +137,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     for (const [k, t] of Object.entries(opts.keys)) {
       if (!k) throw new Error('agentweb http: empty API key');
       if (!TENANT_RE.test(t)) throw new Error(`agentweb http: invalid tenant name ${JSON.stringify(t)} (1-64 of A-Z a-z 0-9 . _ : @ + ~ -)`);
+      if (t === ANON) throw new Error(`agentweb http: the tenant name "${ANON}" is reserved for servers without keys`);
       keyMap.set(sha256(k), t);
     }
   }
@@ -193,8 +205,8 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       writeStream(s, data);
     }
   }
-  const visible = (tenant: string, e: RunEvent) =>
-    !keyMap || e.tenant === tenant || (e.tenant === undefined && typeof e.session === 'string' && e.session.startsWith(tenant + '/'));
+  // only the caller's own tenant's runs: never another tenant's, nor runs of other surfaces sharing the runtime
+  const visible = (tenant: string, e: RunEvent) => e.tenant === tenant || (e.tenant === undefined && typeof e.session === 'string' && e.session.startsWith(tenant + '/'));
 
   function writeStream(s: Stream, data: string) {
     if (s.res.destroyed) return;
@@ -659,6 +671,8 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     } else if (keyMap && !authenticate(req)) {
       reg.inc('agentweb_auth_failures_total');
       return send(rq, res, 401, 'unauthorized\n', 'text/plain', UNAUTH);
+    } else if (!keyMap && !loopbackPeer(req)) {
+      return send(rq, res, 403, 'forbidden: without API keys, metrics are served to this machine only (or set a metricsToken)\n', 'text/plain');
     }
     let snaps = [localSnapshot()];
     let rts = [safeMetrics()];
@@ -708,6 +722,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
           reg.inc('agentweb_auth_failures_total');
           return restErr(rq, res, 401, 'unauthorized', 'missing or invalid API key', UNAUTH);
         }
+        if (!keyMap && !loopbackPeer(req)) return restErr(rq, res, 403, 'forbidden', 'without API keys, run events are streamed to this machine only');
         return openStream(rq, res, { tenant, kind: 'events' });
       }
       case '/healthz':

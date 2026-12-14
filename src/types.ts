@@ -482,6 +482,13 @@ export interface Store {
   del(ns: string, key: string): Promise<void>;
   /** keys in a namespace (for inspection / tests; may be capped) */
   keys(ns: string, prefix?: string, limit?: number): Promise<string[]>;
+  /**
+   * Atomic compare-and-set of one key, so writers in different workers or processes never lose each other's updates:
+   * writes `value` (undefined deletes the key) only when the stored value is `expect` (compared as JSON; undefined =
+   * absent or expired) and resolves true when it wrote. Retry on false: read again, apply the change, cas again
+   * (casUpdate in src/store does that). Stores without it are single-writer.
+   */
+  cas?<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean>;
   close(): Promise<void>;
   /** approximate counters for metrics */
   stats?(): Record<string, number>;
