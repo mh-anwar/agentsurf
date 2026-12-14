@@ -104,3 +104,14 @@ test('nesting is capped: a tower of brackets or calls is an error, never a stack
   // what a real step nests (a locator inside expect, an object inside it) is far below the cap
   assert.deepEqual(p("expect(page.getByRole('button', { name: 'Save' })).toBeVisible()"), [['expect', 'Save']]);
 });
+
+test('a number that would not print back as written stays text: leading zeros, trailing decimal zeros, long ids', () => {
+  assert.deepEqual(p("fill('Zip', 02134); fill('Zip', '02134'); fill(3, 007); fill('Price', 10.50); fill('Qty', 12); fill('Ratio', 0.5)"), [
+    ['fill', 'Zip', '02134'], ['fill', 'Zip', '02134'], ['fill', 3, '007'], ['fill', 'Price', '10.50'], ['fill', 'Qty', 12], ['fill', 'Ratio', 0.5],
+  ]);
+  assert.deepEqual(p("fill('Card', 4111111111111111111111); fill(5, 02134)"), [['fill', 'Card', '4111111111111111111111'], ['fill', 5, '02134']]);
+  // shell style too
+  assert.deepEqual(p('fill Zip 02134'), [['fill', 'Zip', '02134']]);
+  // a step that takes a quantity still gets one
+  assert.deepEqual(p('wait(2.50); scroll(600.0); wait(3)'), [['wait', 2.5], ['scroll', 600], ['wait', 3]]);
+});

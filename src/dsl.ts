@@ -80,7 +80,7 @@ const NOISE_PREFIX = new Set(['page', 'browser', 'web', 'tab', 'this', 'context'
 
 type Tok =
   | { t: 'str'; v: string }
-  | { t: 'num'; v: number }
+  | { t: 'num'; v: number; raw: string }
   | { t: 'word'; v: string }
   | { t: 'p'; v: string }; // punctuation: ( ) { } [ ] , . = :
 
@@ -125,7 +125,7 @@ function tokenize(src: string): Tok[] {
       j++;
     }
     const w = src.slice(i, j);
-    if (/^-?\d+(\.\d+)?$/.test(w)) toks.push({ t: 'num', v: Number(w) });
+    if (/^-?\d+(\.\d+)?$/.test(w)) toks.push({ t: 'num', v: Number(w), raw: w });
     else toks.push({ t: 'word', v: w });
     i = j;
   }
@@ -220,7 +220,8 @@ class P {
     }
     if (t.t === 'num') {
       this.i++;
-      return t.v;
+      // a number that would not print back as written (02134, 007, 10.50, a 20-digit id) is text: fill('Zip', 02134) types 02134
+      return String(t.v) === t.raw ? t.v : t.raw;
     }
     if (t.t === 'p' && t.v === '{') {
       this.i++;
@@ -437,6 +438,9 @@ function joinShell(verb: string, args: Arg[]): Arg[] {
   return args;
 }
 
+/** verbs whose arguments are quantities: wait(1.50), scroll(600.0), emulate(390, 844.0) */
+const NUMERIC = new Set(['wait', 'scroll', 'shot', 'emulate', 'tab', 'back', 'forward']);
+
 const TARGETED = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'submit', 'upload']);
 
 /**
@@ -487,6 +491,8 @@ function shape(verb: string, args: Arg[], opts: Record<string, Arg>, src: string
     else if (r === 'locale' && typeof args[0] === 'string') (opts.locale = args.shift()!);
     else if ((r === 'geolocation' || r === 'setgeolocation') && args.length >= 2 && typeof args[0] === 'number') opts.geo = `${args.shift()},${args.shift()}`;
   }
+  // 10.50 was kept as text so that fill('Price', 10.50) types it as written; a step that takes a number wants the number
+  if (NUMERIC.has(verb)) args = args.map((a) => (typeof a === 'string' && /^-?\d+\.\d*0$/.test(a) ? Number(a) : a));
   // click(role='button', name='Save'): the name is the target
   if (TARGETED.has(verb) && opts.role !== undefined && opts.name !== undefined) {
     args.unshift(opts.name);
