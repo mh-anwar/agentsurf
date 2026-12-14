@@ -412,7 +412,8 @@ describe('Retry-After', () => {
     const t0 = Date.now();
     const r = await open('/busy?k=c&ra=120');
     assert.equal(r.status, 429);
-    assert.equal(r.escalate, 'bot wall (rate limited 429)');
+    assert.equal(r.escalate, undefined, 'a 429 is rate limiting, not a bot wall');
+    assert.match(r.events?.join('; ') ?? '', /rate limiting requests \(HTTP 429\); it asks to wait 2 min/);
     assert.ok(Date.now() - t0 < 500);
   });
   test('POST is never retried', async () => {

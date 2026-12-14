@@ -71,6 +71,7 @@ interface NetStats {
   bytesIn: number;
   errors: number;
   botWalls: number;
+  rateLimited: number;
   retries: number;
   truncated: number;
   addressRefused: number;
@@ -103,7 +104,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
   const acceptLanguage = opts.acceptLanguage ?? 'en-US,en;q=0.9';
   const retryCap = opts.retryAfterCapMs ?? 3000;
   const dnsTtl = opts.dnsCacheMs ?? 30_000;
-  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0 };
+  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0 };
 
   const cache: PageCache | undefined = !opts.cache ? undefined : 'fetch' in opts.cache && 'key' in opts.cache ? (opts.cache as PageCache) : createPageCache(opts.cache as Store, opts.cacheOptions);
   const limiter: Limiter | undefined = opts.polite === false ? undefined : opts.polite && 'acquire' in opts.polite ? (opts.polite as Limiter) : createLimiter((opts.polite as LimiterOptions) ?? {});
@@ -423,6 +424,11 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     if (wall) {
       st.botWalls++;
       out.escalate = `bot wall (${wall})`;
+    } else if (hop.status === 429) {
+      // rate limiting, not a wall: a browser would only be refused the same way, so it is reported, not escalated
+      // (a short Retry-After was already waited for once, in originRequest)
+      st.rateLimited++;
+      events.push(rateLimitNote(hop.headers['retry-after']));
     }
     if (events.length) out.events = events;
     out.ms = Math.round(performance.now() - t0);
@@ -635,6 +641,14 @@ export function refererFor(from: string | undefined, to: URL): string | undefine
   f.password = '';
   if (f.origin === to.origin) return f.href;
   return f.origin + '/';
+}
+
+/** What the agent is told about a 429: it is rate limiting, and how long the site asks to wait if it says. */
+export function rateLimitNote(retryAfter: string | undefined, now = Date.now()): string {
+  const ms = retryAfterMs(retryAfter, now);
+  const s = ms === undefined ? undefined : Math.ceil(ms / 1000);
+  const wait = s === undefined ? 'wait a while before trying again' : s < 120 ? `it asks to wait ${s} s before trying again` : `it asks to wait ${Math.round(s / 60)} min before trying again`;
+  return `the site is rate limiting requests (HTTP 429); ${wait}`;
 }
 
 /** Retry-After as ms (delta-seconds or HTTP-date), undefined if absent/unparseable. */
