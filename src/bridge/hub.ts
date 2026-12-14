@@ -11,8 +11,18 @@
 // others connect to it. The address and an access token are kept in ~/.agentweb/bridge.json
 // (readable only by the user). A web page cannot use the hub: /cdp needs the token and refuses
 // any connection that carries an Origin header; /extension accepts only an extension origin.
+//
+// Pairing: an Origin header is no proof (any local process can send one), so the hub and the
+// extension share a pairing code, made once and kept in ~/.agentweb/bridge-key (readable only by
+// the user); the person pastes it into the extension's popup once (`agentweb bridge` shows it).
+// Neither end sends the code; each proves it holds it:
+//   extension → /extension?n=<extension nonce>
+//   hub       → { event: 'auth', nonce: <hub nonce>, proof: HMAC(code, "agentweb-hub\n" n "\n" hub nonce) }
+//   extension checks the proof (else it is not talking to agentweb and hangs up), then
+//             → { event: 'hello', …, proof: HMAC(code, "agentweb-ext\n" hub nonce "\n" n) }
+// Until that hello checks out the connection gets nothing and the connected extension stays.
 
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir } from 'node:os';
@@ -22,7 +32,8 @@ import { acceptWs, type WsConn } from './ws.ts';
 const DEFAULT_BRIDGE_PORT = 4466;
 const NOT_CONNECTED =
   'the agentweb browser extension is not connected. Ask the user to open Chrome with the agentweb extension installed and switched on ' +
-  '(its toolbar icon shows whether it is connected), then try again';
+  "(its toolbar icon shows whether it is connected; the first time, its popup asks for the pairing code that 'agentweb bridge' shows), then try again";
+const AUTH_MS = 5000;
 
 export interface HubOptions {
   port?: number;
@@ -30,6 +41,8 @@ export interface HubOptions {
   /** where the address and token are written (default ~/.agentweb/bridge.json); false = nowhere */
   stateFile?: string | false;
   token?: string;
+  /** pairing code the extension must prove it holds (default: ~/.agentweb/bridge-key next to stateFile, made on first use) */
+  pairCode?: string;
   /** how long a browser-level call waits for the extension to connect */
   waitForExtensionMs?: number;
   log?: (line: string) => void;
@@ -55,6 +68,8 @@ export interface Hub {
   url: string;
   port: number;
   token: string;
+  /** the code the person pastes into the extension's popup once */
+  pairCode: string;
   status(): HubStatus;
   close(): Promise<void>;
 }
@@ -81,9 +96,53 @@ function bridgeStateFile(env: Record<string, string | undefined> = process.env):
   return join(env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'bridge.json');
 }
 
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+/** 120 random bits as six groups of four letters and digits: easy to copy, hard to guess */
+function newPairCode(): string {
+  const b = randomBytes(15);
+  let bits = 0;
+  let val = 0;
+  let out = '';
+  for (const x of b) {
+    val = (val << 8) | x;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(val >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  return out.match(/.{4}/g)!.join('-');
+}
+
+/** The code as either end uses it: upper case, letters and digits only (spaces and dashes are for reading). */
+export function normPairCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/** The pairing code kept next to the bridge state file (made, readable only by the user, on first use). */
+export function bridgeKey(stateFile: string = bridgeStateFile()): string {
+  const file = join(dirname(stateFile), 'bridge-key');
+  try {
+    const code = readFileSync(file, 'utf8').trim();
+    if (normPairCode(code).length >= 16) return code;
+  } catch {}
+  const code = newPairCode();
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, code + '\n', { mode: 0o600 });
+  chmodSync(file, 0o600);
+  return code;
+}
+
+const proof = (code: string, who: 'hub' | 'ext', a: string, b: string) => createHmac('sha256', normPairCode(code)).update(`agentweb-${who}\n${a}\n${b}`).digest('hex');
+function sameHex(a: unknown, b: string): boolean {
+  if (typeof a !== 'string' || a.length !== b.length) return false;
+  return timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
 export async function startHub(opts: HubOptions = {}): Promise<Hub> {
   const host = opts.host ?? '127.0.0.1';
   const token = opts.token ?? randomBytes(18).toString('base64url');
+  const pairCode = opts.pairCode ?? (opts.stateFile === false ? newPairCode() : bridgeKey(opts.stateFile ?? bridgeStateFile()));
   const waitMs = opts.waitForExtensionMs ?? 8000;
   const log = opts.log ?? (() => {});
 
@@ -328,23 +387,46 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
     const u = new URL(req.url ?? '/', 'http://x');
     const origin = String(req.headers.origin ?? '');
     if (u.pathname === '/extension') {
-      if (!/^(chrome|moz|edge)-extension:\/\//.test(origin)) return void socket.destroy();
+      const theirs = u.searchParams.get('n') ?? '';
+      if (!/^(chrome|moz|edge)-extension:\/\//.test(origin) || !/^[\w-]{16,128}$/.test(theirs)) return void socket.destroy();
       const conn = acceptWs(req, socket, head);
       if (!conn) return;
-      // a newer connection replaces the old one (the extension was reloaded)
-      const old = ext;
-      ext = conn;
-      if (old?.open) {
-        old.onClose = () => {};
-        old.close();
-        dropExtension('replaced');
+      // nothing goes to this connection, and the connected extension stays, until it proves it holds the pairing code
+      const mine = randomBytes(16).toString('hex');
+      const timer = setTimeout(() => conn.close(), AUTH_MS);
+      timer.unref();
+      conn.onClose = () => clearTimeout(timer);
+      conn.onMessage = (text) => {
+        clearTimeout(timer);
+        let msg: any;
+        try {
+          msg = JSON.parse(text);
+        } catch {}
+        if (msg?.event !== 'hello' || !sameHex(msg.proof, proof(pairCode, 'ext', mine, theirs))) {
+          log('refused a browser extension connection: wrong or missing pairing code');
+          try {
+            conn.send(JSON.stringify({ event: 'refused', reason: 'wrong pairing code' }));
+          } catch {}
+          conn.onClose = () => {};
+          return void conn.close();
+        }
+        // a newer connection replaces the old one (the extension was reloaded)
+        const old = ext;
         ext = conn;
-      }
-      conn.onMessage = onExtMessage;
-      conn.onClose = () => {
-        if (ext === conn) dropExtension('closed');
+        if (old?.open) {
+          old.onClose = () => {};
+          old.close();
+          dropExtension('replaced');
+          ext = conn;
+        }
+        conn.onMessage = onExtMessage;
+        conn.onClose = () => {
+          if (ext === conn) dropExtension('closed');
+        };
+        hello = { product: '', userAgent: '', version: '' };
+        onExtMessage(text);
       };
-      hello = { product: '', userAgent: '', version: '' };
+      conn.send(JSON.stringify({ event: 'auth', nonce: mine, proof: proof(pairCode, 'hub', theirs, mine) }));
       return;
     }
     if (u.pathname === '/cdp') {
@@ -396,6 +478,7 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
     url: `ws://127.0.0.1:${port}/cdp?token=${token}`,
     port,
     token,
+    pairCode,
     status: () => ({
       port,
       extension: ready(),

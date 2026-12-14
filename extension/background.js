@@ -3,11 +3,21 @@
 // It connects OUT to ws://127.0.0.1:<port>/extension (nothing listens in the browser). The bridge
 // may open tabs (kept in an "agentweb" tab group), drive them through chrome.debugger, and close
 // them. It can touch one of your own tabs only after you press "Share this tab" in the popup.
+//
+// Pairing: the bridge and this extension share a code (`agentweb bridge` shows it; it is pasted
+// into the popup once). Each end proves it holds the code without sending it (src/bridge/hub.ts):
+// nothing is sent to a program on the port that cannot prove it, and the bridge sends nothing
+// to a connection that cannot.
 
 const DEFAULT_PORT = 4466;
+const DEFAULT_CODE = '';
 const VERSION = chrome.runtime.getManifest().version;
 
 let ws;
+/** the bridge on the other end of ws proved it holds the pairing code */
+let authed = false;
+/** why the last connection was not paired ('' = no problem) */
+let pairError = '';
 let retry;
 /** tabId -> { owned } : tabs the agent is driving */
 const tabs = new Map();
@@ -17,7 +27,13 @@ let groupId;
 /** what the agent asked the person to do, while it waits ('' = nothing) */
 let waiting = '';
 
-const settings = () => chrome.storage.local.get({ port: DEFAULT_PORT, enabled: true });
+const settings = () => chrome.storage.local.get({ port: DEFAULT_PORT, enabled: true, code: DEFAULT_CODE });
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function proof(code, who, a, b) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(normCode(code)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`agentweb-${who}\n${a}\n${b}`)));
+}
 
 // ───────────────────────────── site permissions ─────────────────────────────
 // Which sites an agent may use in this browser is the person's call, made here and not by the agent's
@@ -58,38 +74,62 @@ async function refusal(host) {
 }
 
 function send(obj) {
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
+  if (ws && ws.readyState === 1 && authed) ws.send(JSON.stringify(obj));
 }
 
+const connected = () => !!ws && ws.readyState === 1 && authed;
+
 function badge() {
-  const on = !!ws && ws.readyState === 1;
+  const on = connected();
   const n = tabs.size;
   const attention = waiting || asking.size;
   chrome.action.setBadgeText({ text: on ? (waiting ? '!' : asking.size ? '?' : n ? String(n) : '') : '' });
   chrome.action.setBadgeBackgroundColor({ color: attention ? '#dc2626' : '#2563eb' });
-  chrome.action.setTitle({ title: on && waiting ? `agentweb is waiting for you: ${waiting}` : on ? (n ? `agentweb: an agent is using ${n} tab${n > 1 ? 's' : ''}` : 'agentweb: connected') : 'agentweb: not connected' });
+  chrome.action.setTitle({ title: on && waiting ? `agentweb is waiting for you: ${waiting}` : on ? (n ? `agentweb: an agent is using ${n} tab${n > 1 ? 's' : ''}` : 'agentweb: connected') : pairError ? 'agentweb: ' + pairError : 'agentweb: not connected' });
 }
 
 async function connect() {
   if (ws && ws.readyState <= 1) return;
-  const { port, enabled } = await settings();
-  if (!enabled) return;
+  const { port, enabled, code } = await settings();
+  if (!enabled || !normCode(code)) return badge();
+  const mine = hex(crypto.getRandomValues(new Uint8Array(16)));
   let sock;
   try {
-    sock = new WebSocket(`ws://127.0.0.1:${port}/extension`);
+    sock = new WebSocket(`ws://127.0.0.1:${port}/extension?n=${mine}`);
   } catch {
     return;
   }
   ws = sock;
-  sock.onopen = () => {
+  authed = false;
+  let said = false;
+  sock.onmessage = async (e) => {
+    if (ws !== sock) return;
+    if (authed) return void onMessage(e.data);
+    // the first message is the bridge's proof that it holds the pairing code; nothing is sent before it checks out
+    let msg;
+    try {
+      msg = JSON.parse(e.data);
+    } catch {}
+    if (msg && msg.event === 'refused') {
+      pairError = 'agentweb did not accept the pairing code: paste the one `agentweb bridge` shows';
+      return sock.close();
+    }
+    if (said || !msg || msg.event !== 'auth' || typeof msg.nonce !== 'string' || msg.proof !== (await proof(code, 'hub', mine, msg.nonce))) {
+      pairError = `the program on port ${port} is not your agentweb (it does not know the pairing code)`;
+      return sock.close();
+    }
+    said = true;
     const m = /Chrom(?:e|ium)\/([\d.]+)/.exec(navigator.userAgent);
-    send({ event: 'hello', version: VERSION, userAgent: navigator.userAgent, product: 'Chrome/' + (m ? m[1] : '0.0.0.0') });
+    sock.send(JSON.stringify({ event: 'hello', version: VERSION, userAgent: navigator.userAgent, product: 'Chrome/' + (m ? m[1] : '0.0.0.0'), proof: await proof(code, 'ext', msg.nonce, mine) }));
+    authed = true;
+    pairError = '';
     sendOffered();
     badge();
   };
-  sock.onmessage = (e) => void onMessage(e.data);
   sock.onclose = () => {
-    if (ws === sock) ws = undefined;
+    if (ws !== sock) return;
+    authed = false;
+    ws = undefined;
     void releaseAll();
     badge();
     clearTimeout(retry);
@@ -270,7 +310,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
         agentTabs.push({ tabId, owned: t.owned, title: tab ? tab.title || tab.url || '' : '' });
       }
       const p = await perms();
-      return { connected: !!ws && ws.readyState === 1, port: s.port, enabled: s.enabled, tabs: agentTabs, offered: [...offered], waiting, mode: p.mode, allowed: p.allowed, blocked: p.blocked, asking: [...asking] };
+      return { connected: connected(), paired: !!normCode(s.code), pairError, port: s.port, enabled: s.enabled, tabs: agentTabs, offered: [...offered], waiting, mode: p.mode, allowed: p.allowed, blocked: p.blocked, asking: [...asking] };
     }
     if (msg.type === 'site') {
       // the person's answer for one site: 'once' | 'always' | 'block' | 'forget'
@@ -308,7 +348,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
       return {};
     }
     if (msg.type === 'settings') {
-      await chrome.storage.local.set({ port: Number(msg.port) || DEFAULT_PORT, enabled: !!msg.enabled });
+      const next = { port: Number(msg.port) || DEFAULT_PORT, enabled: !!msg.enabled };
+      if (typeof msg.code === 'string' && normCode(msg.code)) {
+        next.code = msg.code.trim();
+        pairError = '';
+      }
+      await chrome.storage.local.set(next);
       if (ws) ws.close();
       else void connect();
       return {};
