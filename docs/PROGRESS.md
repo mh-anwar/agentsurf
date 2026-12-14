@@ -72,7 +72,7 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   agentweb's header or notes (301aacb, 1d02535); the DSL no longer silently misreads commas, Playwright `.not`
   chains, quotes, leading zeros, CSS selectors or deep nesting (ef45d80..8374d02); 429 is rate limiting, not a wall
   (1d8b42c); tiers are learned per route, not per origin (7ef9705); crash and engine-switch notes reach the agent
-  (a330088); third-party notices ship (0bec7cb). Owner decisions open: allowPrivate default in local mode, the
+  (a330088); third-party notices ship (0bec7cb); the wire tier resolves inline, <style>, linked and @import CSS (src/style.ts, css-select; sheets fetched through the guard, cached) and hides what Chrome hides: 35/35 matrix cases, was 13/35; parse 1.5-2.6x slower with sheets cached, first visit +0-230 ms (6437ad5). Owner decisions open: allowPrivate default in local mode, the
   scale default (ghost collapses near 50 concurrent sessions), confirmation through the user (MCP elicitation)
   instead of a token the model can echo, and the unbacked README WebVoyager table / "a few hundred tokens" claim.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
