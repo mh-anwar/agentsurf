@@ -115,3 +115,18 @@ test('a number that would not print back as written stays text: leading zeros, t
   // a step that takes a quantity still gets one
   assert.deepEqual(p('wait(2.50); scroll(600.0); wait(3)'), [['wait', 2.5], ['scroll', 600], ['wait', 3]]);
 });
+
+test('a quote that does not close, or closes early, is an error that points at the place', () => {
+  const quote = (at: RegExp) => (e: any) => e.name === 'AwError' && e.code === 'bad_request' && /quote problem/.test(e.message) && at.test(e.message) && /double quotes/.test(e.hint);
+  assert.throws(() => parseProgram("fill('Name','O'Brien')"), quote(/character 15 .* followed by "B"/));
+  assert.throws(() => parseProgram("click('Buy"), quote(/quote ' at character 7 is never closed/));
+  assert.throws(() => parseProgram('fill("Name", "say "hi" now")'), quote(/character 19/));
+  assert.throws(() => parseProgram("open('a.test'); fill('Name','O'Brien'); click('Buy')"), quote(/followed by "B"/));
+  // the fixes it names work, and an apostrophe inside a word of a bare (shell) step is just an apostrophe
+  assert.deepEqual(p(`fill('Name', "O'Brien"); fill('Name', 'O\\'Brien'); click(Don't); fill 5 it's fine`), [
+    ['fill', 'Name', "O'Brien"], ['fill', 'Name', "O'Brien"], ['click', "Don't"], ['fill', 5, "it's fine"],
+  ]);
+  // code keeps its own quotes
+  assert.deepEqual(p(`js(document.title.replace(/'/g, ''))`).map((x) => x[0]), ['js']);
+  assert.deepEqual(p(`js document.querySelector("a[title='x']").click()`).map((x) => x[0]), ['js']);
+});
