@@ -39,8 +39,8 @@ export type ToolId =
   | 'chrome-devtools-mcp-slim'
   | 'agent-browser-mcp'
   | 'lightpanda-mcp'
-  | 'agentweb'
-  | 'agentweb-lightpanda'
+  | 'agentsurf'
+  | 'agentsurf-lightpanda'
   | 'browser-use'
   | 'agent-browser'
   | 'playwright-cli';

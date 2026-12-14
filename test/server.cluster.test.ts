@@ -32,7 +32,7 @@ test('cluster: any worker serves any session; revocation, events and metrics spa
     workers: 2,
     workerScript: script,
     secret: 'cluster-secret-0123456789abcdef',
-    workerEnv: { AGENTWEB_FAKE_HTTP: JSON.stringify({ keys: { k1: 'alice' } }) },
+    workerEnv: { AGENTSURF_FAKE_HTTP: JSON.stringify({ keys: { k1: 'alice' } }) },
     log: () => {},
   });
   const { url } = await srv.listen(0);
@@ -87,10 +87,10 @@ test('cluster: any worker serves any session; revocation, events and metrics spa
     // metrics are summed across workers
     const m = await raw(url, '/metrics', { headers: { authorization: 'Bearer k1' } });
     const lines = m.text.split('\n');
-    assert.ok(lines.includes('agentweb_workers 2'), m.text);
-    assert.ok(lines.includes('agentweb_runs_total{surface="mcp",outcome="ok"} 10'));
-    assert.ok(lines.includes('agentweb_runs_total{surface="rest",outcome="ok"} 6'));
-    assert.ok(lines.includes('agentweb_runtime_runs 16'));
+    assert.ok(lines.includes('agentsurf_workers 2'), m.text);
+    assert.ok(lines.includes('agentsurf_runs_total{surface="mcp",outcome="ok"} 10'));
+    assert.ok(lines.includes('agentsurf_runs_total{surface="rest",outcome="ok"} 6'));
+    assert.ok(lines.includes('agentsurf_runtime_runs 16'));
 
     // ending the session on one worker ends it on all of them
     assert.equal((await raw(url, '/mcp', { method: 'DELETE', headers: { ...J, 'mcp-session-id': sid } })).status, 204);

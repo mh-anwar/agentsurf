@@ -38,7 +38,7 @@ async function doPrepare(): Promise<Record<SpaKind, string>> {
   const esbuild = await import('esbuild');
   h.update('v2:' + esbuild.version);
   for (const k of kinds) h.update(readFileSync(join(CLIENT, SOURCES[k])));
-  const dir = join(tmpdir(), `agentweb-farm-${h.digest('hex').slice(0, 16)}`);
+  const dir = join(tmpdir(), `agentsurf-farm-${h.digest('hex').slice(0, 16)}`);
   const files = (k: SpaKind) => join(dir, `${k}.js`);
   if (kinds.every((k) => existsSync(files(k)))) {
     assetStats.cached = true;

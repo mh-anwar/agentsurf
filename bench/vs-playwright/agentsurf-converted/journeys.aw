@@ -1,4 +1,4 @@
-# Converted from playwright/journeys.spec.ts by agentweb test --from-playwright.
+# Converted from playwright/journeys.spec.ts by agentsurf test --from-playwright.
 # Then filled by hand where it left a TODO: each "# TODO:" line is kept as the converter wrote it and the
 # line after it, marked "# filled by hand", is what replaces it. Steps without the mark are the converter's.
 # filled by hand: playwright.config.ts gives expect() 10 s (the converter reads only the spec)

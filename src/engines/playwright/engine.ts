@@ -68,7 +68,7 @@ export function loadPlaywright(): Promise<any> {
 /** Where the browser binary is, or undefined when it is not installed. */
 export async function browserPath(name: BrowserName, o: { executable?: string; env?: Record<string, string | undefined>; loader?: () => Promise<any> } = {}): Promise<string | undefined> {
   const env = o.env ?? process.env;
-  const own = o.executable ?? (name === 'firefox' ? env.AGENTWEB_FIREFOX : env.AGENTWEB_WEBKIT);
+  const own = o.executable ?? (name === 'firefox' ? env.AGENTSURF_FIREFOX : env.AGENTSURF_WEBKIT);
   const pw = await (o.loader ?? loadPlaywright)();
   if (!pw || !pw[name]) return undefined;
   if (own) return existsSync(own) ? own : undefined;
@@ -141,11 +141,11 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       if (!exe) throw new AwError('unsupported', `${name} is not installed`, `npx playwright-core install ${name}`);
       const t0 = performance.now();
       const launch: Record<string, unknown> = { headless: true, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
-      if (opts.executable || (name === 'firefox' ? opts.env?.AGENTWEB_FIREFOX : opts.env?.AGENTWEB_WEBKIT)) launch.executablePath = exe;
+      if (opts.executable || (name === 'firefox' ? opts.env?.AGENTSURF_FIREFOX : opts.env?.AGENTSURF_WEBKIT)) launch.executablePath = exe;
       if (opts.env) launch.env = opts.env;
       if (name === 'firefox') {
         launch.firefoxUserPrefs = {
-          // hand JSON and PDF bodies to agentweb's readers instead of Firefox's viewer apps
+          // hand JSON and PDF bodies to agentsurf's readers instead of Firefox's viewer apps
           'devtools.jsonview.enabled': false,
           'pdfjs.disabled': true,
           // keep it lean: no back/forward page cache, one content process per site is not needed here

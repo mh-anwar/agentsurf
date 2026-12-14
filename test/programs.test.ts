@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 import { programCommand } from '../src/programs/cli.ts';
 import { fillPlaceholders, parseProgramText, placeholdersOf, programText } from '../src/programs/files.ts';
 import { testCommand } from '../src/test/cli.ts';
@@ -32,7 +32,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_PROGRAMS: join(dir, 'programs') } });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_PROGRAMS: join(dir, 'programs') } });
 });
 
 after(async () => {
@@ -119,7 +119,7 @@ describe('program() and programs()', () => {
 
     const policy = defaultPolicy('local');
     policy.secrets = [{ name: 'pw', value: 'hunter2-secret', origins: [base] }];
-    const guarded = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, policy, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_PROGRAMS: join(dir, 'programs') } });
+    const guarded = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, policy, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_PROGRAMS: join(dir, 'programs') } });
     try {
       const r = await guarded.run('g', "program('leak', save=\"open('x.example'); fill('Password', 'hunter2-secret')\")");
       assert.equal(r.ok, false);
@@ -132,7 +132,7 @@ describe('program() and programs()', () => {
   });
 
   it('runs with the caller\'s guard: a refused address stays refused inside a program', async () => {
-    const strict = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '0', AGENTWEB_PROGRAMS: join(dir, 'programs') } });
+    const strict = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '0', AGENTSURF_PROGRAMS: join(dir, 'programs') } });
     try {
       await strict.run('s', `program('local', save="open('${base}/shop')")`);
       const r = await strict.run('s', "program('local')");
@@ -179,13 +179,13 @@ describe('program() and programs()', () => {
   });
 });
 
-describe('agentweb program (command line)', () => {
+describe('agentsurf program (command line)', () => {
   const io = () => {
     const out: string[] = [];
     const err: string[] = [];
     return { out, err, io: { out: (x: string) => out.push(x), err: (x: string) => err.push(x) } };
   };
-  const env = () => ({ AGENTWEB_PROGRAMS: join(dir, 'cliprograms'), AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_STORE: 'memory:' });
+  const env = () => ({ AGENTSURF_PROGRAMS: join(dir, 'cliprograms'), AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_STORE: 'memory:' });
 
   it('save, list, show, run key=value, delete', async () => {
     const e = env();
@@ -210,10 +210,10 @@ describe('agentweb program (command line)', () => {
     assert.equal(await programCommand(['save', 'x', 'frobnicate()'], io().io, e), 1);
   });
 
-  it('a recording from `agentweb test --record` saves as a program, and a program runs as a test', async () => {
+  it('a recording from `agentsurf test --record` saves as a program, and a program runs as a test', async () => {
     const e = env();
-    const old = process.env.AGENTWEB_ALLOW_PRIVATE;
-    process.env.AGENTWEB_ALLOW_PRIVATE = '1';
+    const old = process.env.AGENTSURF_ALLOW_PRIVATE;
+    process.env.AGENTSURF_ALLOW_PRIVATE = '1';
     try {
       const file = join(dir, 'rec.aw');
       const c = io();
@@ -223,12 +223,12 @@ describe('agentweb program (command line)', () => {
       assert.match(readFileSync(join(dir, 'cliprograms', 'recorded.aw'), 'utf8'), /# base: http:\/\/127\.0\.0\.1:\d+/);
       const run = io();
       assert.equal(await programCommand(['run', 'recorded', '--no-chrome', '--no-ghost'], run.io, e), 0, run.out.join());
-      // and the stored file is a test: the same file, run by `agentweb test`
+      // and the stored file is a test: the same file, run by `agentsurf test`
       const t = io();
       assert.equal(await testCommand([join(dir, 'cliprograms', 'recorded.aw')], t.io), 0, t.out.join() + t.err.join());
     } finally {
-      if (old === undefined) delete process.env.AGENTWEB_ALLOW_PRIVATE;
-      else process.env.AGENTWEB_ALLOW_PRIVATE = old;
+      if (old === undefined) delete process.env.AGENTSURF_ALLOW_PRIVATE;
+      else process.env.AGENTSURF_ALLOW_PRIVATE = old;
     }
   });
 });

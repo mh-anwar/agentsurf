@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Install the newest green commit of the release branch for every agent on this machine.
 #
-# Agents point their MCP config at $AGENTWEB_HOME/current/dist/agentweb.mjs. This builds the branch tip in a clean
+# Agents point their MCP config at $AGENTSURF_HOME/current/dist/agentsurf.mjs. This builds the branch tip in a clean
 # copy, runs the test suite and, only if it passes, moves `current` to the new build in one rename. A red commit
 # never ships: it's recorded in failed/ and skipped until the branch moves again. Agents already running keep the
 # build they started with; new sessions get the new one. Rollback: point `current` at an older releases/<sha>.
 #
 # Run by the repo's post-commit / post-merge hooks (scripts/install-release-hooks.sh); safe to run by hand.
-#   AGENTWEB_RELEASE_BRANCH  default build/agentweb-v0
-#   AGENTWEB_HOME            default ~/.local/share/agentweb
-#   AGENTWEB_KEEP            releases kept, default 5
+#   AGENTSURF_RELEASE_BRANCH  default build/agentsurf-v0
+#   AGENTSURF_HOME            default ~/.local/share/agentsurf
+#   AGENTSURF_KEEP            releases kept, default 5
 set -uo pipefail
 
 REPO=$(git -C "$(dirname "$(readlink -f "$0")")" rev-parse --path-format=absolute --git-common-dir)
 REPO=$(dirname "$REPO")
-BRANCH=${AGENTWEB_RELEASE_BRANCH:-build/agentweb-v0}
-HOME_DIR=${AGENTWEB_HOME:-$HOME/.local/share/agentweb}
-KEEP=${AGENTWEB_KEEP:-5}
+BRANCH=${AGENTSURF_RELEASE_BRANCH:-build/agentsurf-v0}
+HOME_DIR=${AGENTSURF_HOME:-$HOME/.local/share/agentsurf}
+KEEP=${AGENTSURF_KEEP:-5}
 mkdir -p "$HOME_DIR"/{releases,failed,build}
 LOG="$HOME_DIR/release.log"
 log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
@@ -46,8 +46,8 @@ release() {
     (cd "$work" && npm ci --no-audit --no-fund >>"$LOG" 2>&1) || { log "npm ci failed: $sha"; fail "$sha" "$work"; return 1; }
   fi
 
-  # the copy has no .git: the build is told its commit, so `agentweb --version` can say which build is installed
-  (cd "$work" && AGENTWEB_COMMIT="${sha:0:7}" nice -n 10 npm run build >>"$LOG" 2>&1) || { log "build failed: $sha"; fail "$sha" "$work"; return 1; }
+  # the copy has no .git: the build is told its commit, so `agentsurf --version` can say which build is installed
+  (cd "$work" && AGENTSURF_COMMIT="${sha:0:7}" nice -n 10 npm run build >>"$LOG" 2>&1) || { log "build failed: $sha"; fail "$sha" "$work"; return 1; }
   if ! (cd "$work" && nice -n 10 npm test >"$work/test.log" 2>&1); then
     # timing tests can lose to a busy machine: re-run only the files that failed, once
     mapfile -t again < <(sed -n '/^✖ failing tests:/,$p' "$work/test.log" | grep -oE '[^ ]+/test/[^ ]+\.test\.ts' | sort -u)
@@ -59,7 +59,7 @@ release() {
     fi
     log "flaky test files passed on retry: ${again[*]##*/}"
   fi
-  node "$work/dist/agentweb.mjs" --version >/dev/null 2>&1 || { log "built file does not start: $sha"; fail "$sha" "$work"; return 1; }
+  node "$work/dist/agentsurf.mjs" --version >/dev/null 2>&1 || { log "built file does not start: $sha"; fail "$sha" "$work"; return 1; }
 
   rm -rf "$HOME_DIR/releases/$sha"
   mv "$work" "$HOME_DIR/releases/$sha"

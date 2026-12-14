@@ -17,7 +17,7 @@ import { testCommand } from '../src/test/cli.ts';
 import { stepToSource, resolveUrl } from '../src/test/runner.ts';
 
 // runs here must not read or leave an engine memory file in the repository
-process.env.AGENTWEB_TEST_MEMORY = '0';
+process.env.AGENTSURF_TEST_MEMORY = '0';
 
 let site: TestSite;
 let rt: RuntimeImpl;
@@ -55,7 +55,7 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** run `agentweb test` in-process over files written to a fresh directory */
+/** run `agentsurf test` in-process over files written to a fresh directory */
 async function run(files: Record<string, string>, args: string[] = []) {
   const d = join(dir, 'c' + ++n);
   mkdirSync(d, { recursive: true });
@@ -184,7 +184,7 @@ test('relative url without a base is an error naming the line', async () => {
   assert.match(r.out, /no base/);
 });
 
-test('--base overrides the file header; AGENTWEB_BASE works too', async () => {
+test('--base overrides the file header; AGENTSURF_BASE works too', async () => {
   const r = await run({ 'b.aw': `# base: http://127.0.0.1:1\nopen('/'); expect('Welcome')\n` }, ['--base', site.url]);
   assert.equal(r.code, 0, r.out);
 });
@@ -361,7 +361,7 @@ test('engine memory: a later test opens a page on the engine an earlier one had 
   const hits = (path: string) => lateHits.filter((u) => u === path).length;
   const body = `# base: ${lateUrl}\n## first\nopen('/m1'); expect('Report ready')\n## second\nopen('/m1'); expect('Report ready')\n## third\nopen('/m1'); expect('Dashboard'); snapshot('d')\n`;
   const file = join(dir, 'engines.json');
-  process.env.AGENTWEB_TEST_MEMORY = file;
+  process.env.AGENTSURF_TEST_MEMORY = file;
   try {
     const r = await run({ 'mem.aw': body }, ['--workers', '1', '--json']);
     assert.equal(r.code, 0, r.out + r.err);
@@ -377,6 +377,6 @@ test('engine memory: a later test opens a page on the engine an earlier one had 
     assert.equal(again.code, 0, again.out + again.err);
     assert.equal(hits('/m1') - before, 1, 'the next run starts on the remembered engine');
   } finally {
-    process.env.AGENTWEB_TEST_MEMORY = '0';
+    process.env.AGENTSURF_TEST_MEMORY = '0';
   }
 });

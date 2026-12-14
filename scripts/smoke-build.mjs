@@ -1,5 +1,5 @@
 // Verify optional engines/readers through the built CLI, not TypeScript source imports.
-// node scripts/smoke-build.mjs [path/to/agentweb.mjs]
+// node scripts/smoke-build.mjs [path/to/agentsurf.mjs]
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
 
-const bundle = resolve(process.argv[2] ?? 'dist/agentweb.mjs');
+const bundle = resolve(process.argv[2] ?? 'dist/agentsurf.mjs');
 const pdf = readFileSync(new URL('../test/fixtures/readers/report.pdf', import.meta.url));
 const server = createServer((req, res) => {
   if (req.url === '/report.pdf') {
@@ -21,7 +21,7 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
 const run = async program => (await promisify(execFile)(process.execPath, [bundle, 'run', program], {
-  env: { ...process.env, AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_CHROME_ENGINE: '0', AGENTWEB_USAGE_LOG: '' },
+  env: { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CHROME_ENGINE: '0', AGENTSURF_USAGE_LOG: '' },
   timeout: 20_000,
 })).stdout;
 try {

@@ -57,7 +57,7 @@ async function mapVerb(rc: RunCtx, step: Step): Promise<void> {
   const seeds = arg ? [start.href] : [start.origin + '/', start.href];
   const map = await mapSite(rc, start.origin, seeds, options(step));
   // everything refused by the guard is an answer in itself, not an empty map
-  if (!map.total && !map.files.length && map.skipped.policy) throw new AwError('policy', `the guard refused every request to ${map.origin}`, 'the address is not allowed by this agentweb\'s policy (AGENTWEB_ALLOW / AGENTWEB_DENY / private addresses)');
+  if (!map.total && !map.files.length && map.skipped.policy) throw new AwError('policy', `the guard refused every request to ${map.origin}`, 'the address is not allowed by this agentsurf\'s policy (AGENTSURF_ALLOW / AGENTSURF_DENY / private addresses)');
   if (truthy(step.opts.save)) {
     const saved: SavedMap = { origin: map.origin, urls: map.urls, total: map.total, complete: map.complete, skipped: map.skipped, source: map.source, match: map.match, at: map.at, notes: map.notes };
     await rc.rt.deps.store.set(MAP_NS, rc.rec.id, saved, rc.rt.opts.sessionTtlSec);

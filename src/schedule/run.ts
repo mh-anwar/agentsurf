@@ -26,7 +26,7 @@ export function checkProgram(env: Env, text: string): void {
       parseProgram(t);
       return;
     } catch {
-      throw new Error(`there is no saved program '${t}'; save it first: agentweb program save ${t} "<program>"`);
+      throw new Error(`there is no saved program '${t}'; save it first: agentsurf program save ${t} "<program>"`);
     }
   }
   parseProgram(programFor(env, t));

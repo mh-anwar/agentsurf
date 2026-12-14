@@ -3,7 +3,7 @@
   "input": "bench/reports/hill-2026-11-11/results.jsonl",
   "summary": [
     {
-      "tool": "agentweb",
+      "tool": "agentsurf",
       "n": 18,
       "passed": 18,
       "rawPassed": 17,

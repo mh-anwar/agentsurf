@@ -1,6 +1,6 @@
 // Public-benchmark runner: a frozen WebVoyager sample on the live web, every tool, one agent model.
 //
-//   node bench/public/run.ts --tools agentweb,playwright-mcp [--split dev|sealed|all] [--limit N]
+//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all] [--limit N]
 //        [--sites Allrecipes,ArXiv] [--model haiku] [--turns 25] [--repeats 1] [--timeout 300] [--out dir]
 //        [--rejudge] [--summary-only]
 //
@@ -24,7 +24,7 @@ import { summarize, type Row } from './summary.ts';
 
 const { values } = parseArgs({
   options: {
-    tools: { type: 'string', default: 'agentweb,playwright-mcp' },
+    tools: { type: 'string', default: 'agentsurf,playwright-mcp' },
     split: { type: 'string', default: 'dev' },
     limit: { type: 'string' },
     sites: { type: 'string' },
@@ -89,7 +89,7 @@ const invocation = {
   at: new Date().toISOString(), gitHead: git('rev-parse', 'HEAD'),
   diffSha256: createHash('sha256').update(execFileSync('git', ['diff', 'HEAD', '--', '.', ':!bench/out'], { cwd: import.meta.dirname })).digest('hex'),
   node: process.version, versions: { ...VERSIONS, ...(tools.includes('browser-use') ? { 'browser-use': BROWSER_USE.version } : {}) }, browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
-  // exact launch command of every MCP arm in this run (agentweb's env has no secrets)
+  // exact launch command of every MCP arm in this run (agentsurf's env has no secrets)
   launch: Object.fromEntries(MCP_VARIANTS.filter((v) => tools.includes(v.id as ToolId)).map((v) => [v.id, v.spec])),
   tools, split: values.split, sites: values.sites, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
 };

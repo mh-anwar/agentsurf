@@ -1,11 +1,11 @@
 # Parity round 2: gaps against products PARITY.md did not cover, and newer versions of those it did
 
-Date of research: 2026-11-11. Method: primary docs fetched with agentweb itself (README / docs pages, URL given per row),
-agentweb side checked by grep over `docs/GUIDE.md`, `src/tooldoc.ts`, `src/runtime.ts`, `src/dsl.ts`, `src/cli.ts`.
+Date of research: 2026-11-11. Method: primary docs fetched with agentsurf itself (README / docs pages, URL given per row),
+agentsurf side checked by grep over `docs/GUIDE.md`, `src/tooldoc.ts`, `src/runtime.ts`, `src/dsl.ts`, `src/cli.ts`.
 Items PARITY.md marks HAS or FIXED are not repeated unless a competitor goes further.
 Status: MISSING, PARTIAL, N/A (reason). Priority is how often a person using an agent to browse or test would miss it.
 **Not verified** is written wherever I could not open a primary source in this pass; those rows come from background
-knowledge and must be re-checked before anyone builds against them. The grep for agentweb is shallow: a verb that exists
+knowledge and must be re-checked before anyone builds against them. The grep for agentsurf is shallow: a verb that exists
 under another name could be missed.
 
 Sources used (all fetched 2026-11-11 unless marked):
@@ -27,30 +27,30 @@ side panel, Claude Cowork and Claude Code (`claude --chrome`, CIC-code). Tool li
 `/mcp` > claude-in-chrome > View tools; I could not read that list. Only `tabs_context_mcp` (with `createIfEmpty`),
 `browser_batch` and GIF recording are named in the docs I fetched. Other tool names would be from memory: not verified.
 
-| Capability | Source | What it does for the user | agentweb | Priority |
+| Capability | Source | What it does for the user | agentsurf | Priority |
 |:--|:--|:--|:--|:--|
-| Act in the user's real, signed-in Chrome, visible window | CIC-code | Claude shares login state, no re-login, user watches | PARTIAL: `AGENTWEB_CDP` + `AGENTWEB_CDP_SHARED=1` (GUIDE "Your own Chrome") works but needs a debugging port and a manual Chrome start; no extension, no one-click | high |
+| Act in the user's real, signed-in Chrome, visible window | CIC-code | Claude shares login state, no re-login, user watches | PARTIAL: `AGENTSURF_CDP` + `AGENTSURF_CDP_SHARED=1` (GUIDE "Your own Chrome") works but needs a debugging port and a manual Chrome start; no extension, no one-click | high |
 | Pause on login page / CAPTCHA and hand control to the user, then resume | CIC-code | Agent never gets stuck on a wall | PARTIAL: walls are detected and reported (`net/botwall.ts`); no "hand over, wait, resume" step in headed attach mode | high |
-| Three permission modes: manual, automatic (classifier reviews each action), skip | CIC-perm | User chooses how much to supervise | PARTIAL: `AGENTWEB_CONFIRM` (consequential actions need a token), `AGENTWEB_READ_ONLY`; no per-session mode or action classifier | medium |
+| Three permission modes: manual, automatic (classifier reviews each action), skip | CIC-perm | User chooses how much to supervise | PARTIAL: `AGENTSURF_CONFIRM` (consequential actions need a token), `AGENTSURF_READ_ONLY`; no per-session mode or action classifier | medium |
 | Plan approval: Claude lists the sites and approach, user approves once | CIC-perm (classic panel) | One upfront approval instead of per-step prompts | MISSING (the host agent owns planning) | low |
-| Per-site permission: allow once / always allow this site, with review and revoke UI | CIC-perm | Fine-grained trust, revocable | PARTIAL: `AGENTWEB_ALLOW/DENY` are static env patterns; no runtime grant or "allow this site for this session" | medium |
+| Per-site permission: allow once / always allow this site, with review and revoke UI | CIC-perm | Fine-grained trust, revocable | PARTIAL: `AGENTSURF_ALLOW/DENY` are static env patterns; no runtime grant or "allow this site for this session" | medium |
 | Protected actions even when a site is always-allowed: downloads, sensitive input, authorizations | CIC-perm | Safety net | PARTIAL: confirm token covers purchases/transfers/deletions; downloads and sensitive input are not gated | medium |
-| Hard-prohibited actions: purchases, account creation, trades, files from untrusted sources | CIC-perm | Policy | agentweb confirms rather than prohibits; a deliberate difference | low |
+| Hard-prohibited actions: purchases, account creation, trades, files from untrusted sources | CIC-perm | Policy | agentsurf confirms rather than prohibits; a deliberate difference | low |
 | Tab group: tabs Claude opens are grouped and coloured; user can drag tabs in to share them | CIC-start, CIC-code | Clear separation between agent tabs and personal tabs, multi-tab compile | PARTIAL: shared mode opens and closes only its own tabs; no group, no way to adopt a user tab | medium |
 | Multi-tab in one session (list tabs, act on any) | CIC-start | Compare/compile across tabs | MISSING by design (PARITY.md gap 11) | medium |
 | Scheduled tasks (daily/weekly/monthly/annual), via the `alarms` permission | CIC-start | Recurring checks without a person | MISSING: no scheduler; `diff='catalog'` baselines exist but need an external caller | medium |
 | Shortcuts: saved prompts invoked with `/`, schedulable | CIC-start | Reuse a prompt that worked | MISSING: programs are data but there is no named, stored program library for non-test use | medium |
-| Record a workflow by performing it; Claude learns it (classic panel only) | CIC-start | Teach by demonstration | PARTIAL: `agentweb test --record` runs a program and saves it; no recorder from live human actions | medium |
+| Record a workflow by performing it; Claude learns it (classic panel only) | CIC-start | Teach by demonstration | PARTIAL: `agentsurf test --record` runs a program and saves it; no recorder from live human actions | medium |
 | Record GIF of the interaction | CIC-code | Shareable demo / bug evidence | MISSING (`screencast` appears in `dsl.ts`, only as a word; no GIF/video output) | medium |
 | Console, network requests, DOM state readable | CIC-start | Debugging | HAS (`console`, `network`, `js`) | n/a |
 | Save screenshots to disk and report path | CIC-code | Keep evidence | HAS (`shot(save=1)`) | n/a |
-| Upload a local file into a page (10 MB cap, refuses credential-named files) | CIC-code | Attach logs, images | HAS `upload`; the credential-name refusal is a guard agentweb should confirm it has | low |
+| Upload a local file into a page (10 MB cap, refuses credential-named files) | CIC-code | Attach logs, images | HAS `upload`; the credential-name refusal is a guard agentsurf should confirm it has | low |
 | Upload an image the user shares or a screen region as visual context | CIC-start | Point Claude at a UI detail | N/A for a text tool; the host agent sends images | low |
 | Site-specific built-in knowledge (Slack, Calendar, Gmail, Docs, GitHub) | CIC-start | Fewer instructions needed | MISSING (no per-site skills). Packs could be data, see ranking | low |
 | Sign in with a password manager (1Password, biometric approval, Claude never sees secret) | CIC-start | Credential without exposure | PARTIAL: `{{secret:name}}` from env and `profile()`; no password-manager provider | medium |
 | Background work with desktop notifications when permission is needed or task ends | CIC-start | User can leave | MISSING (not meaningful headless; relevant for headed attach) | low |
-| Contextual suggestions per website; enterprise allow/blocklists, admin controls | CIC-start / CIC-perm | Product features | N/A for agentweb (allow/deny exists) | low |
-| Connection status and browser picker (`/chrome`, several browsers connected) | CIC-code | Choose which browser | MISSING; one `AGENTWEB_CDP` endpoint per process | low |
+| Contextual suggestions per website; enterprise allow/blocklists, admin controls | CIC-start / CIC-perm | Product features | N/A for agentsurf (allow/deny exists) | low |
+| Connection status and browser picker (`/chrome`, several browsers connected) | CIC-code | Choose which browser | MISSING; one `AGENTSURF_CDP` endpoint per process | low |
 | Works in Edge and other Chromium browsers via native-messaging config | CIC-code | Coverage | PARTIAL: any Chromium over CDP; no native-messaging install | low |
 | Side panel chat that continues across devices (Cowork session) | CIC-start | UI product | N/A | low |
 
@@ -66,7 +66,7 @@ list_visible / value`, `browser_drop`, route tools (`browser_route`, `browser_ro
 (ts/python/java/csharp), `saveSession`, WebMCP page tools (`webmcp`, default on). PW also recommends "CLI + SKILLS" over MCP
 for coding agents (README section "Playwright MCP vs Playwright CLI"); I did not open the `playwright-cli` docs.
 
-| Capability | Source | What it does | agentweb | Priority |
+| Capability | Source | What it does | agentsurf | Priority |
 |:--|:--|:--|:--|:--|
 | Extension bridge to the user's running Chrome/Edge, background mode, profile choice, tab group | PW | Same need as Claude in Chrome | PARTIAL (see section 1); PARITY.md called it N/A, newer competitors all ship it | high |
 | `verify_*` tools (assert visible, text, value, list) | PW `testing` cap | Assertions inside an agent session | HAS and stronger: `expect(...)` | n/a |
@@ -90,7 +90,7 @@ sessions and auth (`session state auth profiles confirm deny`), agents (`skills 
 (`stream dashboard`), setup (`install upgrade doctor connect`). Engines: Chrome for Testing, Lightpanda, Obscura, Mobile
 Safari in the iOS Simulator, cloud providers (Browserbase, Browserless, Browser Use, Kernel, AgentCore).
 
-| Capability | What it does | agentweb | Priority |
+| Capability | What it does | agentsurf | Priority |
 |:--|:--|:--|:--|
 | `read` that sends `Accept: text/markdown`, tries `.md`, finds nearest `llms.txt` / `llms-full.txt`, `--outline`, `--filter` | Cheap doc reading | PARTIAL: readers for markdown and the `Accept` header exist (`readers/markdown.ts`, `net/http.ts`); `read('Section')` is the filter; no llms.txt discovery, no outline | medium |
 | `screenshot --annotate` (numbered labels on the image), `--if-changed`, `--threshold` | Vision models can match numbers to controls; skip unchanged images | MISSING (no annotated shots; numbers are text-only) | medium |
@@ -101,7 +101,7 @@ Safari in the iOS Simulator, cloud providers (Browserbase, Browserless, Browser 
 | `profiles` list and `--profile Default` reuse of real Chrome profile login state | Use the user's Chrome profile on disk | MISSING (CDP shared mode needs a running Chrome) | medium |
 | Stable tab ids and labels (`tab new --label docs`) | Several pages | MISSING in-session; `session` parameter covers separate pages | medium |
 | Click fails with "covered by <div#consent-banner>" before dispatch | Honest errors, no silent miss | unknown, not checked | medium |
-| Human-like mouse movement (`--human`, `--seed`) | Bot-wall evasion | N/A: agentweb states it does not evade detection | low |
+| Human-like mouse movement (`--human`, `--seed`) | Bot-wall evasion | N/A: agentsurf states it does not evade detection | low |
 | Clipboard read/write/copy/paste | Rich-text sites | MISSING (only in ghost engine surface) | low |
 | `set credentials` HTTP basic auth, `set headers`, `set media`, `set offline` | Emulation | PARTIAL (`offline`, `dark`); basic auth and headers MISSING | medium |
 | `find role/label/testid ... click` semantic locators | Target without a number | PARTIAL: visible text, `near=`; no role/testid targets | medium |
@@ -110,7 +110,7 @@ Safari in the iOS Simulator, cloud providers (Browserbase, Browserless, Browser 
 | `stream` (WebSocket screen stream), `dashboard` (live view of sessions) | Watch the agent | MISSING | medium |
 | `chat` command (natural-language control with a model inside the CLI) | CLI agent mode | N/A | low |
 | `batch` (many commands in one call, pre-navigation setup) | Fewer calls | HAS: programs are batches | n/a |
-| `skills get core` (version-matched instructions served by the CLI), `plugin` system | Agent onboarding, extension | PARTIAL: README paste-in prompt, tool description; no `agentweb skills` command, no plugins | medium |
+| `skills get core` (version-matched instructions served by the CLI), `plugin` system | Agent onboarding, extension | PARTIAL: README paste-in prompt, tool description; no `agentsurf skills` command, no plugins | medium |
 | iOS Simulator / Mobile Safari | Real mobile Safari | MISSING; `engine('webkit')` plus `emulate` is the nearest | low |
 | Content boundaries, `--allowed-domains`, `--max-output`, action policies, confirm/deny | Safety | HAS (stronger) | n/a |
 | Daemon idle shutdown, `doctor`, `upgrade` | Ops | PARTIAL: `doctor` exists | low |
@@ -123,7 +123,7 @@ network (2), debugging (10: `evaluate_script`, `get_console_message`, `get_css_s
 install, list, reload, trigger action, uninstall), third-party developer tools (2), WebMCP (2), PWA (4: install, launch,
 uninstall, `get_os_app_state`), WebAuthn (1: `configure_webauthn`).
 
-| Capability | What it does | agentweb | Priority |
+| Capability | What it does | agentsurf | Priority |
 |:--|:--|:--|:--|
 | `new_page(isolatedContext=name)`: named isolated contexts in one browser | Clean-slate auth tests | HAS differently: each `session` is isolated | n/a |
 | `new_page(background=true)`, `bringToFront`, `list_pages` | Tab management | see tabs row | medium |
@@ -141,7 +141,7 @@ uninstall, `get_os_app_state`), WebAuthn (1: `configure_webauthn`).
 Distinctive features, one row per product. Rows marked V were read in this pass; the rest are **not verified** (my background
 knowledge, no page opened) and should be checked.
 
-| Product | Distinctive features | V | agentweb relation |
+| Product | Distinctive features | V | agentsurf relation |
 |:--|:--|:--|:--|
 | browser-use (BU) | Agent writes Python in a persistent REPL over CDP; cloud browsers with stealth, residential proxies and automatic CAPTCHA solving (`solve_captcha()`); cloud profiles that keep logins; `sensitive_data` per domain with `type_secret`; uploads and `result.downloads`; CLI (`browser-use skill install`), MCP server, hosted agent API; $0.02 per browser-hour (README) | V | no cloud, no solver (deliberate); domain-scoped secrets HAS |
 | Stagehand / Browserbase | `act`/`extract`/`observe`, `agent()` in CUA, DOM and hybrid modes, custom tools, MCP tools inside the agent, streaming, structured `output`, abort signal; Browserbase: live view, session replay, Agent Identity (anti-bot/CAPTCHA partnerships), Functions, search and fetch APIs, model gateway (SH, BB). Contexts, proxies, session recording from memory | V (partly) | host agent is the model; no replay or live view |
@@ -155,7 +155,7 @@ knowledge, no page opened) and should be checked.
 | Notte | Agent framework, sessions with vault and personas, scraping API | no | cloud |
 | Anchor Browser | Cloud browser with agent tasks, profiles, proxies | no | cloud |
 | AgentQL | Query language that turns a natural-language field description into structured data and locators | no | `collect` is the model-free equivalent; no NL queries |
-| Magnitude | Vision-based testing agent, natural-language test steps | no | `agentweb test` is model-free |
+| Magnitude | Vision-based testing agent, natural-language test steps | no | `agentsurf test` is model-free |
 | Nova Act | Amazon, Python SDK, natural-language steps, workflows, human hand-off | no | not comparable |
 | OpenAI ChatGPT agent / Atlas / computer-use tool | Own browser with takeover mode (user can take control), watch mode on sensitive sites, logged-in sessions, scheduled tasks, memory | no | takeover and scheduling gaps (see ranking) |
 | Perplexity Comet | Browser with built-in assistant, tab context, background assistant | no | product, not a tool |
@@ -164,7 +164,7 @@ knowledge, no page opened) and should be checked.
 
 Additional gaps these imply:
 
-| Capability | Source | agentweb | Priority |
+| Capability | Source | agentsurf | Priority |
 |:--|:--|:--|:--|
 | Whole-site map and crawl (list URLs, then fetch all) | FC `map`/`crawl` | MISSING (a sitemap reader exists; no verb) | medium |
 | Live view / replay of a session for the human | BB, FC, AB `stream` | MISSING | medium |
@@ -177,7 +177,7 @@ Additional gaps these imply:
 Fit: one tool `web`, short programs, text-first output, sessions as JSON data.
 
 1. **Attach to the user's own Chrome without manual setup** (Claude in Chrome, PW extension, Browser MCP). Add `connect()` that
-   finds a running Chrome, or launches the user's profile with a debugging port, and keeps `AGENTWEB_CDP_SHARED` semantics;
+   finds a running Chrome, or launches the user's profile with a debugging port, and keeps `AGENTSURF_CDP_SHARED` semantics;
    `doctor` prints the exact steps.
 2. **Human takeover and resume** (Claude in Chrome, ChatGPT agent). A `handoff('Solve the captcha')` step that returns
    "waiting", and a later `resume()` that re-reads the page; works with the session record unchanged.
@@ -194,12 +194,12 @@ Fit: one tool `web`, short programs, text-first output, sessions as JSON data.
    engine; result is a path, not pixels in context.
 8. **Annotated screenshots** (AB `--annotate`, PW `browser_annotate`). `shot(annotate=1)` draws the same numbers that the text
    view shows, so a vision model and the text agree; plus `if_changed=1`.
-9. **Scheduled and repeated programs** (CIC scheduled tasks, ChatGPT agent). `agentweb schedule add name 'cron' 'program'`
+9. **Scheduled and repeated programs** (CIC scheduled tasks, ChatGPT agent). `agentsurf schedule add name 'cron' 'program'`
    storing programs as data and results in the store, using the existing `diff=` baselines; run by `serve`.
 10. **Named saved programs ("shortcuts")** (CIC shortcuts, AB `flow`). `program('checkout-check')` runs a stored program;
     lets a live recording (`--record`) become reusable outside tests.
 11. **Permission modes and per-site grants at runtime** (CIC-perm). Session-level `allow('site')` and a mode
-    `AGENTWEB_MODE=manual|auto|skip` mapped onto the existing confirm token; gate downloads and sensitive input too.
+    `AGENTSURF_MODE=manual|auto|skip` mapped onto the existing confirm token; gate downloads and sensitive input too.
 12. **`wait` for url / any-of / element state / text gone** (CDT `wait_for` list, AB `wait --url/--fn/--state`).
     `wait(url='/dash')`, `wait('a','b')` any-of, `wait(gone='Loading')`; PARITY.md already flags the PARTIAL.
 13. **Site map and crawl verbs** (Firecrawl, Jina). `map('site')` returns URLs from sitemap/links, and `collect(... crawl=1)`
@@ -209,10 +209,10 @@ Fit: one tool `web`, short programs, text-first output, sessions as JSON data.
 15. **Accessible read of docs sites via `llms.txt` and outline** (AB `read --llms`). `read(url, outline=1)` and
     `read(llms=1)`; extends the existing markdown reader.
 
-Next just below the cut: HAR/trace export, throttling emulation, `agentweb skills`/plugin system, live view stream, export of a
+Next just below the cut: HAR/trace export, throttling emulation, `agentsurf skills`/plugin system, live view stream, export of a
 recorded `.aw` to Playwright code.
 
-## What agentweb does that none of these do
+## What agentsurf does that none of these do
 
 - One tool with about 750 tokens of definitions; competitors need 4k-18k (README, measured by the owner's bench).
 - Verified collections: `collect` with source quotes, deduplication and an explicit `coverage.complete`, and semantic `diff=`
@@ -220,7 +220,7 @@ recorded `.aw` to Playwright code.
 - Repeat views show only what changed, with element numbers valid for the whole session.
 - Sessions are small JSON records, not browser processes; one `serve` handles many agents with a shared store and page cache.
 - Three-tier engines (HTTP, script engine without pixels, real Chrome) switch automatically; most pages need no browser.
-- Model-free end-to-end tests (`agentweb test`) with auto-wait, snapshots and four-fact failures, no trace files.
+- Model-free end-to-end tests (`agentsurf test`) with auto-wait, snapshots and four-fact failures, no trace files.
 - Guard layer: cross-site data-flow check, SSRF protection, prompt-injection lines flagged, domain-bound secrets, confirmation
   before purchases (AB has allowlists and confirm; no competitor has the flow check).
 - `search()` that survives bot walls by rotating keyed APIs and engines, and answers a walled results URL with its own results.
@@ -235,16 +235,16 @@ site-map and doc-reading workstream are here. Merge them under the list's items 
 ## Added: named saved programs (Claude in Chrome "shortcuts", agent-browser `flow`)
 
 `program('name', save="…{key}…")`, `program('name', key='v')`, `programs()`, `program('name', show=1|delete=1)`; command line
-`agentweb program list|show|save|run|delete`. Stored as `NAME.aw` in `AGENTWEB_PROGRAMS` (default `~/.agentweb/programs`), the
-`agentweb test` file format, so `agentweb test --record` output saves as a program (`program save NAME --from out.aw`) and a
+`agentsurf program list|show|save|run|delete`. Stored as `NAME.aw` in `AGENTSURF_PROGRAMS` (default `~/.agentsurf/programs`), the
+`agentsurf test` file format, so `agentsurf test --record` output saves as a program (`program save NAME --from out.aw`) and a
 program without placeholders runs as a test. Runs inside the caller's run with its guard and budget; nesting limited to 3;
 saving refuses a stored secret value. Not done: a program cannot declare default values for placeholders; no versioning.
 Compared with agent-browser `flow`: same idea, but the format is the test format and parameters are plain `{name}` text.
 
 ## Added: scheduled programs (Claude in Chrome scheduled tasks)
 
-`agentweb schedule add|list|run|log|remove|daemon`, `agentweb serve --schedules`, and a read-only `schedule()` in the tool.
-Entries in `~/.agentweb/schedules.json`; runs append `{at, ok, ms, text}` to `~/.agentweb/schedule-logs/NAME.jsonl`; `--on-change`
+`agentsurf schedule add|list|run|log|remove|daemon`, `agentsurf serve --schedules`, and a read-only `schedule()` in the tool.
+Entries in `~/.agentsurf/schedules.json`; runs append `{at, ok, ms, text}` to `~/.agentsurf/schedule-logs/NAME.jsonl`; `--on-change`
 records only differing runs. Dependency-free cron (5 fields, lists, ranges, steps, names, local time) plus `every 6h`,
 `daily 09:00`, `weekdays 08:30`, `weekly mon 09:00`. Deliberately different from Claude in Chrome: an agent can read results
 but cannot create or remove schedules; they are only added from the command line, by the user. Limits: one entry at a time, a
@@ -266,12 +266,12 @@ site's `/llms.txt` / `/llms-full.txt`; on documentation pages `open` / `read(url
 one, probed once per origin and remembered a week (kept in the store beside the atlas's records; off when the atlas is off).
 
 Also closed (see `docs/GUIDE.md`): gap 1, the browser extension and `engine('mine')`; gap 5, `route` / `headers` /
-`auth` / `init`; gap 6, `tabs` / `tab`; gap 12, the `wait` variants. In `agentweb test`: engine receipts, `# engine:`,
+`auth` / `init`; gap 6, `tabs` / `tab`; gap 12, the `wait` variants. In `agentsurf test`: engine receipts, `# engine:`,
 `# setup:` / `# teardown:` and `exec()`.
 
 Closed on 2026-11-12: gap 4, `login('name')` from a stored credential bound to its site (password + `_USER`, user-name-first
-forms; a password manager supplies the credentials through `AGENTWEB_SECRETS_CMD`, a command that prints the secrets JSON); gap 14, role targets `click(role='button', name='Save')` (test ids
-and `audit()` were already in). `agentweb test` remembers per page which engine it needed.
+forms; a password manager supplies the credentials through `AGENTSURF_SECRETS_CMD`, a command that prints the secrets JSON); gap 14, role targets `click(role='button', name='Save')` (test ids
+and `audit()` were already in). `agentsurf test` remembers per page which engine it needed.
 Also closed on 2026-11-12: gap 3, WebMCP: `tools()` and `call('name', param=…)` in the Chrome engine, and a note on open
 when the page publishes tools (a main-world shim keeps what the page registers; it also provides `navigator.modelContext`
 where the browser has none). Not yet in the script engine without a browser, Firefox or WebKit.

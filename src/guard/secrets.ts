@@ -210,7 +210,7 @@ export class SecretStore {
         throw new AwError(
           'policy',
           `unknown secret "${name}"`,
-          known.length ? `known secrets: ${known.join(', ')}; if the user gave you the value, type it directly` : 'no secrets are configured (AGENTWEB_SECRET_<NAME> or a secrets file); if the user gave you the value, type it directly',
+          known.length ? `known secrets: ${known.join(', ')}; if the user gave you the value, type it directly` : 'no secrets are configured (AGENTSURF_SECRET_<NAME> or a secrets file); if the user gave you the value, type it directly',
         );
       }
       if (!dest) throw new AwError('policy', `secret "${name}" cannot be sent to "${origin}" (not an http(s) origin)`);
@@ -231,18 +231,18 @@ export class SecretStore {
 // ───────────────────────────── sources ─────────────────────────────
 
 /**
- * `AGENTWEB_SECRET_<NAME>=value` and `AGENTWEB_SECRET_<NAME>_ORIGINS=https://a.com,https://*.b.com`.
+ * `AGENTSURF_SECRET_<NAME>=value` and `AGENTSURF_SECRET_<NAME>_ORIGINS=https://a.com,https://*.b.com`.
  * `<NAME>` becomes the lower-case handle name.
  */
 export function secretsFromEnv(env: Record<string, string | undefined>): SecretDef[] {
-  const P = 'AGENTWEB_SECRET_';
+  const P = 'AGENTSURF_SECRET_';
   const vals = new Map<string, string>();
   for (const [k, v] of Object.entries(env)) if (k.startsWith(P) && v !== undefined) vals.set(k.slice(P.length), v);
   const out: SecretDef[] = [];
   for (const [k, v] of vals) {
     if (k.endsWith('_ORIGINS') && vals.has(k.slice(0, -'_ORIGINS'.length))) continue;
     if (!k) continue;
-    // AGENTWEB_SECRET_<NAME>_USER is the user name that goes with <NAME>: it may be typed where <NAME> may
+    // AGENTSURF_SECRET_<NAME>_USER is the user name that goes with <NAME>: it may be typed where <NAME> may
     const base = k.endsWith('_USER') && vals.has(k.slice(0, -'_USER'.length)) ? k.slice(0, -'_USER'.length) : undefined;
     out.push({ name: k.toLowerCase(), value: v, origins: splitList(vals.get(k + '_ORIGINS') ?? (base ? vals.get(base + '_ORIGINS') : undefined) ?? '') });
   }
@@ -289,7 +289,7 @@ export function parseSecrets(json: unknown, where = 'secrets'): SecretDef[] {
 
 /**
  * Secrets from a password manager: a command that prints the secrets JSON, run once at start (for example
- * `op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentweb`). Its output is never echoed.
+ * `op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentsurf`). Its output is never echoed.
  */
 export function secretsFromCommand(cmd: string, env: Record<string, string | undefined> = process.env): SecretDef[] {
   let out: string;

@@ -99,11 +99,11 @@ describe('redact', () => {
 });
 
 describe('sources', () => {
-  it('reads AGENTWEB_SECRET_<NAME> and _ORIGINS from the environment', () => {
+  it('reads AGENTSURF_SECRET_<NAME> and _ORIGINS from the environment', () => {
     const defs = secretsFromEnv({
-      AGENTWEB_SECRET_GITHUB_TOKEN: 'ghp_x',
-      AGENTWEB_SECRET_GITHUB_TOKEN_ORIGINS: 'https://github.com, https://api.github.com',
-      AGENTWEB_SECRET_PLAIN: 'p',
+      AGENTSURF_SECRET_GITHUB_TOKEN: 'ghp_x',
+      AGENTSURF_SECRET_GITHUB_TOKEN_ORIGINS: 'https://github.com, https://api.github.com',
+      AGENTSURF_SECRET_PLAIN: 'p',
       OTHER: 'ignored',
     });
     assert.deepEqual(defs.sort((a, b) => a.name.localeCompare(b.name)), [
@@ -116,13 +116,13 @@ describe('sources', () => {
     try {
       const f = join(dir, 's.json');
       writeFileSync(f, JSON.stringify({ bank: { value: 'file-value', origins: ['https://bank.example'] }, mail: { value: 'm', origins: 'https://mail.example' } }));
-      const p = loadPolicy({ AGENTWEB_SECRETS_FILE: f, AGENTWEB_SECRET_BANK: 'env-value', AGENTWEB_SECRET_BANK_ORIGINS: 'https://bank.example' });
+      const p = loadPolicy({ AGENTSURF_SECRETS_FILE: f, AGENTSURF_SECRET_BANK: 'env-value', AGENTSURF_SECRET_BANK_ORIGINS: 'https://bank.example' });
       const bank = p.secrets.find((s) => s.name === 'bank')!;
       assert.equal(bank.value, 'env-value');
       assert.deepEqual(p.secrets.find((s) => s.name === 'mail')!.origins, ['https://mail.example']);
       assert.deepEqual(parseSecrets([{ name: 'a', value: 'b', origins: ['https://a.example'] }]), [{ name: 'a', value: 'b', origins: ['https://a.example'] }]);
       writeFileSync(f, '{"x": {"value": "super-secret-value", ');
-      const e = catchErr(() => loadPolicy({ AGENTWEB_SECRETS_FILE: f }));
+      const e = catchErr(() => loadPolicy({ AGENTSURF_SECRETS_FILE: f }));
       assert.ok(!e.message.includes('super-secret-value'));
     } finally {
       rmSync(dir, { recursive: true, force: true });

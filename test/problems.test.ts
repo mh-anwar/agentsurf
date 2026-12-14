@@ -42,10 +42,10 @@ describe('problem buffer', () => {
   });
 });
 
-describe('createAgentweb: the chrome engine wrapper', () => {
+describe('createAgentsurf: the chrome engine wrapper', () => {
   it('forwards problems() and takeGone() (evidence and closed pages reach real runs); nothing is launched', async () => {
-    const { createAgentweb } = await import('../src/index.ts');
-    const rt = await createAgentweb({ store: 'memory:', ghost: false, firefox: false, webkit: false, atlas: false, env: {} });
+    const { createAgentsurf } = await import('../src/index.ts');
+    const rt = await createAgentsurf({ store: 'memory:', ghost: false, firefox: false, webkit: false, atlas: false, env: {} });
     try {
       const chrome = rt.deps.engines.chrome;
       if (!chrome) return; // no chrome engine in this build

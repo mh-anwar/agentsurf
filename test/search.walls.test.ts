@@ -24,18 +24,18 @@ const json = (body: unknown, status = 200): Fetcher & { reqs: NavRequest[] } => 
 
 describe('google-cse provider', () => {
   it('needs both the key and the engine id', () => {
-    const old = { k: process.env.AGENTWEB_GOOGLE_CSE_KEY, c: process.env.AGENTWEB_GOOGLE_CSE_CX };
+    const old = { k: process.env.AGENTSURF_GOOGLE_CSE_KEY, c: process.env.AGENTSURF_GOOGLE_CSE_CX };
     try {
-      delete process.env.AGENTWEB_GOOGLE_CSE_KEY;
-      delete process.env.AGENTWEB_GOOGLE_CSE_CX;
+      delete process.env.AGENTSURF_GOOGLE_CSE_KEY;
+      delete process.env.AGENTSURF_GOOGLE_CSE_CX;
       const on = () => defaultProviders().some((p) => p.name === 'google-cse' && p.available());
       assert.equal(on(), false);
-      process.env.AGENTWEB_GOOGLE_CSE_KEY = 'k';
+      process.env.AGENTSURF_GOOGLE_CSE_KEY = 'k';
       assert.equal(on(), false);
-      process.env.AGENTWEB_GOOGLE_CSE_CX = 'cx';
+      process.env.AGENTSURF_GOOGLE_CSE_CX = 'cx';
       assert.equal(on(), true);
     } finally {
-      for (const [k, v] of [['AGENTWEB_GOOGLE_CSE_KEY', old.k], ['AGENTWEB_GOOGLE_CSE_CX', old.c]] as const) {
+      for (const [k, v] of [['AGENTSURF_GOOGLE_CSE_KEY', old.k], ['AGENTSURF_GOOGLE_CSE_CX', old.c]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }

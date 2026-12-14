@@ -1,11 +1,11 @@
 // How many concurrent CDP sessions one `lightpanda serve` holds, and how it fails past that: the binary alone,
-// without agentweb. For each K it starts a fresh server (TCP, the engine's flags), opens K WebSocket connections at
+// without agentsurf. For each K it starts a fresh server (TCP, the engine's flags), opens K WebSocket connections at
 // once, and on each: createTarget, attach, navigate to the farm's Preact store, evaluate the title. All K stay open
 // until every one is done, then the server is checked (alive? exit code/signal, stderr tail, RSS).
 //
 //   node bench/fleet/lp-conns.ts [--k 16,32,48,64,96,128] [--max-conn 64] [--page /spa-preact/] [--out DIR]
 //
-// LIGHTPANDA=<bin> (default ~/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux).
+// LIGHTPANDA=<bin> (default ~/.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux).
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -24,7 +24,7 @@ const MAX_CONN = opt('max-conn', '64');
 const PAGE = opt('page', '/spa-preact/');
 const OUT = opt('out', join(HERE, 'results'));
 const LABEL = opt('label', '');
-const BIN = process.env.LIGHTPANDA ?? join(process.env.HOME ?? '', '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+const BIN = process.env.LIGHTPANDA ?? join(process.env.HOME ?? '', '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const freePort = () =>
   new Promise<number>((r) => {

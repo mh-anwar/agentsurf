@@ -39,7 +39,7 @@ export const CHROME = process.env.AW_BASELINE_CHROME ?? defaultChrome();
  * pointed at CHROME: it does not use Chromium, so this arm differs in the browser as well as the tool.
  */
 export const LIGHTPANDA_BIN =
-  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
 
 function lightpandaVersion(): string {
   try {
@@ -114,7 +114,7 @@ export interface McpVariant {
   spec: McpServerSpec;
   /** Documented mode that is not the default; say so in tables. */
   note?: string;
-  /** Do not launch (agentweb itself, not built yet). */
+  /** Do not launch (agentsurf itself, not built yet). */
   configOnly?: boolean;
 }
 
@@ -194,21 +194,21 @@ export const MCP_VARIANTS: McpVariant[] = [
     spec: { command: LIGHTPANDA_BIN, args: ['mcp'], env: { LIGHTPANDA_DISABLE_TELEMETRY: 'true' } },
   },
   {
-    id: 'agentweb',
-    server: 'agentweb',
-    label: 'agentweb',
+    id: 'agentsurf',
+    server: 'agentsurf',
+    label: 'agentsurf',
     // fresh in-memory store per run (no carry-over between runs); the local farm is on 127.0.0.1
-    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1' } },
+    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
   },
   {
-    id: 'agentweb-lightpanda',
-    server: 'agentweb',
-    label: 'agentweb, light slot = Lightpanda',
-    note: 'ablation: identical to agentweb except AGENTWEB_LIGHT=lightpanda (the cheap engine tier is Lightpanda, not ghost)',
+    id: 'agentsurf-lightpanda',
+    server: 'agentsurf',
+    label: 'agentsurf, light slot = Lightpanda',
+    note: 'ablation: identical to agentsurf except AGENTSURF_LIGHT=lightpanda (the cheap engine tier is Lightpanda, not ghost)',
     spec: {
       command: 'node',
       args: [join(REPO, 'src/cli.ts'), 'mcp'],
-      env: { AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_LIGHT: 'lightpanda', AGENTWEB_LIGHTPANDA: LIGHTPANDA_BIN },
+      env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN },
     },
   },
 ];

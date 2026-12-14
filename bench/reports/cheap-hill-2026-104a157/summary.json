@@ -3,7 +3,7 @@
   "input": "bench/reports/cheap-hill-2026-104a157/results.jsonl",
   "summary": [
     {
-      "tool": "agentweb",
+      "tool": "agentsurf",
       "n": 4,
       "passed": 4,
       "rawPassed": 4,

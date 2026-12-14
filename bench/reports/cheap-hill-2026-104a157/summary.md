@@ -4,7 +4,7 @@
 
 | Tool | Pass (adjusted / raw) | Total input tokens | Median calls | Median wall | Cost | Permission denials |
 |:--|--:|--:|--:|--:|--:|--:|
-| agentweb | 4/4 / 4/4 | 405,464 | 7 | 12.0s | $0.017 | 0 |
+| agentsurf | 4/4 / 4/4 | 405,464 | 7 | 12.0s | $0.017 | 0 |
 | agent-browser | 4/4 / 4/4 | 617,300 | 10.5 | 16.9s | $0.024 | 2 |
 | playwright-cli | 4/4 / 4/4 | 739,303 | 9.5 | 16.4s | $0.031 | 1 |
 

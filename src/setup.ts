@@ -1,13 +1,14 @@
-// `agentweb setup`: one command that makes agentweb available to every coding agent on the machine.
+// `agentsurf setup`: one command that makes agentsurf available to every coding agent on the machine.
 //
-// It finds the agents that are installed (by their config directories), adds an `agentweb` MCP
-// server entry to each one's config, and writes a small launcher at ~/.agentweb/bin/agentweb for
+// It finds the agents that are installed (by their config directories), adds an `agentsurf` MCP
+// server entry to each one's config, and writes a small launcher at ~/.agentsurf/bin/agentsurf for
 // agents without MCP. When it was started from a throw-away place (the npx cache), it first copies
-// itself to ~/.agentweb/app so the registered path keeps working.
+// itself to ~/.agentsurf/app so the registered path keeps working.
 //
 // Config files belong to the user: a file is only touched when it parses, every other key is kept,
 // a backup is written before the first change, and running setup twice changes nothing.
 
+import { LEGACY_NAME } from './legacy.ts';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -18,7 +19,7 @@ export interface SetupOptions {
   home?: string;
   platform?: NodeJS.Platform;
   env?: Record<string, string | undefined>;
-  /** the script that is running (dist/agentweb.mjs or src/cli.ts) */
+  /** the script that is running (dist/agentsurf.mjs or src/cli.ts) */
   entry?: string;
   /** the node binary to register */
   node?: string;
@@ -30,11 +31,11 @@ export interface SetupOptions {
   useCli?: boolean;
   /** extra environment variables to put into the server entry */
   serverEnv?: Record<string, string>;
-  /** also download the optional Lightpanda engine (`agentweb lightpanda install`); never without this */
+  /** also download the optional Lightpanda engine (`agentsurf lightpanda install`); never without this */
   withLightpanda?: boolean;
   /** the machine's CPU architecture (default: this one); only used to say whether Lightpanda has a binary */
   arch?: string;
-  /** runs `agentweb lightpanda install` (tests replace it); returns whether it worked and what to tell the user */
+  /** runs `agentsurf lightpanda install` (tests replace it); returns whether it worked and what to tell the user */
   lightpandaInstall?: (command: string[], env: Record<string, string | undefined>) => { ok: boolean; line: string };
 }
 
@@ -69,7 +70,9 @@ interface Target {
   reload: string;
 }
 
-const SERVER = 'agentweb';
+const SERVER = 'agentsurf';
+/** the entry setup wrote before the rename (agentweb): replaced, and removed by uninstall */
+const OLD_SERVER = LEGACY_NAME;
 
 function targets(home: string, platform: NodeJS.Platform, env: Record<string, string | undefined>): Target[] {
   const appData = platform === 'darwin' ? join(home, 'Library', 'Application Support') : platform === 'win32' ? env.APPDATA ?? join(home, 'AppData', 'Roaming') : env.XDG_CONFIG_HOME ?? join(home, '.config');
@@ -123,7 +126,7 @@ function targets(home: string, platform: NodeJS.Platform, env: Record<string, st
       kind: 'json',
       key: ['servers'],
       entry: (c, e) => ({ type: 'stdio', ...std(c, e) }),
-      reload: 'run "MCP: List Servers" in VS Code and start agentweb',
+      reload: 'run "MCP: List Servers" in VS Code and start agentsurf',
     },
     {
       id: 'windsurf',
@@ -175,7 +178,7 @@ export function agentIds(): string[] {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function backup(file: string): void {
-  const bak = file + '.agentweb-backup';
+  const bak = file + '.agentsurf-backup';
   if (existsSync(file) && !existsSync(bak)) copyFileSync(file, bak);
 }
 
@@ -207,12 +210,14 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   }
   const want = t.entry!(cmd, o.serverEnv);
   const have = holder[SERVER];
+  const hadOld = holder[OLD_SERVER] !== undefined;
+  if (hadOld) delete holder[OLD_SERVER];
   let action: SetupChange['action'];
   if (o.remove) {
-    if (have === undefined) return { ...base, action: 'absent' };
+    if (have === undefined && !hadOld) return { ...base, action: 'absent' };
     delete holder[SERVER];
     action = 'removed';
-  } else if (have !== undefined && same(have, want)) return { ...base, action: 'unchanged' };
+  } else if (have !== undefined && same(have, want) && !hadOld) return { ...base, action: 'unchanged' };
   else {
     action = have === undefined ? 'added' : 'updated';
     holder[SERVER] = want;
@@ -227,10 +232,23 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
 
 const tomlStr = (s: string) => JSON.stringify(s);
 
+/** The text without the [mcp_servers.<name>] table and its sub-tables. */
+function dropTomlTable(raw: string, name: string): string {
+  const lines = raw.split('\n');
+  const start = lines.findIndex((l) => l.trim() === `[mcp_servers.${name}]`);
+  if (start < 0) return raw;
+  let end = start + 1;
+  while (end < lines.length && !(/^\s*\[/.test(lines[end]) && !lines[end].trim().startsWith(`[mcp_servers.${name}.`))) end++;
+  while (end < lines.length && lines[end].trim() === '') end++;
+  return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
+}
+
 /** Codex keeps servers as [mcp_servers.<name>] tables. Only our own table is written or replaced. */
 function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   const base = { agent: t.id, name: t.name, file: t.file };
-  const raw = existsSync(t.file) ? readFileSync(t.file, 'utf8') : '';
+  const raw0 = existsSync(t.file) ? readFileSync(t.file, 'utf8') : '';
+  const raw = dropTomlTable(raw0, OLD_SERVER);
+  const hadOld = raw !== raw0;
   const lines = raw.split('\n');
   const head = `[mcp_servers.${SERVER}]`;
   const start = lines.findIndex((l) => l.trim() === head);
@@ -246,12 +264,12 @@ function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   let action: SetupChange['action'];
   let next: string[];
   if (o.remove) {
-    if (start < 0) return { ...base, action: 'absent' };
+    if (start < 0 && !hadOld) return { ...base, action: 'absent' };
     next = [...lines.slice(0, start), ...lines.slice(end)];
     action = 'removed';
   } else if (start >= 0) {
     const cur = lines.slice(start, end).map((l) => l.trim()).filter(Boolean);
-    if (same(cur, block)) return { ...base, action: 'unchanged' };
+    if (same(cur, block) && !hadOld) return { ...base, action: 'unchanged' };
     next = [...lines.slice(0, start), ...block, '', ...lines.slice(end)];
     action = 'updated';
   } else {
@@ -293,7 +311,7 @@ function realSafe(p: string): string {
   }
 }
 
-/** Copy the running package (and the packages installed beside it) to ~/.agentweb/app. Returns the new entry. */
+/** Copy the running package (and the packages installed beside it) to ~/.agentsurf/app. Returns the new entry. */
 function settle(entry: string, appDir: string, dryRun: boolean): string {
   const root = packageRoot(entry);
   if (!root) return entry;
@@ -313,8 +331,8 @@ function settle(entry: string, appDir: string, dryRun: boolean): string {
 }
 
 function writeLauncher(home: string, platform: NodeJS.Platform, cmd: string[], dryRun: boolean): string {
-  const bin = join(home, '.agentweb', 'bin');
-  const file = join(bin, platform === 'win32' ? 'agentweb.cmd' : 'agentweb');
+  const bin = join(home, '.agentsurf', 'bin');
+  const file = join(bin, platform === 'win32' ? 'agentsurf.cmd' : 'agentsurf');
   if (dryRun) return file;
   mkdirSync(bin, { recursive: true });
   if (platform === 'win32') writeFileSync(file, `@echo off\r\n"${cmd[0]}" "${cmd[1]}" %*\r\n`);
@@ -339,13 +357,13 @@ export const EXTENSION_HELP = (dir: string, pairCode?: string) =>
     `  2. Press "Load unpacked" and choose this folder: ${dir}`,
     pairCode
       ? `  3. Open the extension's toolbar button and paste this pairing code once: ${pairCode}`
-      : "  3. Open the extension's toolbar button and paste the pairing code that `agentweb extension` shows (once).",
-    "  4. The agent then starts a task with engine('mine'). It works in tabs it opens (a tab group named agentweb)",
+      : "  3. Open the extension's toolbar button and paste the pairing code that `agentsurf extension` shows (once).",
+    "  4. The agent then starts a task with engine('mine'). It works in tabs it opens (a tab group named agentsurf)",
     '     and tabs you share from the extension\'s toolbar button. "Stop the agent" there takes every tab back.',
   ].join('\n');
 
 /** The one line plain `setup` prints about the optional Lightpanda engine. */
-export const LIGHTPANDA_HINT = 'Optional: agentweb lightpanda install (77 MB, AGPL-3.0, separate program, telemetry off)';
+export const LIGHTPANDA_HINT = 'Optional: agentsurf lightpanda install (77 MB, AGPL-3.0, separate program, telemetry off)';
 
 function runLightpandaInstall(command: string[], env: Record<string, string | undefined>): { ok: boolean; line: string } {
   const r = spawnSync(command[0], command.slice(1), { env: env as NodeJS.ProcessEnv, encoding: 'utf8', timeout: 10 * 60_000 });
@@ -357,16 +375,16 @@ function runLightpandaInstall(command: string[], env: Record<string, string | un
 /** `setup --with-lightpanda`: install the Lightpanda engine. Returns the lines to print; a failure is a line, never an error. */
 function lightpandaStep(o: SetupOptions, home: string, platform: NodeJS.Platform, env: Record<string, string | undefined>, command: string[]): string[] {
   if (!lightpandaAsset(platform, o.arch ?? process.arch)) return ['Lightpanda: no release binary for this platform (Linux and macOS on x86_64 or arm64 only); skipped.'];
-  if (o.dryRun) return ['Lightpanda: would be installed (agentweb lightpanda install: 77 MB, AGPL-3.0, separate program, telemetry off).'];
-  const childEnv = { ...env, AGENTWEB_HOME: env.AGENTWEB_HOME ?? join(home, '.agentweb') };
+  if (o.dryRun) return ['Lightpanda: would be installed (agentsurf lightpanda install: 77 MB, AGPL-3.0, separate program, telemetry off).'];
+  const childEnv = { ...env, AGENTSURF_HOME: env.AGENTSURF_HOME ?? join(home, '.agentsurf') };
   let r: { ok: boolean; line: string };
   try {
     r = (o.lightpandaInstall ?? runLightpandaInstall)([command[0], command[1], 'lightpanda', 'install'], childEnv);
   } catch (e) {
     r = { ok: false, line: (e as Error).message };
   }
-  if (r.ok) return [`Lightpanda: ${r.line || 'installed'}`, '  It is used for the light slot only when you set AGENTWEB_LIGHT=lightpanda (default: ghost).'];
-  return [`Lightpanda: not installed (${r.line}). Setup is otherwise done; try again later with: agentweb lightpanda install`];
+  if (r.ok) return [`Lightpanda: ${r.line || 'installed'}`, '  It is used for the light slot only when you set AGENTSURF_LIGHT=lightpanda (default: ghost).'];
+  return [`Lightpanda: not installed (${r.line}). Setup is otherwise done; try again later with: agentsurf lightpanda install`];
 }
 
 export function setup(o: SetupOptions = {}): SetupResult {
@@ -377,7 +395,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
   let entry = realSafe(o.entry ?? process.argv[1] ?? '');
   const notes: string[] = [];
   if (!o.remove && entry && ephemeral(entry)) {
-    entry = settle(entry, join(home, '.agentweb', 'app'), !!o.dryRun);
+    entry = settle(entry, join(home, '.agentsurf', 'app'), !!o.dryRun);
     notes.push(`copied to ${dirname(dirname(entry))} so it stays installed`);
   }
   // a TypeScript entry (a source checkout that was not built) runs as is on current Node
@@ -396,6 +414,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
     if (viaCli) {
       // the agent's own command knows where its config lives and does not race with a running copy
       if (!o.remove) spawnSync(viaCli[0], ['mcp', 'remove', '--scope', 'user', SERVER], { stdio: 'ignore', timeout: 20_000 });
+      spawnSync(viaCli[0], ['mcp', 'remove', '--scope', 'user', OLD_SERVER], { stdio: 'ignore', timeout: 20_000 });
       const r = spawnSync(viaCli[0], viaCli.slice(1), { stdio: 'ignore', timeout: 20_000 });
       if (!r.error && r.status === 0) change = { agent: t.id, name: t.name, file: `${viaCli[0]} mcp`, action: o.remove ? 'removed' : 'added' };
     }
@@ -409,9 +428,9 @@ export function setup(o: SetupOptions = {}): SetupResult {
 
   const out: string[] = [];
   const verb = o.dryRun ? 'would be ' : '';
-  if (o.remove) out.push('agentweb: removing the MCP server entry');
+  if (o.remove) out.push('agentsurf: removing the MCP server entry');
   else {
-    out.push(`agentweb is installed: ${entry}`);
+    out.push(`agentsurf is installed: ${entry}`);
     for (const n of notes) out.push(`  ${n}`);
   }
   if (!changes.length) out.push('No coding agent was found on this machine' + (asked.length ? ` matching: ${asked.join(', ')}` : '') + '.');

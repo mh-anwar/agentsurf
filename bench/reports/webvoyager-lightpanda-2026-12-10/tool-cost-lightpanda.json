@@ -47,7 +47,7 @@
         }
       ]
     },
-    "agentweb": {
+    "agentsurf": {
       "toolCount": 1,
       "bytes": 3022,
       "proxyTokens": 785,

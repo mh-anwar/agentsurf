@@ -14,10 +14,10 @@ import { startSite, type TestSite } from './core.site.ts';
 let site: TestSite;
 let rt: RuntimeImpl;
 const dir = mkdtempSync(join(tmpdir(), 'aw-prof-'));
-const prevEnv = process.env.AGENTWEB_PROFILES;
+const prevEnv = process.env.AGENTSURF_PROFILES;
 
 before(async () => {
-  process.env.AGENTWEB_PROFILES = dir;
+  process.env.AGENTSURF_PROFILES = dir;
   site = await startSite();
   const policy = defaultPolicy('local');
   rt = createRuntime({
@@ -34,8 +34,8 @@ after(async () => {
   await rt.close();
   await site.close();
   rmSync(dir, { recursive: true, force: true });
-  if (prevEnv === undefined) delete process.env.AGENTWEB_PROFILES;
-  else process.env.AGENTWEB_PROFILES = prevEnv;
+  if (prevEnv === undefined) delete process.env.AGENTSURF_PROFILES;
+  else process.env.AGENTSURF_PROFILES = prevEnv;
 });
 
 test('sign in once, save it, and a fresh session reuses it without signing in', async () => {

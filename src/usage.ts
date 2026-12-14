@@ -1,12 +1,12 @@
-// Opt-in usage log for dogfooding: what agents did with agentweb and how it went, never what they saw or typed.
+// Opt-in usage log for dogfooding: what agents did with agentsurf and how it went, never what they saw or typed.
 //
-// AGENTWEB_USAGE_LOG=<file> turns it on (one JSON line per run). Each line has the site's host, the step verbs
+// AGENTSURF_USAGE_LOG=<file> turns it on (one JSON line per run). Each line has the site's host, the step verbs
 // (open, find, click, ...; never their arguments), whether it worked, the engine tier, size and time. A failure
 // keeps only the error's wording with quoted text and numbers masked. No page text, no URLs past the host, no
 // form values: agents use it on logged-in pages.
 //
-// `agentweb report "<site> | <task> | <why>"` appends to reports.jsonl next to it: what an agent writes when it
-// gives up on agentweb and uses another browser. `agentweb usage` sums both up.
+// `agentsurf report "<site> | <task> | <why>"` appends to reports.jsonl next to it: what an agent writes when it
+// gives up on agentsurf and uses another browser. `agentsurf usage` sums both up.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -29,7 +29,7 @@ export interface UsageLine {
 }
 
 export function usagePath(): string | undefined {
-  const p = process.env.AGENTWEB_USAGE_LOG;
+  const p = process.env.AGENTSURF_USAGE_LOG;
   return p && p.trim() ? p.trim() : undefined;
 }
 
@@ -122,7 +122,7 @@ export function summary(usage: string, days = 7): string {
   const since = Date.now() - days * 86400_000;
   const runs = readLines<UsageLine>(usage).filter((r) => Date.parse(r.at) >= since);
   const reports = readLines<{ at: string; site: string; task: string; why: string }>(reportsPath(usage)).filter((r) => Date.parse(r.at) >= since);
-  const out: string[] = [`agentweb usage, last ${days} days`];
+  const out: string[] = [`agentsurf usage, last ${days} days`];
   if (!runs.length && !reports.length) return out.concat('no runs logged').join('\n');
   const failed = runs.filter((r) => !r.ok);
   const tiers: Record<string, number> = {};
@@ -138,16 +138,16 @@ export function summary(usage: string, days = 7): string {
   if (sites.length) out.push('', 'failing sites:', ...sites.map(([h, n]) => `  ${n}  ${h}`));
   const errs = count(failed.map((r) => r.error ?? '(no message)')).slice(0, 10);
   if (errs.length) out.push('', 'failure messages:', ...errs.map(([e, n]) => `  ${n}  ${e}`));
-  if (reports.length) out.push('', 'fallbacks (agent gave up on agentweb):', ...reports.slice(-15).map((r) => `  ${r.at.slice(0, 10)}  ${r.site} | ${r.task} | ${r.why}`));
+  if (reports.length) out.push('', 'fallbacks (agent gave up on agentsurf):', ...reports.slice(-15).map((r) => `  ${r.at.slice(0, 10)}  ${r.site} | ${r.task} | ${r.why}`));
   return out.join('\n');
 }
 
 // ───────────────────────────── bug reports ─────────────────────────────
 //
-// `agentweb bug "<site> | <program> | <expected> | <got>"` on the command line, or bug('expected | got')
+// `agentsurf bug "<site> | <program> | <expected> | <got>"` on the command line, or bug('expected | got')
 // inside a program, appends one line to bugs.jsonl: the program as written (with typed secrets, e-mail
-// addresses and tokens masked), the engine, the status lines of the result and the agentweb version.
-// Never the page. `agentweb bugs` prints them for whoever maintains agentweb on this machine.
+// addresses and tokens masked), the engine, the status lines of the result and the agentsurf version.
+// Never the page. `agentsurf bugs` prints them for whoever maintains agentsurf on this machine.
 
 export interface BugLine {
   at: string;
@@ -157,16 +157,16 @@ export interface BugLine {
   engine?: string;
   expected: string;
   got: string;
-  /** the status lines agentweb printed for that program (errors, notes), never the page view */
+  /** the status lines agentsurf printed for that program (errors, notes), never the page view */
   result?: string;
   from: 'cli' | 'tool';
 }
 
-/** Where reports and bugs are kept: next to the usage log when there is one, else ~/.agentweb. */
+/** Where reports and bugs are kept: next to the usage log when there is one, else ~/.agentsurf. */
 function stateDir(env: Record<string, string | undefined> = process.env): string {
-  const u = env.AGENTWEB_USAGE_LOG;
+  const u = env.AGENTSURF_USAGE_LOG;
   if (u && u.trim()) return dirname(u.trim());
-  return env.AGENTWEB_HOME ?? join(homedir(), '.agentweb');
+  return env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf');
 }
 
 const bugsPath = (env: Record<string, string | undefined> = process.env) => join(stateDir(env), 'bugs.jsonl');
@@ -230,7 +230,7 @@ export function bugsText(days = 30, env: Record<string, string | undefined> = pr
   if (!bugs.length) return `no bugs reported in the last ${days} days (${bugsPath(env)})`;
   const out = [`${bugs.length} bug report(s), last ${days} days (${bugsPath(env)})`];
   for (const b of bugs) {
-    out.push('', `${b.at.slice(0, 16).replace('T', ' ')}  ${b.site || '(no site)'}  agentweb ${b.version}${b.engine ? `, ${b.engine} engine` : ''}  [${b.from}]`, `  program:  ${b.program}`, `  expected: ${b.expected}`, `  got:      ${b.got}`);
+    out.push('', `${b.at.slice(0, 16).replace('T', ' ')}  ${b.site || '(no site)'}  agentsurf ${b.version}${b.engine ? `, ${b.engine} engine` : ''}  [${b.from}]`, `  program:  ${b.program}`, `  expected: ${b.expected}`, `  got:      ${b.got}`);
     if (b.result) out.push(`  result:   ${b.result.replace(/\n/g, '\n            ')}`);
   }
   return out.join('\n');

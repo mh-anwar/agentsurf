@@ -26,7 +26,7 @@ export function makeCtx(over: Partial<SessionCtx> = {}): SessionCtx {
     id: 's1',
     jar: createJar(),
     storage: {},
-    userAgent: 'agentweb-test/1.0',
+    userAgent: 'agentsurf-test/1.0',
     guard: fakeGuard(),
     timeoutMs: 5000,
     ...over,

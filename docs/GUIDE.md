@@ -1,4 +1,4 @@
-# agentweb guide
+# agentsurf guide
 
 The full reference: install options, the program language, testing, collections, running many
 agents, configuration and how it works. For the quick start, see the [README](../README.md).
@@ -9,51 +9,51 @@ Needs Node 22.6 or later. Chromium is optional: without it, pages that need Java
 from the data embedded in the HTML where possible, and the tool says what it could not do.
 
 ```bash
-npx -y agentweb setup
+npx -y agentsurf setup
 ```
 
 `setup` finds the coding agents on the machine by their config folders and adds an MCP server named
-`agentweb` to each: Claude Code, Claude Desktop, Codex, Cursor, VS Code (Copilot), Windsurf, Gemini CLI,
+`agentsurf` to each: Claude Code, Claude Desktop, Codex, Cursor, VS Code (Copilot), Windsurf, Gemini CLI,
 opencode and GitHub Copilot CLI. It prints what it changed and what each agent needs to pick it up.
 
-- Each config file is parsed, only the `agentweb` entry is added or replaced, and a backup
-  (`<file>.agentweb-backup`) is written before the first change. A file that does not parse (comments,
+- Each config file is parsed, only the `agentsurf` entry is added or replaced, and a backup
+  (`<file>.agentsurf-backup`) is written before the first change. A file that does not parse (comments,
   a syntax error) is left alone and the entry to add by hand is printed.
-- Run from `npx`, it copies itself to `~/.agentweb/app` first, so the registered path stays valid.
-- It writes a launcher, `~/.agentweb/bin/agentweb`, for agents without MCP and for shell use.
+- Run from `npx`, it copies itself to `~/.agentsurf/app` first, so the registered path stays valid.
+- It writes a launcher, `~/.agentsurf/bin/agentsurf`, for agents without MCP and for shell use.
 - `--agent cursor,codex` limits it (`--agent all` writes every known config even if the agent was not
-  found), `--dry-run` shows what would change, `agentweb uninstall` removes the entries.
+  found), `--dry-run` shows what would change, `agentsurf uninstall` removes the entries.
 
-From a checkout: `git clone … && cd agentweb && npm install && node dist/agentweb.mjs setup`
-(`npm install` builds `dist/`). `agentweb doctor` says which engines work on the machine. `agentweb --version` prints the version and the commit it
-was built from (`0.1.0+c399234`); `agentweb test --json` carries the same as `agentweb`, and `--verbose` and `--report` print it.
+From a checkout: `git clone … && cd agentsurf && npm install && node dist/agentsurf.mjs setup`
+(`npm install` builds `dist/`). `agentsurf doctor` says which engines work on the machine. `agentsurf --version` prints the version and the commit it
+was built from (`0.1.0+c399234`); `agentsurf test --json` carries the same as `agentsurf`, and `--verbose` and `--report` print it.
 
 **Any other MCP client** (`mcpServers` in the client's config):
 
 ```json
-{ "mcpServers": { "agentweb": { "command": "node", "args": ["/path/to/agentweb/dist/agentweb.mjs", "mcp"] } } }
+{ "mcpServers": { "agentsurf": { "command": "node", "args": ["/path/to/agentsurf/dist/agentsurf.mjs", "mcp"] } } }
 ```
 
-**Any other agent or tool-calling API:** `agentweb tool --format openai` (or `anthropic`, `mcp`)
-prints the tool definition, and `agentweb serve` takes calls over HTTP (below).
+**Any other agent or tool-calling API:** `agentsurf tool --format openai` (or `anthropic`, `mcp`)
+prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
-**From a shell:** `agentweb run "open('news.ycombinator.com'); find('rust')"`.
+**From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`.
 
 ### Reporting a bug
 
-An agent that finds agentweb itself getting something wrong (a control missing from the view, a click
+An agent that finds agentsurf itself getting something wrong (a control missing from the view, a click
 that does nothing, a wrong result) reports it in one step:
 
 - in a program: `bug('expected the dialog to open | click reported no visible change')`. Alone in a
   call it reports the previous call; with other steps, that call.
-- from a shell: `agentweb bug "<site> | <program> | <expected> | <got>" [--engine chrome|ghost|wire]`
+- from a shell: `agentsurf bug "<site> | <program> | <expected> | <got>" [--engine chrome|ghost|wire]`
 
-Saved: the program as written, the engine, the status lines agentweb printed (errors and notes) and
-the agentweb version. Never the page. Values typed into password, token, card and similar fields are
+Saved: the program as written, the engine, the status lines agentsurf printed (errors and notes) and
+the agentsurf version. Never the page. Values typed into password, token, card and similar fields are
 replaced, as are e-mail addresses, long random strings and URL query values. Reports go to
-`bugs.jsonl` next to the usage log (`AGENTWEB_USAGE_LOG`), or `~/.agentweb/bugs.jsonl`;
-`agentweb bugs [--days N] [--json]` lists them. `agentweb report "<site> | <task> | <why>"` is for the
-other case: the agent gave up on agentweb for a task and used another browser.
+`bugs.jsonl` next to the usage log (`AGENTSURF_USAGE_LOG`), or `~/.agentsurf/bugs.jsonl`;
+`agentsurf bugs [--days N] [--json]` lists them. `agentsurf report "<site> | <task> | <why>"` is for the
+other case: the agent gave up on agentsurf for a task and used another browser.
 
 ## The language
 
@@ -77,7 +77,7 @@ other case: the agent gave up on agentweb for a task and used another browser.
 | `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
 | `tools()` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents (`navigator.modelContext`). A page that has some says so when it opens in a real browser; `call` runs one and shows its result and what changed |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
-| `bug('expected \| what happened')` | report a bug in agentweb itself (see Install) |
+| `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
 
 In the view, `[label]12` is clickable, `{label="value"}13` is fillable, `{label: *A|B}14` is a select and
 `{[x] label}15` is a checkbox. Numbers stay valid for the whole session. Calling again on the same page shows only
@@ -86,7 +86,7 @@ what changed.
 ### Widgets that are not plain HTML
 
 * **Custom dropdowns.** `select('Country', 'france')` also works when the control is an ARIA combobox or listbox (Radix, Headless
-  UI, MUI, React-Select). If the list is closed, agentweb clicks the control, waits up to 1.5 s for `role=option` items (also
+  UI, MUI, React-Select). If the list is closed, agentsurf clicks the control, waits up to 1.5 s for `role=option` items (also
   ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text
   (exact, then ignoring case, then a substring). A searchable box that lists nothing yet gets the text typed into it. A note says
   which option was chosen; if the control does not show it afterwards, the note says so. A missing option lists what is on offer.
@@ -101,7 +101,7 @@ what changed.
 * **Typing key by key.** `fill(t, 'text', keys=1)` (alias `slowly=1`) sends one real key event per character instead of inserting
   the text at once. Fields with `role=combobox` or `aria-autocomplete` are typed this way without being asked (up to 80 characters;
   never passwords).
-* **Clicking.** Before a click the element is scrolled into view and agentweb waits until it stops moving (smooth scrolling, a
+* **Clicking.** Before a click the element is scrolled into view and agentsurf waits until it stops moving (smooth scrolling, a
   sliding panel; at most 0.3 s), then presses its centre, checking that the element is what is at that point. When something
   covers it, the click is scripted and says so.
 * **Canvas and map UIs.** `click(x=420, y=310)` presses that point of the visible page (CSS pixels; `double=1`, `button='right'`
@@ -123,18 +123,18 @@ What saves calls, without being asked:
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
   build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
   Web results that stand in for a site with no search box say so (`note: no search box found on …`).
-* In an agent's call (MCP, `agentweb run`, REST), `open()` of the page already showing, opened by that address under a
+* In an agent's call (MCP, `agentsurf run`, REST), `open()` of the page already showing, opened by that address under a
   minute ago with nothing typed into it since, keeps it (`note: already on this page`); `reload()` or
-  `open(url, reload=1)` fetches it. `agentweb test` steps always open fresh.
+  `open(url, reload=1)` fetches it. `agentsurf test` steps always open fresh.
 * Two MCP calls sent at once for one session: the second runs in a copy of the session, `default-2` (its result says
   so), instead of waiting and then replacing the first call's page.
 * `fill('username', …)` finds a field that has no label of its own by the words beside it.
 * A long JSON array is summarised over all its rows: `status: active 2500 · pending 1265 · archived 1235`.
 * `collect(rating='number', reviews='number')` picks the figure each field is named after on a row with several.
 
-## Testing with agentweb
+## Testing with agentsurf
 
-`agentweb test` runs end-to-end tests written in the same tiny language, with no model and no browser
+`agentsurf test` runs end-to-end tests written in the same tiny language, with no model and no browser
 install for server-rendered pages. A passing run is one line; a failure is four facts and a few lines of
 the page, never a trace.
 
@@ -174,22 +174,22 @@ That is 81 tokens, instantly. On an ambiguous click the numbers are 666 vs 262 (
 another 7,125). Measurements and method: [docs/research/TESTING.md](research/TESTING.md).
 
 ```bash
-agentweb test                          # ./tests/**/*.aw, 3 tests in parallel
-agentweb test tests/shop.aw --base http://localhost:3000 --grep cart --bail --json
-agentweb test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); expect('Welcome')" --base http://localhost:3000
-agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Playwright spec as a test file (see below)
+agentsurf test                          # ./tests/**/*.aw, 3 tests in parallel
+agentsurf test tests/shop.aw --base http://localhost:3000 --grep cart --bail --json
+agentsurf test --record tests/login.aw "open('/login'); fill(4,'bob'); submit(); expect('Welcome')" --base http://localhost:3000
+agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Playwright spec as a test file (see below)
 ```
 
 * **Files.** `*.aw` / `*.awtest`; steps one per line or `;`-separated; `## name` starts a test; headers `# base:`,
   `# profile:`, `# timeout:`, `# skip:` (file level, or per test after its `##`). Relative `open('/x')` resolves
-  against `--base` / `AGENTWEB_BASE` / `# base:` (in that order).
-* **Typos fail first.** Before any browser starts, `agentweb test` checks every file and prints all problems at once as
+  against `--base` / `AGENTSURF_BASE` / `# base:` (in that order).
+* **Typos fail first.** Before any browser starts, `agentsurf test` checks every file and prints all problems at once as
   `file:line: message`, then exits 2 with nothing run: unknown verbs (`clik` - did you mean click?), unknown options (every
   `expect(...)` key; also `exec`, `request`, `as`, `mail`), `${name}` that nothing sets (not an `# each:` name, an earlier
   step's `as=`, `${base}`, `${worker}`, `${today+N}`, `${mail.*}`, `${download.*}`, `${response.*}`), and `#` headers that are
   misspelled, malformed (`# base http://…` without the colon), or placed after a step (where they are ignored).
   A file with any `# setup:` (or a `--setup` run) may print any `${name}`, so those are not reported.
-  `agentweb test --check [paths]` does only this check: milliseconds, no browser. The expect() key list is
+  `agentsurf test --check [paths]` does only this check: milliseconds, no browser. The expect() key list is
   `src/checks/keys.ts`, the one list the code that reads the keys and the check share.
 * **Isolation.** Every test starts from an empty session (no cookies, no history; a `profile` is loaded first).
   Pages are never served from the shared cache.
@@ -214,23 +214,23 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   an option the runner does not know is an error, not ignored.
 * **Engine memory.** In automatic mode the first load of a page that needs scripts tries the cheaper engines first.
   The runner remembers, per page, the engine that worked: later tests in the run start there, and so does the next
-  run (`node_modules/.cache/agentweb/engines.json`, entries kept a week; `AGENTWEB_TEST_MEMORY=0` switches the file
-  off, `AGENTWEB_TEST_MEMORY=path` moves it). Tests that compare a stored view (`snapshot`, `screenshot`) never use it.
+  run (`node_modules/.cache/agentsurf/engines.json`, entries kept a week; `AGENTSURF_TEST_MEMORY=0` switches the file
+  off, `AGENTSURF_TEST_MEMORY=path` moves it). Tests that compare a stored view (`snapshot`, `screenshot`) never use it.
 * **Same site, same engine.** When a test of the run needs a real browser on a site (`# console: clean`, a check
   only a browser can make, `# engine: chrome`, an `engine('chrome')` step), the other automatic tests on that site
   (same `# base:` origin) start in the browser too, instead of loading each page without scripts, then in `ghost`,
   then in the browser. Their summary label says `chrome`. Tests with a stored view, tests with their own
   `engine(...)` step and `# engine: auto` keep the climb. This is decided from the test files before the run, so it
-  is the same whatever `--order` and `--workers` say. `AGENTWEB_TEST_PIN=dynamic` also pins a site once a test of
+  is the same whatever `--order` and `--workers` say. `AGENTSURF_TEST_PIN=dynamic` also pins a site once a test of
   the run had to climb to the browser there (which later tests that reaches depends on the order);
-  `AGENTWEB_TEST_PIN=off` switches pinning off. It is per site, not per path: the choice is made as a test starts,
+  `AGENTSURF_TEST_PIN=off` switches pinning off. It is per site, not per path: the choice is made as a test starts,
   before it has loaded anything, and most of a test's pages are reached by clicking; the memory of which engine each
   page needed (above) is per path.
-* **Start-up ahead (opt-in, `AGENTWEB_TEST_PREWARM=1`).** Before the first test, while the run's `--setup` and file `# setup:` commands run, the runner
+* **Start-up ahead (opt-in, `AGENTSURF_TEST_PREWARM=1`).** Before the first test, while the run's `--setup` and file `# setup:` commands run, the runner
   starts the engines the tests will need: the browser with one blank page per worker that will use it, and a
   `ghost` page process. Nothing is loaded in them; an engine started but not used is closed with the run.
-  It is off by default: on the scoreboard it saved nothing measurable once same-site pinning was on (`AGENTWEB_TEST_PIN`
-  is the same-site rule's switch; `AGENTWEB_TEST_TRACE=1` prints how long the start-up took).
+  It is off by default: on the scoreboard it saved nothing measurable once same-site pinning was on (`AGENTSURF_TEST_PIN`
+  is the same-site rule's switch; `AGENTSURF_TEST_TRACE=1` prints how long the start-up took).
 * **Real-browser cost.** One browser serves the whole run; each test gets its own isolated context, closed the
   moment the test ends, so a suite holds as many pages as it has workers. `--verbose` and `--json` report the CPU
   and peak memory of the whole process tree (runner, browser, renderers), sampled from `/proc` on Linux; a
@@ -255,9 +255,9 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
 
   `name=value` lines (or one JSON object) that a setup command prints become `${name}` in the file's tests;
   `exec('cmd', as='name')` keeps a command's output, and `retry=10` runs it again for up to 10 s until it
-  succeeds (a mail that has not arrived yet). Commands get `AGENTWEB_BASE`, `AGENTWEB_TEST_FILE`,
-  `AGENTWEB_TEST_NAME` and every variable as `AW_<NAME>`. A failing command fails the test with its last lines.
-  They exist only in `agentweb test` (files you wrote); the agent tool has no way to run a command, and
+  succeeds (a mail that has not arrived yet). Commands get `AGENTSURF_BASE`, `AGENTSURF_TEST_FILE`,
+  `AGENTSURF_TEST_NAME` and every variable as `AW_<NAME>`. A failing command fails the test with its last lines.
+  They exist only in `agentsurf test` (files you wrote); the agent tool has no way to run a command, and
   `--no-exec` refuses them.
 * **Setup in the runner's process.** `# setup: import app/world.mjs#makeWorld` (or `import app/world.mjs` for the
   default export) loads that module once per run, path relative to the working directory like a command's, and
@@ -265,10 +265,10 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   `name=value` text, becomes `${name}`, as with what a command prints. It saves starting a process per test (a
   `node` start is 0.25 to 0.35 s); a function that throws fails the test with its message. It works for
   `# teardown:`, file-level hooks and `--setup` too. Only the exact form `import <file>.mjs|.js|.cjs|.ts|.mts[#name]`
-  counts; anything else is a shell command. The code runs inside `agentweb test` itself, with its permissions and
+  counts; anything else is a shell command. The code runs inside `agentsurf test` itself, with its permissions and
   memory: a module that hangs, leaks or calls `process.exit` takes the run with it (a command cannot), so import
   only your own test code. `--no-exec` refuses it like a command.
-* **Setup ahead of the test (opt-in, `AGENTWEB_TEST_LOOKAHEAD=1`).** While a test runs its worker already starts the `# setup:`
+* **Setup ahead of the test (opt-in, `AGENTSURF_TEST_LOOKAHEAD=1`).** While a test runs its worker already starts the `# setup:`
   of the test it will run next, so a per-test setup (a fresh world, a seeded account) is mostly off the clock. This
   only happens between two tests of the same file, when neither has its own `# teardown:` (a teardown still runs
   before the next setup) and the setup does not name `${worker}`. A setup that resets data the test before it is
@@ -294,24 +294,24 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before.
 * **A fresh sign-in per run.** A `# setup:` command that makes a session writes a Playwright storageState file and
   prints `profile=/its/path.json`; `# profile: ${profile}` (or `profile(file='${profile}')`) loads it. Files are read
-  only in `agentweb test`; the agent tool loads sign-ins by name. When none of a sign-in's cookies are for the host
+  only in `agentsurf test`; the agent tool loads sign-ins by name. When none of a sign-in's cookies are for the host
   the test opens, the report says so once: `! profile 'x' has no cookies for localhost (it has 0.0.0.0)`.
 * **The file is the approval.** Steps in a test file are never asked about (a page called `/delete-account` opens,
-  a Delete button is pressed): the person who runs the file wrote it. `AGENTWEB_CONFIRM=consequential` restores asking.
+  a Delete button is pressed): the person who runs the file wrote it. `AGENTSURF_CONFIRM=consequential` restores asking.
 * **More assertions.** `expect(role='heading', level=1)` (a visible main heading; with text: `expect('Orders',
   role='heading')`); `expect(axe=0, tags='wcag2a,wcag2aa,wcag22aa', impact='serious', disable='color-contrast',
   exclude='nextjs-portal')` runs axe-core (found in the project, also under pnpm and through `@axe-core/*`; or set
-  `AGENTWEB_AXE`); `expect(requests=0, allow='favicon', allow_status='401')`; `expect(same='menu', of='nav a')`
+  `AGENTSURF_AXE`); `expect(requests=0, allow='favicon', allow_status='401')`; `expect(same='menu', of='nav a')`
   holds the text of those elements equal across every test of the run that says so, with no saved file.
 * **While it runs.** `--verbose` prints each test's line as it ends; otherwise stderr gets `… 12/46 done` every 15
   seconds (`--quiet` switches it off). `--report DIR` writes `DIR/index.html`: every test with its result and a
   full-page screenshot of where it ended, for tests that ran in a real browser.
-* **One setup for the whole run.** `agentweb test --setup 'node scripts/world.mjs' --teardown 'node scripts/unworld.mjs'`
+* **One setup for the whole run.** `agentsurf test --setup 'node scripts/world.mjs' --teardown 'node scripts/unworld.mjs'`
   runs each command once, around all files; the `name=value` lines setup prints are `${name}` in every test (and
   `AW_NAME` in every command). `${worker}` is the number of the worker running the test, 0 to N-1 (`AW_WORKER`,
   `AW_WORKERS` in commands), so each worker can keep to its own data.
 * **Mail.** `mail(to='${email}', wait=30)` waits for the newest message to that address in a local Mailpit
-  (`AGENTWEB_MAILPIT=http://127.0.0.1:54324`, or `api='http://…'`; `subject='…'` narrows it) and sets
+  (`AGENTSURF_MAILPIT=http://127.0.0.1:54324`, or `api='http://…'`; `subject='…'` narrows it) and sets
   `${mail.subject}`, `${mail.link}` (the first link), `${mail.links}`, `${mail.code}` (the first 4 to 8 digit code)
   and `${mail.text}`; `as='invite'` changes the prefix. Then `open('${mail.link}')`.
 * **Shared views.** `expect(same='menu', of='css selector')` is settled when the run ends: what most tests saw is the
@@ -351,7 +351,7 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
   directory); `exec('node scripts/sql.mjs …', expect='/history', not='error')` fails unless what it printed contains
   (does not contain) that; a failing command reports its `Error: …` line and exit code, not the end of a stack trace.
 * **Built-in values.** `${base}` (the address of the run), `${today}`, `${today+3}`, `${today-1}` (date keys in
-  `AGENTWEB_TZ`, else `TZ`, else the machine's zone). In strings, `\d`, `\.` and other escapes keep their backslash, so
+  `AGENTSURF_TZ`, else `TZ`, else the machine's zone). In strings, `\d`, `\.` and other escapes keep their backslash, so
   patterns work as written; `\'`, `\n`, `\t` and `\\` mean what they do in JavaScript.
 * **Offline and dialogs.** `emulate(offline=1)` / `emulate(offline=0)`; `dialog('accept')` before the step that opens
   a confirm.
@@ -359,7 +359,7 @@ agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Play
 
 ### Converting a Playwright spec
 
-`agentweb test --from-playwright tests/login.spec.ts -o tests/login.aw` translates a Playwright Test file into a test
+`agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw` translates a Playwright Test file into a test
 file (without `-o` it prints it, and the summary goes to stderr): `converted 70 steps in 9 tests, 31 TODO`. Nothing is
 dropped without a trace: a statement it cannot translate is kept as `# TODO: <the statement as written>`, in its place.
 It reads the spec with its own small parser (no TypeScript compiler needed) and never runs it.
@@ -384,7 +384,7 @@ expect('Your report was sent.')
 expect(role='dialog', name='Report a problem', hidden=1)
 ```
 
-| Playwright | agentweb |
+| Playwright | agentsurf |
 |:--|:--|
 | `test.describe('a', …)` · `test('b', …)` · `test.skip` / `test.fixme` | `## a › b` · `# skip: on` |
 | `test.beforeEach` / `test.afterEach` | their steps at the start / end of every test in scope |
@@ -403,12 +403,12 @@ expect(role='dialog', name='Report a problem', hidden=1)
 What stays a TODO: the spec's own helper functions (`signInAs(...)`), `page.evaluate`, `context.*` (cookies),
 `page.route`, `if`/`try`, values computed at run time (`Date.now()`, a mail's code), `test.beforeAll`/`afterAll`,
 assertions on plain values (`expect(x).toEqual(…)`), Playwright-only selectors (`:has-text()`, `>>`, XPath) and
-patterns agentweb cannot hold where it needs plain text (the name of a control to click). Most have an agentweb
+patterns agentsurf cannot hold where it needs plain text (the name of a control to click). Most have an agentsurf
 form worth writing by hand: a sign-in helper is `# profile:` with a setup command, `watchErrors` is
 `expect(console=0, requests=0)`, an emailed code is `mail(...)` and `${mail.code}`, a design check is
 `# after-open: expect(overflow=0, axe=0)`. Differences to know: `toHaveText('x')` becomes `text='x'`, which is a
-"contains" check; `.first()`/`.last()` on plain text are dropped, since agentweb's `expect('x')` holds when one
-visible match does; a regex name such as `/Showing their code/` becomes the text it spells (agentweb names match a
+"contains" check; `.first()`/`.last()` on plain text are dropped, since agentsurf's `expect('x')` holds when one
+visible match does; a regex name such as `/Showing their code/` becomes the text it spells (agentsurf names match a
 substring, case-insensitively), and an anchored one on a control to click (`/^Delete/`) becomes `'Delete'`.
 
 ### Layout, accessibility, console and screenshot checks
@@ -416,9 +416,9 @@ substring, case-insensitively), and an anchored one on a control to click (`/^De
 Four kinds of check that a Playwright suite usually carries as code. Each is a step an agent can run and an
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
 fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
-downloaded by default (they cost time and memory, and most checks do not look at them). `agentweb test` loads them
+downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
 on its own for a run whose tests take screenshots, check layout, accessibility, console or requests (`--images`
-forces it); in the agent tool set `AGENTWEB_IMAGES=1` for layout checks and screenshots to see them.
+forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
 
 ```
 overflow()                          horizontal overflow at the current viewport
@@ -485,8 +485,8 @@ At most 12 lines; a rule that fails shows its count and its first two offenders 
 actionable); when more rules fail than fit, the last line names the rest. `expect(audit=0)` fails with these
 lines; `expect(audit='names,alt')` checks only those rules (a number is how many offending elements are let
 through). `audit(axe=1)` injects axe-core (into the isolated world; the page is not touched) if the package can be
-resolved from the folder agentweb runs in, and prints its violations the same way, with CSS selectors; if not it
-says how to install it (`npm install --save-dev axe-core`). axe-core is not a dependency of agentweb.
+resolved from the folder agentsurf runs in, and prints its violations the same way, with CSS selectors; if not it
+says how to install it (`npm install --save-dev axe-core`). axe-core is not a dependency of agentsurf.
 
 **Console and requests.** `expect(console=0)` fails if the page logged errors since it loaded: `console.error`,
 uncaught exceptions, `console.assert`, and failed resource loads (the browser logs a 404 as an error).
@@ -502,7 +502,7 @@ The first three kinds are listed, one line each, repeats counted:
   … 1 more kinds
 ```
 
-Anything agentweb itself refuses (its tracker list, fonts, images when they are off, policy) is reported by the
+Anything agentsurf itself refuses (its tracker list, fonts, images when they are off, policy) is reported by the
 browser as `net::ERR_BLOCKED_BY_CLIENT` and is never counted. Default scope is the current document; `all=1` covers
 every page the session visited, including pages that `profile()` or `engine()` closed along the way, tabs closed with
 `closeTab()`, and idle pages the browser pool evicted (their console is kept from memory, nothing extra is read).
@@ -519,8 +519,8 @@ picture, and restores the viewport. With `save=1` the files go to the session's 
 width in the name) and one line each is printed; without it the images are returned, as `shot()` does:
 
 ```
-375 px wide: /home/me/.agentweb/downloads/s1/shot-w375-20261112044408.jpg (375x800 px, 3 KB)
-768 px wide: /home/me/.agentweb/downloads/s1/shot-w768-20261112044408.jpg (768x800 px, 4 KB)
+375 px wide: /home/me/.agentsurf/downloads/s1/shot-w375-20261112044408.jpg (375x800 px, 3 KB)
+768 px wide: /home/me/.agentsurf/downloads/s1/shot-w768-20261112044408.jpg (768x800 px, 4 KB)
 ```
 
 `shot(annotate=1)` draws the element numbers the text view shows (red labels, drawn for that picture only and removed
@@ -538,17 +538,17 @@ difference leaves the new picture next to the baseline as `….actual.jpg`:
 ```
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
-800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentweb
+800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf
 itself (no external program): `saved recording: /…/demo-20261111230102.gif (25 frames, 2.9 s, 15 KB, 800x500 px)`.
 A recording belongs to the live page: it is lost if the page is closed or idle for long.
 
 ### CI
 
-Everything a team needs to run `agentweb test` where it ran Playwright:
+Everything a team needs to run `agentsurf test` where it ran Playwright:
 
 ```
-agentweb test --server 'npm run start' --wait-url http://localhost:3000 --reporter junit=results/junit.xml,github --shard 1/4 --ci
-agentweb test --last-failed                   rerun only what failed last time
+agentsurf test --server 'npm run start' --wait-url http://localhost:3000 --reporter junit=results/junit.xml,github --shard 1/4 --ci
+agentsurf test --last-failed                   rerun only what failed last time
 ```
 
 - `--reporter junit[=FILE]` writes JUnit XML (one suite per test file; a failure carries the step, the message and the
@@ -558,18 +558,18 @@ agentweb test --last-failed                   rerun only what failed last time
 - `--shard i/n` runs the i-th of n slices. The split is deterministic (tests sorted by file and name, dealt round-robin
   by file and test), so n machines running `1/n` ... `n/n` cover every test exactly once. A file with file-level
   `# setup:` / `# teardown:` is never split: those run once per file.
-- `--order longest|file` (or `AGENTWEB_TEST_ORDER`) picks which test starts first. `longest` starts the slowest known
-  tests first, from each test's last duration (file + expanded name) in `node_modules/.cache/agentweb/durations.json`, beside
+- `--order longest|file` (or `AGENTSURF_TEST_ORDER`) picks which test starts first. `longest` starts the slowest known
+  tests first, from each test's last duration (file + expanded name) in `node_modules/.cache/agentsurf/durations.json`, beside
   `engines.json`; unknown tests count as the median, ties keep file order, and a run with nothing recorded is in file order. A
   file with file-level `# setup:` / `# teardown:` stays one block (ordered by its total, tests in file order); a test's own
   `# setup:` runs inside that test, so it does not tie the test to its neighbours. Default: `longest` while the memory is on, `file` with
-  `AGENTWEB_TEST_MEMORY=0`; an explicit `--order longest` uses the durations file even then (and updates it). With
+  `AGENTSURF_TEST_MEMORY=0`; an explicit `--order longest` uses the durations file even then (and updates it). With
   `--shard` the slice is chosen first (by name, unaffected by timings), then ordered within the shard. Reports always list
   tests in file order. It only changes who starts when: results do not depend on it, but with 2 workers it shortens the tail.
   When it does reorder the tests and there are two or more workers, the setup lookahead (above) is off: a worker that
   claimed its next test while running a long one would hold the next longest back behind it.
-- `--last-failed` keeps the tests that failed in the previous run (in `node_modules/.cache/agentweb/last-failed.json`, or beside
-  `AGENTWEB_TEST_MEMORY` if set; `AGENTWEB_TEST_MEMORY=0` turns it off). Tests that did not run keep their old entry. With
+- `--last-failed` keeps the tests that failed in the previous run (in `node_modules/.cache/agentsurf/last-failed.json`, or beside
+  `AGENTSURF_TEST_MEMORY` if set; `AGENTSURF_TEST_MEMORY=0` turns it off). Tests that did not run keep their old entry. With
   nothing failed it runs nothing and exits 0.
 - `--server CMD --wait-url URL [--server-timeout SEC]` starts CMD (default wait 60 s), waits until URL answers with
   anything below 500, runs the tests and stops CMD and everything it started (its whole process group) afterwards, also when
@@ -621,16 +621,16 @@ network(har='trace')                               # the page's network log as a
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
   `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
-  agent's call (MCP, `agentweb run`, REST; never in `agentweb test`) a wait for text with no `timeout=` stops once the page's
+  agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text with no `timeout=` stops once the page's
   network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
   waits the full time.
 * **Emulation** adds `throttle` (`slow3g`, `fast4g`, `off`), `cpu` (slowdown factor 1 to 20), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
-  profile with `AGENTWEB_CDP_SHARED`). They persist like the other `emulate()` options.
+  profile with `AGENTSURF_CDP_SHARED`). They persist like the other `emulate()` options.
 * **Init scripts** run in the page's own world on every new document of the session, so a script added to a page that is
   already open applies from the next load (`reload()`). They need the same permission as `js()` and are refused in
   read-only mode.
-* **Dropping files** reads from the downloads folder, `AGENTWEB_FILES` (a path list) and the working directory, never
+* **Dropping files** reads from the downloads folder, `AGENTSURF_FILES` (a path list) and the working directory, never
   through hidden folders or files, at most 8 MB (`drop('zone', 'a.txt', text='inline')` needs no file).
 * Not covered by headers/auth/route: the Firefox and WebKit engines, and `engine('mine')` (the user's own browser).
 
@@ -671,8 +671,8 @@ programs()                                                             # names, 
 program('price-check', show=1)    program('price-check', delete=1)
 ```
 
-A saved program is a plain file, `NAME.aw`, in `AGENTWEB_PROGRAMS` (default `~/.agentweb/programs`), in the same
-format `agentweb test` reads (`# name:`, `# base:`, `# profile:` headers, then steps one per line or `;`-separated).
+A saved program is a plain file, `NAME.aw`, in `AGENTSURF_PROGRAMS` (default `~/.agentsurf/programs`), in the same
+format `agentsurf test` reads (`# name:`, `# base:`, `# profile:` headers, then steps one per line or `;`-separated).
 `{word}` in a step is a placeholder; `program('x', word='…')` fills it, case-insensitively, and a value that contains a
 quote or `;` stays one argument instead of becoming another step. A missing placeholder is an error that lists the
 placeholders. `{{secret:name}}` handles are not placeholders. `# base:` makes `open('/x')` relative to a site; `# profile:`
@@ -683,26 +683,26 @@ refused address is refused inside a program too), and saving refuses text contai
 call programs, three deep; a program calling itself ends at that limit. A failure names the program and step.
 
 ```
-agentweb program list | show NAME | delete NAME
-agentweb program save NAME "open('shop.example'); find('{item}')"
-agentweb program save NAME --from out.aw        # a recording from: agentweb test --record out.aw "<program>"
-agentweb program run NAME item='usb hub' --session S --budget N
-agentweb test ~/.agentweb/programs/NAME.aw      # a program without placeholders is also a test
+agentsurf program list | show NAME | delete NAME
+agentsurf program save NAME "open('shop.example'); find('{item}')"
+agentsurf program save NAME --from out.aw        # a recording from: agentsurf test --record out.aw "<program>"
+agentsurf program run NAME item='usb hub' --session S --budget N
+agentsurf test ~/.agentsurf/programs/NAME.aw      # a program without placeholders is also a test
 ```
 
 ## Scheduled programs
 
 ```
-agentweb schedule add price-watch "every 6h" "price-check" --on-change      # a program name, or program text
-agentweb schedule add morning "weekdays 08:30" "open('news.example'); find('outage')" --session news
-agentweb schedule list | run NAME | log NAME --n 5 | remove NAME
-agentweb schedule daemon              # a foreground loop that runs what is due; agentweb serve --schedules does it in the server
+agentsurf schedule add price-watch "every 6h" "price-check" --on-change      # a program name, or program text
+agentsurf schedule add morning "weekdays 08:30" "open('news.example'); find('outage')" --session news
+agentsurf schedule list | run NAME | log NAME --n 5 | remove NAME
+agentsurf schedule daemon              # a foreground loop that runs what is due; agentsurf serve --schedules does it in the server
 ```
 
 `when` is a 5-field cron expression in local time (`*`, lists, ranges, steps, month and weekday names; when both
 day fields are restricted a day matches if either does), `every 30m|6h|2d`, `hourly`, `daily 09:00`, `weekdays 08:30` or
-`weekly mon 09:00`. Entries live in `~/.agentweb/schedules.json`; each run appends `{at, ok, ms, text}` (text capped at
-4000 characters) to `~/.agentweb/schedule-logs/NAME.jsonl`. Runs share the session's cookies, but every run starts with
+`weekly mon 09:00`. Entries live in `~/.agentsurf/schedules.json`; each run appends `{at, ok, ms, text}` (text capped at
+4000 characters) to `~/.agentsurf/schedule-logs/NAME.jsonl`. Runs share the session's cookies, but every run starts with
 no page open and nothing "already shown", so output is comparable from run to run. `--on-change` records only runs whose
 output differs from the previous run's, marked `"changed": true` (the first run counts as changed). After downtime an
 entry runs once, not once per missed slot, and the daemon runs one entry at a time.
@@ -744,13 +744,13 @@ read('llms')                                   # this site's /llms.txt (read('ll
 `outline()` and `read(url, outline=1)` show each heading with its size in tokens (a section includes its subsections);
 when the outline does not fit the budget the deepest headings go first. On pages that look like documentation (a `docs.` /
 `developer.` host, or `/docs/`, `/guide/`, `/api/`… in the path) `open` and `read(url)` check once per origin whether the site
-publishes `/llms.txt` or `/llms-full.txt` (remembered for a week; with the atlas off, `AGENTWEB_ATLAS=0`, nothing extra is
+publishes `/llms.txt` or `/llms-full.txt` (remembered for a week; with the atlas off, `AGENTSURF_ATLAS=0`, nothing extra is
 fetched) and add a one-line note saying so, once per session and site.
 
 ## Running it for many agents
 
 ```bash
-agentweb serve --port 4455 --workers 8 --store redis://localhost:6379 --keys k1=team-a,k2=team-b
+agentsurf serve --port 4455 --workers 8 --store redis://localhost:6379 --keys k1=team-a,k2=team-b
 ```
 
 This serves MCP (Streamable HTTP) at `/mcp` and REST at `POST /v1/run` with
@@ -764,67 +764,67 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 
 | Variable | Meaning |
 |:--|:--|
-| `AGENTWEB_SECRET_<NAME>=value`, `AGENTWEB_SECRET_<NAME>_ORIGINS=https://site.com` | a credential the agent can type as `{{secret:name}}`, only on those origins |
-| `AGENTWEB_SECRET_<NAME>_USER=user name` | the user name that goes with `<NAME>`; together they are a sign-in the agent runs with `login('name')` without seeing either |
-| `AGENTWEB_SECRETS_FILE=file.json`, `AGENTWEB_SECRETS_CMD=command` | the same from a JSON file, or from a password manager: a command that prints the JSON, run once at start (`op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentweb`). Format: `{"github": {"value": "…", "user": "me", "origins": ["https://github.com"]}}` |
-| `AGENTWEB_ALLOW` / `AGENTWEB_DENY` | host patterns |
-| `AGENTWEB_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
-| `AGENTWEB_CONFIRM=never\|consequential` | ask for a confirmation token before purchases, transfers and deletions (default `consequential`) |
-| `AGENTWEB_FLOW=off\|warn\|block` | cross-site data-flow check |
-| `AGENTWEB_CHROME=/path/to/chrome`, `AGENTWEB_CDP=ws://…` | use this Chromium, or attach to a running one |
-| `AGENTWEB_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
-| `AGENTWEB_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentweb/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
-| `AGENTWEB_PROXY=http://host:port` (or `socks5://…`), `AGENTWEB_VIEWPORT=1280x800`, `AGENTWEB_DEVICE='iPhone 15'`, `AGENTWEB_IGNORE_HTTPS_ERRORS=1`, `AGENTWEB_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentweb/downloads`; the path is shown to the agent) |
-| `AGENTWEB_GHOST_TRY_MS=5000`, `AGENTWEB_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTWEB_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
-| `AGENTWEB_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
-| `AGENTWEB_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
-| `AGENTWEB_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTWEB_GHOST_TRY_MS`) |
-| `AGENTWEB_FAST_SETTLE=0`, `AGENTWEB_FAST_SETTLE_NOISY_MS=1000`, `AGENTWEB_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
-| `AGENTWEB_CDP_SHARED=1` | with `AGENTWEB_CDP`: open pages in that browser's own profile, see below |
-| `AGENTWEB_GOOGLE_CSE_KEY` + `AGENTWEB_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
-| `AGENTWEB_STORE`, `AGENTWEB_BUDGET`, `AGENTWEB_USER_AGENT` | store URL, default budget, user agent |
-| `AGENTWEB_HOME=/dir`, `AGENTWEB_PROGRAMS=/dir` | where state lives (default `~/.agentweb`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
+| `AGENTSURF_SECRET_<NAME>=value`, `AGENTSURF_SECRET_<NAME>_ORIGINS=https://site.com` | a credential the agent can type as `{{secret:name}}`, only on those origins |
+| `AGENTSURF_SECRET_<NAME>_USER=user name` | the user name that goes with `<NAME>`; together they are a sign-in the agent runs with `login('name')` without seeing either |
+| `AGENTSURF_SECRETS_FILE=file.json`, `AGENTSURF_SECRETS_CMD=command` | the same from a JSON file, or from a password manager: a command that prints the JSON, run once at start (`op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentsurf`). Format: `{"github": {"value": "…", "user": "me", "origins": ["https://github.com"]}}` |
+| `AGENTSURF_ALLOW` / `AGENTSURF_DENY` | host patterns |
+| `AGENTSURF_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
+| `AGENTSURF_CONFIRM=never\|consequential` | ask for a confirmation token before purchases, transfers and deletions (default `consequential`) |
+| `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
+| `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
+| `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
+| `AGENTSURF_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentsurf/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
+| `AGENTSURF_PROXY=http://host:port` (or `socks5://…`), `AGENTSURF_VIEWPORT=1280x800`, `AGENTSURF_DEVICE='iPhone 15'`, `AGENTSURF_IGNORE_HTTPS_ERRORS=1`, `AGENTSURF_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentsurf/downloads`; the path is shown to the agent) |
+| `AGENTSURF_GHOST_TRY_MS=5000`, `AGENTSURF_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTSURF_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
+| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
+| `AGENTSURF_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
+| `AGENTSURF_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTSURF_GHOST_TRY_MS`) |
+| `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
+| `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
+| `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
+| `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
+| `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
 ## Lightpanda engine (optional)
 
-[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentweb can use it for the light slot, the step between plain HTTP and Chrome. It is off until you install it and turn it on. Nothing downloads on its own, and never during a `web` call.
+[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it for the light slot, the step between plain HTTP and Chrome. It is off until you install it and turn it on. Nothing downloads on its own, and never during a `web` call.
 
-**Install.** It is a separate program, so agentweb downloads Lightpanda's release binary on request (about 77 MB, pinned version, checked against a sha256 before it is kept):
+**Install.** It is a separate program, so agentsurf downloads Lightpanda's release binary on request (about 77 MB, pinned version, checked against a sha256 before it is kept):
 
 ```sh
-agentweb lightpanda install     # download, verify, keep under ~/.agentweb/engines/lightpanda
-agentweb lightpanda install --from ./lightpanda-x86_64-linux   # offline: copy a release binary you already have (still checked against the pin)
-agentweb lightpanda status      # where it is, its version (and whether that version is the tested one), whether the checksum matches the pin
-agentweb lightpanda path        # the binary agentweb would run (exit 1 if none)
-agentweb lightpanda uninstall   # remove the managed copy
-agentweb setup --with-lightpanda   # the same install, as part of setup
+agentsurf lightpanda install     # download, verify, keep under ~/.agentsurf/engines/lightpanda
+agentsurf lightpanda install --from ./lightpanda-x86_64-linux   # offline: copy a release binary you already have (still checked against the pin)
+agentsurf lightpanda status      # where it is, its version (and whether that version is the tested one), whether the checksum matches the pin
+agentsurf lightpanda path        # the binary agentsurf would run (exit 1 if none)
+agentsurf lightpanda uninstall   # remove the managed copy
+agentsurf setup --with-lightpanda   # the same install, as part of setup
 ```
 
-agentweb looks for the binary in this order: `AGENTWEB_LIGHTPANDA=/path`, the managed copy, then `lightpanda` on `PATH`. `AGENTWEB_LIGHTPANDA=0` turns the engine off. Linux and macOS (x86_64, aarch64) have release binaries; elsewhere use Chrome.
+agentsurf looks for the binary in this order: `AGENTSURF_LIGHTPANDA=/path`, the managed copy, then `lightpanda` on `PATH`. `AGENTSURF_LIGHTPANDA=0` turns the engine off. Linux and macOS (x86_64, aarch64) have release binaries; elsewhere use Chrome.
 
-**Turn it on.** The default light engine stays `ghost` until Lightpanda is measured to be better. To use it for the light slot, set `AGENTWEB_LIGHT=lightpanda`. A session can also pin it: `engine('lightpanda')`. `AGENTWEB_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
+**Turn it on.** The default light engine stays `ghost` until Lightpanda is measured to be better. To use it for the light slot, set `AGENTSURF_LIGHT=lightpanda`. A session can also pin it: `engine('lightpanda')`. `AGENTSURF_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
 
 **What moves to Chrome.** The runtime sends a step to Chrome before running it when Lightpanda cannot do it: screenshots, clicks and wheel scrolls at x,y, `pdf()`, `emulate(...)`, page checks that read layout, and `js()` / `peek()` code that reads layout or computed style (its boxes are made up). Downloads are refused by the engine itself (`engine('chrome')` does them). The research note also records that iframes, popups and JavaScript dialogs do not work in Lightpanda 1.0.7, so a page that depends on them reads better in Chrome. A session that holds a sign-in (`profile()`, `login()`, a typed secret) or emulates a device is never moved into Lightpanda automatically: its user agent is fixed to `Lightpanda/1.0`.
 
-**Licence and telemetry.** Lightpanda is AGPL-3.0. agentweb does not bundle, link or change it: it runs the unmodified release binary as its own process, and the source is at github.com/lightpanda-io/browser. If you run `agentweb serve` for other people, you run Lightpanda unmodified too. The AGPL network clause concerns changed versions of the program, and agentweb makes none. Lightpanda sends usage telemetry by default; agentweb always sets `LIGHTPANDA_DISABLE_TELEMETRY=true` when it starts it, and nothing can switch that back on.
+**Licence and telemetry.** Lightpanda is AGPL-3.0. agentsurf does not bundle, link or change it: it runs the unmodified release binary as its own process, and the source is at github.com/lightpanda-io/browser. If you run `agentsurf serve` for other people, you run Lightpanda unmodified too. The AGPL network clause concerns changed versions of the program, and agentsurf makes none. Lightpanda sends usage telemetry by default; agentsurf always sets `LIGHTPANDA_DISABLE_TELEMETRY=true` when it starts it, and nothing can switch that back on.
 
 ## Your own browser (the extension)
 
-The agentweb browser extension lets an agent work in the Chrome you already use, with your sign-ins,
+The agentsurf browser extension lets an agent work in the Chrome you already use, with your sign-ins,
 the way Claude for Chrome or Playwright's extension bridge do. Nothing is copied out of the browser:
 no cookies, no storage.
 
-1. `agentweb extension` prints the folder and a pairing code. In `chrome://extensions` switch on Developer
+1. `agentsurf extension` prints the folder and a pairing code. In `chrome://extensions` switch on Developer
    mode, press "Load unpacked" and choose it. (Any Chromium browser from version 125: Chrome, Edge, Brave, Arc.)
    Then open the extension's toolbar button and paste the pairing code, once.
 2. The agent starts a task with `engine('mine')`. That session's browser pages now open as tabs in
-   your browser, in a tab group named `agentweb`. Other sessions, and this one after `engine('auto')`,
-   stay in agentweb's own isolated browser. `AGENTWEB_EXTENSION=1` sends every session to your browser.
+   your browser, in a tab group named `agentsurf`. Other sessions, and this one after `engine('auto')`,
+   stay in agentsurf's own isolated browser. `AGENTSURF_EXTENSION=1` sends every session to your browser.
 
 `tab('shared')` takes over a tab you shared from the toolbar button and gives it back, still open, with
 `tab('close')`. `handoff('Please sign in')` is for what only you can do (a sign-in, a captcha, a two-factor
 prompt): the tab comes to the front with a notification, the agent waits until the page changes, then
-carries on. In agentweb's own windowless browser `handoff` says nobody can see the page and points to
+carries on. In agentsurf's own windowless browser `handoff` says nobody can see the page and points to
 `engine('mine')`.
 
 What the agent can touch: tabs it opened, and tabs you share with the toolbar button ("Share this tab
@@ -839,47 +839,47 @@ new one, the step fails with a message telling the agent you were asked, the too
 you choose Allow once, Always allow or Block. A blocked site refuses every agent action on its pages.
 
 How it connects: the extension dials out to a small hub on `127.0.0.1:4466`
-(`AGENTWEB_EXTENSION_PORT`, and the same port in the extension's popup) that the first agentweb
-process to need it starts; other agentweb processes join it. The hub accepts DevTools connections only
-with a token kept in `~/.agentweb/bridge.json` (readable by you alone) and refuses any connection that
+(`AGENTSURF_EXTENSION_PORT`, and the same port in the extension's popup) that the first agentsurf
+process to need it starts; other agentsurf processes join it. The hub accepts DevTools connections only
+with a token kept in `~/.agentsurf/bridge.json` (readable by you alone) and refuses any connection that
 carries a web page's `Origin`, so a site cannot reach it. The extension end is paired: the hub and the
-extension share the pairing code (made once, kept in `~/.agentweb/bridge-key`, readable by you alone) and
+extension share the pairing code (made once, kept in `~/.agentsurf/bridge-key`, readable by you alone) and
 each proves it holds it without sending it, so another program on your computer can neither pose as the
-extension (and receive the agent's tabs) nor pose as agentweb to the extension. `agentweb bridge` runs the
-hub by itself, prints the pairing code and who is connected. The guard still applies: `AGENTWEB_ALLOW` / `AGENTWEB_DENY`, confirmations
+extension (and receive the agent's tabs) nor pose as agentsurf to the extension. `agentsurf bridge` runs the
+hub by itself, prints the pairing code and who is connected. The guard still applies: `AGENTSURF_ALLOW` / `AGENTSURF_DENY`, confirmations
 before purchases and transfers, and the prompt-injection flags. An agent acting in your browser acts
 as you, so keep the allow list as narrow as the work needs.
 
 ## Bot walls and Google
 
 Some sites, and above all search engines, refuse automated visitors, and an address that has made many automated requests
-gets flagged. Google's `/sorry` captcha is the common case: from a flagged address it is shown to every engine, agentweb's
-included. agentweb detects walls and tells the agent plainly; it does not solve captchas or evade detection with stealth
+gets flagged. Google's `/sorry` captcha is the common case: from a flagged address it is shown to every engine, agentsurf's
+included. agentsurf detects walls and tells the agent plainly; it does not solve captchas or evade detection with stealth
 patches. What does work:
 
 - **`search('...')` never needs Google's own pages.** It asks keyed APIs first (Brave API, SearXNG, Serper, Tavily, and
-  Google's Programmable Search JSON API with `AGENTWEB_GOOGLE_CSE_KEY` and `AGENTWEB_GOOGLE_CSE_CX`), then Bing, Brave,
+  Google's Programmable Search JSON API with `AGENTSURF_GOOGLE_CSE_KEY` and `AGENTSURF_GOOGLE_CSE_CX`), then Bing, Brave,
   DuckDuckGo, Yahoo, Seznam and Mwmbl. A provider that answers with a wall (429, an anomaly page, a captcha) is skipped
-  for about 15 minutes. If an agent `open()`s a Google, Bing or DuckDuckGo results URL and gets a wall, agentweb answers with
+  for about 15 minutes. If an agent `open()`s a Google, Bing or DuckDuckGo results URL and gets a wall, agentsurf answers with
   its own `search()` results for the same query and says so on the page; if that finds nothing it reports that the engine is
   walling this address and suggests `search('...')`.
-- **Your own proxy.** `AGENTWEB_PROXY=http://host:port` (or `socks5://...`) sends every engine through a proxy you supply, for
-  example one on a different network. agentweb does not provide one.
+- **Your own proxy.** `AGENTSURF_PROXY=http://host:port` (or `socks5://...`) sends every engine through a proxy you supply, for
+  example one on a different network. agentsurf does not provide one.
 - **Your own Chrome.** A browser you use every day has history, logins and a clean reputation. Start it with a debugging port
   (use a separate `--user-data-dir` if your Chrome is already running, since Chrome needs one for the port to open):
 
   ```sh
   google-chrome --remote-debugging-port=9222 --user-data-dir="$HOME/.config/chrome-agent"
-  AGENTWEB_CDP=http://127.0.0.1:9222 agentweb ...
+  AGENTSURF_CDP=http://127.0.0.1:9222 agentsurf ...
   ```
 
-  By default agentweb gives each session an isolated, empty context in that browser, so your logins are not visible. Add
-  `AGENTWEB_CDP_SHARED=1` to open pages in the browser's default context instead: your cookies and signed-in sessions are
+  By default agentsurf gives each session an isolated, empty context in that browser, so your logins are not visible. Add
+  `AGENTSURF_CDP_SHARED=1` to open pages in the browser's default context instead: your cookies and signed-in sessions are
   live, and the agent can act as you on those sites. This is opt-in, prints a warning at start-up, and adds a note to pages.
-  agentweb opens its own tabs and closes only those; it never closes the browser or your tabs. It does not copy your cookies
+  agentsurf opens its own tabs and closes only those; it never closes the browser or your tabs. It does not copy your cookies
   or storage into the session, and downloads follow the browser's own settings. Treat it like handing someone your unlocked
-  laptop, and keep `AGENTWEB_ALLOW` narrow.
-- **Consistent headless browser.** The browser agentweb launches reports `navigator.webdriver` as false and sends client hints
+  laptop, and keep `AGENTSURF_ALLOW` narrow.
+- **Consistent headless browser.** The browser agentsurf launches reports `navigator.webdriver` as false and sends client hints
   (`navigator.userAgentData`) that match its user agent. That removes contradictions; it is not a disguise, and strict
   bot filters can still tell.
 

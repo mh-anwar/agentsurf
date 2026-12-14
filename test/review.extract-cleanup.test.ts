@@ -411,7 +411,7 @@ describe('review: styleRules resolves the declared style (jsdom, Lightpanda-like
 
 // ───────────────────────────── 2. the real engines ─────────────────────────────
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const LP = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 const skip = !LP ? 'lightpanda is not installed' : !findBrowser() ? 'no Chromium' : false;
 
@@ -768,7 +768,7 @@ function missingExports(root: string, dirs: string[]): { checked: number; proble
 }
 
 // src/index.ts at 9df41df, and what it re-exports with `export *` from src/types.ts
-const PUBLIC_AT_BASE = ['AgentwebConfig', 'fastSettle', 'defaultStoreUrl', 'createAgentweb', 'createRuntime', 'RuntimeImpl', 'RunCtx', 'normalizeUrl', 'RuntimeDeps', 'RuntimeOptions', 'VerbHandler', 'parseProgram', 'compile', 'parseHtml', 'renderView', 'renderFind', 'renderRead', 'estimateTokens', 'TOOL'];
+const PUBLIC_AT_BASE = ['AgentsurfConfig', 'fastSettle', 'defaultStoreUrl', 'createAgentsurf', 'createRuntime', 'RuntimeImpl', 'RunCtx', 'normalizeUrl', 'RuntimeDeps', 'RuntimeOptions', 'VerbHandler', 'parseProgram', 'compile', 'parseHtml', 'renderView', 'renderFind', 'renderRead', 'estimateTokens', 'TOOL'];
 const TYPES_AT_BASE =
   'Act Action ActKind ActOptions Atlas AtlasEvent AwError Block BlockKind CookieData CookieJar Emulation Engine ErrCode Fetcher Field FormDef Guard Inline isPermissive Loaded markPermissive NavRequest NetControl NetRoute Page PageKind ReadInput ReadOutput Region RunEvent RunOptions RunResult RunStats Runtime SearchProvider SearchResult SessionCtx SiteInfo SnapshotOptions StepInfo Store Tier ToolSpec Verdict'.split(
     ' ',
@@ -811,7 +811,7 @@ describe('review: the cleanup commits keep what others use', () => {
     }
     for (const name of TYPES_AT_BASE) assert.match(types, new RegExp(`^export (?:declare )?(?:async )?(?:function|const|class|interface|type) ${name}\\b`, 'm'), `src/types.ts no longer exports ${name}`);
     // the values among them are there at run time
-    for (const name of ['fastSettle', 'defaultStoreUrl', 'createAgentweb', 'createRuntime', 'RuntimeImpl', 'RunCtx', 'normalizeUrl', 'parseProgram', 'compile', 'parseHtml', 'renderView', 'renderFind', 'renderRead', 'estimateTokens', 'TOOL', 'AwError', 'isPermissive', 'markPermissive']) {
+    for (const name of ['fastSettle', 'defaultStoreUrl', 'createAgentsurf', 'createRuntime', 'RuntimeImpl', 'RunCtx', 'normalizeUrl', 'parseProgram', 'compile', 'parseHtml', 'renderView', 'renderFind', 'renderRead', 'estimateTokens', 'TOOL', 'AwError', 'isPermissive', 'markPermissive']) {
       assert.ok(mod[name] !== undefined, `${name} is not a value of src/index.ts`);
     }
   });
@@ -890,8 +890,8 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
   const line = (start: string): string[] => cells(readme.split('\n').find((l) => l.startsWith(start)) ?? '');
 
   it('two arms, the same six tasks, one model, one run each', () => {
-    assert.deepEqual([...new Set(rows.map((r) => r.tool))].sort(), ['agentweb', 'lightpanda-mcp']);
-    for (const tool of ['agentweb', 'lightpanda-mcp']) assert.deepEqual(of(tool).map((r) => r.task).sort(), [...manifest.invocations[0].tasks].sort(), tool);
+    assert.deepEqual([...new Set(rows.map((r) => r.tool))].sort(), ['agentsurf', 'lightpanda-mcp']);
+    for (const tool of ['agentsurf', 'lightpanda-mcp']) assert.deepEqual(of(tool).map((r) => r.task).sort(), [...manifest.invocations[0].tasks].sort(), tool);
     assert.deepEqual([...new Set(rows.map((r) => r.model))], ['claude-haiku-5-5']);
     assert.ok(rows.every((r) => r.turns <= manifest.fixed.turns && r.durationMs <= manifest.fixed.timeoutSec * 1000));
   });
@@ -900,7 +900,7 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
     const inv = manifest.invocations[0];
     assert.deepEqual(inv.launch['lightpanda-mcp'].args, ['mcp']);
     assert.deepEqual(inv.launch['lightpanda-mcp'].env, { LIGHTPANDA_DISABLE_TELEMETRY: 'true' });
-    assert.deepEqual(inv.launch.agentweb.env, { AGENTWEB_STORE: 'memory:', AGENTWEB_ALLOW_PRIVATE: '1' });
+    assert.deepEqual(inv.launch.agentsurf.env, { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' });
     assert.equal(inv.diffSha256, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256 of an empty diff');
     assert.ok(readme.includes(`commit ${String(inv.gitHead).slice(0, 7)}`), 'the README names the commit that ran');
     assert.equal(inv.versions.lightpanda, '1.0.7');
@@ -908,15 +908,15 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
 
   it('every row of the results table is the data', () => {
     for (const lp of of('lightpanda-mcp')) {
-      const aw = of('agentweb').find((r) => r.task === lp.task)!;
+      const aw = of('agentsurf').find((r) => r.task === lp.task)!;
       const want = [lp, aw].flatMap((r) => [r.judge.verdict === 'SUCCESS' ? 'pass' : 'fail', num(r.totalInputTokens), String(r.toolCalls), `${Math.round(r.durationMs / 1000)} s`]);
       assert.deepEqual(line(`| ${lp.task} |`).slice(2, 10), want, lp.task);
     }
   });
 
-  it('passed, median and total rows are the data (the agentweb total wall time aside)', () => {
+  it('passed, median and total rows are the data (the agentsurf total wall time aside)', () => {
     const lp = of('lightpanda-mcp');
-    const aw = of('agentweb');
+    const aw = of('agentsurf');
     const passed = (rs: Row[]) => `${rs.filter((r) => r.judge.verdict === 'SUCCESS').length}/${rs.length}`;
     assert.deepEqual([line('| **Passed** |')[2], line('| **Passed** |')[6]], [passed(lp), passed(aw)]);
     const med = (rs: Row[]) => [num(median(rs.map((r) => r.totalInputTokens))), String(median(rs.map((r) => r.toolCalls))), `${Math.round(median(rs.map((r) => r.durationMs)) / 1000)} s`];
@@ -928,15 +928,15 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
     assert.equal(line('| **Total** |')[5], `${Math.round(sum(lp.map((r) => r.durationMs)) / 1000)} s`);
   });
 
-  it("the agentweb total wall time is the sum of its runs' durations", () => {
-    assert.equal(line('| **Total** |')[9], `${Math.round(sum(of('agentweb').map((r) => r.durationMs)) / 1000)} s`);
+  it("the agentsurf total wall time is the sum of its runs' durations", () => {
+    assert.equal(line('| **Total** |')[9], `${Math.round(sum(of('agentsurf').map((r) => r.durationMs)) / 1000)} s`);
   });
 
   it('cost, pass-rate intervals and the 6x / 7x ratios are the data', () => {
     const lp = of('lightpanda-mcp');
-    const aw = of('agentweb');
+    const aw = of('agentsurf');
     const usd = (rs: Row[]) => `$${sum(rs.map((r) => r.costUsd)).toFixed(2)}`;
-    assert.ok(readme.includes(`Lightpanda MCP ${usd(lp)}, agentweb ${usd(aw)}`), `${usd(lp)} ${usd(aw)}`);
+    assert.ok(readme.includes(`Lightpanda MCP ${usd(lp)}, agentsurf ${usd(aw)}`), `${usd(lp)} ${usd(aw)}`);
     const wilson = (k: number, n: number) => {
       const z = 1.959964;
       const p = k / n;
@@ -948,14 +948,14 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
     assert.ok(readme.includes(`Pass rates are ${wilson(k(lp), 6)} and ${wilson(k(aw), 6)}`), `${wilson(k(lp), 6)} and ${wilson(k(aw), 6)}`);
     assert.equal(Math.round(median(lp.map((r) => r.totalInputTokens)) / median(aw.map((r) => r.totalInputTokens))), 6);
     assert.equal(Math.round(sum(lp.map((r) => r.totalInputTokens)) / sum(aw.map((r) => r.totalInputTokens))), 7);
-    assert.match(readme, /median is about 6x agentweb's and its total about 7x/);
+    assert.match(readme, /median is about 6x agentsurf's and its total about 7x/);
   });
 
   it('the tool-definition table is tool-cost-lightpanda.json', () => {
     const cost = JSON.parse(readFileSync(join(dir, 'tool-cost-lightpanda.json'), 'utf8'));
     for (const [name, arm] of [
       ['Lightpanda MCP', cost.arms['lightpanda-mcp']],
-      ['agentweb', cost.arms.agentweb],
+      ['agentsurf', cost.arms.agentsurf],
     ] as const) {
       assert.equal(arm.claudeInputTokens - cost.baselineNoTools, arm.claudeDeltaTokens, name);
       assert.deepEqual(line(`| ${name} | ${arm.toolCount} |`).slice(2, 6), [String(arm.toolCount), `${num(arm.bytes)} bytes`, num(arm.proxyTokens), num(arm.claudeDeltaTokens)], name);
@@ -976,7 +976,7 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
       const pick = (rs: Row[], tool: string) => rs.find((r) => r.task === task && r.tool === tool)!;
       const got = cells(readme.split('\n').findLast((l) => l.startsWith(`| ${task} |`)) ?? '').slice(2, 6);
       const first = task === 'Amazon--15';
-      assert.deepEqual(got, [cell(pick(before, 'playwright-mcp'), first), cell(pick(before, 'playwright-mcp-vision'), false), cell(pick(before, 'agentweb'), false), cell(pick(afterRows, 'agentweb'), false)], task);
+      assert.deepEqual(got, [cell(pick(before, 'playwright-mcp'), first), cell(pick(before, 'playwright-mcp-vision'), false), cell(pick(before, 'agentsurf'), false), cell(pick(afterRows, 'agentsurf'), false)], task);
     }
   });
 });

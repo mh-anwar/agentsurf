@@ -1,6 +1,6 @@
 // The task benchmark: every task on the local farm, every tool, the same agent and harness.
 //
-//   node bench/run.ts [--tools agentweb,agent-browser,playwright-mcp] [--tasks core|all|id,id] [--repeats 3] [--out dir]
+//   node bench/run.ts [--tools agentsurf,agent-browser,playwright-mcp] [--tasks core|all|id,id] [--repeats 3] [--out dir]
 //
 // Each run: reset the farm, fill the prompt from the farm's ground truth, run `claude -p` with only
 // that tool (bench/baselines/run-agent.ts), then grade the answer AND the server-side state with the
@@ -19,7 +19,7 @@ import { runAgentTask, type ToolId } from './baselines/run-agent.ts';
 
 const { values } = parseArgs({
   options: {
-    tools: { type: 'string', default: 'agentweb,playwright-mcp' },
+    tools: { type: 'string', default: 'agentsurf,playwright-mcp' },
     tasks: { type: 'string', default: 'core' },
     model: { type: 'string', default: 'haiku' },
     turns: { type: 'string', default: '20' },

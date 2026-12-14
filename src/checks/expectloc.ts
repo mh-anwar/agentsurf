@@ -210,7 +210,7 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   const inScope = textOnly2 && !!spec.within;
   const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
   let r = await locate(rc, look);
-  // after a lazy action (AGENTWEB_TEST_LAZY=1) a pass is accepted only once the action has been caught up with
+  // after a lazy action (AGENTSURF_TEST_LAZY=1) a pass is accepted only once the action has been caught up with
   // (settled and read): a pass on the first look may predate the action's effects, and one after a failed look may be
   // an optimistic update the server's answer rolls back (docs/research/LAZY-ACTIONS.md). Looks are event-driven, so
   // "it was false, then true" says nothing about the action having finished.

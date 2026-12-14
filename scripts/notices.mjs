@@ -27,7 +27,7 @@ export function bundledPackages(metafiles) {
 }
 
 export function noticesText(pkgs) {
-  let md = '# Third-party notices\n\nagentweb is MIT licensed (LICENSE); NOTICE names the projects it adapted code from, and Lightpanda.\n';
+  let md = '# Third-party notices\n\nagentsurf is MIT licensed (LICENSE); NOTICE names the projects it adapted code from, and Lightpanda.\n';
   md += 'The bundled files in dist/ include these packages, each under its own licence:\n\n';
   for (const p of pkgs) md += `- ${p.name} ${p.version}: ${p.license}\n`;
   for (const p of pkgs) {

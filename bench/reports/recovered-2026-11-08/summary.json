@@ -3,7 +3,7 @@
   "input": "bench/reports/recovered-2026-11-08/regraded-results.jsonl",
   "summary": [
     {
-      "tool": "agentweb",
+      "tool": "agentsurf",
       "n": 52,
       "passed": 52,
       "rawPassed": 52,

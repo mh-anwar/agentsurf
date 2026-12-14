@@ -443,16 +443,16 @@ async function probes(c: Conn, fx: { url: string; other: string; seen: string[] 
     return [/x-test/.test(t) ? 'ok' : 'ignored', /x-test/.test(t) ? 'header reached the server' : 'header not sent'];
   });
 
-  await P('Emulation.setUserAgentOverride', 'page.ts:740 UA (agentweb sends a Chrome-like one)', async () => {
-    const r1 = await p.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (X11) Chrome/124 agentweb-test' }).then(() => 'accepted', (e) => 'error: ' + e.message);
+  await P('Emulation.setUserAgentOverride', 'page.ts:740 UA (agentsurf sends a Chrome-like one)', async () => {
+    const r1 = await p.send('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (X11) Chrome/124 agentsurf-test' }).then(() => 'accepted', (e) => 'error: ' + e.message);
     await p.nav(fx.url + '/headers');
     const t1 = await p.ev<string>('navigator.userAgent');
-    await p.send('Emulation.setUserAgentOverride', { userAgent: 'agentweb-test/1' }).catch(() => {});
+    await p.send('Emulation.setUserAgentOverride', { userAgent: 'agentsurf-test/1' }).catch(() => {});
     await p.nav(fx.url + '/headers');
     const t2 = await p.ev<string>('navigator.userAgent');
     const hdr = await p.ev<string>('document.body.innerText');
-    const mozOk = t1.includes('agentweb-test');
-    const plainOk = t2.includes('agentweb-test') && hdr.includes('agentweb-test');
+    const mozOk = t1.includes('agentsurf-test');
+    const plainOk = t2.includes('agentsurf-test') && hdr.includes('agentsurf-test');
     return [mozOk && plainOk ? 'ok' : 'ignored', `Mozilla UA ${r1}, applied=${mozOk}; plain UA applied=${plainOk} (navigator.userAgent=${clip(t2, 50)})`];
   });
 

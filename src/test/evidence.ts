@@ -15,7 +15,7 @@ export interface LastAction {
 
 /**
  * The action a failure is measured from once an acting step starts. A lazy action dispatched before it and not known
- * to be over (AGENTWEB_TEST_LAZY) keeps that place: what it set off can still arrive while this step catches up with
+ * to be over (AGENTSURF_TEST_LAZY) keeps that place: what it set off can still arrive while this step catches up with
  * it, and is that action's doing. A chain of lazy actions is measured from the first of them.
  */
 export function actionFrom(src: string, pendingLazy: LastAction | undefined, at = Date.now()): LastAction {

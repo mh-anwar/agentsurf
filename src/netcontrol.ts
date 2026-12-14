@@ -326,7 +326,7 @@ export function buildHar(pageUrl: string, title: string, rows: HarRow[], version
     {
       log: {
         version: '1.2',
-        creator: { name: 'agentweb', version },
+        creator: { name: 'agentsurf', version },
         pages: [{ startedDateTime: new Date(first).toISOString(), id: 'page_1', title: title || pageUrl, pageTimings: {} }],
         entries,
       },
@@ -534,7 +534,7 @@ function tidy(rc: RunCtx): void {
 
 /** Routes and init scripts only work in chrome: pin the session there, and re-open a page loaded elsewhere. */
 async function pinChrome(rc: RunCtx, what: string, reopen: boolean): Promise<string | undefined> {
-  if (!(await rc.rt.available('chrome'))) throw new AwError('unsupported', `${what} need the chrome engine, which is not available`, 'install Chrome or set AGENTWEB_CHROME');
+  if (!(await rc.rt.available('chrome'))) throw new AwError('unsupported', `${what} need the chrome engine, which is not available`, 'install Chrome or set AGENTSURF_CHROME');
   const net = netOf(rc);
   const was = rc.rec.engine;
   if (was !== 'chrome') {
@@ -728,7 +728,7 @@ const init: VerbHandler = async (rc, step) => {
 
 const MAX_DROP = 8 * 1024 * 1024;
 
-/** Folders a file may be dropped from: downloads, AGENTWEB_FILES, and the working directory. */
+/** Folders a file may be dropped from: downloads, AGENTSURF_FILES, and the working directory. */
 function fileRoots(rc: RunCtx): string[] {
   const extra = rc.rt.opts.fileRoots ?? [];
   const roots = [...extra, process.cwd()];
@@ -750,7 +750,7 @@ export function readDroppable(rc: RunCtx, path: string): { name: string; mime: s
     // inside the root, and not through a hidden folder or file (.ssh, .env, .git)
     return !rel.startsWith('..') && !isAbsolute(rel) && !rel.split(sep).some((s) => s.startsWith('.'));
   });
-  if (!root) throw new AwError('policy', `${clip(path, 120)} is outside the folders files can be dropped from`, 'use a file in the working directory or the downloads folder; AGENTWEB_FILES adds more folders (hidden files are never read)');
+  if (!root) throw new AwError('policy', `${clip(path, 120)} is outside the folders files can be dropped from`, 'use a file in the working directory or the downloads folder; AGENTSURF_FILES adds more folders (hidden files are never read)');
   const st = statSync(real);
   if (!st.isFile()) throw new AwError('bad_request', `${clip(path, 120)} is not a file`);
   if (st.size > MAX_DROP) throw new AwError('too_large', `files dropped on a page are limited to ${MAX_DROP / 1024 / 1024} MB`);

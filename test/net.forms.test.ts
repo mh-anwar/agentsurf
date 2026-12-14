@@ -95,7 +95,7 @@ test('multipart/form-data with a fixed boundary', () => {
       '--XyZ--\r\n',
   );
   const r2 = encodeForm(f);
-  assert.match(r2.contentType!, /^multipart\/form-data; boundary=----agentweb[0-9a-f]{24}$/);
+  assert.match(r2.contentType!, /^multipart\/form-data; boundary=----agentsurf[0-9a-f]{24}$/);
 });
 
 test('text/plain and unknown enctype', () => {

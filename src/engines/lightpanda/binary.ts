@@ -13,7 +13,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AwError } from '../../types.ts';
 
-/** the release agentweb installs and is tested against */
+/** the release agentsurf installs and is tested against */
 export const LIGHTPANDA_VERSION = '1.0.7';
 
 /** sha256 of every release asset we install, per version */
@@ -29,8 +29,8 @@ export const LIGHTPANDA_PINS: Record<string, Record<string, string>> = {
 export const LIGHTPANDA_RELEASES = 'https://github.com/lightpanda-io/browser/releases/download';
 
 export const LIGHTPANDA_NOTE =
-  'Lightpanda is a separate program under AGPL-3.0 from lightpanda-io (https://github.com/lightpanda-io/browser); agentweb downloads its release binary and runs it as its own process.\n' +
-  'Its telemetry is always disabled: agentweb sets LIGHTPANDA_DISABLE_TELEMETRY=true for every run.';
+  'Lightpanda is a separate program under AGPL-3.0 from lightpanda-io (https://github.com/lightpanda-io/browser); agentsurf downloads its release binary and runs it as its own process.\n' +
+  'Its telemetry is always disabled: agentsurf sets LIGHTPANDA_DISABLE_TELEMETRY=true for every run.';
 
 export type LightpandaSource = 'env' | 'managed' | 'path';
 
@@ -48,14 +48,14 @@ export function lightpandaAsset(platform: NodeJS.Platform = process.platform, ar
   return cpu && os ? `lightpanda-${cpu}-${os}` : undefined;
 }
 
-/** `<AGENTWEB_HOME or ~/.agentweb>/engines/lightpanda` */
+/** `<AGENTSURF_HOME or ~/.agentsurf>/engines/lightpanda` */
 export function lightpandaRoot(env: NodeJS.ProcessEnv = process.env, home?: string): string {
-  return join(home ?? env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'engines', 'lightpanda');
+  return join(home ?? env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'engines', 'lightpanda');
 }
 
-/** AGENTWEB_LIGHTPANDA=0 or off turns the tier off */
+/** AGENTSURF_LIGHTPANDA=0 or off turns the tier off */
 export function lightpandaDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return /^(0|off|false|no)$/i.test((env.AGENTWEB_LIGHTPANDA ?? '').trim());
+  return /^(0|off|false|no)$/i.test((env.AGENTSURF_LIGHTPANDA ?? '').trim());
 }
 
 // ───────────────────────────── environment ─────────────────────────────
@@ -128,15 +128,15 @@ function onPath(env: NodeJS.ProcessEnv): string | undefined {
 const found = new Map<string, LightpandaBinary | undefined>();
 
 /**
- * Where Lightpanda is: AGENTWEB_LIGHTPANDA=<path> (0/off = disabled), then the managed install,
+ * Where Lightpanda is: AGENTSURF_LIGHTPANDA=<path> (0/off = disabled), then the managed install,
  * then `lightpanda` on PATH. Cached per process and never spawns anything; call
  * `lightpandaVersion` when the version of a non-managed binary matters.
  */
 export function findLightpanda(env: NodeJS.ProcessEnv = process.env): LightpandaBinary | undefined {
-  const key = [env.AGENTWEB_LIGHTPANDA, env.AGENTWEB_HOME, env.HOME, env.PATH].join('\0');
+  const key = [env.AGENTSURF_LIGHTPANDA, env.AGENTSURF_HOME, env.HOME, env.PATH].join('\0');
   if (found.has(key)) return found.get(key);
   let hit: LightpandaBinary | undefined;
-  const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
+  const explicit = (env.AGENTSURF_LIGHTPANDA ?? '').trim();
   if (lightpandaDisabled(env)) hit = undefined;
   else if (explicit) hit = isExecutable(explicit) ? { path: explicit, source: 'env' } : undefined; // a wrong explicit path is not silently replaced
   else {
@@ -170,7 +170,7 @@ export function lightpandaVersion(bin: string): Promise<string> {
     p = new Promise<string>((resolve, reject) => {
       execFile(bin, ['version'], { timeout: 5000, env: lightpandaEnv() }, (err, stdout) => {
         const v = String(stdout).trim().split('\n')[0]?.trim() ?? '';
-        if (err || !v) reject(new AwError('unsupported', `lightpanda at ${bin} did not report its version${err ? `: ${err.message}` : ''}`, 'run `agentweb lightpanda install`'));
+        if (err || !v) reject(new AwError('unsupported', `lightpanda at ${bin} did not report its version${err ? `: ${err.message}` : ''}`, 'run `agentsurf lightpanda install`'));
         else resolve(v);
       });
     });
@@ -189,7 +189,7 @@ export async function sha256File(path: string): Promise<string> {
 // ───────────────────────────── install ─────────────────────────────
 
 export interface InstallOptions {
-  /** AGENTWEB_HOME; default env.AGENTWEB_HOME or ~/.agentweb */
+  /** AGENTSURF_HOME; default env.AGENTSURF_HOME or ~/.agentsurf */
   home?: string;
   version?: string;
   /** required for a version without a pin; for a pinned one it overrides the pin (reported as `pinOverridden`) */
@@ -283,7 +283,7 @@ export async function installLightpanda(o: InstallOptions = {}): Promise<Install
         const what = o.sha256 ? 'the sha256 you gave' : `the pinned sha256 for lightpanda ${version} (${asset})`;
         throw new AwError('policy', `${o.from} does not match ${what} (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'use the release binary for this platform, or pass --sha256 <hex> if you trust this file');
       }
-      throw new AwError('policy', `lightpanda ${version} download failed its checksum (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'try again; if it repeats, the release changed and agentweb needs a new pin');
+      throw new AwError('policy', `lightpanda ${version} download failed its checksum (got ${got.slice(0, 12)}…, want ${expected.slice(0, 12)}…); nothing was installed`, 'try again; if it repeats, the release changed and agentsurf needs a new pin');
     }
     chmodSync(tmp, 0o755);
     renameSync(tmp, dest); // atomic: a concurrent install replaces it with identical, verified bytes
@@ -297,7 +297,7 @@ export async function installLightpanda(o: InstallOptions = {}): Promise<Install
 }
 
 /**
- * Remove the managed install (and only that); true when there was one. A binary from AGENTWEB_LIGHTPANDA or
+ * Remove the managed install (and only that); true when there was one. A binary from AGENTSURF_LIGHTPANDA or
  * PATH is never touched: if one lives inside the managed folder, nothing is removed and it says so.
  */
 export function uninstallLightpanda(o: { home?: string; env?: NodeJS.ProcessEnv } = {}): boolean {
@@ -309,7 +309,7 @@ export function uninstallLightpanda(o: { home?: string; env?: NodeJS.ProcessEnv 
   } catch {}
   if (had) {
     const real = realpathSync(root);
-    const external = [(env.AGENTWEB_LIGHTPANDA ?? '').trim(), ...(env.PATH ?? '').split(delimiter).map((d) => (d ? join(d, 'lightpanda') : ''))].filter(Boolean);
+    const external = [(env.AGENTSURF_LIGHTPANDA ?? '').trim(), ...(env.PATH ?? '').split(delimiter).map((d) => (d ? join(d, 'lightpanda') : ''))].filter(Boolean);
     for (const p of external) {
       let rp: string;
       try {
@@ -317,7 +317,7 @@ export function uninstallLightpanda(o: { home?: string; env?: NodeJS.ProcessEnv 
       } catch {
         continue;
       }
-      if (rp.startsWith(real + sep)) throw new AwError('policy', `${p} (from AGENTWEB_LIGHTPANDA or PATH) is inside ${root}; nothing was removed`, 'move that binary out of the managed folder or unset it, then run uninstall again');
+      if (rp.startsWith(real + sep)) throw new AwError('policy', `${p} (from AGENTSURF_LIGHTPANDA or PATH) is inside ${root}; nothing was removed`, 'move that binary out of the managed folder or unset it, then run uninstall again');
     }
   }
   rmSync(root, { recursive: true, force: true });
@@ -335,9 +335,9 @@ export interface LightpandaStatus {
   sha256?: string;
   /** true: matches the pin for its version and this platform; false: it does not; undefined: no pin to compare with */
   shaOk?: boolean;
-  /** true: this is the version agentweb is tested with */
+  /** true: this is the version agentsurf is tested with */
   tested?: boolean;
-  /** one line about a version agentweb has not been tested with */
+  /** one line about a version agentsurf has not been tested with */
   note?: string;
   /** why nothing was found */
   problem?: string;
@@ -350,12 +350,12 @@ const untestedNote = (version: string): string => `untested version ${cleanVersi
 
 /** why nothing was found, for status and doctor */
 function missingProblem(env: NodeJS.ProcessEnv): string {
-  const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
-  return explicit ? `AGENTWEB_LIGHTPANDA=${explicit} is not an executable file` : 'not installed: run `agentweb lightpanda install`';
+  const explicit = (env.AGENTSURF_LIGHTPANDA ?? '').trim();
+  return explicit ? `AGENTSURF_LIGHTPANDA=${explicit} is not an executable file` : 'not installed: run `agentsurf lightpanda install`';
 }
 
 export async function lightpandaStatus(env: NodeJS.ProcessEnv = process.env): Promise<LightpandaStatus> {
-  if (lightpandaDisabled(env)) return { disabled: true, problem: 'disabled by AGENTWEB_LIGHTPANDA' };
+  if (lightpandaDisabled(env)) return { disabled: true, problem: 'disabled by AGENTSURF_LIGHTPANDA' };
   const bin = findLightpanda(env);
   if (!bin) return { disabled: false, problem: missingProblem(env) };
   const version = await lightpandaVersion(bin.path).catch(() => bin.version);
@@ -376,29 +376,29 @@ export async function lightpandaStatus(env: NodeJS.ProcessEnv = process.env): Pr
 }
 
 /**
- * One line for `agentweb doctor`: whether Lightpanda is usable, from where, and whether it is the version agentweb
+ * One line for `agentsurf doctor`: whether Lightpanda is usable, from where, and whether it is the version agentsurf
  * is tested with. Runs `<bin> version` (cached), never hashes the binary.
  */
 export async function lightpandaDoctorLine(env: NodeJS.ProcessEnv = process.env): Promise<string> {
-  if (lightpandaDisabled(env)) return 'lightpanda off (AGENTWEB_LIGHTPANDA=0)';
+  if (lightpandaDisabled(env)) return 'lightpanda off (AGENTSURF_LIGHTPANDA=0)';
   if (!lightpandaAsset()) return `lightpanda not available on ${process.platform}/${process.arch} (optional; it has no release for this platform)`;
   const bin = findLightpanda(env);
   if (!bin) {
-    const explicit = (env.AGENTWEB_LIGHTPANDA ?? '').trim();
-    return explicit ? `lightpanda not available: ${missingProblem(env)}` : 'lightpanda not installed (optional: agentweb lightpanda install)';
+    const explicit = (env.AGENTSURF_LIGHTPANDA ?? '').trim();
+    return explicit ? `lightpanda not available: ${missingProblem(env)}` : 'lightpanda not installed (optional: agentsurf lightpanda install)';
   }
-  const where = bin.source === 'managed' ? 'managed' : bin.source === 'env' ? 'AGENTWEB_LIGHTPANDA' : 'PATH';
+  const where = bin.source === 'managed' ? 'managed' : bin.source === 'env' ? 'AGENTSURF_LIGHTPANDA' : 'PATH';
   let version: string;
   try {
     version = await lightpandaVersion(bin.path);
   } catch {
-    return `lightpanda at ${bin.path} (${where}) did not report its version: reinstall with agentweb lightpanda install --force`;
+    return `lightpanda at ${bin.path} (${where}) did not report its version: reinstall with agentsurf lightpanda install --force`;
   }
   const tested = cleanVersion(version) === LIGHTPANDA_VERSION;
   return `lightpanda ${cleanVersion(version)} available (${where}; telemetry off${tested ? '' : `; ${untestedNote(version)}`})`;
 }
 
-/** `agentweb doctor`'s licence line when a Lightpanda binary is installed; undefined when there is none. */
+/** `agentsurf doctor`'s licence line when a Lightpanda binary is installed; undefined when there is none. */
 export function lightpandaLicenceLine(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (lightpandaDisabled(env) || !findLightpanda(env)) return undefined;
   return 'lightpanda is AGPL-3.0 software, run unmodified as a separate process (see NOTICE)';
@@ -414,15 +414,15 @@ export interface CliIo {
   install?: Partial<InstallOptions>;
 }
 
-const CLI_HELP = `usage: agentweb lightpanda <command>
-  install [--version V] [--sha256 H] [--force]   download the pinned release into ${'<AGENTWEB_HOME>'}/engines/lightpanda
+const CLI_HELP = `usage: agentsurf lightpanda <command>
+  install [--version V] [--sha256 H] [--force]   download the pinned release into ${'<AGENTSURF_HOME>'}/engines/lightpanda
   install --from FILE [--sha256 H]               offline: copy a release binary you downloaded (checked against the pin;
                                                  a different --sha256 overrides it)
   status [--json]                                where it is, its version, whether it is the tested one, whether its checksum matches the pin
-  path                                           print the binary agentweb would run (exit 1 if none)
+  path                                           print the binary agentsurf would run (exit 1 if none)
   uninstall                                      remove the managed install (a binary you installed yourself stays)`;
 
-/** `agentweb lightpanda …`; returns the exit code */
+/** `agentsurf lightpanda …`; returns the exit code */
 export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<number> {
   const env = io.env ?? process.env;
   const out = io.out ?? ((l: string) => console.log(l));
@@ -483,7 +483,7 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
         const root = lightpandaRoot(env);
         out(uninstallLightpanda({ env }) ? `removed ${root}` : `nothing installed at ${root}`);
         const left = findLightpanda(env);
-        if (left) out(`agentweb still finds ${left.path} (from ${left.source === 'env' ? 'AGENTWEB_LIGHTPANDA' : 'PATH'}); that one is yours and was not touched`);
+        if (left) out(`agentsurf still finds ${left.path} (from ${left.source === 'env' ? 'AGENTSURF_LIGHTPANDA' : 'PATH'}); that one is yours and was not touched`);
         return 0;
       }
       case undefined:
@@ -493,12 +493,12 @@ export async function lightpandaCli(args: string[], io: CliIo = {}): Promise<num
         out(CLI_HELP);
         return cmd ? 0 : 2;
       default:
-        err(`agentweb lightpanda: unknown command ${cmd}\n${CLI_HELP}`);
+        err(`agentsurf lightpanda: unknown command ${cmd}\n${CLI_HELP}`);
         return 2;
     }
   } catch (e) {
     const a = e as AwError;
-    err(`agentweb lightpanda: ${a.message}${a.hint ? ` (${a.hint})` : ''}`);
+    err(`agentsurf lightpanda: ${a.message}${a.hint ? ` (${a.hint})` : ''}`);
     return 1;
   }
 }

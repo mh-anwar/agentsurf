@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { defaultPolicy } from '../src/guard/index.ts';
 import { startFarm } from '../bench/sites/farm.ts';
 
 test('records gathers later infinite-feed batches after switching from HTTP to JavaScript', async () => {
   const farm = await startFarm();
-  const rt = await createAgentweb({ store: 'memory:', policy: defaultPolicy('local'), chrome: false, atlas: false });
+  const rt = await createAgentsurf({ store: 'memory:', policy: defaultPolicy('local'), chrome: false, atlas: false });
   try {
     const r = await rt.run('feed', `open('${farm.url}/hard/infinite'); records(pages=3)`, { budget: 12000 });
     assert.ok(r.ok, r.text);
@@ -35,7 +35,7 @@ test('records follows a virtualized feed whose DOM row count stays constant', as
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as import('node:net').AddressInfo).port;
-  const rt = await createAgentweb({ store: 'memory:', policy: defaultPolicy('local'), chrome: false, atlas: false });
+  const rt = await createAgentsurf({ store: 'memory:', policy: defaultPolicy('local'), chrome: false, atlas: false });
   try {
     const r = await rt.run('virtual', `open('http://127.0.0.1:${port}'); records(pages=3)`);
     assert.ok(r.ok, r.text);

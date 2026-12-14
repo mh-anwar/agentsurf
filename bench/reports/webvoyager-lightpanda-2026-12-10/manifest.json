@@ -27,7 +27,7 @@
       "browser": "Google Chrome for Testing 156.0.8078.4",
       "launch": {
         "lightpanda-mcp": {
-          "command": "/home/radagast/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux",
+          "command": "/home/radagast/.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux",
           "args": [
             "mcp"
           ],
@@ -35,21 +35,21 @@
             "LIGHTPANDA_DISABLE_TELEMETRY": "true"
           }
         },
-        "agentweb": {
+        "agentsurf": {
           "command": "node",
           "args": [
-            "/home/radagast/fast-work/agentweb-push-lightpanda/src/cli.ts",
+            "/home/radagast/fast-work/agentsurf-push-lightpanda/src/cli.ts",
             "mcp"
           ],
           "env": {
-            "AGENTWEB_STORE": "memory:",
-            "AGENTWEB_ALLOW_PRIVATE": "1"
+            "AGENTSURF_STORE": "memory:",
+            "AGENTSURF_ALLOW_PRIVATE": "1"
           }
         }
       },
       "tools": [
         "lightpanda-mcp",
-        "agentweb"
+        "agentsurf"
       ],
       "split": "dev",
       "limit": "6",

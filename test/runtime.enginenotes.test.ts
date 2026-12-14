@@ -9,12 +9,12 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
 import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
 
-const LP_FALLBACK = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const LP_FALLBACK = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const LP = findLightpanda(process.env)?.path ?? (existsSync(LP_FALLBACK) ? LP_FALLBACK : undefined);
 
 const PAGE = `<!doctype html><html><head><title>Doc</title><script>window.n = 0</script></head><body><main><h1>Doc</h1>
@@ -33,10 +33,10 @@ describe('engine notes', { skip: findBrowser() ? false : 'no Chromium' }, () => 
     await new Promise((r) => srv.once('listening', r));
     base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
     home = mkdtempSync(join(tmpdir(), 'aw-engine-notes-'));
-    rt = await createAgentweb({
+    rt = await createAgentsurf({
       store: 'memory:',
       atlas: false,
-      env: { ...process.env, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_SETTLE: 'test', AGENTWEB_HOME: home, ...(LP ? { AGENTWEB_LIGHTPANDA: LP } : {}) },
+      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_HOME: home, ...(LP ? { AGENTSURF_LIGHTPANDA: LP } : {}) },
     });
   });
   after(async () => {

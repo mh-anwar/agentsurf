@@ -1,7 +1,7 @@
-# Lazy actions in `agentweb test` (AGENTWEB_TEST_LAZY=1)
+# Lazy actions in `agentsurf test` (AGENTSURF_TEST_LAZY=1)
 
-Status: implemented behind a flag, **off by default, not yet measured**. `AGENTWEB_TEST_LAZY=1` or
-`agentweb test --lazy` turns it on. The next session decides with the test plan at the end of this file.
+Status: implemented behind a flag, **off by default, not yet measured**. `AGENTSURF_TEST_LAZY=1` or
+`agentsurf test --lazy` turns it on. The next session decides with the test plan at the end of this file.
 
 ## Why
 
@@ -161,7 +161,7 @@ a "light chain" already resolves on the page as last read with no read. Left for
 ## Coordination
 
 The wait/poll loops (expect retries, target waits, liveOn's disabled wait, expectloc polls) belong to the
-event-driven waits work (AGENTWEB_TEST_EVENTWAIT). This change only adds: a lazy branch before the expect retry loop
+event-driven waits work (AGENTSURF_TEST_EVENTWAIT). This change only adds: a lazy branch before the expect retry loop
 (`lazyExpect`), a catch-up on the first pass in `expectLoc`, and the gate at the top of `execStep`. The loops'
 timers are untouched; if they become event-driven, `lazyExpect`'s 50 ms witness timer can use the same wake-up.
 
@@ -184,8 +184,8 @@ npm test                                # the full unit suite (needs Chrome for 
 npm run build
 cd bench/vs-playwright && ([ -d node_modules ] || npm install)
 node app/server.mjs 4790 & echo $! > /tmp/vsp.pid
-AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-eager.log | tail -3
-AGENTWEB_TEST_LAZY=1 AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-lazy.log | tail -3
+AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-eager.log | tail -3
+AGENTSURF_TEST_LAZY=1 AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-lazy.log | tail -3
 kill $(cat /tmp/vsp.pid)
 ```
 
@@ -195,14 +195,14 @@ kill $(cat /tmp/vsp.pid)
    disappears (an expect that saw its text arrive). Expect lines show a `checks` phase (the witness looks) and one
    `extract` instead of several polls.
 
-3. Paired A/B on the scoreboard, agentweb only, alternating the two settings run by run so that machine load hits
+3. Paired A/B on the scoreboard, agentsurf only, alternating the two settings run by run so that machine load hits
    both equally (run.mjs alternates tools, not settings, so pair by hand). Five pairs, clean runs only:
 
 ```bash
 cd bench/vs-playwright
 for i in 1 2 3 4 5; do
   node run.mjs --only aw --runs 1 --mutants none --benign none && cp "$(ls -t results/raw/*.json | head -1)" ab-eager-$i.json
-  AGENTWEB_TEST_LAZY=1 node run.mjs --only aw --runs 1 --mutants none --benign none && cp "$(ls -t results/raw/*.json | head -1)" ab-lazy-$i.json
+  AGENTSURF_TEST_LAZY=1 node run.mjs --only aw --runs 1 --mutants none --benign none && cp "$(ls -t results/raw/*.json | head -1)" ab-lazy-$i.json
 done
 ```
 
@@ -213,7 +213,7 @@ done
 4. False alarms and bugs, lazy on (all 5 benign variants must stay 0 false alarms, bugs caught must stay 23/24):
 
 ```bash
-AGENTWEB_TEST_LAZY=1 node run.mjs --only aw --runs 1      # every benign variant and every planted bug (no --benign/--mutants = all)
+AGENTSURF_TEST_LAZY=1 node run.mjs --only aw --runs 1      # every benign variant and every planted bug (no --benign/--mutants = all)
 node run.mjs --only aw --runs 1                            # the same, eager, for comparison
 ```
 
@@ -221,7 +221,7 @@ node run.mjs --only aw --runs 1                            # the same, eager, fo
    `slow` and `jitter` (late responses: the catch-up must still wait for them), `toast-quick` (a positive expect
    must catch the toast before it goes), `report-dialog-stays`, `api-500-swallowed`, `student-count-off` and
    `settings-not-persisted` (states that settle after a request). A false alarm or a lost bug: rerun that one with
-   `AGENTWEB_TEST_TRACE=1` and the matching `MUTANT=`/benign server to see which step went lazy, then tighten that
+   `AGENTSURF_TEST_TRACE=1` and the matching `MUTANT=`/benign server to see which step went lazy, then tighten that
    verb (remove it from `LAZY_DO` in src/runtime.ts) rather than the whole mode.
 
 5. If all of that holds, make it the default in test runs (`LAZY_ON` in src/test/runner.ts) and rerun the full

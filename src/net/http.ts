@@ -62,7 +62,7 @@ export interface WireOptions {
 export const ACCEPT_READ = 'text/markdown, text/html;q=0.9, application/json;q=0.8, */*;q=0.5';
 export const ACCEPT_HTML = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 const ACCEPT_ENCODING = typeof zlib.createZstdDecompress === 'function' ? 'gzip, deflate, br, zstd' : 'gzip, deflate, br';
-const DEFAULT_UA = 'agentweb/0.1 (+https://github.com/agentweb)';
+const DEFAULT_UA = 'agentsurf/0.1 (+https://github.com/agentsurf)';
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const DROP_REQ = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'upgrade', 'te', 'trailer', 'expect']);
 const MB = 1024 * 1024;

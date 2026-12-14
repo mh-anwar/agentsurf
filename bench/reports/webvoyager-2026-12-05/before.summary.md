@@ -4,7 +4,7 @@ Pass rate = judge SUCCESS / judged runs, with a 95% Wilson interval. Live sites 
 
 | Tool | Runs | Pass rate [95% CI] | Median input tok | p90 input tok | Total input tok | Cost | Median wall | Median calls | Errors | Timeouts | Perm. denials | Unjudged |
 |:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| agentweb | 24 | 19/24 = 79% [60%-91%] | 38,225 | 346,943 | 2,566,987 | $0.13 | 24s | 4 | 1 | 0 | 0 | 0 |
+| agentsurf | 24 | 19/24 = 79% [60%-91%] | 38,225 | 346,943 | 2,566,987 | $0.13 | 24s | 4 | 1 | 0 | 0 | 0 |
 | playwright-mcp | 24 | 18/24 = 75% [55%-88%] | 137,236 | 507,558 | 5,155,090 | $0.19 | 21s | 9 | 0 | 0 | 0 | 0 |
 | playwright-mcp-vision | 24 | 19/24 = 79% [60%-91%] | 149,385 | 373,192 | 4,790,387 | $0.18 | 20s | 9 | 0 | 0 | 0 | 0 |
 
@@ -12,7 +12,7 @@ Agent cost is claude's total_cost_usd at list prices. Judge cost (not included a
 
 ## Pass by site
 
-| Site | agentweb | playwright-mcp | playwright-mcp-vision |
+| Site | agentsurf | playwright-mcp | playwright-mcp-vision |
 |:--|--:|--:|--:|
 | Amazon | 0/2 | 1/2 | 1/2 |
 | Apple | 2/2 | 1/2 | 2/2 |
@@ -32,13 +32,13 @@ Agent cost is claude's total_cost_usd at list prices. Judge cost (not included a
 
 | Tool | Pass rate [95% CI] | Median input tok | Total input tok | Cost | Median wall | Median calls |
 |:--|:--|--:|--:|--:|--:|--:|
-| agentweb | 19/24 = 79% [60%-91%] | 38,225 | 2,566,987 | $0.13 | 24s | 4 |
+| agentsurf | 19/24 = 79% [60%-91%] | 38,225 | 2,566,987 | $0.13 | 24s | 4 |
 | playwright-mcp | 18/24 = 75% [55%-88%] | 137,236 | 5,155,090 | $0.19 | 21s | 9 |
 | playwright-mcp-vision | 19/24 = 79% [60%-91%] | 149,385 | 4,790,387 | $0.18 | 20s | 9 |
 
 ## Every run
 
-| Task | agentweb (verdict · calls · input) | playwright-mcp (verdict · calls · input) | playwright-mcp-vision (verdict · calls · input) |
+| Task | agentsurf (verdict · calls · input) | playwright-mcp (verdict · calls · input) | playwright-mcp-vision (verdict · calls · input) |
 |:--|:--|:--|:--|
 | Amazon--15 | ✗ · 9 · 193,376 | ✓ · 15 · 436,283 | ✓ · 13 · 155,875 |
 | Apple--18 | ✓ · 11 · 105,753 | ✓ · 15 · 312,259 | ✓ · 15 · 379,412 |

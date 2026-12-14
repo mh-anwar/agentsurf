@@ -17,7 +17,7 @@ import { span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
 
-export const WORLD = 'agentweb';
+export const WORLD = 'agentsurf';
 
 export interface DriverOptions {
   viewport: { width: number; height: number };
@@ -32,7 +32,7 @@ export interface DriverOptions {
   /** after the page has loaded, wait at most this long for it to go quiet */
   settleCapMs: number;
   /**
-   * fast settle (AGENTWEB_FAST_SETTLE, src/index.ts fastSettle): `noisyMs` > 0 calls a page noisy once its DOM has
+   * fast settle (AGENTSURF_FAST_SETTLE, src/index.ts fastSettle): `noisyMs` > 0 calls a page noisy once its DOM has
    * changed without a pause for that long while the network is idle, instead of after the whole cap; `gateMs` > 0 ends an
    * action's settle after a short DOM-quiet check once the action has started no request or navigation for that long
    */
@@ -196,7 +196,7 @@ export type { Problem };
 /** resource types this browser refuses in a Fetch filter (Chrome 158: TextTrack, Prefetch): left out of the patterns */
 const unknownFetchTypes = new Set<string>();
 
-/** What agentweb itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
+/** What agentsurf itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
 const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
 
 /** The page's count of DOM mutation records so far (-1 before the helpers are in): LazyMark.dom, quietSince */
@@ -334,7 +334,7 @@ export class PageDriver {
     this.viewport = opts.viewport;
     this.probeName = 'aw' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     this.dialogBinding = this.probeName + 'd';
-    this.gatePath = `/__agentweb_gate_${this.probeName}`;
+    this.gatePath = `/__agentsurf_gate_${this.probeName}`;
     this.icpSig = JSON.stringify(this.withResponses(ALL_REQUESTS));
     // Node ids start at a random multiple of a million in every document, so an id from an earlier
     // page (or from before an eviction) can never resolve to an element of this one.
@@ -1617,7 +1617,7 @@ export class PageDriver {
   }
 
   private async settleLoop(o: SettleOptions): Promise<void> {
-    // AGENTWEB_TEST_TRACE: what the settle waited on longest (load, net quiet, DOM quiet), or that it hit the cap or deadline
+    // AGENTSURF_TEST_TRACE: what the settle waited on longest (load, net quiet, DOM quiet), or that it hit the cap or deadline
     const tr = tracing();
     let waitLoad = 0;
     let waitNet = 0;

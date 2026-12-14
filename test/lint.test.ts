@@ -69,7 +69,7 @@ test('problems come back as file:line: message, all at once', () => {
   assert.ok(out[0].startsWith('a.aw:1: ') && out[1].startsWith('a.aw:2: '));
 });
 
-test('agentweb test --check lints without starting anything', async () => {
+test('agentsurf test --check lints without starting anything', async () => {
   const dir = join(process.cwd(), 'node_modules', '.cache', 'lint-test');
   mkdirSync(dir, { recursive: true });
   try {

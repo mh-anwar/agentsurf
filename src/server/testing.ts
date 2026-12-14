@@ -139,11 +139,11 @@ export function createFakeRuntime(o: { record?: boolean } = {}): FakeRuntime {
 }
 
 /**
- * Cluster worker entry: `AGENTWEB_FAKE_HTTP` holds JSON HttpOptions (minus functions). Used by
+ * Cluster worker entry: `AGENTSURF_FAKE_HTTP` holds JSON HttpOptions (minus functions). Used by
  * the cluster test and the benchmark as `workerScript`.
  */
-if (cluster.isWorker && process.env.AGENTWEB_WORKER === '1' && process.env.AGENTWEB_FAKE_HTTP !== undefined) {
-  const httpOpts = JSON.parse(process.env.AGENTWEB_FAKE_HTTP || '{}') as HttpOptions;
-  const rt = createFakeRuntime({ record: process.env.AGENTWEB_FAKE_RECORD !== '0' });
+if (cluster.isWorker && process.env.AGENTSURF_WORKER === '1' && process.env.AGENTSURF_FAKE_HTTP !== undefined) {
+  const httpOpts = JSON.parse(process.env.AGENTSURF_FAKE_HTTP || '{}') as HttpOptions;
+  const rt = createFakeRuntime({ record: process.env.AGENTSURF_FAKE_RECORD !== '0' });
   await createHttpServer(rt, httpOpts).listen(0);
 }

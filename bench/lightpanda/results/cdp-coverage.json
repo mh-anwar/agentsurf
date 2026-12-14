@@ -165,9 +165,9 @@
   },
   {
    "method": "Emulation.setUserAgentOverride",
-   "used": "page.ts:740 UA (agentweb sends a Chrome-like one)",
+   "used": "page.ts:740 UA (agentsurf sends a Chrome-like one)",
    "status": "ignored",
-   "detail": "Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentweb-test/1)"
+   "detail": "Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentsurf-test/1)"
   },
   {
    "method": "Network.setBlockedURLs",
@@ -599,9 +599,9 @@
   },
   {
    "method": "Emulation.setUserAgentOverride",
-   "used": "page.ts:740 UA (agentweb sends a Chrome-like one)",
+   "used": "page.ts:740 UA (agentsurf sends a Chrome-like one)",
    "status": "ok",
-   "detail": "Mozilla UA accepted, applied=true; plain UA applied=true (navigator.userAgent=agentweb-test/1)"
+   "detail": "Mozilla UA accepted, applied=true; plain UA applied=true (navigator.userAgent=agentsurf-test/1)"
   },
   {
    "method": "Network.setBlockedURLs",

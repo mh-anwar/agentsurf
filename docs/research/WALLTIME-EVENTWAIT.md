@@ -62,7 +62,7 @@ document).
 ### The runtime: `waitForChange` (src/eventwait.ts)
 
 `waitForChange(rc, {intervalMs, attempt, end, text?, locate?})` replaces each `sleep(…)`. It takes the event path only
-when `canEventWait(rc)`: `AGENTWEB_TEST_EVENTWAIT` is not `0`, the run is not aborted, the page is on the chrome tier
+when `canEventWait(rc)`: `AGENTSURF_TEST_EVENTWAIT` is not `0`, the run is not aborted, the page is on the chrome tier
 and its slot is still live (an evicted page would be rebuilt by the probe: the caller's snapshot does that anyway).
 Otherwise it sleeps `intervalMs` as before. When the probe itself fails it sleeps out the rest of the interval (no busy
 loop) and lets the caller's read report the error.
@@ -83,12 +83,12 @@ every 60 ms.
 | `locateTarget(must)` (src/checks/expectloc.ts) | `sleep(200)` | wait for change (cap 200) |
 
 Not changed: `exec(retry=)` and `mail()` in src/test/runner.ts (500 ms; they poll a shell command or a mailbox, not
-the page), the settle loop itself (the other agent's lazy post-action read path, `AGENTWEB_TEST_LAZY=1`, owns what
+the page), the settle loop itself (the other agent's lazy post-action read path, `AGENTSURF_TEST_LAZY=1`, owns what
 happens after actions; this change only owns the waits *after a check failed*). The two are orthogonal: if a lazy
 action skips the read, the mark stays at the previous read, so the next wait sees the action's mutations as a change
 and returns at once.
 
-Off switch: `AGENTWEB_TEST_EVENTWAIT=0` restores every timer (checked per wait, so it also works per run).
+Off switch: `AGENTSURF_TEST_EVENTWAIT=0` restores every timer (checked per wait, so it also works per run).
 
 ### Tiers
 
@@ -144,7 +144,7 @@ snapshots (the hint skips reads that cannot succeed).
 ## Test plan (next session, when the machine is quiet)
 
 Check the load first (`box running`, `uptime`). Use the trace build if the wall-time agent's trace commit has landed
-(`AGENTWEB_TEST_TRACE=1`, see WALLTIME.md); otherwise compare wall time and CPU only.
+(`AGENTSURF_TEST_TRACE=1`, see WALLTIME.md); otherwise compare wall time and CPU only.
 
 ```bash
 cd ~/.t3/projects/agentweb/.claude/worktrees/agent-a6a1f6f4c351f1335   # or wherever this branch is checked out
@@ -152,14 +152,14 @@ npx tsc --noEmit
 node --test test/eventwait.test.ts                                     # pure parts + jsdom waiter + stub-chrome runtime
 node --test test/chrome.act.test.ts test/chrome.state.test.ts           # real chrome: actions, waits, state checks
 node --test test/testrunner.test.ts test/checks.test.ts                 # runner + expect(role=…) checks (checks.test.ts needs chrome)
-npm run build                                                           # dist/agentweb.mjs
+npm run build                                                           # dist/agentsurf.mjs
 ```
 
 Targeted browser checks to add or run by hand (each a short `.aw` test against a local page; none exists yet):
 
 1. Content filled 120 ms after load: `open(); expect('Students')` passes with one `wait` + one `read` (trace:
    `poll:expect×1`, `wait` < 100 ms).
-2. Same page with `AGENTWEB_TEST_EVENTWAIT=0`: `wait 250`.
+2. Same page with `AGENTSURF_TEST_EVENTWAIT=0`: `wait 250`.
 3. A ticker that mutates every 16 ms plus late content at 600 ms: the expect passes, and the number of `changed`
    probes stays under ~15 (back-off works).
 4. `click('Next')` that navigates while a following `expect('Page 2')` waits: no error, passes.
@@ -178,8 +178,8 @@ PORT=4790; ss -ltn | grep -q ":$PORT " && echo "port busy, pick another"
 node app/server.mjs $PORT &  echo $! > /tmp/vsp.pid          # stop later: kill $(cat /tmp/vsp.pid)
 for i in 1 2 3 4 5; do
   for ew in 0 1; do
-    AGENTWEB_TEST_EVENTWAIT=$ew AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 \
-      node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:$PORT --workers 2 2> trace-ew$ew-$i.log | tail -1
+    AGENTSURF_TEST_EVENTWAIT=$ew AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 \
+      node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:$PORT --workers 2 2> trace-ew$ew-$i.log | tail -1
   done
 done
 grep -h 'trace phases' -A12 trace-ew0-1.log trace-ew1-1.log    # wait should drop sharply with ew=1
@@ -192,14 +192,14 @@ Benign variants (the false-alarm record must stay 0/5), with the switch on and o
 ```bash
 cd bench/vs-playwright
 node run.mjs --only aw --runs 3 --mutants none --benign slow,jitter,animations,restyle,toast-quick
-AGENTWEB_TEST_EVENTWAIT=0 node run.mjs --only aw --runs 3 --mutants none --benign slow,jitter,animations,restyle,toast-quick
+AGENTSURF_TEST_EVENTWAIT=0 node run.mjs --only aw --runs 3 --mutants none --benign slow,jitter,animations,restyle,toast-quick
 # jitter is random: repeat it ten times with the switch on before trusting it
 for i in $(seq 10); do node run.mjs --only aw --runs 1 --mutants none --benign jitter | grep 'benign jitter'; done
 ```
 
 Then the full scoreboard (`node run.mjs`, about 25 minutes) to confirm planted bugs are still caught (23/24) and to
 update RESULTS.md. Keep the change if the median wall time drops, CPU and peak memory do not rise, and there are no
-false alarms; otherwise ship it with `AGENTWEB_TEST_EVENTWAIT=0` as the default and note why.
+false alarms; otherwise ship it with `AGENTSURF_TEST_EVENTWAIT=0` as the default and note why.
 
 Where to look if something goes wrong: `src/eventwait.ts` (plan and fallbacks), `src/engines/chrome/waiter.ts`
 (in-page), `PageDriver.waitChange` (navigation race), and the poll sites listed above. With the trace on, a wake that

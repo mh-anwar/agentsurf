@@ -1,8 +1,8 @@
 {
-  "name": "agentweb-baselines",
+  "name": "agentsurf-baselines",
   "private": true,
   "type": "module",
-  "description": "Other agent browser tools, installed and wrapped so agentweb can be compared against them.",
+  "description": "Other agent browser tools, installed and wrapped so agentsurf can be compared against them.",
   "dependencies": {
     "@mozilla/readability": "0.6.0",
     "@playwright/cli": "0.1.23",

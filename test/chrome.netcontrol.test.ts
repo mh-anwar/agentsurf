@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 const USER = 'alice';
 const PASS = 'correct horse';
@@ -39,8 +39,8 @@ z.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0]
 let server: Server;
 let base = '';
 let dir = '';
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
-let denyRt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
+let denyRt: Awaited<ReturnType<typeof createAgentsurf>>;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'aw-netctl-'));
@@ -74,16 +74,16 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const env = {
-    AGENTWEB_ALLOW_PRIVATE: '1',
-    AGENTWEB_DOWNLOADS: dir,
-    AGENTWEB_NO_SANDBOX: '1',
-    AGENTWEB_USAGE_LOG: '',
-    AGENTWEB_ATLAS: '0',
-    AGENTWEB_SECRET_LAB_PW: PASS,
-    AGENTWEB_SECRET_LAB_PW_ORIGINS: base,
+    AGENTSURF_ALLOW_PRIVATE: '1',
+    AGENTSURF_DOWNLOADS: dir,
+    AGENTSURF_NO_SANDBOX: '1',
+    AGENTSURF_USAGE_LOG: '',
+    AGENTSURF_ATLAS: '0',
+    AGENTSURF_SECRET_LAB_PW: PASS,
+    AGENTSURF_SECRET_LAB_PW_ORIGINS: base,
   };
-  rt = await createAgentweb({ store: 'memory:', ghost: false, env });
-  denyRt = await createAgentweb({ store: 'memory:', ghost: false, env: { ...env, AGENTWEB_DENY: 'blocked.test' } });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, env });
+  denyRt = await createAgentsurf({ store: 'memory:', ghost: false, env: { ...env, AGENTSURF_DENY: 'blocked.test' } });
 });
 
 after(async () => {
@@ -236,7 +236,7 @@ describe('init scripts', { concurrency: false }, () => {
   });
 
   it('is refused in read-only mode, like js()', async () => {
-    const ro = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_READ_ONLY: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+    const ro = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_READ_ONLY: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       assert.match((await ro.run('x', `open('${base}'); init('1')`)).text, /read-only/);
       assert.match((await ro.run('y', `open('${base}/drop'); engine('chrome'); drop('drop zone', text='x', name='a.txt')`)).text, /read-only/);

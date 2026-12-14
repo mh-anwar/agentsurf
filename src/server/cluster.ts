@@ -82,11 +82,11 @@ export function startPrimary(opts: HttpOptions, n: number): HttpServer {
       const now = Date.now();
       restarts = restarts.filter((t) => now - t < RESTART_WINDOW_MS);
       if (restarts.length >= MAX_RESTARTS) {
-        log(`agentweb cluster: worker ${w.process.pid} exited (${signal ?? code}); too many restarts, not replacing it`);
+        log(`agentsurf cluster: worker ${w.process.pid} exited (${signal ?? code}); too many restarts, not replacing it`);
         return;
       }
       restarts.push(now);
-      log(`agentweb cluster: worker ${w.process.pid} exited (${signal ?? code}); restarting`);
+      log(`agentsurf cluster: worker ${w.process.pid} exited (${signal ?? code}); restarting`);
       setTimeout(() => !stopping && fork(), 500).unref();
     });
     return w;
@@ -97,11 +97,11 @@ export function startPrimary(opts: HttpOptions, n: number): HttpServer {
       const secret = opts.secret !== undefined ? secretBytes(opts.secret) : randomBytes(32);
       env = {
         ...opts.workerEnv,
-        AGENTWEB_WORKER: '1',
-        AGENTWEB_WORKERS: String(n),
-        AGENTWEB_SECRET: Buffer.from(secret).toString('hex'),
-        AGENTWEB_PORT: String(port),
-        AGENTWEB_HOST: host ?? '',
+        AGENTSURF_WORKER: '1',
+        AGENTSURF_WORKERS: String(n),
+        AGENTSURF_SECRET: Buffer.from(secret).toString('hex'),
+        AGENTSURF_PORT: String(port),
+        AGENTSURF_HOST: host ?? '',
       };
       cluster.setupPrimary({
         exec: opts.workerScript ?? process.argv[1],
@@ -114,7 +114,7 @@ export function startPrimary(opts: HttpOptions, n: number): HttpServer {
         started.map(
           (w) =>
             new Promise<{ address: string; port: number }>((resolve, reject) => {
-              const onExit = (code: number) => reject(new Error(`agentweb cluster: worker exited with code ${code} before listening`));
+              const onExit = (code: number) => reject(new Error(`agentsurf cluster: worker exited with code ${code} before listening`));
               w.once('exit', onExit);
               w.once('listening', (a) => {
                 w.off('exit', onExit);

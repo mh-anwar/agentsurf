@@ -118,26 +118,26 @@ interface Stream {
 }
 
 function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
-  const ourWorker = cluster.isWorker && process.env.AGENTWEB_WORKER === '1';
-  const nWorkers = ourWorker ? Math.max(1, Number(process.env.AGENTWEB_WORKERS) || 1) : 1;
+  const ourWorker = cluster.isWorker && process.env.AGENTSURF_WORKER === '1';
+  const nWorkers = ourWorker ? Math.max(1, Number(process.env.AGENTSURF_WORKERS) || 1) : 1;
   const log = opts.log ?? ((l: string) => void process.stderr.write(l + '\n'));
 
   // ── secret and keys
   let secret: Uint8Array;
-  if (ourWorker && process.env.AGENTWEB_SECRET) secret = Buffer.from(process.env.AGENTWEB_SECRET, 'hex');
+  if (ourWorker && process.env.AGENTSURF_SECRET) secret = Buffer.from(process.env.AGENTSURF_SECRET, 'hex');
   else if (opts.secret !== undefined) secret = secretBytes(opts.secret);
   else {
     secret = randomBytes(32);
-    if (opts.keys) log('agentweb http: no secret configured; MCP sessions will not survive a restart or be shared between instances');
+    if (opts.keys) log('agentsurf http: no secret configured; MCP sessions will not survive a restart or be shared between instances');
   }
   const tokens = new SessionTokens(secret, opts.sessionTtlSec ?? 7 * 86400);
   let keyMap: Map<string, string> | undefined;
   if (opts.keys) {
     keyMap = new Map();
     for (const [k, t] of Object.entries(opts.keys)) {
-      if (!k) throw new Error('agentweb http: empty API key');
-      if (!TENANT_RE.test(t)) throw new Error(`agentweb http: invalid tenant name ${JSON.stringify(t)} (1-64 of A-Z a-z 0-9 . _ : @ + ~ -)`);
-      if (t === ANON) throw new Error(`agentweb http: the tenant name "${ANON}" is reserved for servers without keys`);
+      if (!k) throw new Error('agentsurf http: empty API key');
+      if (!TENANT_RE.test(t)) throw new Error(`agentsurf http: invalid tenant name ${JSON.stringify(t)} (1-64 of A-Z a-z 0-9 . _ : @ + ~ -)`);
+      if (t === ANON) throw new Error(`agentsurf http: the tenant name "${ANON}" is reserved for servers without keys`);
       keyMap.set(sha256(k), t);
     }
   }
@@ -159,20 +159,20 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
 
   const core = new McpCore(runtime, { ...opts, log });
   const reg = new Registry()
-    .define('agentweb_http_requests_total', 'counter', 'HTTP requests by route and status')
-    .define('agentweb_http_request_duration_seconds', 'histogram', 'HTTP request latency by route')
-    .define('agentweb_runs_total', 'counter', 'runtime.run calls by surface and outcome (ok, fail, error)')
-    .define('agentweb_run_duration_seconds', 'histogram', 'runtime.run latency')
-    .define('agentweb_runs_rejected_total', 'counter', 'runs refused by admission control')
-    .define('agentweb_runs_aborted_total', 'counter', 'runs aborted by timeout, disconnect or shutdown')
-    .define('agentweb_runs_inflight', 'gauge', 'runs currently executing')
-    .define('agentweb_auth_failures_total', 'counter', 'requests with a missing or wrong API key')
-    .define('agentweb_mcp_sessions_issued_total', 'counter', 'MCP sessions created')
-    .define('agentweb_mcp_sessions_rejected_total', 'counter', 'requests with an invalid, expired or ended session id')
-    .define('agentweb_sse_streams', 'gauge', 'open SSE streams')
-    .define('agentweb_workers', 'gauge', 'worker processes reporting')
-    .define('agentweb_process_resident_memory_bytes', 'gauge', 'resident set size, summed over workers')
-    .define('agentweb_draining', 'gauge', 'workers draining for shutdown');
+    .define('agentsurf_http_requests_total', 'counter', 'HTTP requests by route and status')
+    .define('agentsurf_http_request_duration_seconds', 'histogram', 'HTTP request latency by route')
+    .define('agentsurf_runs_total', 'counter', 'runtime.run calls by surface and outcome (ok, fail, error)')
+    .define('agentsurf_run_duration_seconds', 'histogram', 'runtime.run latency')
+    .define('agentsurf_runs_rejected_total', 'counter', 'runs refused by admission control')
+    .define('agentsurf_runs_aborted_total', 'counter', 'runs aborted by timeout, disconnect or shutdown')
+    .define('agentsurf_runs_inflight', 'gauge', 'runs currently executing')
+    .define('agentsurf_auth_failures_total', 'counter', 'requests with a missing or wrong API key')
+    .define('agentsurf_mcp_sessions_issued_total', 'counter', 'MCP sessions created')
+    .define('agentsurf_mcp_sessions_rejected_total', 'counter', 'requests with an invalid, expired or ended session id')
+    .define('agentsurf_sse_streams', 'gauge', 'open SSE streams')
+    .define('agentsurf_workers', 'gauge', 'worker processes reporting')
+    .define('agentsurf_process_resident_memory_bytes', 'gauge', 'resident set size, summed over workers')
+    .define('agentsurf_draining', 'gauge', 'workers draining for shutdown');
 
   // ── state
   const revoked = new Map<string, number>(); // session rid -> expiry (ms)
@@ -255,7 +255,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       case 'shutdown':
         close()
           .then(() => runtime.close())
-          .catch((e) => log(`agentweb worker: shutdown error: ${e instanceof Error ? e.message : e}`))
+          .catch((e) => log(`agentsurf worker: shutdown error: ${e instanceof Error ? e.message : e}`))
           .finally(() => process.exit(0));
         break;
     }
@@ -286,7 +286,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       try {
         if (await opts.store.get(REVOKED_NS, c.id)) return undefined;
       } catch (e) {
-        log(`agentweb http: revocation lookup failed (allowing): ${e instanceof Error ? e.message : e}`);
+        log(`agentsurf http: revocation lookup failed (allowing): ${e instanceof Error ? e.message : e}`);
       }
     }
     return c;
@@ -327,8 +327,8 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     t0: number;
   }
   function finish(rq: Rq, status: number) {
-    reg.inc('agentweb_http_requests_total', { route: rq.route, code: String(status) });
-    reg.observe('agentweb_http_request_duration_seconds', { route: rq.route }, (performance.now() - rq.t0) / 1000);
+    reg.inc('agentsurf_http_requests_total', { route: rq.route, code: String(status) });
+    reg.observe('agentsurf_http_request_duration_seconds', { route: rq.route }, (performance.now() - rq.t0) / 1000);
   }
   function send(rq: Rq, res: ServerResponse, status: number, body: string, type = 'application/json', extra?: OutgoingHttpHeaders) {
     finish(rq, status);
@@ -346,7 +346,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
   const rpcErr = (rq: Rq, res: ServerResponse, status: number, message: string, extra?: OutgoingHttpHeaders, code = -32000) =>
     json(rq, res, status, { jsonrpc: '2.0', id: null, error: { code, message } }, extra);
 
-  const UNAUTH = { 'www-authenticate': 'Bearer realm="agentweb"' };
+  const UNAUTH = { 'www-authenticate': 'Bearer realm="agentsurf"' };
 
   function readBody(rq: Rq, req: IncomingMessage, res: ServerResponse, mcp: boolean): Promise<string | undefined> {
     const tooLarge = () => {
@@ -395,7 +395,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     try {
       limiter.admit(tenant);
     } catch (e) {
-      reg.inc('agentweb_runs_rejected_total', { reason: e instanceof ServerError ? e.code : 'other' });
+      reg.inc('agentsurf_runs_rejected_total', { reason: e instanceof ServerError ? e.code : 'other' });
       return Promise.reject(e);
     }
     if (draining) {
@@ -411,8 +411,8 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       p = Promise.reject(e);
     }
     const outcome = (o: string) => {
-      reg.inc('agentweb_runs_total', { surface, outcome: o });
-      reg.observe('agentweb_run_duration_seconds', undefined, (performance.now() - t) / 1000);
+      reg.inc('agentsurf_runs_total', { surface, outcome: o });
+      reg.observe('agentsurf_run_duration_seconds', undefined, (performance.now() - t) / 1000);
     };
     const tracked: Promise<RunResult> = p
       .then(
@@ -438,12 +438,12 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     const ac = new AbortController();
     controllers.add(ac);
     const timer = setTimeout(() => {
-      reg.inc('agentweb_runs_aborted_total', { reason: 'timeout' });
+      reg.inc('agentsurf_runs_aborted_total', { reason: 'timeout' });
       ac.abort(new AwError('timeout', `the call ran longer than ${Math.round(timeoutMs / 100) / 10}s and was stopped`, 'split the work into smaller programs'));
     }, timeoutMs);
     const onClose = () => {
       if (!res.writableFinished && !ac.signal.aborted) {
-        reg.inc('agentweb_runs_aborted_total', { reason: 'disconnect' });
+        reg.inc('agentsurf_runs_aborted_total', { reason: 'disconnect' });
         ac.abort(new ServerError('cancelled', 499, 'the client disconnected'));
       }
     };
@@ -465,7 +465,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (req.method !== 'POST') return send(rq, res, 405, '', 'text/plain', { allow: 'POST' });
     const tenant = authenticate(req);
     if (!tenant) {
-      reg.inc('agentweb_auth_failures_total');
+      reg.inc('agentsurf_auth_failures_total');
       return restErr(rq, res, 401, 'unauthorized', 'missing or invalid API key: send Authorization: Bearer <key>', UNAUTH);
     }
     if (!isJson(req)) return restErr(rq, res, 415, 'bad_request', 'Content-Type must be application/json');
@@ -502,7 +502,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       return restErr(rq, res, e.status, e.code, e.message, extra, e.hint);
     }
     if (e instanceof AwError) return restErr(rq, res, AW_STATUS[e.code] ?? 500, e.code, e.message, undefined, e.hint);
-    log(`agentweb http: run failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+    log(`agentsurf http: run failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
     return restErr(rq, res, 500, 'internal', 'the server failed while running this program');
   }
 
@@ -531,7 +531,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       if (!sid) return rpcErr(rq, res, 400, 'Bad Request: Mcp-Session-Id header is required; send initialize first');
       const c = await validSession(sid, tenant);
       if (!c) {
-        reg.inc('agentweb_mcp_sessions_rejected_total');
+        reg.inc('agentsurf_mcp_sessions_rejected_total');
         return rpcErr(rq, res, 404, 'Session not found: it expired or was ended; send initialize to start a new one', undefined, -32001);
       }
       claims = c;
@@ -559,7 +559,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     const extra: OutgoingHttpHeaders = {};
     if (newToken && initSucceeded(out, init!.id)) {
       extra['mcp-session-id'] = newToken;
-      reg.inc('agentweb_mcp_sessions_issued_total');
+      reg.inc('agentsurf_mcp_sessions_issued_total');
     }
     if (out === undefined) return send(rq, res, 202, '', 'text/plain', extra);
     const accept = headerStr(req, 'accept') ?? '';
@@ -577,7 +577,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     }
     const c = await validSession(sid, tenant);
     if (!c) {
-      reg.inc('agentweb_mcp_sessions_rejected_total');
+      reg.inc('agentsurf_mcp_sessions_rejected_total');
       rpcErr(rq, res, 404, 'Session not found', undefined, -32001);
     }
     return c;
@@ -588,7 +588,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (m !== 'POST' && m !== 'GET' && m !== 'DELETE') return send(rq, res, 405, '', 'text/plain', { allow: 'POST, GET, DELETE' });
     const tenant = authenticate(req);
     if (!tenant) {
-      reg.inc('agentweb_auth_failures_total');
+      reg.inc('agentsurf_auth_failures_total');
       return rpcErr(rq, res, 401, 'Unauthorized: missing or invalid API key', UNAUTH);
     }
     if (m === 'POST') return mcpPost(rq, req, res, tenant);
@@ -607,7 +607,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       try {
         await opts.store.set(REVOKED_NS, c.id, 1, Math.max(1, tokens.remaining(c.iat)));
       } catch (e) {
-        log(`agentweb http: revocation store write failed: ${e instanceof Error ? e.message : e}`);
+        log(`agentsurf http: revocation store write failed: ${e instanceof Error ? e.message : e}`);
       }
     }
     send(rq, res, 204, '', 'text/plain');
@@ -618,7 +618,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (n >= maxStreams) return json(rq, res, 429, { ok: false, error: { code: 'busy', message: `too many open streams (limit ${maxStreams})` } }, { 'retry-after': '5' });
     finish(rq, 200);
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-    res.write(': agentweb\n\n');
+    res.write(': agentsurf\n\n');
     const st: Stream = { ...s, res };
     streams.add(st);
     streamsPerTenant.set(s.tenant, n + 1);
@@ -646,11 +646,11 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
   }
 
   function localSnapshot(): Snapshot {
-    reg.set('agentweb_runs_inflight', undefined, inflightRuns);
-    reg.set('agentweb_sse_streams', undefined, streams.size);
-    reg.set('agentweb_workers', undefined, 1);
-    reg.set('agentweb_process_resident_memory_bytes', undefined, process.memoryUsage.rss());
-    reg.set('agentweb_draining', undefined, draining ? 1 : 0);
+    reg.set('agentsurf_runs_inflight', undefined, inflightRuns);
+    reg.set('agentsurf_sse_streams', undefined, streams.size);
+    reg.set('agentsurf_workers', undefined, 1);
+    reg.set('agentsurf_process_resident_memory_bytes', undefined, process.memoryUsage.rss());
+    reg.set('agentsurf_draining', undefined, draining ? 1 : 0);
     return reg.snapshot();
   }
   function safeMetrics(): Record<string, number> {
@@ -665,11 +665,11 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (metricsHash) {
       const k = bearer(req);
       if (!k || sha256(k) !== metricsHash) {
-        reg.inc('agentweb_auth_failures_total');
+        reg.inc('agentsurf_auth_failures_total');
         return send(rq, res, 401, 'unauthorized\n', 'text/plain', UNAUTH);
       }
     } else if (keyMap && !authenticate(req)) {
-      reg.inc('agentweb_auth_failures_total');
+      reg.inc('agentsurf_auth_failures_total');
       return send(rq, res, 401, 'unauthorized\n', 'text/plain', UNAUTH);
     } else if (!keyMap && !loopbackPeer(req)) {
       return send(rq, res, 403, 'forbidden: without API keys, metrics are served to this machine only (or set a metricsToken)\n', 'text/plain');
@@ -719,7 +719,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
         if (req.method !== 'GET') return send(rq, res, 405, '', 'text/plain', { allow: 'GET' });
         const tenant = authenticate(req);
         if (!tenant) {
-          reg.inc('agentweb_auth_failures_total');
+          reg.inc('agentsurf_auth_failures_total');
           return restErr(rq, res, 401, 'unauthorized', 'missing or invalid API key', UNAUTH);
         }
         if (!keyMap && !loopbackPeer(req)) return restErr(rq, res, 403, 'forbidden', 'without API keys, run events are streamed to this machine only');
@@ -732,7 +732,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       case '/':
         if (req.method !== 'GET') return send(rq, res, 405, '', 'text/plain', { allow: 'GET' });
         return json(rq, res, 200, {
-          name: opts.serverName ?? 'agentweb',
+          name: opts.serverName ?? 'agentsurf',
           tool: core.tool().name,
           mcp: '/mcp',
           rest: { run: 'POST /v1/run {"run": "<program>", "session": "<name>"}', tool: 'GET /v1/tool?format=mcp|openai|anthropic|gemini' },
@@ -760,7 +760,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       }
       if (runs.size || controllers.size) {
         for (const ac of controllers) {
-          reg.inc('agentweb_runs_aborted_total', { reason: 'shutdown' });
+          reg.inc('agentsurf_runs_aborted_total', { reason: 'shutdown' });
           ac.abort(new ServerError('unavailable', 503, 'the server shut down before the call finished', 'retry the call'));
         }
         // let the aborted responses flush, and give the runtime a moment to honour the signal
@@ -779,18 +779,18 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
 
   return {
     async listen(port: number, host?: string) {
-      if (ourWorker && process.env.AGENTWEB_PORT) {
-        port = Number(process.env.AGENTWEB_PORT);
-        host = process.env.AGENTWEB_HOST || host;
+      if (ourWorker && process.env.AGENTSURF_PORT) {
+        port = Number(process.env.AGENTSURF_PORT);
+        host = process.env.AGENTSURF_HOST || host;
       }
       host ??= '127.0.0.1';
       loopback = isLoopbackHost(host.toLowerCase());
       if (!loopback && !keyMap && !opts.allowPublicAnonymous) {
-        throw new Error(`agentweb http: refusing to bind ${host} without API keys; pass keys, bind 127.0.0.1, or set allowPublicAnonymous`);
+        throw new Error(`agentsurf http: refusing to bind ${host} without API keys; pass keys, bind 127.0.0.1, or set allowPublicAnonymous`);
       }
       const srv = http.createServer({ keepAliveTimeout: opts.keepAliveMs ?? 65_000, headersTimeout: 20_000, requestTimeout: 60_000 }, (req, res) => {
         onRequest(req, res).catch((e) => {
-          log(`agentweb http: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+          log(`agentsurf http: ${e instanceof Error ? e.stack || e.message : String(e)}`);
           if (!res.headersSent) send({ route: 'other', t0: performance.now() }, res, 500, '{"ok":false,"error":{"code":"internal","message":"internal error"}}');
           else res.destroy();
         });

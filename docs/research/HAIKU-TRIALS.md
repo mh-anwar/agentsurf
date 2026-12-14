@@ -5,7 +5,7 @@ Test file: `test/collect.haiku-trials.test.ts`. Run: `node --test --test-concurr
 
 ## Setup
 
-- Target: `createAgentweb` from `src/index.ts` (the `dist/agentweb.mjs` bundle is CLI-only and does not export the API).
+- Target: `createAgentsurf` from `src/index.ts` (the `dist/agentsurf.mjs` bundle is CLI-only and does not export the API).
 - Each test starts its own ephemeral `127.0.0.1` HTTP fixture and closes it, and the runtime, in `finally`. Nothing persists.
 - Randomness is seeded (mulberry32, seeds 3, 11, 2026). Truth (names, cents, IDs, row order) is generated on the fixture side and asserted exactly; expectations are never read back from the output.
 - Assertions follow the README contract. Failing assertions were left failing, not weakened.

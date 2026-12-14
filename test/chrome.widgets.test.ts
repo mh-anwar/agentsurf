@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 const PAGE = `<title>Widgets</title><body style="margin:0;font:14px sans-serif">
 <h1>Widgets</h1>
@@ -66,7 +66,7 @@ window.addEventListener('scroll',()=>{document.getElementById('slider').style.tr
 
 let server: Server;
 let base = '';
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 
 before(async () => {
   server = createServer((_q, s) => {
@@ -75,7 +75,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
 });
 
 after(async () => {

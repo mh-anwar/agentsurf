@@ -1,4 +1,4 @@
-// What a page sweep needs from `agentweb test` (reported by a project moving its Playwright sweep over): a table of
+// What a page sweep needs from `agentsurf test` (reported by a project moving its Playwright sweep over): a table of
 // cases, soft assertions, a sign-in made by setup, no approval prompts for the file's own steps, a separate wait for
 // one assertion, a heading check, allowed statuses, the same menu on every page, a report to look at.
 import { test, before, after } from 'node:test';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { testCommand } from '../src/test/cli.ts';
 import { parseTestFile } from '../src/test/parse.ts';
 
-process.env.AGENTWEB_TEST_MEMORY = '0';
+process.env.AGENTSURF_TEST_MEMORY = '0';
 
 let server: Server;
 let base = '';
@@ -65,7 +65,7 @@ test('# each: one body, one test per value, the value in the name and the steps'
   const r = await run({ 'each.aw': "# base: $BASE\n# each: path in /a, /b, /delete-account\n## ${path} is a page\nopen('${path}'); expect(not='Not found'); expect(role='heading', level=1)\n" }, ['--verbose']);
   assert.equal(r.code, 0, r.out);
   // each test's line as it ends, then the summary; a page called "delete" is opened without asking for approval
-  assert.match(r.out, /✓ \/a is a page .*\n✓ \/b is a page .*\n✓ \/delete-account is a page .*\n(agentweb .*\n)?(resources.*\n)?✓ 3 passed/);
+  assert.match(r.out, /✓ \/a is a page .*\n✓ \/b is a page .*\n✓ \/delete-account is a page .*\n(agentsurf .*\n)?(resources.*\n)?✓ 3 passed/);
 });
 
 test("expect(role='heading', level=1) says which headings there are when there is none", async () => {
@@ -156,7 +156,7 @@ test('--grep-test selects by the title as written; # each: feeds numbers into st
   assert.doesNotMatch(r.out, /instructor/);
   const w = await run({ 'g.aw': body }, ['--grep-test', 'widths', '--json']);
   const tests = JSON.parse(w.out).tests;
-  assert.match(JSON.parse(w.out).agentweb, /^\d+\.\d+\.\d+/, 'the result says which build ran it');
+  assert.match(JSON.parse(w.out).agentsurf, /^\d+\.\d+\.\d+/, 'the result says which build ran it');
   assert.deepEqual(tests.map((t: { name: string }) => t.name), ['widths [390]', 'widths [768]']);
   assert.match(tests[0].emulation, /390/);
 });
@@ -188,7 +188,7 @@ test("mail(to=…): the newest message of a local mailbox; its link and code are
     res.end('{}');
   });
   await new Promise<void>((r) => box.listen(0, '127.0.0.1', r));
-  process.env.AGENTWEB_MAILPIT = `http://127.0.0.1:${(box.address() as AddressInfo).port}`;
+  process.env.AGENTSURF_MAILPIT = `http://127.0.0.1:${(box.address() as AddressInfo).port}`;
   try {
     const r = await run({ 'mail.aw': "# base: $BASE\nopen('/a'); mail(to='maya@example.com', wait=10); open('${mail.link}'); expect('Second page'); expect(url='/b?x=1&y=2'); exec('echo got=${mail.code}/${mail.subject}'); expect(title='Beta')\n" });
     assert.equal(r.code, 0, r.out);
@@ -196,11 +196,11 @@ test("mail(to=…): the newest message of a local mailbox; its link and code are
     const none = await run({ 'mail.aw': "# base: $BASE\nopen('/a'); mail(to='nobody@example.com', wait=1)\n" });
     assert.match(none.out, /error: no message arrived for nobody@example\.com within 1 s/);
   } finally {
-    delete process.env.AGENTWEB_MAILPIT;
+    delete process.env.AGENTSURF_MAILPIT;
     box.close();
   }
   const off = await run({ 'mail.aw': "# base: $BASE\nopen('/a'); mail(to='a@b.co')\n" });
-  assert.match(off.out, /no mailbox is configured: set AGENTWEB_MAILPIT=/);
+  assert.match(off.out, /no mailbox is configured: set AGENTSURF_MAILPIT=/);
 });
 
 test('--grep-test also matches the expanded name; no match lists the names; a failure says how to rerun it', async () => {

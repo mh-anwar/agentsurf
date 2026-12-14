@@ -1,4 +1,4 @@
-// agentweb test --from-playwright: golden translations of small Playwright specs (src/test/convert.ts).
+// agentsurf test --from-playwright: golden translations of small Playwright specs (src/test/convert.ts).
 // No browser: the output is compared as text, then read back by the test-file parser and the step parser.
 
 import { test } from 'node:test';
@@ -16,8 +16,8 @@ const conv = (src: string, file = 'spec.ts') => convertPlaywright(src, { file, c
 /** the output without its first line (which names the spec) */
 const body = (text: string) => text.split('\n').slice(1).join('\n');
 
-/** every step line is a statement agentweb reads, the static check finds nothing (but fixture values a setup must
- * print), and the file is one agentweb parses */
+/** every step line is a statement agentsurf reads, the static check finds nothing (but fixture values a setup must
+ * print), and the file is one agentsurf parses */
 function readsBack(text: string) {
   assert.deepEqual(lintTestText(text).filter((i) => !/is set by nothing/.test(i.message)), []);
   for (const line of text.split('\n')) {
@@ -99,7 +99,7 @@ emulate(locale='fr-FR', tz='Europe/Paris', dark=1)
 headers('X-Test: 1')
 open('/shop')
 click('Add', role='button')
-# from test.afterEach (agentweb stops at a failing step, so these run only after a pass)
+# from test.afterEach (agentsurf stops at a failing step, so these run only after a pass)
 click('Empty cart', role='button')
 
 ## cart › checkout › pays
@@ -110,7 +110,7 @@ headers('X-Test: 1')
 emulate('iPhone 13')
 open('/shop')
 click('Pay', role='button')
-# from test.afterEach (agentweb stops at a failing step, so these run only after a pass)
+# from test.afterEach (agentsurf stops at a failing step, so these run only after a pass)
 click('Empty cart', role='button')
 `,
   );
@@ -286,8 +286,8 @@ expect(url='*/home')
 expect(url='/orders/*')
 expect(url='http://localhost:3000/cart')
 expect(url='checkout')
-# (page.waitForLoadState('networkidle'): not needed, agentweb steps wait for what they need)
-# (page.waitForTimeout(500): not needed, agentweb steps wait for what they need)
+# (page.waitForLoadState('networkidle'): not needed, agentsurf steps wait for what they need)
+# (page.waitForTimeout(500): not needed, agentsurf steps wait for what they need)
 shot(full=1, save=1)
 screenshot('home', threshold=0.02)
 click('More', role='link', double=1)
@@ -430,7 +430,7 @@ test.fixme('later', async ({ page }) => {
 `);
   assert.equal(
     body(r.text),
-    `# (test.describe.configure({ mode: 'serial' }): agentweb runs every test on its own)
+    `# (test.describe.configure({ mode: 'serial' }): agentsurf runs every test on its own)
 
 ## mixed
 # TODO: await context.addCookies([{ name: 'sid', value: 'x', url: 'http://a' }]);
@@ -458,7 +458,7 @@ open('/later')
   assert.equal(cases[0].steps.length, 2);
 });
 
-test('helpers: agentweb string quoting and plain-text regexes', () => {
+test('helpers: agentsurf string quoting and plain-text regexes', () => {
   assert.equal(quote("it's"), "'it\\'s'");
   assert.equal(quote('a\\d b'), "'a\\d b'");
   assert.equal(quote('a\\nb'), "'a\\\\nb'");
@@ -480,7 +480,7 @@ test('a spec that is not TypeScript at all still converts what it can', () => {
   assert.match(r.text, /click\('Go', role='button'\)/);
 });
 
-test('agentweb test --from-playwright writes the file and prints the summary', async () => {
+test('agentsurf test --from-playwright writes the file and prints the summary', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aw-convert-'));
   try {
     const spec = join(dir, 'login.spec.ts');

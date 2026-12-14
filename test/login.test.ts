@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 let server: Server;
 let base = '';
@@ -36,9 +36,9 @@ before(async () => {
 after(() => server.close());
 
 const mk = (extra: Record<string, string> = {}) =>
-  createAgentweb({
+  createAgentsurf({
     store: 'memory:', ghost: false, chrome: false, atlas: false,
-    env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_SECRET_SHOP: 'correct-horse-9', AGENTWEB_SECRET_SHOP_ORIGINS: base, AGENTWEB_SECRET_SHOP_USER: 'maya@example.com', ...extra },
+    env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_SECRET_SHOP: 'correct-horse-9', AGENTSURF_SECRET_SHOP_ORIGINS: base, AGENTSURF_SECRET_SHOP_USER: 'maya@example.com', ...extra },
   });
 
 test("login('name') opens the site, follows its sign-in link, types both fields and submits; nothing secret is shown", async () => {
@@ -67,7 +67,7 @@ test('a form that asks for the user name first', async () => {
 });
 
 test('a wrong password leaves the form and says so; an unknown name lists the stored ones', async () => {
-  const rt = await mk({ AGENTWEB_SECRET_SHOP: 'wrong-pass-1' });
+  const rt = await mk({ AGENTSURF_SECRET_SHOP: 'wrong-pass-1' });
   try {
     const r = await rt.run('c', "login('shop')");
     assert.match(r.text, /note: the sign-in form is still showing/);
@@ -81,7 +81,7 @@ test('a wrong password leaves the form and says so; an unknown name lists the st
 });
 
 test('the credential is never typed on a site it is not bound to', async () => {
-  const rt = await mk({ AGENTWEB_SECRET_SHOP_ORIGINS: 'https://shop.example' });
+  const rt = await mk({ AGENTSURF_SECRET_SHOP_ORIGINS: 'https://shop.example' });
   try {
     const before = seen.length;
     const r = await rt.run('d', `login('shop', url='${base}/login')`);
@@ -95,9 +95,9 @@ test('the credential is never typed on a site it is not bound to', async () => {
 
 test('a password manager supplies the sign-in: a command that prints the secrets JSON, with "user" beside the password', async () => {
   const json = JSON.stringify({ shop: { value: 'correct-horse-9', user: 'maya@example.com', origins: [base] } });
-  const rt = await createAgentweb({
+  const rt = await createAgentsurf({
     store: 'memory:', ghost: false, chrome: false, atlas: false,
-    env: { PATH: process.env.PATH, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_SECRETS_CMD: `printf '%s' '${json}'` },
+    env: { PATH: process.env.PATH, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_SECRETS_CMD: `printf '%s' '${json}'` },
   });
   try {
     const r = await rt.run('m', "login('shop')");
@@ -108,7 +108,7 @@ test('a password manager supplies the sign-in: a command that prints the secrets
     await rt.close();
   }
   await assert.rejects(
-    createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { PATH: process.env.PATH, AGENTWEB_SECRETS_CMD: 'echo not-json-secret-value' } }),
+    createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { PATH: process.env.PATH, AGENTSURF_SECRETS_CMD: 'echo not-json-secret-value' } }),
     (e: Error) => /did not print valid JSON/.test(e.message) && !/not-json-secret-value/.test(e.message),
   );
 });

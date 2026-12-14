@@ -19,5 +19,5 @@ export async function makeWorld(base) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  console.log(JSON.stringify(await makeWorld(process.argv[2] ?? process.env.AGENTWEB_BASE ?? 'http://127.0.0.1:4720')));
+  console.log(JSON.stringify(await makeWorld(process.argv[2] ?? process.env.AGENTSURF_BASE ?? 'http://127.0.0.1:4720')));
 }

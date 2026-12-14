@@ -1,7 +1,7 @@
 # Recovered partial baseline
 
 This is the run started by the November 8 progress thread, from source revision `02bbb16`.
-The run stopped after 157 of 183 intended cells: agentweb 53 tasks, competitors 52 each.
+The run stopped after 157 of 183 intended cells: agentsurf 53 tasks, competitors 52 each.
 The summary uses only the 52 tasks with a result for every tool.
 
 This historical result is incomplete, single-trial, and infrastructure-confounded. Agent-browser

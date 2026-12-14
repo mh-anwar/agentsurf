@@ -15,7 +15,7 @@ import { readBody, mineEmbedded } from '../src/readers/index.ts';
 import { toBlocks } from '../src/search/index.ts';
 import { destKey } from '../src/session.ts';
 import { McpCore } from '../src/server/index.ts';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { Step } from '../src/dsl.ts';
 
 const page = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`;
@@ -220,7 +220,7 @@ describe('parallel calls on one session (MCP)', () => {
 });
 
 describe('waiting for text in a real browser', () => {
-  let chrome: Awaited<ReturnType<typeof createAgentweb>>;
+  let chrome: Awaited<ReturnType<typeof createAgentsurf>>;
   let srv: Server;
   let url = '';
   before(async () => {
@@ -230,7 +230,7 @@ describe('waiting for text in a real browser', () => {
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
     url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-    chrome = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+    chrome = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
   });
   after(async () => {
     await chrome.close?.();

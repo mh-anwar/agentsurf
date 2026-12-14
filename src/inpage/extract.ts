@@ -549,11 +549,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       } catch {
         return null;
       }
-      let cache: any = view.__agentwebImports;
+      let cache: any = view.__agentsurfImports;
       if (!cache) {
         cache = new view.Map();
         try {
-          Object.defineProperty(view, '__agentwebImports', { value: cache, enumerable: false, configurable: true });
+          Object.defineProperty(view, '__agentsurfImports', { value: cache, enumerable: false, configurable: true });
         } catch {}
       }
       if (cache.has(url)) return cache.get(url);

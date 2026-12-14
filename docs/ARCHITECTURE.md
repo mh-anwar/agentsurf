@@ -1,6 +1,6 @@
-# agentweb architecture
+# agentsurf architecture
 
-agentweb is a web runtime built for LLM agents rather than people. An agent sends a short
+agentsurf is a web runtime built for LLM agents rather than people. An agent sends a short
 *program* ("open this, fill that, submit, find the price") and gets back a bounded, compact text
 view of the result. There are no pixels anywhere in the default path.
 
@@ -69,7 +69,7 @@ All engines implement `Engine` (`src/types.ts`).
 
 The ladder is `wire` → light slot → browser. The light slot holds one engine at a time, `ghost` or
 `lightpanda`, never both: a page that needs a browser never pays two light engines' try time.
-`AGENTWEB_LIGHT` / `options.light` picks it (`ghost`, `lightpanda`, `auto`); the default is `ghost`
+`AGENTSURF_LIGHT` / `options.light` picks it (`ghost`, `lightpanda`, `auto`); the default is `ghost`
 (`DEFAULT_LIGHT` in `src/runtime.ts`). If `lightpanda` is chosen but its binary is not installed,
 `ghost` fills the slot. The slot is decided per session by `RunCtx.lightSlot()`.
 
@@ -101,12 +101,12 @@ its try time, out of memory, a bot wall, a script challenge). Escalation skips t
 origins and goes to the browser. An origin that is a misfit for `ghost` is not one for
 `lightpanda`: `ghost` is judged on page weight (`ghostUnfit`: script count and bytes), `lightpanda`
 only on a script challenge (HTTP 202 with scripts) up front, because it is not slow on large
-bundles the way jsdom is. `AGENTWEB_GHOST_TRY_MS` / `AGENTWEB_LIGHTPANDA_TRY_MS` set how long each
+bundles the way jsdom is. `AGENTSURF_GHOST_TRY_MS` / `AGENTSURF_LIGHTPANDA_TRY_MS` set how long each
 gets.
 
 The top rung is a *real browser*: `chrome` (raw CDP, the default), or `firefox` / `webkit` (driven
 through Playwright, `src/engines/playwright`, when `playwright-core` and its browser builds are
-installed). `AGENTWEB_BROWSER` / `options.browser` picks which one escalation uses; `engine(...)`
+installed). `AGENTSURF_BROWSER` / `options.browser` picks which one escalation uses; `engine(...)`
 pins any of them per session. The three share the chrome engine's in-page helpers and extractor,
 so their output is identical. If a real browser is shown a bot wall (`browserWall`: Google's
 `/sorry`, challenge interstitials) on an automatic GET, the runtime retries once in the next
@@ -117,7 +117,7 @@ before it is sent).
 ### The lightpanda engine
 
 [Lightpanda](https://github.com/lightpanda-io/browser) is a separate program (Zig + V8: JavaScript
-and a DOM, no layout, no pixels; AGPL-3.0). agentweb never bundles it and runs only its release
+and a DOM, no layout, no pixels; AGPL-3.0). agentsurf never bundles it and runs only its release
 binary as its own process. `src/engines/lightpanda` finds or installs the binary (`binary.ts`,
 pinned release and sha256) and runs it (`process.ts`); `engine.ts` is the chrome engine with a
 capability profile (`LIGHTPANDA_CAPS`: no `pixels`, `layout`, `coords`, `download`, `emulate`,

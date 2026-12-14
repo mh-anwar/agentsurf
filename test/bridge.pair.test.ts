@@ -115,7 +115,7 @@ describe('bridge pairing', () => {
     assert.ok(wrong);
     await until('the challenge', () => wrong.msgs.length > 0);
     const ch = wrong.msgs[0];
-    wrong.send({ event: 'hello', product: 'Chrome/1.0', userAgent: 'x', version: '1', proof: hmac('WRONG', 'agentweb-ext', ch.nonce, n) });
+    wrong.send({ event: 'hello', product: 'Chrome/1.0', userAgent: 'x', version: '1', proof: hmac('WRONG', 'agentsurf-ext', ch.nonce, n) });
     await wrong.closed;
     assert.equal(hub.status().extension, false);
 
@@ -125,8 +125,8 @@ describe('bridge pairing', () => {
     await until('the challenge', () => ext.msgs.length > 0);
     const c2 = ext.msgs[0];
     assert.equal(c2.event, 'auth');
-    assert.equal(c2.proof, hmac(hub.pairCode, 'agentweb-hub', n2, c2.nonce), 'the hub proves it knows the code');
-    ext.send({ event: 'hello', product: 'Chrome/1.0', userAgent: 'x', version: '1', proof: hmac(hub.pairCode, 'agentweb-ext', c2.nonce, n2) });
+    assert.equal(c2.proof, hmac(hub.pairCode, 'agentsurf-hub', n2, c2.nonce), 'the hub proves it knows the code');
+    ext.send({ event: 'hello', product: 'Chrome/1.0', userAgent: 'x', version: '1', proof: hmac(hub.pairCode, 'agentsurf-ext', c2.nonce, n2) });
     await until('the extension to be connected', () => hub.status().extension);
     // now the agent's commands reach it
     const agent = await connect(hub.url);

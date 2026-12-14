@@ -18,7 +18,7 @@ import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
 import type { Loaded } from '../src/types.ts';
 import { byId, makeCtx, textOf } from './chrome.helpers.ts';
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const LP = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 const skip = !LP ? 'lightpanda is not installed' : !findBrowser() ? 'no Chromium' : false;
 

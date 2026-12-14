@@ -41,25 +41,25 @@ function fakeBin(dir: string, name = 'lightpanda'): string {
   return p;
 }
 
-test('discovery order: AGENTWEB_LIGHTPANDA, then the managed install, then PATH', (t) => {
+test('discovery order: AGENTSURF_LIGHTPANDA, then the managed install, then PATH', (t) => {
   const d = tmp(t);
   const home = join(d, 'aw');
   const explicit = fakeBin(join(d, 'explicit'));
   const managed = fakeBin(join(home, 'engines', 'lightpanda', LIGHTPANDA_VERSION));
   const onPath = fakeBin(join(d, 'bin'));
-  const env = { AGENTWEB_HOME: home, PATH: `/nonexistent:${join(d, 'bin')}` };
+  const env = { AGENTSURF_HOME: home, PATH: `/nonexistent:${join(d, 'bin')}` };
   resetLightpandaCache();
 
-  assert.deepEqual(findLightpanda({ ...env, AGENTWEB_LIGHTPANDA: explicit }), { path: explicit, source: 'env' });
+  assert.deepEqual(findLightpanda({ ...env, AGENTSURF_LIGHTPANDA: explicit }), { path: explicit, source: 'env' });
   assert.deepEqual(findLightpanda(env), { path: managed, version: LIGHTPANDA_VERSION, source: 'managed' });
   rmSync(join(home, 'engines'), { recursive: true });
   assert.deepEqual(findLightpanda(env), { path: managed, version: LIGHTPANDA_VERSION, source: 'managed' }, 'cached per process');
   resetLightpandaCache();
   assert.deepEqual(findLightpanda(env), { path: onPath, source: 'path' });
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: home, PATH: '/nonexistent' }), undefined);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: home, PATH: '/nonexistent' }), undefined);
   // a wrong explicit path is reported as missing, not silently replaced by another binary
-  assert.equal(findLightpanda({ ...env, AGENTWEB_LIGHTPANDA: join(d, 'nope') }), undefined);
+  assert.equal(findLightpanda({ ...env, AGENTSURF_LIGHTPANDA: join(d, 'nope') }), undefined);
 });
 
 test('managed install: the pinned version wins, then the newest other one; a non-executable file is skipped', (t) => {
@@ -68,22 +68,22 @@ test('managed install: the pinned version wins, then the newest other one; a non
   fakeBin(join(root, '0.9.0'));
   const newer = fakeBin(join(root, '1.0.10'));
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: d, PATH: '' })?.path, newer);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: d, PATH: '' })?.path, newer);
   const pinned = fakeBin(join(root, LIGHTPANDA_VERSION));
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: d, PATH: '' })?.path, pinned);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: d, PATH: '' })?.path, pinned);
   chmodSync(pinned, 0o644);
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: d, PATH: '' })?.path, newer);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: d, PATH: '' })?.path, newer);
 });
 
-test('AGENTWEB_LIGHTPANDA=0 or off disables it even when a binary is installed', (t) => {
+test('AGENTSURF_LIGHTPANDA=0 or off disables it even when a binary is installed', (t) => {
   const d = tmp(t);
   fakeBin(join(d, 'engines', 'lightpanda', LIGHTPANDA_VERSION));
   fakeBin(join(d, 'bin'));
   for (const v of ['0', 'off', 'OFF']) {
     resetLightpandaCache();
-    assert.equal(findLightpanda({ AGENTWEB_HOME: d, PATH: join(d, 'bin'), AGENTWEB_LIGHTPANDA: v }), undefined, v);
+    assert.equal(findLightpanda({ AGENTSURF_HOME: d, PATH: join(d, 'bin'), AGENTSURF_LIGHTPANDA: v }), undefined, v);
   }
 });
 
@@ -139,7 +139,7 @@ test('install: a download that does not match the pin is refused and nothing is 
   assert.deepEqual(hits, [`/releases/${LIGHTPANDA_VERSION}/${lightpandaAsset()}`, `/cdn/${LIGHTPANDA_VERSION}/${lightpandaAsset()}`]);
   assert.deepEqual(readdirSync(join(d, 'engines', 'lightpanda', LIGHTPANDA_VERSION)), []);
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: d, PATH: '' }), undefined);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: d, PATH: '' }), undefined);
 });
 
 test('install: verified download lands executable at the managed path, and is not fetched twice', { skip: !lightpandaAsset() }, async (t) => {
@@ -153,7 +153,7 @@ test('install: verified download lands executable at the managed path, and is no
   assert.equal(statSync(dest).mode & 0o777, 0o755);
   assert.deepEqual(readFileSync(dest), body);
   assert.equal(progress.at(-1), body.length);
-  assert.deepEqual(findLightpanda({ AGENTWEB_HOME: d, PATH: '' }), { path: dest, version: '9.9.9', source: 'managed' });
+  assert.deepEqual(findLightpanda({ AGENTSURF_HOME: d, PATH: '' }), { path: dest, version: '9.9.9', source: 'managed' });
   const again = await installLightpanda({ home: d, version: '9.9.9', sha256: sha(body), baseUrl: base });
   assert.equal(again.downloaded, false);
   assert.equal(hits.length, 2, 'second install did not download');
@@ -176,7 +176,7 @@ test('cli: install prints the AGPL + telemetry note; path, status and uninstall'
   const d = tmp(t);
   const body = Buffer.from(readFileSync(fakeBin(join(d, 'src'))));
   const { base } = await assetServer(t, body);
-  const env = { AGENTWEB_HOME: join(d, 'aw'), PATH: '' };
+  const env = { AGENTSURF_HOME: join(d, 'aw'), PATH: '' };
   const lines: string[] = [];
   const io = { env, out: (l: string) => lines.push(l), err: () => {}, install: { baseUrl: base, sha256: sha(body) } };
   resetLightpandaCache();
@@ -254,14 +254,14 @@ test('install --from: copies a local binary offline, verified against the pin; a
   assert.deepEqual(readFileSync(dest), body);
   assert.deepEqual(readdirSync(join(home, 'engines', 'lightpanda', LIGHTPANDA_VERSION)), ['lightpanda']);
   resetLightpandaCache();
-  assert.equal(findLightpanda({ AGENTWEB_HOME: home, PATH: '' })?.path, dest);
+  assert.equal(findLightpanda({ AGENTSURF_HOME: home, PATH: '' })?.path, dest);
 });
 
 test('cli: install --from prints where it came from, and that --sha256 overrode the pin', { skip: !lightpandaAsset() }, async (t) => {
   const d = tmp(t);
   const src = fakeBin(join(d, 'src'));
   const body = readFileSync(src);
-  const env = { AGENTWEB_HOME: join(d, 'aw'), PATH: '' };
+  const env = { AGENTSURF_HOME: join(d, 'aw'), PATH: '' };
   const lines: string[] = [];
   const errs: string[] = [];
   const io = { env, out: (l: string) => lines.push(l), err: (l: string) => errs.push(l) };
@@ -297,33 +297,33 @@ test('install: two at once never corrupt the managed copy (private temp file + a
 test('status and doctor line: managed pinned version is quiet, any other version gets one untested note', { skip: !lightpandaAsset() }, async (t) => {
   const d = tmp(t);
   const home = join(d, 'aw');
-  const base = { AGENTWEB_HOME: home };
+  const base = { AGENTSURF_HOME: home };
 
   resetLightpandaCache();
-  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '' }), 'lightpanda not installed (optional: agentweb lightpanda install)');
-  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: '0' }), 'lightpanda off (AGENTWEB_LIGHTPANDA=0)');
+  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '' }), 'lightpanda not installed (optional: agentsurf lightpanda install)');
+  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '', AGENTSURF_LIGHTPANDA: '0' }), 'lightpanda off (AGENTSURF_LIGHTPANDA=0)');
   // doctor names Lightpanda's licence only when it is installed
   assert.equal(lightpandaLicenceLine({ ...base, PATH: '' }), undefined);
-  assert.match(await lightpandaDoctorLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: join(d, 'nope') }), /^lightpanda not available: AGENTWEB_LIGHTPANDA=.*nope is not an executable file$/);
+  assert.match(await lightpandaDoctorLine({ ...base, PATH: '', AGENTSURF_LIGHTPANDA: join(d, 'nope') }), /^lightpanda not available: AGENTSURF_LIGHTPANDA=.*nope is not an executable file$/);
 
   versionBin(join(home, 'engines', 'lightpanda', LIGHTPANDA_VERSION), LIGHTPANDA_VERSION);
   resetLightpandaCache();
   assert.equal(await lightpandaDoctorLine({ ...base, PATH: '' }), `lightpanda ${LIGHTPANDA_VERSION} available (managed; telemetry off)`);
   assert.match(lightpandaLicenceLine({ ...base, PATH: '' }) ?? '', /^lightpanda is AGPL-3\.0 software, run unmodified as a separate process/);
-  assert.equal(lightpandaLicenceLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: '0' }), undefined);
+  assert.equal(lightpandaLicenceLine({ ...base, PATH: '', AGENTSURF_LIGHTPANDA: '0' }), undefined);
   const s = await lightpandaStatus({ ...base, PATH: '' });
   assert.equal(s.tested, true);
   assert.equal(s.note, undefined);
 
-  // another version via AGENTWEB_LIGHTPANDA or PATH: one note line; "v" prefixes are ignored
+  // another version via AGENTSURF_LIGHTPANDA or PATH: one note line; "v" prefixes are ignored
   const other = versionBin(join(d, 'other'), '1.2.3');
   const vee = versionBin(join(d, 'vee'), `v${LIGHTPANDA_VERSION}`);
   resetLightpandaCache();
-  const viaEnv = { ...base, PATH: '', AGENTWEB_LIGHTPANDA: other };
-  assert.equal(await lightpandaDoctorLine(viaEnv), `lightpanda 1.2.3 available (AGENTWEB_LIGHTPANDA; telemetry off; untested version 1.2.3 (tested: ${LIGHTPANDA_VERSION}))`);
+  const viaEnv = { ...base, PATH: '', AGENTSURF_LIGHTPANDA: other };
+  assert.equal(await lightpandaDoctorLine(viaEnv), `lightpanda 1.2.3 available (AGENTSURF_LIGHTPANDA; telemetry off; untested version 1.2.3 (tested: ${LIGHTPANDA_VERSION}))`);
   const st = await lightpandaStatus(viaEnv);
   assert.deepEqual([st.tested, st.note], [false, `untested version 1.2.3 (tested: ${LIGHTPANDA_VERSION})`]);
-  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '', AGENTWEB_LIGHTPANDA: vee }), `lightpanda ${LIGHTPANDA_VERSION} available (AGENTWEB_LIGHTPANDA; telemetry off)`);
+  assert.equal(await lightpandaDoctorLine({ ...base, PATH: '', AGENTSURF_LIGHTPANDA: vee }), `lightpanda ${LIGHTPANDA_VERSION} available (AGENTSURF_LIGHTPANDA; telemetry off)`);
 
   rmSync(join(home, 'engines'), { recursive: true });
   resetLightpandaCache();
@@ -344,13 +344,13 @@ test('status and doctor line: managed pinned version is quiet, any other version
   assert.match(await lightpandaDoctorLine({ ...base, PATH: broken }), /did not report its version.*install --force/);
 });
 
-test('uninstall only ever removes the managed dir, never a binary from AGENTWEB_LIGHTPANDA or PATH', async (t) => {
+test('uninstall only ever removes the managed dir, never a binary from AGENTSURF_LIGHTPANDA or PATH', async (t) => {
   const d = tmp(t);
   const home = join(d, 'aw');
   const viaEnv = fakeBin(join(d, 'mine-env'));
   const viaPath = fakeBin(join(d, 'mine-path'));
   fakeBin(join(home, 'engines', 'lightpanda', LIGHTPANDA_VERSION));
-  const env = { AGENTWEB_HOME: home, PATH: join(d, 'mine-path'), AGENTWEB_LIGHTPANDA: viaEnv };
+  const env = { AGENTSURF_HOME: home, PATH: join(d, 'mine-path'), AGENTSURF_LIGHTPANDA: viaEnv };
   assert.equal(uninstallLightpanda({ env }), true);
   assert.equal(existsSync(join(home, 'engines', 'lightpanda')), false);
   assert.equal(existsSync(viaEnv), true);
@@ -369,15 +369,15 @@ test('uninstall only ever removes the managed dir, never a binary from AGENTWEB_
   // their binary lives inside the managed folder: refuse, remove nothing
   const inside = fakeBin(join(home, 'engines', 'lightpanda', '1.0.0'));
   const other = fakeBin(join(home, 'engines', 'lightpanda', '1.0.1'));
-  assert.throws(() => uninstallLightpanda({ env: { AGENTWEB_HOME: home, PATH: '', AGENTWEB_LIGHTPANDA: inside } }), (e: AwError) => e.code === 'policy' && /nothing was removed/.test(e.message));
-  assert.throws(() => uninstallLightpanda({ env: { AGENTWEB_HOME: home, PATH: join(home, 'engines', 'lightpanda', '1.0.1') } }), (e: AwError) => e.code === 'policy');
+  assert.throws(() => uninstallLightpanda({ env: { AGENTSURF_HOME: home, PATH: '', AGENTSURF_LIGHTPANDA: inside } }), (e: AwError) => e.code === 'policy' && /nothing was removed/.test(e.message));
+  assert.throws(() => uninstallLightpanda({ env: { AGENTSURF_HOME: home, PATH: join(home, 'engines', 'lightpanda', '1.0.1') } }), (e: AwError) => e.code === 'policy');
   assert.equal(existsSync(inside) && existsSync(other), true);
 
   // the CLI says what it left alone
   const lines: string[] = [];
   resetLightpandaCache();
-  assert.equal(await lightpandaCli(['uninstall'], { env: { AGENTWEB_HOME: home, PATH: join(d, 'mine-path') }, out: (l) => lines.push(l), err: () => {} }), 0);
+  assert.equal(await lightpandaCli(['uninstall'], { env: { AGENTSURF_HOME: home, PATH: join(d, 'mine-path') }, out: (l) => lines.push(l), err: () => {} }), 0);
   assert.match(lines[0], /^removed /);
-  assert.equal(lines[1], `agentweb still finds ${viaPath} (from PATH); that one is yours and was not touched`);
+  assert.equal(lines[1], `agentsurf still finds ${viaPath} (from PATH); that one is yours and was not touched`);
   assert.equal(existsSync(viaPath), true);
 });

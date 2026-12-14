@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// agentweb command line.
+// agentsurf command line.
 //
-//   agentweb                 MCP server on stdio (what an agent harness launches)
-//   agentweb run "<program>" run one program and print the result (sessions persist between calls)
-//   agentweb test [paths]    run *.aw end-to-end tests; failures in a few lines
-//   agentweb serve           MCP over HTTP + REST, for many agents
-//   agentweb tool            print the tool definition (mcp | openai | anthropic)
-//   agentweb doctor          what works on this machine
-//   agentweb report "<site> | <task> | <why>"   log that an agent gave up on agentweb (needs AGENTWEB_USAGE_LOG)
-//   agentweb usage [--days N] summary of the usage log
+//   agentsurf                 MCP server on stdio (what an agent harness launches)
+//   agentsurf run "<program>" run one program and print the result (sessions persist between calls)
+//   agentsurf test [paths]    run *.aw end-to-end tests; failures in a few lines
+//   agentsurf serve           MCP over HTTP + REST, for many agents
+//   agentsurf tool            print the tool definition (mcp | openai | anthropic)
+//   agentsurf doctor          what works on this machine
+//   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
+//   agentsurf usage [--days N] summary of the usage log
 
-import { createAgentweb, type AgentwebConfig } from './index.ts';
+import './legacy.ts'; // first: old AGENTWEB_* settings and ~/.agentweb are adopted before anything reads them
+import { createAgentsurf, type AgentsurfConfig } from './index.ts';
 import { TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';
 
@@ -21,7 +22,7 @@ interface Flags {
   [k: string]: string | boolean | string[];
 }
 
-/** options that never take a value: `agentweb run --stats "program"` must not read the program as the value of --stats */
+/** options that never take a value: `agentsurf run --stats "program"` must not read the program as the value of --stats */
 const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
 
 function parseArgs(argv: string[]): Flags {
@@ -46,42 +47,42 @@ function parseArgs(argv: string[]): Flags {
   return f;
 }
 
-const HELP = `agentweb ${VERSION} - a browser for agents
+const HELP = `agentsurf ${VERSION} - a browser for agents
 
-  agentweb setup                 register agentweb with every coding agent on this machine (Claude Code, Codex,
+  agentsurf setup                 register agentsurf with every coding agent on this machine (Claude Code, Codex,
                                  Cursor, VS Code, Windsurf, Gemini CLI, opencode, Copilot CLI, Claude Desktop)
         --agent NAME[,NAME]      only these (or "all")     --dry-run     --remove
-  agentweb [mcp]                 MCP server on stdio
-  agentweb run "<program>"       run a program, print the result
-        -s, --session NAME       session to use (default "cli"; sessions persist in ~/.agentweb)
+  agentsurf [mcp]                 MCP server on stdio
+  agentsurf run "<program>"       run a program, print the result
+        -s, --session NAME       session to use (default "cli"; sessions persist in ~/.agentsurf)
         -b, --budget N           max tokens of output (default 2000)
         --json                   print the full result as JSON
-  agentweb serve                 MCP (Streamable HTTP) at /mcp and REST at /v1/run
+  agentsurf serve                 MCP (Streamable HTTP) at /mcp and REST at /v1/run
         -p, --port N             default 4455        --host H   default 127.0.0.1
         --workers N              processes (default 1)
-        --keys k1=tenant1,k2=…   bearer API keys (also AGENTWEB_KEYS)
-        --schedules              also run the programs set with 'agentweb schedule add'
-  agentweb test [paths] [--base URL] [--json] [--update] [--record out.aw "program"] [--from-playwright x.spec.ts -o x.aw]   end-to-end tests (agentweb test --help)
-  agentweb program list|show|save|run|delete   saved programs you can run again (agentweb program --help)
-  agentweb schedule add|list|run|log|remove|daemon   programs on a timetable (agentweb schedule --help)
-  agentweb lightpanda install|status|uninstall|path   optional Lightpanda engine (a separate AGPL-3.0 program, telemetry off)
-  agentweb extension             where the browser extension is and how to load it (lets agents use your own Chrome)
-  agentweb bridge                run the extension bridge by itself and show who is connected
-  agentweb tool [--format mcp|openai|anthropic]
-  agentweb doctor
-  agentweb bug "<site> | <program> | <expected> | <got>"  report an agentweb bug (--engine chrome|ghost|wire); no page
-                                 contents are saved, typed secrets are masked.   agentweb bugs [--days N] lists them
-  agentweb report "<site> | <task> | <why>"   you gave up on agentweb for a task and used another browser
-  agentweb usage [--days N]      summary of the usage log (AGENTWEB_USAGE_LOG)
+        --keys k1=tenant1,k2=…   bearer API keys (also AGENTSURF_KEYS)
+        --schedules              also run the programs set with 'agentsurf schedule add'
+  agentsurf test [paths] [--base URL] [--json] [--update] [--record out.aw "program"] [--from-playwright x.spec.ts -o x.aw]   end-to-end tests (agentsurf test --help)
+  agentsurf program list|show|save|run|delete   saved programs you can run again (agentsurf program --help)
+  agentsurf schedule add|list|run|log|remove|daemon   programs on a timetable (agentsurf schedule --help)
+  agentsurf lightpanda install|status|uninstall|path   optional Lightpanda engine (a separate AGPL-3.0 program, telemetry off)
+  agentsurf extension             where the browser extension is and how to load it (lets agents use your own Chrome)
+  agentsurf bridge                run the extension bridge by itself and show who is connected
+  agentsurf tool [--format mcp|openai|anthropic]
+  agentsurf doctor
+  agentsurf bug "<site> | <program> | <expected> | <got>"  report an agentsurf bug (--engine chrome|ghost|wire); no page
+                                 contents are saved, typed secrets are masked.   agentsurf bugs [--days N] lists them
+  agentsurf report "<site> | <task> | <why>"   you gave up on agentsurf for a task and used another browser
+  agentsurf usage [--days N]      summary of the usage log (AGENTSURF_USAGE_LOG)
 
   Common options: --store URL (memory: | file:/dir | sqlite:/file | redis://host)  --no-chrome  --no-ghost  --no-cache
-                  --browser chrome|firefox|webkit   the real browser pages escalate to (also AGENTWEB_BROWSER)
+                  --browser chrome|firefox|webkit   the real browser pages escalate to (also AGENTSURF_BROWSER)
 
-  Program example:  agentweb run "open('news.ycombinator.com'); find('rust')"
+  Program example:  agentsurf run "open('news.ycombinator.com'); find('rust')"
 `;
 
-function config(f: Flags): AgentwebConfig {
-  const c: AgentwebConfig = {};
+function config(f: Flags): AgentsurfConfig {
+  const c: AgentsurfConfig = {};
   if (typeof f.store === 'string') c.store = f.store;
   if (f['no-chrome']) c.chrome = false;
   if (f['no-ghost']) c.ghost = false;
@@ -136,7 +137,7 @@ async function main() {
   if (cmd === 'extension') {
     const { extensionDir, EXTENSION_HELP } = await import('./setup.ts');
     const dir = extensionDir();
-    if (!dir) return void console.log('agentweb: the extension folder is missing from this install');
+    if (!dir) return void console.log('agentsurf: the extension folder is missing from this install');
     const { bridgeKey } = await import('./bridge/hub.ts');
     return void console.log(EXTENSION_HELP(dir, bridgeKey()));
   }
@@ -146,8 +147,8 @@ async function main() {
     await bridgeEndpoint();
     const hub = await ownHub();
     const pairing = `pairing code for the extension's popup (paste it once): ${hub?.pairCode ?? bridgeKey()}`;
-    if (!hub) return void console.log(`agentweb: a bridge is already running on this machine (another agentweb process owns it)\n${pairing}`);
-    console.error(`agentweb bridge listening on 127.0.0.1:${hub.port}; waiting for the browser extension (Ctrl-C to stop)\n${pairing}`);
+    if (!hub) return void console.log(`agentsurf: a bridge is already running on this machine (another agentsurf process owns it)\n${pairing}`);
+    console.error(`agentsurf bridge listening on 127.0.0.1:${hub.port}; waiting for the browser extension (Ctrl-C to stop)\n${pairing}`);
     let last = '';
     const tick = setInterval(() => {
       const st = hub.status();
@@ -184,7 +185,7 @@ async function main() {
     // the program may itself contain '|': the site is the first field, expected and got are the last two
     const parts = f._.slice(1).join(' ').split(/\s+\|\s+/).map((x) => x.trim());
     if (parts.length < 4 || !parts[1]) {
-      console.error('usage: agentweb bug "<site> | <program you ran> | <what you expected> | <what you got>" [--engine chrome|ghost|wire]\n' + "example: agentweb bug \"shop.example | open('shop.example'); click('Add to cart') | cart shows 1 item | nothing clickable matches\"");
+      console.error('usage: agentsurf bug "<site> | <program you ran> | <what you expected> | <what you got>" [--engine chrome|ghost|wire]\n' + "example: agentsurf bug \"shop.example | open('shop.example'); click('Add to cart') | cart shows 1 item | nothing clickable matches\"");
       process.exitCode = 2;
       return;
     }
@@ -195,37 +196,37 @@ async function main() {
   }
 
   if (cmd === 'report' || cmd === 'usage') {
-    // reports need no setup: without a usage log they go to ~/.agentweb/reports.jsonl
+    // reports need no setup: without a usage log they go to ~/.agentsurf/reports.jsonl
     const { homedir } = await import('node:os');
     const { join } = await import('node:path');
-    const p = usagePath() ?? (cmd === 'report' ? join(process.env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'usage.jsonl') : undefined);
+    const p = usagePath() ?? (cmd === 'report' ? join(process.env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'usage.jsonl') : undefined);
     if (!p) {
-      console.error('agentweb: set AGENTWEB_USAGE_LOG=<file> to keep a usage log');
+      console.error('agentsurf: set AGENTSURF_USAGE_LOG=<file> to keep a usage log');
       process.exitCode = 2;
       return;
     }
     if (cmd === 'usage') return void console.log(summary(p, typeof f.days === 'string' ? Number(f.days) || 7 : 7));
     const text = f._.slice(1).join(' ').trim();
     if (!text) {
-      console.error('usage: agentweb report "<site> | <what you were doing> | <what went wrong>"');
+      console.error('usage: agentsurf report "<site> | <what you were doing> | <what went wrong>"');
       process.exitCode = 2;
       return;
     }
     writeReport(p, text);
     const { reportsPath } = await import('./usage.ts');
     console.log(`reported (${reportsPath(p)})`);
-    console.log('To reach the maintainers too: gh issue create -R mh-anwar/agentweb --title "<site>: <problem>" --body "<the same line, no secrets or personal data>"');
+    console.log('To reach the maintainers too: gh issue create -R mh-anwar/agentsurf --title "<site>: <problem>" --body "<the same line, no secrets or personal data>"');
     return;
   }
 
   if (cmd === 'run') {
     const program = f._.slice(1).join(' ') || (process.stdin.isTTY ? '' : await readStdin());
     if (!program.trim()) {
-      console.error('usage: agentweb run "<program>"');
+      console.error('usage: agentsurf run "<program>"');
       process.exitCode = 2;
       return;
     }
-    const rt = await createAgentweb(config(f));
+    const rt = await createAgentsurf(config(f));
     attachUsageLog(rt);
     try {
       const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true });
@@ -244,7 +245,7 @@ async function main() {
 
   if (cmd === 'mcp') {
     const { serveStdio } = await import('./server/index.ts');
-    const rt = await createAgentweb(config(f));
+    const rt = await createAgentsurf(config(f));
     attachUsageLog(rt);
     const server = serveStdio(rt, { stdin: process.stdin, stdout: process.stdout });
     const done = (server as { closed?: Promise<void> }).closed;
@@ -260,19 +261,19 @@ async function main() {
 
   if (cmd === 'serve') {
     const { createHttpServer } = await import('./server/index.ts');
-    const rt = await createAgentweb(config(f));
-    const keysArg = typeof f.keys === 'string' ? f.keys : process.env.AGENTWEB_KEYS;
+    const rt = await createAgentsurf(config(f));
+    const keysArg = typeof f.keys === 'string' ? f.keys : process.env.AGENTSURF_KEYS;
     const keys = keysArg ? Object.fromEntries(keysArg.split(',').map((kv) => kv.split('=').map((x) => x.trim()) as [string, string])) : undefined;
     const port = Number(f.port ?? process.env.PORT ?? 4455);
     const host = typeof f.host === 'string' ? f.host : '127.0.0.1';
-    const storeUrl = String(f.store ?? process.env.AGENTWEB_STORE ?? '');
+    const storeUrl = String(f.store ?? process.env.AGENTSURF_STORE ?? '');
     if (Number(f.workers) > 1 && /^(memory:|sqlite::memory:|sqlite:\/\/:memory:)/.test(storeUrl))
-      console.error(`agentweb: warning: --workers ${f.workers} with an in-memory store (${storeUrl}): each worker keeps its own sessions, so a session's next step can land on a worker that has no page open. Use a shared store (sqlite:/path, file:/dir or redis://host).`);
-    const server = createHttpServer(rt, { keys, secret: process.env.AGENTWEB_SECRET, workers: f.workers ? Number(f.workers) : undefined } as never);
+      console.error(`agentsurf: warning: --workers ${f.workers} with an in-memory store (${storeUrl}): each worker keeps its own sessions, so a session's next step can land on a worker that has no page open. Use a shared store (sqlite:/path, file:/dir or redis://host).`);
+    const server = createHttpServer(rt, { keys, secret: process.env.AGENTSURF_SECRET, workers: f.workers ? Number(f.workers) : undefined } as never);
     const { url } = await server.listen(port, host);
-    console.error(`agentweb listening on ${url}  (MCP: ${url}/mcp  REST: ${url}/v1/run  metrics: ${url}/metrics)`);
+    console.error(`agentsurf listening on ${url}  (MCP: ${url}/mcp  REST: ${url}/v1/run  metrics: ${url}/metrics)`);
     const sched = f.schedules ? (await import('./schedule/index.ts')).startDaemon(rt, process.env) : undefined;
-    if (sched) console.error('agentweb: running scheduled programs (agentweb schedule list)');
+    if (sched) console.error('agentsurf: running scheduled programs (agentsurf schedule list)');
     const stop = async () => {
       await sched?.stop();
       await server.close().catch(() => {});
@@ -285,8 +286,8 @@ async function main() {
   }
 
   if (cmd === 'doctor') {
-    const rt = await createAgentweb(config(f));
-    const lines: string[] = [`agentweb ${BUILD} on node ${process.version}`];
+    const rt = await createAgentsurf(config(f));
+    const lines: string[] = [`agentsurf ${BUILD} on node ${process.version}`];
     for (const t of ['wire', 'ghost', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
     const { lightpandaDoctorLine, lightpandaLicenceLine } = await import('./engines/lightpanda/binary.ts');
     lines.push(`${await lightpandaDoctorLine()}${rt.ladder[1] === 'lightpanda' ? ' (light slot)' : ''}`);

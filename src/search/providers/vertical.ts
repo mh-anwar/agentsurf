@@ -27,7 +27,7 @@ function parseWikipedia(data: any, n: number, lang = 'en'): SearchResult[] {
 }
 
 export function wikipedia(opts: { lang?: string } = {}): Provider {
-  const lang = (opts.lang ?? env('AGENTWEB_WIKI_LANG') ?? 'en').toLowerCase().replace(/[^a-z-]/g, '') || 'en';
+  const lang = (opts.lang ?? env('AGENTSURF_WIKI_LANG') ?? 'en').toLowerCase().replace(/[^a-z-]/g, '') || 'en';
   return {
     name: 'wikipedia', kind: 'wiki', family: 'wikipedia', domains: ['wikipedia.org'],
     available: () => true,

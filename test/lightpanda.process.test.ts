@@ -118,18 +118,18 @@ test('telemetry is forced off even when the caller env turns it on; secrets stay
 test('serveArgs maps options to lightpanda serve flags', () => {
   assert.deepEqual(
     serveArgs(
-      { blockPrivateNetworks: true, blockCidrs: ['10.0.0.0/8', '-10.0.0.42/32'], httpProxy: 'http://p:3128', maxConnections: 4, httpTimeoutMs: 9000, httpConnectTimeoutMs: 2000, watchdogMs: 5000, maxHeapMb: 256, userAgentSuffix: 'agentweb', obeyRobots: true, logLevel: 'error', args: ['--x'] },
+      { blockPrivateNetworks: true, blockCidrs: ['10.0.0.0/8', '-10.0.0.42/32'], httpProxy: 'http://p:3128', maxConnections: 4, httpTimeoutMs: 9000, httpConnectTimeoutMs: 2000, watchdogMs: 5000, maxHeapMb: 256, userAgentSuffix: 'agentsurf', obeyRobots: true, logLevel: 'error', args: ['--x'] },
       { host: '127.0.0.1', port: 9333 },
     ),
-    ['serve', '--host', '127.0.0.1', '--port', '9333', '--block-private-networks', '--block-cidrs', '10.0.0.0/8', '--block-cidrs', '-10.0.0.42/32', '--http-proxy', 'http://p:3128', '--cdp-max-connections', '4', '--http-timeout', '9000', '--http-connect-timeout', '2000', '--watchdog-ms', '5000', '--v8-max-heap-mb', '256', '--user-agent-suffix', 'agentweb', '--obey-robots', '--log-level', 'error', '--x'],
+    ['serve', '--host', '127.0.0.1', '--port', '9333', '--block-private-networks', '--block-cidrs', '10.0.0.0/8', '--block-cidrs', '-10.0.0.42/32', '--http-proxy', 'http://p:3128', '--cdp-max-connections', '4', '--http-timeout', '9000', '--http-connect-timeout', '2000', '--watchdog-ms', '5000', '--v8-max-heap-mb', '256', '--user-agent-suffix', 'agentsurf', '--obey-robots', '--log-level', 'error', '--x'],
   );
   assert.deepEqual(serveArgs({}, { socketPath: '/tmp/s/cdp.sock' }), ['serve', '--unix-socket', '/tmp/s/cdp.sock']);
 });
 
 test('no binary, a binary that dies, one that never answers, a taken port: AwErrors with its log', async (t) => {
   const d = tmp(t);
-  await assert.rejects(startLightpanda({ env: { AGENTWEB_LIGHTPANDA: '0' } }), (e: AwError) => e.code === 'unsupported');
-  assert.ok(lightpandaDisabled({ AGENTWEB_LIGHTPANDA: 'off' }));
+  await assert.rejects(startLightpanda({ env: { AGENTSURF_LIGHTPANDA: '0' } }), (e: AwError) => e.code === 'unsupported');
+  assert.ok(lightpandaDisabled({ AGENTSURF_LIGHTPANDA: 'off' }));
   await assert.rejects(startLightpanda({ bin: '/bin/false' }), (e: AwError) => e.code === 'internal' && /exited with code 1/.test(e.message));
   const bin = fakeBin(d);
   const pidFile = join(d, 'pid');
@@ -263,9 +263,9 @@ test('the child does not outlive a parent that was SIGKILLed, and its socket dir
 // ───────────────────────────── the real binary, when present ─────────────────────────────
 
 const REAL = (() => {
-  const env = process.env.AGENTWEB_LIGHTPANDA;
+  const env = process.env.AGENTSURF_LIGHTPANDA;
   if (env && !lightpandaDisabled(process.env) && existsSync(env)) return env;
-  const cached = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+  const cached = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
   return process.platform === 'linux' && process.arch === 'x64' && existsSync(cached) ? cached : undefined;
 })();
 

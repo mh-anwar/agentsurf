@@ -525,7 +525,7 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
     if (ArrayBuffer.isView(b)) return { bytes: new win.Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), type: null };
     if (tag === 'Blob' || tag === 'File') return { bytes: await blobBytes(b), type: b.type || null };
     if (tag === 'FormData') {
-      const boundary = '----agentwebForm' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      const boundary = '----agentsurfForm' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
       const parts: any[] = [];
       const esc = (s: string) => String(s).replace(/\r?\n/g, '%0D%0A').replace(/"/g, '%22');
       for (const [name, value] of b.entries()) {

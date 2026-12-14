@@ -186,6 +186,6 @@ describe('shared and service workers under the guard: chrome', { concurrency: fa
     await settle();
     assert.deepEqual(refused.hits, [], 'the refused server saw no request');
     assert.deepEqual(refused.upgrades, [], 'the refused server saw no upgrade');
-    assert.ok(!home.hits.some((h) => h.includes('__agentweb_gate')), home.hits.join(' '));
+    assert.ok(!home.hits.some((h) => h.includes('__agentsurf_gate')), home.hits.join(' '));
   });
 });

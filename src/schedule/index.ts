@@ -32,9 +32,9 @@ function refuse(step: Step): AwError {
   const v = verb.toLowerCase();
   const n = name ?? 'NAME';
   let cmd: string;
-  if (['remove', 'rm', 'delete', 'del'].includes(v)) cmd = `agentweb schedule remove ${n}`;
-  else if (v === 'run') cmd = `agentweb schedule run ${n}`;
-  else cmd = `agentweb schedule add ${['add', 'create', 'new'].includes(v) ? n : 'NAME'} ${when && ['add', 'create', 'new'].includes(v) ? q(when) : '"every 6h"'} ${prog && ['add', 'create', 'new'].includes(v) ? q(prog) : '"<program or program name>"'} [--on-change]`;
+  if (['remove', 'rm', 'delete', 'del'].includes(v)) cmd = `agentsurf schedule remove ${n}`;
+  else if (v === 'run') cmd = `agentsurf schedule run ${n}`;
+  else cmd = `agentsurf schedule add ${['add', 'create', 'new'].includes(v) ? n : 'NAME'} ${when && ['add', 'create', 'new'].includes(v) ? q(when) : '"every 6h"'} ${prog && ['add', 'create', 'new'].includes(v) ? q(prog) : '"<program or program name>"'} [--on-change]`;
   return new AwError('policy', 'an agent cannot add, change, run or remove schedules; they are standing tasks and only the user sets them', `ask the user to run: ${cmd}`);
 }
 
@@ -56,7 +56,7 @@ function summary(e: ScheduleEntry, last: LogRecord | undefined, now: number): st
   let overdue = '';
   try {
     const due = nextDue(parseWhen(e.when), e.lastRunAt ?? e.createdAt);
-    if (due !== undefined && now - due > 10 * 60_000) overdue = ' - overdue: no scheduler is running (agentweb schedule daemon)';
+    if (due !== undefined && now - due > 10 * 60_000) overdue = ' - overdue: no scheduler is running (agentsurf schedule daemon)';
   } catch {
     overdue = ' - unreadable schedule';
   }
@@ -71,7 +71,7 @@ async function schedule(rc: RunCtx, step: Step, env: Env): Promise<void> {
   const now = Date.now();
   if (first) {
     const e = entries.find((x) => x.name === first.toLowerCase());
-    if (!e) throw new AwError('bad_request', `no schedule '${first}'`, entries.length ? `schedules: ${entries.map((x) => x.name).join(', ')}` : 'none are set; the user adds one with: agentweb schedule add NAME "every 6h" "<program>"');
+    if (!e) throw new AwError('bad_request', `no schedule '${first}'`, entries.length ? `schedules: ${entries.map((x) => x.name).join(', ')}` : 'none are set; the user adds one with: agentsurf schedule add NAME "every 6h" "<program>"');
     const n = typeof step.opts.n === 'number' ? Math.max(1, Math.min(20, step.opts.n)) : 1;
     const log = readLog(env, e.name, n);
     const lines = [summary(e, log[log.length - 1], now), `runs: ${e.program}${e.session ? ` (session ${e.session})` : ''}${e.onChange ? ', recorded only when the output changes' : ''}`];
@@ -90,7 +90,7 @@ async function schedule(rc: RunCtx, step: Step, env: Env): Promise<void> {
   }
 
   if (!entries.length) {
-    rc.emit('no schedules are set. The user adds one with: agentweb schedule add NAME "every 6h" "<program or program name>" [--on-change]');
+    rc.emit('no schedules are set. The user adds one with: agentsurf schedule add NAME "every 6h" "<program or program name>" [--on-change]');
     return;
   }
   const out: string[] = [`${entries.length} schedule${entries.length === 1 ? '' : 's'} (set by the user; schedule('name') shows more):`];

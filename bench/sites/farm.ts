@@ -73,9 +73,9 @@ export async function startFarm(opts: FarmOptions = {}): Promise<Farm> {
       const site = c.path.split('/')[1] ?? '';
       rt.state.misc.requests[site] = (rt.state.misc.requests[site] ?? 0) + 1;
       if (c.path === '/' || c.path === '') {
-        return c.html(shell({ base: '', brand: 'Agentweb farm', tagline: 'Test sites with known answers', nav: SITES.map(([p]) => [p.slice(1), p + '/'] as [string, string]) }, {
-          title: 'Agentweb farm', noCookie: true,
-          main: `<h1>Agentweb farm</h1><p>Deterministic test sites (seed ${truth.seed}).</p><ul>${SITES.map(([p, , b]) => `<li><a href="${p}/">${p}/</a> — ${esc(b)}</li>`).join('')}</ul>`,
+        return c.html(shell({ base: '', brand: 'Agentsurf farm', tagline: 'Test sites with known answers', nav: SITES.map(([p]) => [p.slice(1), p + '/'] as [string, string]) }, {
+          title: 'Agentsurf farm', noCookie: true,
+          main: `<h1>Agentsurf farm</h1><p>Deterministic test sites (seed ${truth.seed}).</p><ul>${SITES.map(([p, , b]) => `<li><a href="${p}/">${p}/</a> — ${esc(b)}</li>`).join('')}</ul>`,
         }));
       }
       if (c.path === '/favicon.ico') return c.send(204, {}, '');

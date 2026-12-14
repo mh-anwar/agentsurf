@@ -1,4 +1,4 @@
-// agentweb test with the lightpanda tier: `# engine: lightpanda`, the engine tally, the engine memory, layout and pixel
+// agentsurf test with the lightpanda tier: `# engine: lightpanda`, the engine tally, the engine memory, layout and pixel
 // steps that never run there, and prewarm. Fake ghost / lightpanda / chrome engines record what they were asked to open
 // (the same pattern as runtime.lightslot.test.ts); nothing here needs a browser.
 import { test, before, after } from 'node:test';
@@ -21,7 +21,7 @@ import { formatReport, summarize } from '../src/test/report.ts';
 import { loadTierMemory, saveTierMemory } from '../src/test/memory.ts';
 import { ghostPages, lightpandaPages, lightpandaRefusal, lightSlotOf, NEEDS_BROWSER, planRun, prewarmEngines, runAll, type RunOptions, type TestResult } from '../src/test/runner.ts';
 
-process.env.AGENTWEB_TEST_MEMORY = '0';
+process.env.AGENTSURF_TEST_MEMORY = '0';
 
 const NO_CAPS: EngineCaps = { pixels: false, layout: false, coords: false, upload: false, download: false, emulate: false, intercept: false, pdf: false };
 const SHELL = (scripts: string) => `<!doctype html><html><head><title>App</title>${scripts}</head><body><div id="root"></div></body></html>`;
@@ -125,7 +125,7 @@ test('# engine: lightpanda where it is not installed: one clear failure, nothing
     const res = await run(rt, "## no binary\n# engine: lightpanda\nopen('/app')\nexpect('hi')\n");
     assert.equal(res[0].ok, false);
     assert.match(res[0].failure!.message, /lightpanda engine, which is not installed here/);
-    assert.match(res[0].failure!.message, /agentweb lightpanda install/);
+    assert.match(res[0].failure!.message, /agentsurf lightpanda install/);
     assert.equal(res[0].failure!.step, '# engine: lightpanda');
     assert.deepEqual(since(at), []);
   }

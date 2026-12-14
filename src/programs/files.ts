@@ -1,7 +1,7 @@
-// Saved programs ("shortcuts") as plain files: NAME.aw under AGENTWEB_PROGRAMS (default
-// ~/.agentweb/programs). The format is the one `agentweb test` reads: `# name:` / `# base:` /
+// Saved programs ("shortcuts") as plain files: NAME.aw under AGENTSURF_PROGRAMS (default
+// ~/.agentsurf/programs). The format is the one `agentsurf test` reads: `# name:` / `# base:` /
 // `# profile:` headers, then steps one per line or ';'-separated. A recording made with
-// `agentweb test --record` is therefore already a program, and a program without placeholders can
+// `agentsurf test --record` is therefore already a program, and a program without placeholders can
 // be run as a test.
 //
 // Placeholders are `{name}` inside the steps; `program('x', name='v')` fills them. Names are
@@ -18,12 +18,12 @@ type Env = Record<string, string | undefined>;
 
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-export function agentwebHome(env: Env = process.env): string {
-  return env.AGENTWEB_HOME || join(homedir(), '.agentweb');
+export function agentsurfHome(env: Env = process.env): string {
+  return env.AGENTSURF_HOME || join(homedir(), '.agentsurf');
 }
 
 export function programsDir(env: Env = process.env): string {
-  return env.AGENTWEB_PROGRAMS || join(agentwebHome(env), 'programs');
+  return env.AGENTSURF_PROGRAMS || join(agentsurfHome(env), 'programs');
 }
 
 /** Names are file names: lower-case letters, digits, '-' and '_' only, so a name can never leave the directory. */

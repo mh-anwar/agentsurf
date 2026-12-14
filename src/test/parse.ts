@@ -14,7 +14,7 @@
 //     expect(not='Welcome')
 //
 // A file without `## ` headers is one test (`# name: …` or the file name). Lines starting with
-// `#` or `//` that are not headers are comments. Steps are agentweb program statements.
+// `#` or `//` that are not headers are comments. Steps are agentsurf program statements.
 
 import { splitStatements } from '../dsl.ts';
 

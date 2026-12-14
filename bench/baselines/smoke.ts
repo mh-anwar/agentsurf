@@ -24,9 +24,9 @@ export const SMOKE_RUNS: { id: string; tool: ToolId; prompt: string }[] = [
   { id: 'hn-playwright-cli', tool: 'playwright-cli', prompt: HN },
   { id: 'sauce-playwright-mcp', tool: 'playwright-mcp', prompt: SAUCE },
   { id: 'sauce-agent-browser', tool: 'agent-browser', prompt: SAUCE },
-  { id: 'hn-agentweb', tool: 'agentweb', prompt: HN },
-  { id: 'sauce-agentweb', tool: 'agentweb', prompt: SAUCE },
-  { id: 'books-agentweb', tool: 'agentweb', prompt: BOOKS },
+  { id: 'hn-agentsurf', tool: 'agentsurf', prompt: HN },
+  { id: 'sauce-agentsurf', tool: 'agentsurf', prompt: SAUCE },
+  { id: 'books-agentsurf', tool: 'agentsurf', prompt: BOOKS },
   { id: 'books-playwright-mcp', tool: 'playwright-mcp', prompt: BOOKS },
   { id: 'books-agent-browser', tool: 'agent-browser', prompt: BOOKS },
 ];

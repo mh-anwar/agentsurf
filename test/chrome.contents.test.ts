@@ -1,4 +1,4 @@
-// Regressions reported from real use (a Next.js app tested with agentweb):
+// Regressions reported from real use (a Next.js app tested with agentsurf):
 //  - a display:contents wrapper has no box of its own; everything inside it was dropped from the view
 //  - a click that does nothing in the light script engine is made again in the real browser
 
@@ -6,12 +6,12 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 
 let server: Server;
 let base = '';
 let clicks = 0;
-const env = { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' };
+const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' };
 
 before(async () => {
   server = createServer((req, res) => {
@@ -39,7 +39,7 @@ after(async () => {
 
 describe('reported regressions', () => {
   it('shows and clicks content inside a display:contents wrapper (chrome)', async () => {
-    const rt: Runtime = await createAgentweb({ store: 'memory:', ghost: false, env });
+    const rt: Runtime = await createAgentsurf({ store: 'memory:', ghost: false, env });
     try {
       const r = await rt.run('c', `engine('chrome'); open('${base}/contents'); click('Sign in by hand')`);
       assert.ok(r.ok, r.text);
@@ -52,7 +52,7 @@ describe('reported regressions', () => {
   });
 
   it('a click that does nothing in the script engine is retried in the real browser, once', async () => {
-    const rt: Runtime = await createAgentweb({ store: 'memory:', env });
+    const rt: Runtime = await createAgentsurf({ store: 'memory:', env });
     try {
       const r = await rt.run('g', `open('${base}/trusted'); click('Open dialog')`);
       assert.ok(r.ok, r.text);
@@ -68,7 +68,7 @@ describe('reported regressions', () => {
   });
 
   it('a click that reached a server is never repeated', async () => {
-    const rt: Runtime = await createAgentweb({ store: 'memory:', env });
+    const rt: Runtime = await createAgentsurf({ store: 'memory:', env });
     try {
       clicks = 0;
       const r = await rt.run('p', `open('${base}/pings'); click('Like')`);
@@ -111,7 +111,7 @@ describe('cross-origin requests from the script engine', () => {
     );
     await new Promise<void>((r) => site.listen(0, 'localhost', r));
     const page = `http://localhost:${(site.address() as AddressInfo).port}/`;
-    const rt: Runtime = await createAgentweb({ store: 'memory:', env });
+    const rt: Runtime = await createAgentsurf({ store: 'memory:', env });
     try {
       const a = await rt.run('cors1', `open('${page}'); fill('Email', 'a@b.co'); click('Email me a sign-in link')`);
       assert.ok(a.ok, a.text);

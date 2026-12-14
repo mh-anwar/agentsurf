@@ -1,7 +1,7 @@
-# Where `agentweb test` loses wall time (fixture suite, read from the code)
+# Where `agentsurf test` loses wall time (fixture suite, read from the code)
 
-The scoreboard (bench/vs-playwright/RESULTS.md) has agentweb at 8.4 s against Playwright's 6.6 s (2 workers, 9
-journeys, 10 tests), while it uses 16% less CPU. Less CPU but more wall time means agentweb spends that time
+The scoreboard (bench/vs-playwright/RESULTS.md) has agentsurf at 8.4 s against Playwright's 6.6 s (2 workers, 9
+journeys, 10 tests), while it uses 16% less CPU. Less CPU but more wall time means agentsurf spends that time
 **waiting**, not working. This note lists every fixed or minimum wait on the path of a test step, with file:line
 (at t3/ultra-dec3 c821faf plus the trace commit), and what each should cost per step. The ranking comes from reading the code. It
 has **not been measured**: the machine was overloaded, so this session ran no browser or fixture runs. The
@@ -14,7 +14,7 @@ bench/vs-playwright/app/server.mjs: pages render a skeleton and fill it **120 ms
 
 ## The trace (instrumentation, kept)
 
-`AGENTWEB_TEST_TRACE=1 agentweb test …` now prints, for every step, where its ms went:
+`AGENTSURF_TEST_TRACE=1 agentsurf test …` now prints, for every step, where its ms went:
 
 ```
 trace 412ms chrome add a student :: click('Add student')  [sync 3 act 6 settle 131(net) extract 22 webmcp 2 compile 4 render 1 store 1×2 other 9 | poll:target×1]
@@ -50,7 +50,7 @@ Code: src/trace.ts (AsyncLocalStorage carries each step's bucket, so the two wor
 tracing is off, `span()` costs one boolean test and no clock read. The spans are in src/engines/chrome/{pool,engine,page}.ts,
 src/engines/ghost/engine.ts, src/runtime.ts, src/checks/expectloc.ts and src/test/{runner,cli}.ts.
 
-For experiments, `AGENTWEB_SETTLE_NET_MS` / `AGENTWEB_SETTLE_DOM_MS` set the two quiet windows directly
+For experiments, `AGENTSURF_SETTLE_NET_MS` / `AGENTSURF_SETTLE_DOM_MS` set the two quiet windows directly
 (src/index.ts:117–119). Without them, behaviour is unchanged.
 
 ## Every fixed or minimum wait on a step's path
@@ -138,11 +138,11 @@ says which.
 
 | Where | Cost | Per | Status on t3/ultra-dec3 |
 |:--|:--|:--|:--|
-| A test's `# setup:` → src/test/runner.ts:294 `runCaseHooks` → :239 `runHook` | a shell command: 60–200 ms idle (sh + Node boot + one POST); `import file#export`: a function call (ms) | every test (10) | **addressed**: the fixture suite now uses `# setup: import app/world.mjs#makeWorld` (in-process, as Playwright's harness.ts:11 does), and the *lookahead* (:313 `prepareSetup`, `AGENTWEB_TEST_LOOKAHEAD`) runs the next test's setup while the current test runs. The trace shows `setup-ahead` (off the critical path) and `setup-wait` (what the test still waited for) |
+| A test's `# setup:` → src/test/runner.ts:294 `runCaseHooks` → :239 `runHook` | a shell command: 60–200 ms idle (sh + Node boot + one POST); `import file#export`: a function call (ms) | every test (10) | **addressed**: the fixture suite now uses `# setup: import app/world.mjs#makeWorld` (in-process, as Playwright's harness.ts:11 does), and the *lookahead* (:313 `prepareSetup`, `AGENTSURF_TEST_LOOKAHEAD`) runs the next test's setup while the current test runs. The trace shows `setup-ahead` (off the critical path) and `setup-wait` (what the test still waited for) |
 | Browser launch: src/engines/chrome/pool.ts:246 `start` (span `launch`) | 300–1000 ms | once, on the first chrome step | **addressed**: `planRun` + `prewarmEngines` (runner.ts:1019, :1052) start the browser and make blank contexts at run start, alongside the run's own setup. Taking a prewarmed context is span `prewarm-wait` (pool.ts:453 `createSlot` → `takeSpare`) |
 | Context: pool.ts:453 `createSlot` (createBrowserContext, createTarget, attach) + page.ts:267 `init` (about 12 CDP calls, in parallel) + the first `begin` (emulation: 9 parallel calls, page.ts:724; downloads: mkdir + CDP, :767) | 20–80 ms | every test (Playwright pays a similar newContext + newPage) | partly: the first `workers` contexts come from the prewarm; later tests still make their own |
 | Ghost page process: src/engines/ghost/engine.ts:461 `takeProc` | 300–800 ms idle (fork + jsdom import; 7.5–10.8 s was seen on this overloaded box in unit tests) | the first ghost page of the run | **addressed** when the plan expects ghost pages (`prewarm`, ghost engine.ts:454) |
-| The climb from wire to ghost to browser: src/runtime.ts:331 `pickTier`, hints per path (`hintKey`, :115) | 1 wire fetch + compile, then a ghost run, maybe then chrome | each new path in tests without browser-only steps (sign-in, staff-cannot-open, parent sign-up); the benchmark runs with `AGENTWEB_TEST_MEMORY=0` (bench/vs-playwright/run.mjs:128) | **addressed for the fixture**: same-site pinning (runner.ts:416). An automatic test on a site where another test of the run needs a real browser starts in that browser |
+| The climb from wire to ghost to browser: src/runtime.ts:331 `pickTier`, hints per path (`hintKey`, :115) | 1 wire fetch + compile, then a ghost run, maybe then chrome | each new path in tests without browser-only steps (sign-in, staff-cannot-open, parent sign-up); the benchmark runs with `AGENTSURF_TEST_MEMORY=0` (bench/vs-playwright/run.mjs:128) | **addressed for the fixture**: same-site pinning (runner.ts:416). An automatic test on a site where another test of the run needs a real browser starts in that browser |
 | Cleanup: src/test/runner.ts:785, release of the test's contexts, awaited | 5–30 ms | every test | open |
 | `axeSource()` (src/checks/index.ts:124) | 1–3 ms per read of axe-core (about 550 KB) | each axe check (10) | **addressed**: read once per process (`axeCache`). The axe injection per page costs the same as Playwright's AxeBuilder |
 
@@ -177,8 +177,8 @@ wall time". The merged work doesn't touch them.
 2. **Smaller, event-driven quiet windows in test mode, after (1) is in place.** For actions:
    return when no request started within about 2 frames of the action and the DOM has been quiet for about 2 frames,
    instead of a flat 80 ms counted from the action's start. A request that does start is still waited for, and late
-   content is then caught by (1) at event speed. A first try needs no code: `AGENTWEB_SETTLE_NET_MS=30
-   AGENTWEB_SETTLE_DOM_MS=30` (see the plan). Saves about 1–1.5 s of wall time. CPU is the same or lower (fewer
+   content is then caught by (1) at event speed. A first try needs no code: `AGENTSURF_SETTLE_NET_MS=30
+   AGENTSURF_SETTLE_DOM_MS=30` (see the plan). Saves about 1–1.5 s of wall time. CPU is the same or lower (fewer
    settle loop iterations).
 3. **Don't read the page when nothing will read it.** (a) Run `expect(same=)` (runner.ts:848) and other read-only
    `js()` as a `probe` (no settle, no extract). (b) In test mode, make the post-action extract lazy: mark the page
@@ -194,8 +194,8 @@ Next after those (smaller, each clearly safe):
 Already done on t3/ultra-dec3: prewarming the browser and a ghost spare at run start, in-process setup with the
 setup lookahead, same-site browser pinning, and the axe-core cache.
 
-Change 3 (a) and (b) are implemented behind `AGENTWEB_TEST_LAZY=1` (off by default; `expect(same=)` uses the new read-only `peek()` always): see [LAZY-ACTIONS.md](LAZY-ACTIONS.md). Otherwise nothing from the three changes or the list above is implemented yet. The only behaviour-neutral addition is the `AGENTWEB_SETTLE_NET_MS` /
-`AGENTWEB_SETTLE_DOM_MS` knob, and it only acts when it is set.
+Change 3 (a) and (b) are implemented behind `AGENTSURF_TEST_LAZY=1` (off by default; `expect(same=)` uses the new read-only `peek()` always): see [LAZY-ACTIONS.md](LAZY-ACTIONS.md). Otherwise nothing from the three changes or the list above is implemented yet. The only behaviour-neutral addition is the `AGENTSURF_SETTLE_NET_MS` /
+`AGENTSURF_SETTLE_DOM_MS` knob, and it only acts when it is set.
 
 ## Measurement plan (next session, when the machine is quiet)
 
@@ -203,13 +203,13 @@ Check first that the load is low (`box running`, `uptime`). Otherwise compare on
 
 ```bash
 cd ~/.t3/projects/agentweb/<worktree>
-npm run build                                   # dist/agentweb.mjs with the trace
+npm run build                                   # dist/agentsurf.mjs with the trace
 cd bench/vs-playwright
 [ -d node_modules ] || npm install
 ss -ltn | grep -q ':4790 ' && echo busy         # pick a free port; 4790 here
 node app/server.mjs 4790 &  echo $! > /tmp/vsp.pid      # (stop it with: kill $(cat /tmp/vsp.pid))
 for i in 1 2 3 4 5; do
-  AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb \
+  AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf \
     --base http://127.0.0.1:4790 --workers 2 2> trace-base-$i.log | tail -1
 done
 ```
@@ -234,14 +234,14 @@ and the phase sums:
 
 ```bash
 # A: the quiet windows (no code change): does a smaller window cut settle without adding polls?
-AGENTWEB_SETTLE_NET_MS=30 AGENTWEB_SETTLE_DOM_MS=30 AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-q30-$i.log
+AGENTSURF_SETTLE_NET_MS=30 AGENTSURF_SETTLE_DOM_MS=30 AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-q30-$i.log
 # B: the agent-mode windows (300/200) with test-mode target waits kept: if they *reduce* wall time, the polls of
-#    §1 cost more than the settle they replace (don't use AGENTWEB_SETTLE=default: that also turns the 5 s target wait off)
-AGENTWEB_SETTLE_NET_MS=300 AGENTWEB_SETTLE_DOM_MS=200 AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-default-$i.log
+#    §1 cost more than the settle they replace (don't use AGENTSURF_SETTLE=default: that also turns the 5 s target wait off)
+AGENTSURF_SETTLE_NET_MS=300 AGENTSURF_SETTLE_DOM_MS=200 AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-default-$i.log
 # D: what prewarm and lookahead save (rows 5 and 6): switch them off
-AGENTWEB_TEST_PREWARM=0 AGENTWEB_TEST_LOOKAHEAD=0 AGENTWEB_TEST_MEMORY=0 AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-cold-$i.log
+AGENTSURF_TEST_PREWARM=0 AGENTSURF_TEST_LOOKAHEAD=0 AGENTSURF_TEST_MEMORY=0 AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-cold-$i.log
 # C: engine memory on (second run onward): the cost of the tier climb
-AGENTWEB_TEST_TRACE=1 node ../../dist/agentweb.mjs test agentweb --base http://127.0.0.1:4790 --workers 2 2> trace-mem-$i.log
+AGENTSURF_TEST_TRACE=1 node ../../dist/agentsurf.mjs test agentsurf --base http://127.0.0.1:4790 --workers 2 2> trace-mem-$i.log
 ```
 
 How to decide: if A lowers wall time but `poll:*` counts go up, change 2 needs change 1 first (as predicted). If B

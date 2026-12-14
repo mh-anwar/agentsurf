@@ -556,7 +556,7 @@ export function pageChecks(win: any): any {
   const label = (items: { n: number; num: number }[], region: { x: number; y: number; w: number; h: number }): number => {
     unlabel();
     const host = doc.createElement('div');
-    host.setAttribute('data-agentweb-labels', '');
+    host.setAttribute('data-agentsurf-labels', '');
     host.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;';
     const sx = win.scrollX || 0;
     const sy = win.scrollY || 0;

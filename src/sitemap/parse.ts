@@ -25,7 +25,7 @@ function compileRule(pattern: string): RegExp {
 }
 
 /** Rules of the group(s) naming our user-agent, else the `*` group. The longest matching rule wins; allow wins a tie. */
-export function parseRobots(text: string, agent = 'agentweb'): Robots {
+export function parseRobots(text: string, agent = 'agentsurf'): Robots {
   const sitemaps: string[] = [];
   const groups: { agents: string[]; rules: Rule[] }[] = [];
   let cur: { agents: string[]; rules: Rule[] } | undefined;

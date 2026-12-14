@@ -354,7 +354,7 @@ export interface SessionCtx {
   /** URL the session is on, so a stateful engine can rehydrate after eviction */
   url?: string;
   emulate?: Emulation;
-  /** this session browses in the user's own browser (through the agentweb extension), not an isolated one */
+  /** this session browses in the user's own browser (through the agentsurf extension), not an isolated one */
   own?: boolean;
   /** route(), headers(), auth(), init(): the session's request control */
   net?: NetControl;
@@ -573,12 +573,12 @@ export interface RunOptions {
   /** where the program comes from (a test's "line 12"): named in console failures with the step that was running */
   label?: string;
   /**
-   * The test runner's lazy mode (AGENTWEB_TEST_LAZY=1): a one-step program may end with its action dispatched but the page
+   * The test runner's lazy mode (AGENTSURF_TEST_LAZY=1): a one-step program may end with its action dispatched but the page
    * not yet settled or read, because the caller's next step catches up. Without it a run always ends caught up.
    */
   lazy?: boolean;
   /**
-   * An agent's call (MCP, `agentweb run`, the REST API), not a test step: open() of the page already showing keeps
+   * An agent's call (MCP, `agentsurf run`, the REST API), not a test step: open() of the page already showing keeps
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;

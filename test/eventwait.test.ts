@@ -33,10 +33,10 @@ describe('pollPlan', () => {
     assert.equal(pollPlan(20, 250, 5000).minMs, 200);
     assert.equal(pollPlan(20, 100, 5000).minMs, 80, 'below the interval');
   });
-  it('AGENTWEB_TEST_EVENTWAIT=0 turns it off', () => {
+  it('AGENTSURF_TEST_EVENTWAIT=0 turns it off', () => {
     assert.equal(eventWaitOn({}), true);
-    assert.equal(eventWaitOn({ AGENTWEB_TEST_EVENTWAIT: '1' }), true);
-    assert.equal(eventWaitOn({ AGENTWEB_TEST_EVENTWAIT: '0' }), false);
+    assert.equal(eventWaitOn({ AGENTSURF_TEST_EVENTWAIT: '1' }), true);
+    assert.equal(eventWaitOn({ AGENTSURF_TEST_EVENTWAIT: '0' }), false);
   });
 });
 
@@ -195,8 +195,8 @@ function stubChrome(o: { readyAt: number; hint?: (call: number) => boolean | und
 
 describe('expect() waits on page change', () => {
   const run = async (chrome: ReturnType<typeof stubChrome>, prog: string, env?: string) => {
-    const was = process.env.AGENTWEB_TEST_EVENTWAIT;
-    if (env !== undefined) process.env.AGENTWEB_TEST_EVENTWAIT = env;
+    const was = process.env.AGENTSURF_TEST_EVENTWAIT;
+    if (env !== undefined) process.env.AGENTSURF_TEST_EVENTWAIT = env;
     try {
       const rt = createRuntime({ store: new MemoryStore(), engines: { wire: createWireEngine({ polite: false }), chrome }, ...base });
       const t0 = Date.now();
@@ -204,8 +204,8 @@ describe('expect() waits on page change', () => {
       await rt.close();
       return { r, ms: Date.now() - t0 };
     } finally {
-      if (was === undefined) delete process.env.AGENTWEB_TEST_EVENTWAIT;
-      else process.env.AGENTWEB_TEST_EVENTWAIT = was;
+      if (was === undefined) delete process.env.AGENTSURF_TEST_EVENTWAIT;
+      else process.env.AGENTSURF_TEST_EVENTWAIT = was;
     }
   };
 
@@ -242,7 +242,7 @@ describe('expect() waits on page change', () => {
     assert.equal(chrome.log.at(-1), 'read');
   });
 
-  it('AGENTWEB_TEST_EVENTWAIT=0: the old 250 ms timer, no in-page waits', async () => {
+  it('AGENTSURF_TEST_EVENTWAIT=0: the old 250 ms timer, no in-page waits', async () => {
     const chrome = stubChrome({ readyAt: 2 });
     const { r, ms } = await run(chrome, "expect('Welcome back')", '0');
     assert.equal(r.ok, true, r.text);

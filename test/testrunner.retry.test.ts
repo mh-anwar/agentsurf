@@ -1,4 +1,4 @@
-// agentweb test: --retries, --repeat, --fail-on-flaky. No browser: pure functions, and runAll on exec()-only tests
+// agentsurf test: --retries, --repeat, --fail-on-flaky. No browser: pure functions, and runAll on exec()-only tests
 // against a stub runtime.
 
 import { after, before, describe, it } from 'node:test';
