@@ -461,7 +461,7 @@ export class RunCtx {
     const seen = this.rt.hinted.has(this.rec.id.split('~')[0]) ? this.rt.tierHints.get(hintKey(url)) : undefined;
     const start = seen && isBrowser(seen) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(seen);
     if (start && (await this.rt.available(start))) return start;
-    const hint = await this.rt.deps.atlas?.site(originOf(url)).catch(() => undefined);
+    const hint = await this.rt.deps.atlas?.site(originOf(url), url).catch(() => undefined);
     // "needs a real browser" means the configured one, whichever browser learned it
     const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(hint?.tier);
     if (rung && (hint!.tierConf ?? 0) >= 0.6 && (await this.rt.available(rung))) return rung;
@@ -582,7 +582,7 @@ export class RunCtx {
         const alt = await this.otherBrowser(tried);
         this.rt.count('browser_walls');
         if (alt) {
-          this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: false, shell: false, ms: loaded.ms });
+          this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
           this.note(`${tier} was shown a bot wall (${wall}); retried in ${alt}`);
           await this.engine(tier).release(this.ctx.id).catch(() => {});
           tier = alt;
@@ -603,7 +603,8 @@ export class RunCtx {
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       // a 429 that is not a wall is the site rate limiting us: another engine would only add to its load and be refused too
       const failed = !!loaded.escalate || (loaded.status !== 429 && (!!page.shell || hollow));
-      this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
+      // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
+      this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
       // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
