@@ -8,7 +8,7 @@
 // A read that raced with a local write never fills L1 with the older value: every write
 // invalidates the fill token of in-flight reads of the same key.
 
-import type { Store } from '../types.ts';
+import { AwError, type Store } from '../types.ts';
 import { checkLimit, checkNs, checkNsKey, closedError, expiryFor, toJson } from './codec.ts';
 import { MemoryStore, type MemoryStoreOptions } from './memory.ts';
 
@@ -37,6 +37,8 @@ export class TieredStore implements Store {
 
   constructor(l2: Store, opts: TieredStoreOptions = {}) {
     this.l2 = l2;
+    // compare-and-set only when the backing store has it (callers test for the method)
+    if (!l2.cas) (this as { cas?: unknown }).cas = undefined;
     this.l1TtlMs = opts.l1TtlMs ?? 2000;
     this.negTtlMs = opts.negativeTtlMs ?? 0;
     this.ownsL2 = opts.ownsL2 ?? true;
@@ -101,6 +103,21 @@ export class TieredStore implements Store {
     await this.l2.del(ns, key);
     this.fills.delete(fillId(ns, key));
     this.l1.delSync(ns, key);
+  }
+
+  async cas<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean> {
+    this.live();
+    checkNsKey(ns, key);
+    if (!this.l2.cas) throw new AwError('unsupported', 'the store behind this cache has no compare-and-set');
+    // decided by the backing store; the cache only forgets the key, before and after
+    this.fills.delete(fillId(ns, key));
+    this.l1.delSync(ns, key);
+    try {
+      return await this.l2.cas(ns, key, expect, value, ttlSec);
+    } finally {
+      this.fills.delete(fillId(ns, key));
+      this.l1.delSync(ns, key);
+    }
   }
 
   async keys(ns: string, prefix?: string, limit?: number): Promise<string[]> {

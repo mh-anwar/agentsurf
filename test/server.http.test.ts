@@ -480,3 +480,32 @@ test('graceful drain: runs that outlive drainMs are aborted with 503', async () 
   assert.equal(r.json.error.code, 'unavailable');
   assert.equal(rt.aborted.length, 1);
 });
+
+test('without keys, /v1/events shows only the server\'s own runs, and events and metrics only to this machine', async (t) => {
+  const { url, rt } = await start(t);
+  const a = sse(url, '/v1/events');
+  assert.equal((await a.ready).statusCode, 200);
+  t.after(() => a.close());
+  // a run of another surface on the same runtime (stdio, a schedule) is not the HTTP tenant's
+  await rt.run('cli-session', 'echo private', {});
+  await raw(url, '/v1/run', { headers: J, body: '{"run":"echo mine","session":"s"}' });
+  await a.waitFor((e) => e.length >= 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(a.events.map((e) => e.program), ['echo mine']);
+
+  // reached from another machine (a public bind with allowPublicAnonymous): runs work, watching them does not
+  const ip = Object.values((await import('node:os')).networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal)?.address;
+  if (!ip) return t.diagnostic('no non-loopback address to test from');
+  const pub = createHttpServer(createFakeRuntime(), { secret: SECRET, log: () => {}, allowPublicAnonymous: true });
+  const { port } = new URL((await pub.listen(0, '0.0.0.0')).url);
+  t.after(() => pub.close());
+  const far = `http://${ip}:${port}`;
+  assert.equal((await raw(far, '/v1/run', { headers: J, body: '{"run":"echo hi"}' })).status, 200);
+  assert.equal((await raw(far, '/v1/events')).status, 403);
+  assert.equal((await raw(far, '/metrics')).status, 403);
+  assert.equal((await raw(`http://127.0.0.1:${port}`, '/metrics')).status, 200);
+});
+
+test('"anon" is not a tenant name a key can have', () => {
+  assert.throws(() => createHttpServer(createFakeRuntime(), { secret: SECRET, log: () => {}, keys: { k: 'anon' } }), /reserved/);
+});

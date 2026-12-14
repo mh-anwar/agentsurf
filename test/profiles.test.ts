@@ -66,3 +66,16 @@ test('Playwright storageState files load as they are; bad names and missing file
   const missing = await rt.run('f', `profile('nobody')`);
   assert.match(missing.text, /no saved sign-in called 'nobody'/);
 });
+
+test("each tenant has its own saved sign-ins: one tenant's profile('bob') is not another's", async () => {
+  const save = await rt.run('alice/rest/t1', `open('${site.url}/login'); fill('Username', 'bob'); fill('Password', 'hunter2'); submit(); expect('Welcome back'); profile('shop', save=1)`, { tenant: 'alice' });
+  assert.equal(save.ok, true, save.text);
+  assert.equal(statSync(join(dir, 'tenants', 'alice', 'shop.json')).mode & 0o777, 0o600);
+  const mine = await rt.run('alice/rest/t2', `profile('shop'); open('${site.url}/account'); expect('Welcome back, bob')`, { tenant: 'alice' });
+  assert.equal(mine.ok, true, mine.text);
+  const theirs = await rt.run('mallory/rest/t1', `profile('shop')`, { tenant: 'mallory' });
+  assert.match(theirs.text, /no saved sign-in called 'shop'/);
+  // the tenant name is a folder name, never a path: '..' stays inside tenants/
+  const dots = await rt.run('../rest/t1', `profile('bob')`, { tenant: '..' });
+  assert.match(dots.text, /no saved sign-in called 'bob'/, "'..' does not reach the main folder's bob.json");
+});

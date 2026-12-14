@@ -14,7 +14,9 @@
 //          CRC catches torn or damaged files, which read as missing (and are counted).
 //
 // Writes go to a unique temp file in the shard directory and are renamed over the record,
-// so a reader in any process sees the old record or the new one, never a mix. Expired
+// so a reader in any process sees the old record or the new one, never a mix. cas() holds a
+// lock file (".l" + record name, made with O_EXCL) around its read and write, so compare-and-sets
+// from any process take turns; a lock older than 10 s is a crashed holder's and is taken over. Expired
 // records are removed lazily on read and by a background sweep that walks one shard per
 // tick; removal grabs the file with rename() first and puts it back with link() if a fresh
 // write landed in between, so a sweeper in one process can never delete another
@@ -23,7 +25,7 @@
 import { mkdir, open, readdir, readFile, rename, rm, stat, unlink, link } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { crc32 } from 'node:zlib';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { Store } from '../types.ts';
 import { AwError } from '../types.ts';
 import {
@@ -264,6 +266,69 @@ export class FileStore implements Store {
         if (!isNoEnt(e)) throw e;
       }
     });
+  }
+
+  async cas<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean> {
+    this.live();
+    checkNsKey(ns, key);
+    const exp = expiryFor(ttlSec, this.now());
+    const want = toJson(expect);
+    const next = toJson(value);
+    return this.pending.run(async () => {
+      const body = next === undefined ? undefined : await encodeBlob(next, this.opts);
+      const { dir, file } = this.pathOf(ns, key);
+      const unlock = await this.lockRecord(dir, file);
+      try {
+        if ((await this.readJson(file, key)) !== want) return false;
+        if (body === undefined) await unlink(file).catch((e) => { if (!isNoEnt(e)) throw e; });
+        else await this.writeAtomic(dir, file, frame(key, body, exp));
+        this.c.sets++;
+        return true;
+      } finally {
+        await unlock();
+      }
+    });
+  }
+
+  /** The record's JSON, or undefined when it is missing, expired or damaged (no counters, no clean-up). */
+  private async readJson(file: string, key: string): Promise<string | undefined> {
+    let buf: Buffer;
+    try {
+      buf = await readFile(file);
+    } catch (e) {
+      if (isNoEnt(e)) return undefined;
+      throw e;
+    }
+    const rec = unframe(buf);
+    if (!rec || rec.key !== key || (rec.exp !== 0 && rec.exp <= this.now())) return undefined;
+    try {
+      return await decodeBlob(rec.body);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async lockRecord(dir: string, file: string): Promise<() => Promise<void>> {
+    if (!this.knownDirs.has(dir)) {
+      await mkdir(dir, { recursive: true });
+      this.knownDirs.add(dir);
+    }
+    const lock = join(dir, '.l' + basename(file));
+    for (let i = 0; ; i++) {
+      try {
+        await (await open(lock, 'wx')).close();
+        return () => unlink(lock).catch(() => {});
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      }
+      const st = await stat(lock).catch(() => undefined);
+      if (st && Date.now() - st.mtimeMs > 10_000) {
+        await unlink(lock).catch(() => {});
+        continue;
+      }
+      if (i > 3000) throw new AwError('timeout', 'file store: a record stayed locked by another writer', 'retry later');
+      await new Promise((r) => setTimeout(r, 1 + Math.random() * 6));
+    }
   }
 
   async keys(ns: string, prefix?: string, limit?: number): Promise<string[]> {

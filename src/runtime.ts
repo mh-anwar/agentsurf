@@ -198,6 +198,8 @@ export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
 
 const DEFAULT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** store namespace of the per-session run leases (RuntimeImpl.leased) */
+const LEASE_NS = 'lease';
 
 /** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
 export function pauseMs(step: Step): number | undefined {
@@ -285,6 +287,8 @@ export class RunCtx {
   stepOwn?: string;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
+  tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
   liveOk?: string;
 
@@ -2317,7 +2321,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!name && step.opts.file !== undefined && !save) return VERBS.profile(rc, { ...step, args: [str(step.opts.file)] });
     if (save) {
       const p = { cookies: rc.jar.all(), storage: rc.rec.storage };
-      saveProfile(name, p);
+      saveProfile(name, p, undefined, rc.tenant);
       return rc.note(`saved sign-in '${name}': ${describeProfile(p)}`);
     }
     // a path (or file='…') is a sign-in a setup command just made: only where the runner allows files
@@ -2332,7 +2336,7 @@ const VERBS: Record<string, VerbHandler> = {
         throw new AwError('bad_request', `no sign-in file at ${file}`, 'a "# setup:" command writes a Playwright storageState file and prints profile=/its/path');
       }
       p = parseProfile(text);
-    } else p = loadProfile(name);
+    } else p = loadProfile(name, undefined, rc.tenant);
     // said once, on the next page: a sign-in saved for another host does nothing here
     rc.signedIn();
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
@@ -2765,7 +2769,50 @@ export class RuntimeImpl implements Runtime {
   }
 
   run(session: string, program: string, opts?: RunOptions): Promise<RunResult> {
-    return this.lock(session, () => this.runLocked(session, program, opts ?? {}));
+    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {})));
+  }
+
+  private readonly leaseOwner = Math.random().toString(36).slice(2);
+
+  /**
+   * Runs on one session also take turns across workers and processes that share the store (two writers of one session
+   * record would lose each other's updates): a lease in the store, taken with compare-and-set, renewed while the run
+   * lasts and taken over once a crashed holder's has run out. Stores without cas() are single-writer.
+   */
+  private async leased(session: string, signal: AbortSignal | undefined, fn: () => Promise<RunResult>): Promise<RunResult> {
+    const store = this.deps.store;
+    if (!store.cas) return fn();
+    const TTL = 15;
+    type Lease = { o: string; n: number; t: number };
+    let seq = 0;
+    const lease = (): Lease => ({ o: this.leaseOwner, n: seq++, t: Date.now() + TTL * 1000 });
+    let mine = lease();
+    const t0 = Date.now();
+    const end = t0 + this.opts.runTimeoutMs + TTL * 1000;
+    for (let i = 0; ; i++) {
+      const cur = await store.get<Lease>(LEASE_NS, session);
+      if ((!cur || cur.t <= Date.now()) && (await store.cas(LEASE_NS, session, cur, mine, TTL * 2))) break;
+      if (signal?.aborted || Date.now() > end) {
+        const text = '✗ this session is busy with a run in another worker; try again when it has finished';
+        return { ok: false, text, stats: { steps: 0, ms: Date.now() - t0, tokens: estimateTokens(text), fetches: 0 } };
+      }
+      await sleep(Math.min(200, 5 + i * 5) * (0.5 + Math.random()));
+    }
+    let renewing: Promise<void> = Promise.resolve();
+    const timer = setInterval(() => {
+      renewing = renewing.then(async () => {
+        const next = lease();
+        if (await store.cas!(LEASE_NS, session, mine, next, TTL * 2).catch(() => false)) mine = next;
+      });
+    }, (TTL * 1000) / 3);
+    timer.unref();
+    try {
+      return await fn();
+    } finally {
+      clearInterval(timer);
+      await renewing;
+      await store.cas(LEASE_NS, session, mine, undefined).catch(() => {});
+    }
   }
 
   /** One step of a program, with the run loop's rules (confirm tokens, one escalation retry). Stored programs use it too. */
@@ -2868,6 +2915,7 @@ export class RuntimeImpl implements Runtime {
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
+    rc.tenant = opts.tenant;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;

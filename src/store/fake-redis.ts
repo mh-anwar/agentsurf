@@ -8,6 +8,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { createServer as createTlsServer } from 'node:tls';
 import type { AddressInfo } from 'node:net';
 import { RespParser, type RespValue } from './resp.ts';
+import { CAS_SCRIPT } from './redis.ts';
 
 export interface FakeRedisOptions {
   /** require AUTH with this password */
@@ -212,6 +213,16 @@ export class FakeRedis {
       case 'PTTL': {
         const it = live(a[0]?.toString('latin1') ?? '');
         return int(!it ? -2 : it.exp ? it.exp - now : -1);
+      }
+      case 'EVAL': {
+        // only the store's own compare-and-set script (src/store/redis.ts), run as Redis would: atomically
+        if (str(0) !== CAS_SCRIPT || str(1) !== '1' || a.length !== 8) return err('NOSCRIPT the fake server runs only the store\'s cas script');
+        const k = a[2].toString('latin1');
+        const cur = live(k);
+        if (str(3) === 'absent' ? cur !== undefined : !cur || !cur.v.equals(a[4])) return int(0);
+        if (str(5) === 'del') db.delete(k);
+        else db.set(k, { v: Buffer.from(a[6]), exp: Number(str(7)) > 0 ? now + Number(str(7)) : 0 });
+        return int(1);
       }
       case 'DBSIZE': return int(db.size);
       case 'FLUSHALL': this.dbs.clear(); return ok();

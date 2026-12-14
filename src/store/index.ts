@@ -116,3 +116,24 @@ function pick(o: Record<string, unknown>, keys: string[]): Record<string, unknow
   for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
   return out;
 }
+
+/**
+ * Read-modify-write of one key that never loses a concurrent writer's update: `fn` gets the current value and returns
+ * the new one (undefined deletes); on a conflict the key is read again and `fn` runs again. Stores without cas() fall
+ * back to get-then-set (single writer). Resolves the value written.
+ */
+export async function casUpdate<T>(store: Store, ns: string, key: string, fn: (cur: T | undefined) => T | undefined, ttlSec?: number, tries = 100): Promise<T | undefined> {
+  if (!store.cas) {
+    const next = fn(await store.get<T>(ns, key));
+    if (next === undefined) await store.del(ns, key);
+    else await store.set(ns, key, next, ttlSec);
+    return next;
+  }
+  for (let i = 0; ; i++) {
+    const cur = await store.get<T>(ns, key);
+    const next = fn(cur === undefined ? undefined : structuredClone(cur));
+    if (await store.cas<T>(ns, key, cur, next, ttlSec)) return next;
+    if (i >= tries) throw new AwError('timeout', `store: ${ns}/${key} kept changing under ${tries} concurrent updates`, 'retry later');
+    await new Promise((r) => setTimeout(r, Math.random() * Math.min(50, 2 + i * 2)));
+  }
+}

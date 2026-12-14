@@ -74,6 +74,7 @@ export class SqliteStore implements Store {
   private readonly pending = new Pending();
   private readonly q: {
     get: StatementSync; put: StatementSync; del: StatementSync; delIfExpired: StatementSync;
+    putIfGone: StatementSync; putIfSame: StatementSync; delIfSame: StatementSync;
     keys: StatementSync; cleanup: StatementSync; count: StatementSync;
   };
   private timer: NodeJS.Timeout | null = null;
@@ -103,6 +104,14 @@ export class SqliteStore implements Store {
         'ON CONFLICT (ns, k) DO UPDATE SET v = excluded.v, exp = excluded.exp',
       ),
       del: this.db.prepare('DELETE FROM aw_kv WHERE ns = ? AND k = ?'),
+      // compare-and-set, each one statement (atomic across processes): insert unless a live row is there,
+      // or replace / delete the row only while it still holds the bytes that were read
+      putIfGone: this.db.prepare(
+        'INSERT INTO aw_kv (ns, k, v, exp) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT (ns, k) DO UPDATE SET v = excluded.v, exp = excluded.exp WHERE aw_kv.exp > 0 AND aw_kv.exp <= ?',
+      ),
+      putIfSame: this.db.prepare('UPDATE aw_kv SET v = ?, exp = ? WHERE ns = ? AND k = ? AND v = ? AND (exp = 0 OR exp > ?)'),
+      delIfSame: this.db.prepare('DELETE FROM aw_kv WHERE ns = ? AND k = ? AND v = ? AND (exp = 0 OR exp > ?)'),
       delIfExpired: this.db.prepare('DELETE FROM aw_kv WHERE ns = ? AND k = ? AND exp > 0 AND exp <= ?'),
       keys: this.db.prepare('SELECT k, exp FROM aw_kv WHERE ns = ? AND k >= ? ORDER BY ns, k'),
       cleanup: this.db.prepare(
@@ -162,6 +171,35 @@ export class SqliteStore implements Store {
     return this.pending.run(async () => {
       const r = await this.retry(() => this.q.del.run(ns, key));
       if (r.changes) this.c.dels++;
+    });
+  }
+
+  async cas<T = unknown>(ns: string, key: string, expect: T | undefined, value: T | undefined, ttlSec?: number): Promise<boolean> {
+    this.live();
+    checkNsKey(ns, key);
+    const exp = expiryFor(ttlSec, this.now());
+    const want = toJson(expect);
+    const next = toJson(value);
+    return this.pending.run(async () => {
+      const blob = next === undefined ? undefined : await encodeBlob(next, this.opts);
+      const now = this.now();
+      if (want === undefined) {
+        if (blob === undefined) {
+          const row = await this.retry(() => this.q.get.get(ns, key)) as { exp: number } | undefined;
+          return !row || (row.exp > 0 && row.exp <= now);
+        }
+        return (await this.retry(() => this.q.putIfGone.run(ns, key, blob, exp, now))).changes > 0;
+      }
+      const row = await this.retry(() => this.q.get.get(ns, key)) as { v: Uint8Array; exp: number } | undefined;
+      if (!row || (row.exp > 0 && row.exp <= now)) return false;
+      let cur: string | undefined;
+      try {
+        cur = await decodeBlob(row.v);
+      } catch {}
+      if (cur !== want) return false;
+      const r = await this.retry(() => (blob === undefined ? this.q.delIfSame.run(ns, key, row.v, now) : this.q.putIfSame.run(blob, exp, ns, key, row.v, now)));
+      if (r.changes) this.c.sets++;
+      return r.changes > 0;
     });
   }
 
