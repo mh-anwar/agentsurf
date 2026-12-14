@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseProgram, splitStatements, cleanSelector } from '../src/dsl.ts';
+import { parseProgram, splitStatements, cleanSelector, cssOf } from '../src/dsl.ts';
 
 const p = (s: string) => parseProgram(s).map((x) => [x.verb, ...x.args, ...(Object.keys(x.opts).length ? [x.opts] : [])]);
 
@@ -38,10 +38,10 @@ test('playwright spellings', () => {
     ['open', 'https://x.test'], ['click', 'Sign in'], ['fill', 'Email', 'a@b.c'], ['press', 'Enter'],
   ]);
   assert.deepEqual(p("page.click('text=Log in'); page.fill('input[name=\"q\"]', 'cats'); page.locator('#submit-btn').click(); page.goBack()"), [
-    ['click', 'Log in'], ['fill', 'q', 'cats'], ['click', 'submit btn'], ['back'],
+    ['click', 'Log in'], ['fill', 'cats', { css: 'input[name="q"]' }], ['click', { css: '#submit-btn' }], ['back'],
   ]);
   assert.deepEqual(p("expect(page.getByText('Order placed')).toBeVisible()"), [['expect', 'Order placed']]);
-  assert.deepEqual(p("await expect(page.locator('h1')).toHaveText('Welcome')"), [['expect', 'h1', 'Welcome']]);
+  assert.deepEqual(p("await expect(page.locator('h1')).toHaveText('Welcome')"), [['expect', { css: 'h1', text: 'Welcome' }]]);
 });
 
 test('named arguments', () => {
@@ -152,4 +152,28 @@ test('a comma between two calls separates steps, and only there', () => {
   // after something that is not a finished call there is no way to tell what was meant: an error
   assert.throws(() => parseProgram("open('a.test'), 'Buy'"), /cannot read , after open/);
   assert.throws(() => parseProgram("open('a.test'), click"), /cannot read , after open/);
+});
+
+test('a CSS selector is the element (css=), not the words in its name', () => {
+  assert.deepEqual(p("click('#buy-now'); click('.card .btn'); click('css=nav a'); page.locator('#buy-now').click(); hover('a:nth-child(2)')"), [
+    ['click', { css: '#buy-now' }], ['click', { css: '.card .btn' }], ['click', { css: 'nav a' }], ['click', { css: '#buy-now' }], ['hover', { css: 'a:nth-child(2)' }],
+  ]);
+  // the value stays the value, even when it is digits
+  assert.deepEqual(p("fill('#zip', '02134'); fill('input[name=q]', '12'); select('select.country', 'US'); check('#terms'); fill(label='Zip', '12')"), [
+    ['fill', '02134', { css: '#zip' }], ['fill', '12', { css: 'input[name=q]' }], ['select', 'US', { css: 'select.country' }], ['check', { css: '#terms' }], ['fill', '12', { label: 'Zip' }],
+  ]);
+  // locator() is always CSS (a bare tag too); in a quoted target a bare tag is a word
+  assert.deepEqual(p("page.locator('nav a').click(); page.locator('ul li > a.x').click(); click('button'); click('Sign in')"), [
+    ['click', { css: 'nav a' }], ['click', { css: 'ul li > a.x' }], ['click', 'button'], ['click', 'Sign in'],
+  ]);
+  // text, numbers and engines that find text are not CSS
+  assert.deepEqual(p("click('#12'); click(#12); click('Total: $5.00'); click('e.g.'); click('Save & close'); click('button:has-text(\"Buy now\")'); click('text=Log in')"), [
+    ['click', 12], ['click', 12], ['click', 'Total: $5.00'], ['click', 'e.g.'], ['click', 'Save & close'], ['click', 'Buy now'], ['click', 'Log in'],
+  ]);
+  assert.deepEqual(p("expect(page.locator('#total')).toBeVisible()"), [['expect', { css: '#total' }]]);
+  // what has no css= form is refused with the form that works
+  assert.throws(() => parseProgram("click('//div[@id=\"x\"]')"), (e: any) => /XPath is not supported/.test(e.message) && /css=/.test(e.hint));
+  assert.throws(() => parseProgram("drag('#a', '#b')"), (e: any) => /not a CSS selector/.test(e.message) && /drag\(12, 15\)/.test(e.hint));
+  assert.throws(() => parseProgram("press('Enter', '.search')"), /not a CSS selector/);
+  assert.equal(cssOf('Sign in'), undefined);
 });

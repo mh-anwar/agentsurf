@@ -358,14 +358,54 @@ class P {
 /** The target string a locator chain carries: getByRole('button', { name: 'X' }) -> 'X'. */
 function carried(chain: Call[]): Arg | undefined {
   let out: Arg | undefined;
+  let css = false;
   for (const c of chain) {
     const n = c.name.toLowerCase();
+    css = false;
     if (c.opts.name !== undefined) out = c.opts.name;
     else if (c.opts.hastext !== undefined) out = c.opts.hastext;
     else if (n === 'getbyrole') out = out ?? c.args[1] ?? c.args[0];
-    else if (c.args.length && typeof c.args[0] !== 'boolean') out = c.args[0];
+    else if (c.args.length && typeof c.args[0] !== 'boolean') {
+      out = c.args[0];
+      css = CSS_LOCATORS.has(n);
+    }
   }
-  return typeof out === 'string' ? cleanSelector(out) : out;
+  if (typeof out !== 'string') return out;
+  // a selector stays a selector: locator('#buy-now') is css=#buy-now, not the words "buy now"
+  const sel = cssOf(out, css);
+  return sel !== undefined ? `css=${sel}` : cleanSelector(out);
+}
+
+/** Playwright's locator() and friends take CSS, so even a bare tag (locator('h1')) is a selector there. */
+const CSS_LOCATORS = new Set(['locator', '$', '$$', 'queryselector', 'queryselectorall']);
+
+const HTML_TAGS = ['a', 'button', 'input', 'select', 'textarea', 'form', 'label', 'li', 'ul', 'ol', 'nav', 'header', 'footer', 'main', 'section', 'article', 'aside', 'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'table', 'tr', 'td', 'th', 'tbody', 'thead', 'img', 'option', 'dialog', 'details', 'summary', 'body', 'svg', 'iframe', 'video', 'canvas'];
+const TAG = `(?:${HTML_TAGS.join('|')})`;
+const SIMPLE = String.raw`[\w#.\[\]="'*^$|~:()@>+-]`;
+
+/**
+ * The CSS selector a target string spells, if it is one: '#buy-now', '.card .btn', 'input[name=q]', 'nav > a',
+ * 'css=…'. Text that merely looks like a name ('Sign in', 'e.g.') is not. fromLocator: it came from locator('…'),
+ * which is always CSS, so a bare tag ('h1', 'nav a') counts too. Selectors that find text ('text=', ':has-text()')
+ * and numbered controls ('#12') are not css.
+ */
+export function cssOf(raw: string, fromLocator = false): string | undefined {
+  const s = raw.trim();
+  const ex = /^css\s*=\s*(\S.*)$/is.exec(s);
+  if (ex) return ex[1].trim();
+  if (!s || /^(?:text|label|placeholder|title|alt|name|id|role|aria-label|data-testid|xpath)\s*=/i.test(s) || /:has-text\(|:text(?:-is)?\(|>>/.test(s)) return undefined;
+  if (/^@?e?\d+$/.test(s) || /^#e?\d+$/.test(s)) return undefined; // a numbered control
+  const chars = new RegExp(`^${SIMPLE}(?:${SIMPLE}|\\s)*$`);
+  if (!chars.test(s)) return undefined;
+  if (/^#[A-Za-z_][\w-]*(?:[.#:\[>+~\s]|$)/.test(s)) return s;
+  if (/^\.[A-Za-z_-][\w-]*(?:[.#:\[>+~\s]|$)/.test(s)) return s;
+  if (/^\[[\w-]+(?:[*^$~|]?=[^\]]*)?\]/.test(s)) return s;
+  if (new RegExp(`^${TAG}[#.\\[:]${SIMPLE}*(?:\\s.*)?$`).test(s)) return s;
+  const part = `[\\w#.\\[\\]="'*:-]+`;
+  if (new RegExp(`^${part}(?:\\s*[>+~]\\s*${part})+$`).test(s) && s.split(/\s*[>+~]\s*/).some((x) => /^[#.\[]/.test(x) || new RegExp(`^${TAG}\\b`).test(x))) return s;
+  if (fromLocator && /^[a-z]/.test(s) && /[#.\[>+~:]/.test(s)) return s;
+  if (fromLocator && new RegExp(`^${TAG}(?:\\s+[a-z][a-z0-9-]*)*$`).test(s)) return s;
+  return undefined;
 }
 
 /** Strip the selector engines models reach for; what remains is matched as visible text or a field name. */
@@ -550,9 +590,28 @@ function shape(verb: string, args: Arg[], opts: Record<string, Arg>, src: string
     args.unshift(opts.name);
     delete opts.name;
   }
+  // click('#buy-now') / click('css=.card .btn'): a CSS selector is the element, found with css= (never the words "buy now")
+  if (TARGETED.has(verb) && typeof args[0] === 'string' && opts.css === undefined) {
+    if (/^\s*(\/\/|xpath\s*=)/i.test(args[0])) throw new AwError('bad_request', `XPath is not supported: ${verb}(${JSON.stringify(args[0])})`, `name the control by its text, role or a CSS selector: ${verb}('Save'), ${verb}(role='button', name='Save'), ${verb}(css='form > button')`);
+    const sel = cssOf(args[0]);
+    if (sel !== undefined) {
+      opts.css = sel;
+      args.shift();
+    }
+  }
+  if ((verb === 'drag' || verb === 'press') && args.some((a) => typeof a === 'string' && cssOf(a) !== undefined)) {
+    throw new AwError('bad_request', `${verb} takes numbers or visible text, not a CSS selector: ${src}`, verb === 'drag' ? "number the controls (view() shows them): drag(12, 15), or name them: drag('Card A', 'Column B')" : "press('Enter', 12) or press('Enter', 'Search'); click(css='…') first to focus an element found by selector");
+  }
+  // expect(page.locator('h1')).toHaveText('x'): the element is css=, what it must say is text=
+  if (verb === 'expect' && typeof args[0] === 'string' && opts.css === undefined && /^css\s*=/i.test(args[0])) {
+    opts.css = cssOf(args.shift() as string)!;
+    if (args.length && opts.text === undefined) opts.text = args.shift()!;
+  }
   // click('2') may mean the control numbered 2 or the one that reads "2" (a page link): the quotes are remembered
-  if (TARGETED.has(verb) && typeof args[0] === 'string' && /^\d{1,6}$/.test(args[0].trim())) opts._quoted = true;
-  if (TARGETED.has(verb) && args.length) args[0] = toRef(args[0]);
+  // (not when css=, label= or testid= names the control: then the first argument is the value, fill('#zip', '02134'))
+  const named = opts.css !== undefined || opts.label !== undefined || opts.testid !== undefined || opts.test_id !== undefined;
+  if (TARGETED.has(verb) && !named && typeof args[0] === 'string' && /^\d{1,6}$/.test(args[0].trim())) opts._quoted = true;
+  if (TARGETED.has(verb) && !named && args.length) args[0] = toRef(args[0]);
   if (verb === 'drag') args = args.slice(0, 2).map(toRef);
   if (verb === 'shot' && typeof args[0] === 'string' && /^\d+$/.test(args[0])) args[0] = Number(args[0]);
   if (verb === 'press' && args.length > 1) {
