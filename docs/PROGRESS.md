@@ -57,6 +57,13 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   fixed earlier: `# console: clean` after `profile()`, disabled controls on wire pages, popup/eviction console loss,
   converter cases, the rerun-line escape. Left by design: a control disabled on a POST result page fails at once
   (re-running a POST in a script engine is not safe); a user's `# setup: import` module can still exit the runner.
+- ~~WebSockets skip the guard~~ (3520cfa, src/engines/chrome/wsgate.ts): an in-page gate asks the guard before
+  `new WebSocket()` connects (Chrome and Lightpanda), and in Chrome every ws/wss URL not approved is cut off at the
+  network (`Network.emulateNetworkConditionsByRule`, also in dedicated workers). Shared and service workers are
+  auto-attached paused, given their session's Fetch interception and rules, then resumed; a worker with no live
+  session is closed (22390a1). Left: a service worker's WebSocket only reaches origins the page already approved; the
+  user's own browser (shared mode) still refuses shared/service workers. Also 69962f2: Chrome 158 rejects TextTrack
+  and Prefetch in Fetch.enable filters, which broke every Chrome session with a permissive guard.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
   LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
   the UA refusal to it).
