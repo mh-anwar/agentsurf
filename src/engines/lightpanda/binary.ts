@@ -13,7 +13,13 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { AwError } from '../../types.ts';
 
-/** the release agentsurf installs and is tested against */
+/**
+ * The release agentsurf installs and is tested against. 1.0.8 (sha256 7352e539…2eaa on x86_64-linux) was tried on
+ * 2026-12-14: everything passes except test/review.extract-cleanup.test.ts e43/e44, where its computed style reads
+ * nested `@media` declarations the opposite way from Chrome (so the declared-style reader hides or shows the wrong
+ * text). Bump when those two agree again on a newer release; no published advisory affects 1.0.7 (the last one
+ * listed upstream is fixed in 1.0.5).
+ */
 export const LIGHTPANDA_VERSION = '1.0.7';
 
 /** sha256 of every release asset we install, per version */
