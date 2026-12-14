@@ -91,9 +91,10 @@ test("find('$') finds prices, and a bare amount finds the priced line", async ()
   }
 });
 
-test('server-rendered fade-in content (opacity:0 with a transform) is shown; a honeypot field stays hidden', async () => {
-  const html = '<html><head><title>Editor</title></head><body><nav><a href="/">Home</a></nav><main style="opacity:0;transform:translateY(4px)"><h1>Editor examples</h1><p>Rich text blocks for email.</p></main>' +
-    '<form><input name="email" aria-label="Email"><input name="website" aria-label="Website" style="opacity:0;position:absolute;left:0"><div style="opacity:0;pointer-events:none">ghost text</div></form></body></html>';
+test('server-rendered fade-in content (opacity:0 with a transform, on a page with scripts) is shown; a honeypot field and plain opacity:0 stay hidden', async () => {
+  // the page's script plays the fade-in; without one nothing would ever show the content, as in a browser
+  const html = '<html><head><title>Editor</title><script src="/app.js"></script></head><body><nav><a href="/">Home</a></nav><main style="opacity:0;transform:translateY(4px)"><h1>Editor examples</h1><p>Rich text blocks for email.</p></main>' +
+    '<form><input name="email" aria-label="Email"><input name="website" aria-label="Website" style="opacity:0;position:absolute;left:0"><div style="opacity:0;pointer-events:none">ghost text</div></form><p style="opacity:0">plain transparent</p></body></html>';
   const server = createServer((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1' } });
@@ -104,6 +105,7 @@ test('server-rendered fade-in content (opacity:0 with a transform) is shown; a h
     assert.doesNotMatch(r.text, /no main content/);
     assert.doesNotMatch(r.text, /Website/);
     assert.doesNotMatch(r.text, /ghost text/);
+    assert.doesNotMatch(r.text, /plain transparent/);
   } finally {
     await rt.close();
     await new Promise<void>((r) => server.close(() => r()));

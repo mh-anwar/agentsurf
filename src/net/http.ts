@@ -3,6 +3,9 @@
 //  open() = for each hop: guard.checkUrl → (shared cache | single-flight) → politeness slot →
 //           undici request with cookies → bounded streaming decompression → Set-Cookie into the
 //           jar → manual redirect. The final hop is decoded, sniffed and parsed.
+//  An HTML page's linked stylesheets (and what they @import) are fetched too, in parallel, each through the
+//  guard and the politeness slots, bounded in number and time and kept by URL for a while: the parser reads
+//  them for what hides text, so the wire tier hides what a browser hides (src/style.ts).
 //
 // DNS-rebinding defence: `checkAddress` runs inside the socket's DNS lookup (and on IP-literal
 // hosts before connecting), so the address that is checked is the address that is connected to.
@@ -14,7 +17,8 @@ import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import { Agent, ProxyAgent, buildConnector } from 'undici';
-import { parseHtml } from '../parse.ts';
+import { parseDom, parseHtml } from '../parse.ts';
+import { importsOf, parseSheet, styleSources, type Sheet } from '../style.ts';
 import { hash } from '../tree.ts';
 import type { Engine, Loaded, NavRequest, SessionCtx, Store } from '../types.ts';
 import { AwError } from '../types.ts';
@@ -77,7 +81,19 @@ interface NetStats {
   addressRefused: number;
   dnsHits: number;
   dnsMisses: number;
+  sheets: number;
+  sheetHits: number;
+  sheetFails: number;
+  sheetBytes: number;
 }
+
+/** linked stylesheets fetched for one page, imports included */
+const MAX_SHEETS = 24;
+/** how long a page waits for its stylesheets (they are fetched in parallel) */
+const SHEET_WAIT_MS = 2500;
+const SHEET_TTL_MS = 10 * 60_000;
+/** an empty sheet: what a browser applies for a sheet it gets no CSS for (an error status, another type) */
+const NO_SHEET: Sheet = { items: [], layers: [], bytes: 0 };
 
 export interface WireEngine extends Engine {
   readonly cache?: PageCache;
@@ -104,7 +120,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
   const acceptLanguage = opts.acceptLanguage ?? 'en-US,en;q=0.9';
   const retryCap = opts.retryAfterCapMs ?? 3000;
   const dnsTtl = opts.dnsCacheMs ?? 30_000;
-  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0 };
+  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0, sheets: 0, sheetHits: 0, sheetFails: 0, sheetBytes: 0 };
 
   const cache: PageCache | undefined = !opts.cache ? undefined : 'fetch' in opts.cache && 'key' in opts.cache ? (opts.cache as PageCache) : createPageCache(opts.cache as Store, opts.cacheOptions);
   const limiter: Limiter | undefined = opts.polite === false ? undefined : opts.polite && 'acquire' in opts.polite ? (opts.polite as Limiter) : createLimiter((opts.polite as LimiterOptions) ?? {});
@@ -357,7 +373,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
             next = new URL(loc, url);
           } catch {
             events.push(`ignored bad redirect Location: ${loc.slice(0, 120)}`);
-            return finish(hop, method, events, cached, t0);
+            return await finish(ctx, signal, hop, method, events, cached, t0);
           }
           if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new AwError('unsupported', `redirect to a ${next.protocol} URL`, 'open it with an app that handles that scheme');
           if (!next.hash && url.hash) next.hash = url.hash;
@@ -381,7 +397,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           url = next;
           continue;
         }
-        return finish(hop, method, events, cached, t0);
+        return await finish(ctx, signal, hop, method, events, cached, t0);
       }
     } catch (e) {
       st.errors++;
@@ -389,7 +405,121 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
   }
 
-  function finish(hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number): Loaded {
+  // ── stylesheets ──
+  const sheetCache = new Map<string, { at: number; ttl: number; sheet: Sheet | null }>();
+  const sheetFlight = new Map<string, Promise<Sheet | null>>();
+
+  /**
+   * The linked sheets of a page and what they @import, by URL: null for one that could not be read in time. Sheets a
+   * guard refuses come back empty (a browser behind the same guard gets nothing for them either).
+   */
+  async function loadSheets(ctx: SessionCtx, hrefs: string[], page: string, signal: AbortSignal): Promise<Map<string, Sheet | null>> {
+    const out = new Map<string, Sheet | null>();
+    if (!hrefs.length) return out;
+    const wait = AbortSignal.any([signal, AbortSignal.timeout(SHEET_WAIT_MS)]);
+    const go = async (href: string, referer: string): Promise<void> => {
+      if (out.has(href)) return;
+      if (out.size >= MAX_SHEETS) {
+        out.set(href, null);
+        return;
+      }
+      out.set(href, null);
+      const sheet = await loadSheet(ctx, href, referer, wait);
+      out.set(href, sheet);
+      if (sheet) await Promise.all(importsOf(sheet).map((h) => go(h, href)));
+    };
+    await Promise.all(hrefs.map((h) => go(h, page)));
+    if (signal.aborted) throw signal.reason;
+    return out;
+  }
+
+  async function loadSheet(ctx: SessionCtx, href: string, referer: string, signal: AbortSignal): Promise<Sheet | null> {
+    let url: URL;
+    try {
+      url = new URL(href);
+    } catch {
+      return NO_SHEET;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return NO_SHEET;
+    const v = await ctx.guard.checkUrl(url.href, 'sub');
+    if (!v.ok) return NO_SHEET;
+    const hit = sheetCache.get(url.href);
+    if (hit && Date.now() - hit.at < hit.ttl) {
+      st.sheetHits++;
+      sheetCache.delete(url.href);
+      sheetCache.set(url.href, hit);
+      return hit.sheet;
+    }
+    let p = sheetFlight.get(url.href);
+    if (!p) {
+      p = fetchSheet(ctx, url, referer, signal).finally(() => sheetFlight.delete(url.href));
+      sheetFlight.set(url.href, p);
+    }
+    return p;
+  }
+
+  async function fetchSheet(ctx: SessionCtx, url: URL, referer: string, signal: AbortSignal): Promise<Sheet | null> {
+    const key = url.href;
+    const keep = (sheet: Sheet | null, ttl: number) => {
+      sheetCache.set(key, { at: Date.now(), ttl, sheet });
+      let bytes = 0;
+      for (const e of sheetCache.values()) bytes += e.sheet?.bytes ?? 0;
+      for (const [k, e] of sheetCache) {
+        if (sheetCache.size <= 400 && bytes <= 64 * MB) break;
+        sheetCache.delete(k);
+        bytes -= e.sheet?.bytes ?? 0;
+      }
+      return sheet;
+    };
+    try {
+      for (let hopNo = 0; hopNo < 5; hopNo++) {
+        if (hopNo > 0) {
+          const v = await ctx.guard.checkUrl(url.href, 'sub');
+          if (!v.ok) return NO_SHEET;
+        }
+        const headers: Record<string, string> = {
+          'user-agent': ctx.userAgent || DEFAULT_UA,
+          accept: 'text/css,*/*;q=0.1',
+          'accept-language': acceptLanguage,
+          'accept-encoding': ACCEPT_ENCODING,
+        };
+        const ref = refererFor(referer, url);
+        if (ref) headers.referer = ref;
+        const cookie = ctx.jar.header(url.href);
+        if (cookie) headers.cookie = cookie;
+        st.sheets++;
+        // the shared cache keeps a sheet across processes (sheets are long-lived and their URLs fingerprinted)
+        const u = url;
+        const hop = cache && !cookie
+          ? (await cache.fetch(cache.key(u.href, 'text/css'), (cond) => originRequest(ctx, u, 'GET', { ...headers, ...cond }, undefined, signal), signal, false)).hop
+          : await originRequest(ctx, url, 'GET', headers, undefined, signal);
+        if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
+        const loc = utf8Header(hop.headers.location);
+        if (REDIRECTS.has(hop.status) && loc) {
+          url = new URL(loc, url);
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') return NO_SHEET;
+          continue;
+        }
+        // a browser applies no CSS from an error page, nor from a response that says it is something else
+        const mime = parseContentType(hop.headers['content-type']).mime;
+        if (hop.status >= 400 || (mime && mime !== 'text/css')) return keep(NO_SHEET, 60_000);
+        if (hop.truncated || hop.error) {
+          st.sheetFails++;
+          return keep(null, 60_000);
+        }
+        const text = decodeBody(hop.body, parseContentType(hop.headers['content-type']).charset, false).text;
+        st.sheetBytes += text.length;
+        return keep(parseSheet(text, url.href), SHEET_TTL_MS);
+      }
+      return NO_SHEET;
+    } catch {
+      // too slow or unreachable: the page is read without it (and says so)
+      st.sheetFails++;
+      return keep(null, 30_000);
+    }
+  }
+
+  async function finish(ctx: SessionCtx, signal: AbortSignal, hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number): Promise<Loaded> {
     const ct = parseContentType(hop.headers['content-type']);
     const mime = sniff(ct.mime, hop.body, hop.url);
     const html = isHtml(mime);
@@ -413,7 +543,13 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     let text: string | undefined;
     if (html) {
       text = decodeBody(hop.body, ct.charset, true).text;
-      out.doc = parseHtml(text);
+      const dom = parseDom(text);
+      const sources = styleSources(dom, hop.url);
+      const sheets = await loadSheets(ctx, sources.sources.flatMap((x) => (x.href ? [x.href] : [])), hop.url, signal);
+      let unread = 0;
+      for (const v of sheets.values()) if (!v) unread++;
+      if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
+      out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
     } else if (isTextual(mime)) {
       text = decodeBody(hop.body, ct.charset, mime.includes('xml')).text;
       out.body = { text };

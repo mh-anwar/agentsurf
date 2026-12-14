@@ -1,38 +1,68 @@
-// HTTP tier: HTML text -> LNode tree. No JavaScript is executed, no CSS is evaluated,
-// so "hidden" here is a static guess from attributes, inline styles and well-known
-// utility classes. The browser tier replaces the guess with computed style.
+// HTTP tier: HTML text -> LNode tree. No JavaScript is executed and nothing is laid out, but the page's CSS is
+// read: inline styles, <style> elements and the linked sheets the engine fetched are resolved through the cascade
+// (src/style.ts) for what hides text from a sighted reader, so text a browser hides is hidden here too. Where a
+// sheet could not be read, well-known utility classes and aria-hidden stand in for it.
 
 import { parseDocument } from 'htmlparser2';
 import { ATTRS, type Doc, type DocMeta, type LNode } from './tree.ts';
+import { documentSheets, styleSources, Styler, type Sheet, type Styled } from './style.ts';
 
 const DROP = new Set(['style', 'template', 'object', 'embed', 'param', 'source', 'track', 'map', 'area', 'colgroup', 'col']);
-const HIDDEN_STYLE = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$|!)|font-size\s*:\s*0(?:px|em|rem|pt|%)?\s*(?:;|$|!)|(?:left|top|text-indent)\s*:\s*-\d{4,}px|(?:max-)?(?:height|width)\s*:\s*0(?:px)?\s*;[^]*overflow\s*:\s*hidden|clip\s*:\s*rect\(\s*0)/i;
 const HIDDEN_CLASS = /(?:^|\s)(?:d-none|hidden|is-hidden|u-hidden|hide|invisible|display-none|js-hidden)(?:\s|$)/;
 const SHOWN_AT_BREAKPOINT = /(?:^|\s)(?:(?:sm|md|lg|xl|2xl|max-\w+):(?:block|flex|grid|inline|inline-block|inline-flex|table|contents|visible)|d-(?:sm|md|lg|xl|xxl)-(?:block|flex|inline|inline-block|grid|table))(?:\s|$)/;
 const SR_CLASS = /(?:^|\s)(?:sr-only|visually-hidden|visuallyhidden|screen-reader-text|screen-reader-only|a11y-hidden|assistive-text|u-visually-hidden|show-for-sr|offscreen)(?:\s|$)/i;
+const CLASS_WORD = /[^\s]+/g;
 
-const OPACITY_ZERO = /(?:^|;)\s*opacity\s*:\s*0(?:\.0+)?\s*(?:;|$|!)/i;
-const REALLY_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)|pointer-events\s*:\s*none|position\s*:\s*(?:absolute|fixed)|(?:max-)?(?:height|width)\s*:\s*0(?:px)?\s*(?:;|$))/i;
+/** a class-name guess (hidden, sr-only ...) counts only for a class no rule of the page's CSS keys on */
+const guessed = (c: string, re: RegExp, css: Styler): boolean => {
+  if (!re.test(c)) return false;
+  for (const m of c.match(CLASS_WORD) ?? []) if (re.test(m) && !css.defines(m)) return true;
+  return false;
+};
 
-/**
- * `opacity:0` in server-rendered HTML is, far more often than a way to hide something, the first frame
- * of an entrance animation (framer-motion's initial state, usually with a transform) that the page's
- * script plays as soon as it runs. Without scripts that frame is all we get, and the content under it is
- * the page. Content that is also out of the flow, unclickable or collapsed stays hidden (honeypot fields).
- */
-function fadeInStart(style: string): boolean {
-  if (!OPACITY_ZERO.test(style) || REALLY_HIDDEN.test(style)) return false;
-  // nothing else in the style hides it: only the opacity does
-  return !HIDDEN_STYLE.test(style.replace(/opacity\s*:\s*0(?:\.0+)?\s*(?:!important)?\s*;?/gi, ''));
+/** what hides an element besides its style: the hidden attribute, and the hints that stand in for unread CSS */
+function attrHidden(a: Record<string, string>, css: Styler): boolean {
+  if ('hidden' in a && a.hidden !== 'until-found') return true;
+  // aria-hidden hides nothing from a sighted reader; with a sheet unread it is still the best hint there is
+  if (!css.complete && a['aria-hidden'] === 'true') return true;
+  const c = a.class;
+  if (c && guessed(c, HIDDEN_CLASS, css) && !SHOWN_AT_BREAKPOINT.test(c)) return true;
+  return false;
 }
 
-function staticallyHidden(a: Record<string, string>): boolean {
-  if ('hidden' in a && a.hidden !== 'until-found') return true;
-  if (a['aria-hidden'] === 'true') return true;
-  if (a.style && HIDDEN_STYLE.test(a.style) && !fadeInStart(a.style)) return true;
-  const c = a.class;
-  if (c && HIDDEN_CLASS.test(c) && !SHOWN_AT_BREAKPOINT.test(c)) return true;
-  return false;
+export interface ParseOptions {
+  /** the document's URL: linked stylesheets are looked up by absolute URL */
+  url?: string;
+  /** the linked (and @imported) stylesheets the engine fetched, by absolute URL; null for one it could not read */
+  sheets?: Map<string, Sheet | null>;
+  /** the document, already parsed (parseDom) */
+  dom?: any;
+  /** the shared parse of stylesheet sources, when the caller already ran styleSources */
+  sources?: ReturnType<typeof styleSources>;
+}
+
+const NO_JS = /(^|\s)(client-)?no-?js(?=\s|$)/gi;
+/**
+ * A page that runs scripts marks the root (or body) `no-js` and its first script turns that into `js` (Modernizr,
+ * WordPress themes, MediaWiki's client-nojs): its CSS hides what needs scripts under the first and shows it under the
+ * second. The reader this stands in for runs them, so the rules are matched as they are after that switch.
+ */
+function jsOn(dom: any) {
+  const flip = (el: any) => {
+    const c = el?.attribs?.class;
+    if (c && NO_JS.test(c)) el.attribs.class = c.replace(NO_JS, (_m: string, sp: string, client: string | undefined) => `${sp}${client ?? ''}js`);
+    NO_JS.lastIndex = 0;
+  };
+  for (const n of dom.children ?? []) {
+    if (n.type !== 'tag' || n.name !== 'html') continue;
+    flip(n);
+    for (const k of n.children ?? []) if (k.type === 'tag' && k.name === 'body') flip(k);
+  }
+}
+
+/** HTML text -> the htmlparser2 document parseHtml reads */
+export function parseDom(html: string): any {
+  return parseDocument(html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
 }
 
 const STATE_ASSIGN = /(?:^|[;\s,])(?:window\.|self\.|globalThis\.|var\s+|let\s+|const\s+)?([A-Za-z_$][\w$.]*)\s*=\s*(?=[\[{])/g;
@@ -88,8 +118,13 @@ function balancedEnd(s: string, start: number): number {
   return -1;
 }
 
-export function parseHtml(html: string): Doc {
-  const dom = parseDocument(html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+export function parseHtml(html: string, o: ParseOptions = {}): Doc {
+  const dom = o.dom ?? parseDom(html);
+  const url = o.url ?? 'http://localhost/';
+  const src = o.sources ?? styleSources(dom, url);
+  if (src.scripts) jsOn(dom);
+  const { sheets, complete } = documentSheets(src.sources, url, o.sheets);
+  const css = new Styler(sheets, { complete, quirks: src.quirks, scripts: src.scripts > 0, inline: src.inline });
   const meta: DocMeta = { title: '', scripts: 0, json: [], links: [], noscript: '' };
   const root: LNode = { t: 'html', c: [] };
   let ogTitle = '';
@@ -103,10 +138,20 @@ export function parseHtml(html: string): Doc {
     return s;
   };
 
-  const conv = (nodes: any[], out: LNode[], depth: number, inNoscript: boolean) => {
+  /**
+   * `up`: what the parent passes on (null inside a hidden subtree, which is kept only for its size and its form
+   * fields); `own`: the parent's own text shows. Returns whether some element in `nodes` shows.
+   */
+  const muted = new WeakSet<LNode>();
+  const conv = (nodes: any[], out: LNode[], depth: number, inNoscript: boolean, up: Styled | null, own: boolean): boolean => {
+    let shows = false;
     for (const n of nodes) {
       if (n.type === 'text') {
-        if (n.data) out.push({ t: '#text', x: n.data });
+        if (!n.data) continue;
+        const t: LNode = { t: '#text', x: n.data };
+        // text its element does not show: dropped below unless the element turns out hidden as a whole
+        if (!own && /\S/.test(n.data)) muted.add(t);
+        out.push(t);
         continue;
       }
       if (n.type === 'script') {
@@ -159,28 +204,57 @@ export function parseHtml(html: string): Doc {
         if (ATTRS.has(k)) (a ??= {})[k] = at[k];
       }
       if (a) node.a = a;
-      if (staticallyHidden(at)) node.h = 1;
-      else if (at.class && SR_CLASS.test(at.class)) node.sr = 1;
+      let down: Styled | null = null;
+      let ownText = true;
+      if (up) {
+        const v = css.visit(n, up);
+        if (attrHidden(at, css) || v.hide === 1) node.h = 1;
+        else if (v.hide === 2 || (at.class && guessed(at.class, SR_CLASS, css))) node.sr = 1;
+        else {
+          down = v.st;
+          ownText = !v.ownHidden;
+        }
+      }
       if (tag === 'input' && (at.type ?? '').toLowerCase() === 'hidden') node.h = 1;
 
       if (tag === 'noscript') {
-        // htmlparser2 parses <noscript> children as markup, which is what a no-JS client should see.
+        // htmlparser2 parses <noscript> children as markup, which is what a no-JS client sees; a browser running
+        // scripts (the reader this stands in for) shows none of it: kept for "needs JavaScript" detection only
         meta.noscript += ' ' + rawText(n).slice(0, 2000);
+        node.h = 1;
+        down = null;
       }
+      if (node.h) down = null;
       if (tag === 'svg') {
         // keep only an accessible name for the icon
         const title = findTitle(n);
         if (title) node.c = [{ t: '#text', x: title }];
         out.push(node);
+        if (down) shows = true;
+        if (up) css.leave(n);
         continue;
       }
+      let inner = false;
       if (n.children?.length && depth < 600) {
         const kids: LNode[] = [];
-        conv(n.children, kids, depth + 1, inNoscript || tag === 'noscript');
+        inner = conv(n.children, kids, depth + 1, inNoscript || tag === 'noscript', down, ownText || !down);
         if (kids.length) node.c = kids;
       }
+      if (up) css.leave(n);
+      if (down && !ownText) {
+        if (!inner) {
+          // its own text is not seen and nothing inside sets it back: hidden, as a browser's extractor has it
+          node.h = 1;
+          down = null;
+        } else if (node.c) {
+          node.c = node.c.filter((k) => !muted.has(k));
+          if (!node.c.length) delete node.c;
+        }
+      }
+      if (down && (ownText || inner)) shows = true;
       out.push(node);
     }
+    return shows;
   };
 
   const findTitle = (svg: any): string => {
@@ -190,7 +264,7 @@ export function parseHtml(html: string): Doc {
     return '';
   };
 
-  conv(dom.children as any[], root.c!, 0, false);
+  conv(dom.children as any[], root.c!, 0, false, css.root(), true);
   if (!meta.title) meta.title = ogTitle;
   if ([...defined].some((t) => custom.has(t))) meta.shadow = true;
   return { root, meta };
