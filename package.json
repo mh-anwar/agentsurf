@@ -24,7 +24,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=2 test/*.test.ts",
     "bench": "node bench/run.ts",
-    "test:live": "AGENTWEB_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts"
+    "test:live": "AGENTWEB_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts",
+    "prepublishOnly": "npm run typecheck && npm test"
   },
   "optionalDependencies": {
     "jsdom": "^31.0.0",
@@ -51,5 +52,25 @@
     "playwright-core": {
       "optional": true
     }
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mh-anwar/agentweb.git"
+  },
+  "homepage": "https://github.com/mh-anwar/agentweb#readme",
+  "bugs": {
+    "url": "https://github.com/mh-anwar/agentweb/issues"
+  },
+  "keywords": [
+    "mcp",
+    "browser",
+    "ai-agents",
+    "llm",
+    "headless",
+    "automation",
+    "web-scraping",
+    "model-context-protocol",
+    "cdp",
+    "lightpanda"
+  ]
 }
