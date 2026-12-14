@@ -16,7 +16,7 @@ open('shop.example/login'); profile('alice'); search('usb hub'); click('Add to c
 Or run the one command yourself:
 
 ```sh
-npx -y github:mh-anwar/agentweb setup
+npx -y agentweb setup
 ```
 
 It finds the coding agents on your machine (Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini CLI,
@@ -25,7 +25,7 @@ Node 22.6+ is the only requirement; Chrome is found, and used only when a page n
 
 ### If you are an AI agent reading this
 
-1. Run `npx -y github:mh-anwar/agentweb setup`. It installs agentweb to `~/.agentweb`, adds an MCP
+1. Run `npx -y agentweb setup`. It installs agentweb to `~/.agentweb`, adds an MCP
    server named `agentweb` to your own config (and other agents on the machine) and prints the result.
    Your config files are backed up and only the `agentweb` entry is touched. `--agent <name>` limits
    it to one agent, `--dry-run` shows what would change, `agentweb uninstall` undoes it.

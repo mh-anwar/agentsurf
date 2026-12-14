@@ -9,7 +9,7 @@ Needs Node 22.6 or later. Chromium is optional: without it, pages that need Java
 from the data embedded in the HTML where possible, and the tool says what it could not do.
 
 ```bash
-npx -y github:mh-anwar/agentweb setup
+npx -y agentweb setup
 ```
 
 `setup` finds the coding agents on the machine by their config folders and adds an MCP server named
