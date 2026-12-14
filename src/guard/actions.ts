@@ -17,7 +17,7 @@
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { squash } from '../tree.ts';
-import type { StepInfo, Verdict } from '../types.ts';
+import type { Act, Action, FormDef, Page, StepInfo, Verdict } from '../types.ts';
 
 export type Consequence = 'payment' | 'purchase' | 'deletion' | 'transfer' | 'sending' | 'cancellation';
 
@@ -123,7 +123,117 @@ export function classifyStep(s: StepInfo): { kind: Consequence; why: string } | 
   }
   if (s.method === 'POST' || s.verb === 'submit')
     for (const [re, kind] of PATH_RULES) if (re.test(path)) return { kind, why: `${s.method ?? 'submit'} to ${shortPath(path)}` };
+  // what is sent, whatever the button says ("Continue" on a card form, a script posting to /api/v2/x)
+  if (s.fields?.length && !(label && (BENIGN.some((re) => re.test(label)) || FIELD_BENIGN.test(label)))) {
+    const names = s.fields.map(fieldWords);
+    const btn = label ? `"${clip(s.label!)}"` : 'a step';
+    if (names.some((n) => CARD_FIELD.test(n))) return { kind: 'payment', why: `${btn} sending card details` };
+    if (names.some((n) => AMOUNT_FIELD.test(n)) && names.some((n) => PAYEE_FIELD.test(n))) return { kind: 'transfer', why: `${btn} sending an amount and a payee` };
+  }
   return null;
+}
+
+const CARD_FIELD = /\b(?:card ?(?:number|no|num)|cc ?(?:number|num|csc|cvc|cvv|exp\w*)|credit ?card|debit ?card|cvv2?|cvc2?|csc|security code|card ?verification|expir(?:y|ation) ?date)\b/;
+const AMOUNT_FIELD = /\b(?:amount|sum to send)\b/;
+const PAYEE_FIELD = /\b(?:recipient|payee|beneficiary|iban|swift|bic|routing|sort ?code|account ?(?:number|no)|to ?account|send ?to)\b/;
+/** Buttons on a card form that do not pay: a coupon, a saved card, going back. */
+const FIELD_BENIGN = /\b(?:apply|coupon|promo|discount|voucher|gift ?card|redeem|edit|change|save|add (?:a |new )?card|verify|check|show|hide|remove|back)\b/;
+
+/** `cardNumber`, `cc-exp`, `billing[card_no]` → words the field rules read. */
+function fieldWords(f: string): string {
+  return squash(f.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\-.[\]:/]+/g, ' ').toLowerCase());
+}
+
+// ───────────────────────────── live pages ─────────────────────────────
+
+const ENTER = /^(?:enter|return|numpadenter)$/i;
+
+/**
+ * The step a live action (a click, Enter or a choice in a script engine) amounts to, for `checkStep`, or undefined when
+ * it cannot change anything (typing, hovering, scrolling). Built from the page view the agent acted on, the way a wire
+ * submit is: a submit button of a plain form is that form's submit (same destination, method and label, so a token from
+ * a wire refusal approves the same step live); any other button is a script-driven click, named by its label or
+ * accessible name, with the fields its form holds (or, outside a form, the filled inputs of the page); Enter in a field
+ * submits its form; a link is the GET it makes. `focus` is the fingerprint of the field typed in last (Enter without a
+ * target goes there).
+ */
+export function liveStep(page: Page, action: Action, focus?: string): StepInfo | undefined {
+  const acts: Act[] = [];
+  for (const b of page.blocks) for (const x of b.i) if (typeof x !== 'string') acts.push(x);
+  const origin = originOf(page.url);
+  const fieldsOf = (f: FormDef) => f.fields.filter((x) => !NOT_SENT.has(x.type)).map((x) => [x.name, x.label].filter(Boolean).join(' '));
+  const filled = () => acts.filter((a) => (a.k === 'input' || a.k === 'textarea') && a.val).map((a) => [a.l, ...(a.al ?? [])].join(' '));
+  const formOf = (a: Act) => (a.form !== undefined ? page.forms[a.form] : undefined);
+  // the name that says what a control does: its label, else an accessible name (an icon button's aria-label)
+  const named = (a: Act, base: StepInfo): StepInfo => {
+    for (const l of [a.l, ...(a.al ?? [])]) if (l && classifyStep({ ...base, label: l })) return { ...base, label: l };
+    return { ...base, label: a.l };
+  };
+  const press = (a: Act): StepInfo => {
+    const f = formOf(a);
+    if (f && !f.js) {
+      const sub = f.fields.find((x) => x.type === 'submit');
+      const btn = acts.find((x) => x.k === 'button' && x.form === a.form);
+      return { verb: 'submit', origin, dest: f.action, method: f.method, label: btn?.l ?? sub?.label ?? 'submit', fields: fieldsOf(f) };
+    }
+    const btn = a.form !== undefined ? acts.find((x) => x.k === 'button' && x.form === a.form) : undefined;
+    return btn ? named(btn, { verb: 'press', origin, fields: f ? fieldsOf(f) : filled() }) : { verb: 'press', origin, fields: f ? fieldsOf(f) : filled() };
+  };
+  const click = (a: Act): StepInfo | undefined => {
+    if (a.k === 'input' || a.k === 'textarea' || a.k === 'check' || a.k === 'radio' || a.k === 'select' || a.k === 'file') return undefined;
+    if (a.k === 'link' && a.href && !a.js && navigates(a.href, page.url)) return named(a, { verb: 'click', origin, dest: a.href, method: 'GET' });
+    const f = formOf(a);
+    if (f && !f.js && a.k === 'button') {
+      const method = a.type === 'GET' || a.type === 'POST' ? a.type : f.method;
+      return { verb: 'submit', origin, dest: a.href ?? f.action, method, label: a.l || a.al?.[0] || 'submit', fields: fieldsOf(f) };
+    }
+    return named(a, { verb: 'click', origin, fields: f ? fieldsOf(f) : filled() });
+  };
+  switch (action.do) {
+    case 'click': {
+      const a = acts.find((x) => x.n === action.n);
+      return a && click(a);
+    }
+    case 'press': {
+      if (!ENTER.test(action.key)) return undefined;
+      const a = action.n !== undefined ? acts.find((x) => x.n === action.n) : focus ? acts.find((x) => x.f === focus) : undefined;
+      if (!a) return { verb: 'press', origin, fields: filled() };
+      return a.k === 'button' || a.k === 'click' || a.k === 'link' ? click(a) : press(a);
+    }
+    case 'select': {
+      // a choice that acts at once (a menu of account actions) is named by the option; one inside a plain form waits for its submit
+      const a = acts.find((x) => x.n === action.n);
+      const f = a && formOf(a);
+      if (!a || (f && !f.js && acts.some((x) => x.k === 'button' && x.form === a.form))) return undefined;
+      const s: StepInfo = { verb: 'choose', origin, label: action.value };
+      return classifyStep(s) ? s : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+const NOT_SENT = new Set(['submit', 'button', 'reset', 'image']);
+
+/** A link that loads a page, not a script hook or a jump within this one. */
+function navigates(href: string, from: string): boolean {
+  if (!/^https?:/i.test(href)) return false;
+  try {
+    const a = new URL(href);
+    const b = new URL(from);
+    return !(a.hash && a.origin === b.origin && a.pathname === b.pathname && a.search === b.search);
+  } catch {
+    return false;
+  }
+}
+
+function originOf(u: string): string | undefined {
+  try {
+    const o = new URL(u).origin;
+    return o === 'null' ? undefined : o;
+  } catch {
+    return undefined;
+  }
 }
 
 const clip = (s: string, n = 48) => (s.length > n ? s.slice(0, n - 1) + '…' : squash(s));
