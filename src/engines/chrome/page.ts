@@ -192,6 +192,9 @@ export function isDevSocket(url: string): boolean {
 
 export type { Problem };
 
+/** resource types this browser refuses in a Fetch filter (Chrome 158: TextTrack, Prefetch): left out of the patterns */
+const unknownFetchTypes = new Set<string>();
+
 /** What agentweb itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
 const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
 
@@ -908,7 +911,7 @@ export class PageDriver {
     const patterns = this.withResponses(fetchPatterns(needs));
     const sig = JSON.stringify(patterns);
     if (sig !== this.icpSig) {
-      await this.s.send('Fetch.enable', { patterns, handleAuthRequests: true });
+      await this.enableFetch(patterns);
       this.icpSig = sig;
     }
     const urls = blockedUrls(needs, hosts);
@@ -916,6 +919,26 @@ export class PageDriver {
     if (bsig !== this.blockSig) {
       await this.s.send('Network.setBlockedURLs', { urls });
       this.blockSig = bsig;
+    }
+  }
+
+  /**
+   * Fetch.enable with the patterns this browser takes. A resource type it does not know in a filter fails the whole
+   * call (Chrome 158 refuses TextTrack and Prefetch), so that type is left out from then on: such requests are then
+   * not paused, which only matters in the narrowed mode (no enforcing guard), where they were merely dropped to save
+   * bandwidth.
+   */
+  private async enableFetch(patterns: import('./intercept.ts').FetchPattern[]): Promise<void> {
+    for (;;) {
+      const use = patterns.filter((x) => !x.resourceType || !unknownFetchTypes.has(x.resourceType));
+      try {
+        await this.s.send('Fetch.enable', { patterns: use, handleAuthRequests: true });
+        return;
+      } catch (e) {
+        const m = /Unknown resource type in fetch filter: '([^']+)'/.exec(String((e as Error).message));
+        if (!m || unknownFetchTypes.has(m[1])) throw e;
+        unknownFetchTypes.add(m[1]);
+      }
     }
   }
 
