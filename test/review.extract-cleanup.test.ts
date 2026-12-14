@@ -447,6 +447,7 @@ const AGREE: Record<string, [string, string, Verdict]> = {
   e60: [many(300, '.e60{opacity:0}') + '.e60{opacity:1}', '<p id=e60 class=e60>last of three hundred wins</p>', 'visible'],
   e61: ['.e61h{height:0}.e61o{overflow:hidden}.\\32 xl\\:e61a{height:auto}', '<div id=e61 class="e61h e61o 2xl:e61a">a class that starts with a digit sets it back</div>', 'visible'],
   e62: ['.e62o{overflow:hidden}.\\32 xl\\:e62h{height:0}', '<div id=e62 class="e62o 2xl:e62h">a class that starts with a digit hides</div>', 'hidden'],
+  g1: ['@import url("/imported.css");', '<p id=g1 class=g1>hidden by an imported sheet</p>', 'hidden'],
   g2: [':root{--zero:0}.g2{opacity:var(--zero)}', '<p id=g2 class=g2>opacity from a custom property</p>', 'hidden'],
   g3: ['.g3{position:absolute;margin-left:-9999px}', '<p id=g3 class=g3>margin far left</p>', 'sr'],
   g4: ['.g4{position:absolute;transform:translateX(-9999px)}', '<p id=g4 class=g4>transform far left</p>', 'sr'],
@@ -456,7 +457,6 @@ const AGREE: Record<string, [string, string, Verdict]> = {
 
 /** id -> [css, html, what Chrome reads it as, what is wrong]: Lightpanda still reads these as visible */
 const GAPS: Record<string, [string, string, Verdict, string]> = {
-  g1: ['@import url("/imported.css");', '<p id=g1 class=g1>hidden by an imported sheet</p>', 'hidden', 'bug: lightpanda does not expose an @import-ed sheet (no styleSheet, no cssRules): its rules are not read'],
   g7: ['.g7{opacity:0;opacity:wrong}', '<p id=g7 class=g7>invalid value after a valid one</p>', 'hidden', 'bug: lightpanda keeps only the invalid declaration, so the valid opacity:0 before it is lost'],
 };
 
