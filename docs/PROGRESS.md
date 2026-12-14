@@ -21,16 +21,16 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
 15 skipped, 28 todo. #8 had its own full run before merging (see its PR).
 
 ### Still open
-- **UA (bug 4): not fixable on our side.** Lightpanda 1.0.7 and 1.0.8 (stable, 2026-12-11) refuse any UA containing
-  "Mozilla" from every route: `Emulation.setUserAgentOverride` (refused with a log entry in 1.0.8), header edits on
-  `Fetch.continueRequest` and `Network.setExtraHTTPHeaders` (ignored), `--http-header` (refused), `--user-agent`
-  (forbids Mozilla). Options: an honest non-Mozilla `--user-agent "agentweb/…"`; fulfil requests from Node with
-  `Fetch.fulfillRequest` (large: cookies, redirects, streaming); ask upstream. Patching only `navigator.userAgent`
-  was rejected: page JS and request headers would disagree. 1.0.8 sha256 (from the downloads): x86_64-linux
+- **UA (bug 4): settled with an honest UA.** Lightpanda 1.0.7 and 1.0.8 refuse any UA containing "Mozilla" from every
+  route (override, request headers, `--http-header`, `--user-agent`), so the engine now starts Lightpanda with
+  `--user-agent-suffix agentweb/<version>`: pages see `Lightpanda/1.0 agentweb/0.1.0` in the header and in
+  `navigator.userAgent` (test in test/lightpanda.engine.test.ts). Before, they saw a bare `Lightpanda/1.0`, so no site
+  sees anything less browser-like than before. Sites that block non-browser UAs get a wall, which escalates to chrome.
+  Not filing upstream. The pin stays 1.0.7 (1.0.8 doesn't change this); 1.0.8 sha256: x86_64-linux
   7352e539aa1e2f86355a1e29f07c93f39567302f183f0bc2ec36ffc6f1792eaa, aarch64-linux
   9f43f78b8737c4ac37b031a48b2943a9d81680a2c54bdca91d3db21517a981c8, x86_64-macos
   33569afbbd53eeea26f883abdc8e5de454620e2f84ed3fac43fcfd88dcf6ea00, aarch64-macos
-  578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774. The pin stays 1.0.7 (1.0.8 doesn't fix this).
+  578eb55965017feace732b29dbdab4071cddaadb2b6c45e38a0b86421044f774.
 - Chrome pool: four todo tests in test/review.chrome-engine.test.ts (`served()` kills the shared server on a refused
   connection; `lostBrowser()` fails every pending page creation); they need a design change in pool.ts.
 - Lightpanda visibility gaps (todo tests): a child that sets `font-size` back under `font-size:0`, and pictures under
