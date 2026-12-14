@@ -457,6 +457,9 @@ export class Pool<T> {
     const ps = b.cdp.session(sessionId);
     ps.on('Fetch.requestPaused', (q) => void ps.send('Fetch.failRequest', { requestId: q.requestId, errorReason: 'Aborted' }).catch(noop));
     void ps.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }).catch(noop);
+    // WebSockets are not paused by Fetch: cut the popup off the network (Chrome; Lightpanda has no such rules)
+    void ps.send('Network.enable').catch(noop);
+    void ps.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [{ urlPattern: '', offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }] }).catch(noop);
     void ps.send('Runtime.runIfWaitingForDebugger').catch(noop);
     void b.cdp.send('Target.closeTarget', { targetId: info.targetId }).catch(noop).then(() => b.cdp.dropSession(sessionId, 'popup closed'));
     if (owner) {

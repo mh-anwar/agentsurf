@@ -9,7 +9,8 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { ALL_REQUESTS, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, hasExoticHosts } from './intercept.ts';
+import { ALL_REQUESTS, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
+import { wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, THROTTLE, type HarRow } from '../../netcontrol.ts';
 import { addProblem, type Problem } from './problems.ts';
 import { span, tag, tracing } from '../../trace.ts';
@@ -245,6 +246,24 @@ export class PageDriver {
   private probeName: string;
   /** lightpanda: the CDP binding dialogShim reports dialogs through */
   private dialogBinding: string;
+
+  // WebSockets under the guard (wsgate.ts)
+  /** the secret same-origin path the in-page gate asks: answered here, never sent to the site */
+  private gatePath: string;
+  /** Chrome: this browser has per-URL network rules (Network.emulateNetworkConditionsByRule), the backstop */
+  private backstop = false;
+  /** Chrome: the guard enforces, so WebSockets are cut off at the network except the origins it approved */
+  private wsEnforce = false;
+  /** URLPatterns of the WebSocket origins the guard approved */
+  private wsApproved = new Set<string>();
+  /** the session's emulated network (emulate()), kept by the rules */
+  private netCond: NetCond | undefined;
+  /** the network rules this page and its workers have ('' = none of ours) */
+  private rulesSig = '';
+  /** Chrome: the page's dedicated workers, attached paused so the rules and the gate are in before their scripts run */
+  private workers = new Map<string, CdpSession>();
+  /** the gate's requests, kept out of the network log */
+  private gateIds = new Set<string>();
   /** steps waiting for the page to change (waitChange): woken by navigations the page itself cannot report */
   private changeWaiters = new Set<() => void>();
 
@@ -312,6 +331,7 @@ export class PageDriver {
     this.viewport = opts.viewport;
     this.probeName = 'aw' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     this.dialogBinding = this.probeName + 'd';
+    this.gatePath = `/__agentweb_gate_${this.probeName}`;
     this.icpSig = JSON.stringify(this.withResponses(ALL_REQUESTS));
     // Node ids start at a random multiple of a million in every document, so an id from an earlier
     // page (or from before an eviction) can never resolve to an element of this one.
@@ -347,6 +367,27 @@ export class PageDriver {
     ];
     if (!this.opts.shared && this.opts.caps?.download !== false) tasks.push(this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: this.contextId, eventsEnabled: true }).catch(noop));
     if (this.opts.lightpanda) tasks.push(s.send('Runtime.addBinding', { name: this.dialogBinding }).then(() => this.installDialogShim()));
+    if (this.opts.lightpanda) {
+      // no per-URL network control in Lightpanda: the gate alone keeps refused WebSockets from connecting
+      tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, false) }));
+    } else {
+      // every WebSocket is cut off until begin() knows the guard (Network.enable above is sent first); where this
+      // Chrome has no per-URL rules the gate alone decides, refusing whatever it cannot ask about
+      this.wsEnforce = true;
+      const rules = wsRules([]);
+      tasks.push(
+        s.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).then(
+          () => {
+            this.backstop = true;
+            this.rulesSig = JSON.stringify(rules);
+          },
+          () => {
+            this.wsEnforce = false;
+          },
+        ).then(() => s.send('Page.addScriptToEvaluateOnNewDocument', { source: wsGateSource(this.gatePath, this.backstop) })),
+      );
+      tasks.push(s.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'worker', exclude: false }] }).catch(noop));
+    }
     if (this.opts.probe) {
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenerProbe.toString()})(self,${JSON.stringify(this.probeName)})` }));
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${webmcpShim.toString()})(self)` }));
@@ -523,7 +564,16 @@ export class PageDriver {
     s.on('Network.webSocketFrameSent', sock);
     s.on('Network.webSocketFrameReceived', sock);
     s.on('Network.webSocketClosed', (p) => void devSockets.delete(String(p.requestId)));
+    if (!this.opts.lightpanda) {
+      s.on('Target.attachedToTarget', (p) => void this.onWorker(p));
+      s.on('Target.detachedFromTarget', (p) => this.dropWorker(String(p.sessionId ?? '')));
+    }
     s.on('Network.requestWillBeSent', (p) => {
+      if (this.isGate(String(p.request?.url ?? ''))) {
+        if (this.gateIds.size > 500) this.gateIds.clear();
+        this.gateIds.add(String(p.requestId));
+        return;
+      }
       const now = Date.now();
       this.lastNet = now;
       this.counters.requests++;
@@ -548,6 +598,7 @@ export class PageDriver {
       }
     });
     s.on('Network.responseReceived', (p) => {
+      if (this.gateIds.has(String(p.requestId))) return;
       const type = String(p.type ?? '');
       const rec = this.netLog.get(p.requestId);
       if (rec) {
@@ -567,6 +618,7 @@ export class PageDriver {
       }
     });
     s.on('Network.loadingFinished', (p) => {
+      if (this.gateIds.delete(String(p.requestId))) return;
       const row = this.netLog.get(p.requestId);
       if (row) {
         row.size = Number(p.encodedDataLength) || 0;
@@ -577,6 +629,7 @@ export class PageDriver {
       this.bytes += Number(p.encodedDataLength) || 0;
     });
     s.on('Network.loadingFailed', (p) => {
+      if (this.gateIds.delete(String(p.requestId))) return;
       const rec = this.netLog.get(p.requestId);
       if (rec && !p.canceled) rec.failed = String(p.blockedReason ? 'blocked' : p.errorText ?? 'failed').replace(/^net::/, '');
       if (rec && rec.ts && p.timestamp) rec.ms = (Number(p.timestamp) - rec.ts) * 1000;
@@ -632,6 +685,10 @@ export class PageDriver {
     const fail = () => s.send('Fetch.failRequest', { requestId: id, errorReason: 'BlockedByClient' }).catch(noop);
     try {
       const type: string = p.resourceType ?? 'Other';
+      if (p.responseStatusCode === undefined && type !== 'Document' && this.isGate(url)) {
+        await this.onGate(id, url);
+        return;
+      }
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
       if (this.opts.lightpanda && p.responseStatusCode !== undefined) {
         await this.onResponse(p, mainDoc);
@@ -719,20 +776,8 @@ export class PageDriver {
         return;
       }
       // Everything else the page loads: one verdict per origin.
-      const origin = originOf(url);
-      let pending = this.subVerdicts.get(origin);
-      if (!pending) {
-        pending = guard ? guard.checkUrl(url, 'sub').catch((e) => ({ ok: false as const, reason: `guard failed: ${(e as Error).message}` })) : Promise.resolve({ ok: true as const });
-        if (this.subVerdicts.size > 2000) this.subVerdicts.clear();
-        this.subVerdicts.set(origin, pending);
-      }
-      const v = await pending;
+      const v = await this.subVerdict(url);
       if (!v.ok) {
-        this.counters.blocked++;
-        if (!this.blockedOrigins.has(origin) && this.blockedOrigins.size < 50) {
-          this.blockedOrigins.add(origin);
-          this.note(`requests to ${origin} refused by policy: ${clip(v.reason, 120)}`);
-        }
         await fail();
         return;
       }
@@ -746,6 +791,154 @@ export class PageDriver {
       if (p.resourceType === 'Document' && p.frameId === this.mainFrame) this.policy = { url, reason: `policy check failed: ${(e as Error).message}` };
       await fail();
     }
+  }
+
+  /** The guard's verdict on something the page loads: one per origin, a refusal counted and noted once. */
+  private async subVerdict(url: string): Promise<Verdict> {
+    const guard = this.ctx?.guard;
+    const origin = originOf(url);
+    let pending = this.subVerdicts.get(origin);
+    if (!pending) {
+      pending = guard ? guard.checkUrl(url, 'sub').catch((e) => ({ ok: false as const, reason: `guard failed: ${(e as Error).message}` })) : Promise.resolve({ ok: true as const });
+      if (this.subVerdicts.size > 2000) this.subVerdicts.clear();
+      this.subVerdicts.set(origin, pending);
+    }
+    const v = await pending;
+    if (!v.ok) {
+      this.counters.blocked++;
+      if (!this.blockedOrigins.has(origin) && this.blockedOrigins.size < 50) {
+        this.blockedOrigins.add(origin);
+        this.note(`requests to ${origin} refused by policy: ${clip(v.reason, 120)}`);
+      }
+    }
+    return v;
+  }
+
+  // ───────────────────────────── WebSockets (wsgate.ts) ─────────────────────────────
+
+  /** a request of the in-page gate (its secret path on any origin) */
+  private isGate(url: string): boolean {
+    if (!url.includes(this.gatePath)) return false;
+    try {
+      return new URL(url).pathname === this.gatePath;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The gate asks whether the page may open a WebSocket to `u` (k=ws), or start a shared or service worker (k=worker).
+   * A socket is put to the guard as the http(s) request its handshake is, one verdict per origin like everything else
+   * the page loads; once approved, its origin passes the network rules before the answer goes back. Answered here,
+   * never sent to the site.
+   */
+  private async onGate(id: string, url: string): Promise<void> {
+    let ok = false;
+    try {
+      const q = new URL(url).searchParams;
+      const guard = this.ctx?.guard;
+      if (q.get('k') === 'worker') {
+        ok = !guardChecksSubresources(guard);
+        if (!ok) this.note('the page tried to start a shared or service worker: refused, its requests could not be checked against the policy');
+      } else if (q.get('k') === 'ws') {
+        const u = q.get('u') ?? '';
+        const http = wsHttpUrl(u);
+        if (http && (await this.subVerdict(http)).ok) {
+          ok = true;
+          if (this.backstop && this.wsEnforce) {
+            this.wsApproved.add(wsOriginPattern(u));
+            await this.applyRules();
+          }
+        }
+      }
+    } catch {
+      ok = false; // rules that could not be put in place: the socket would be cut off anyway
+    }
+    await this.s
+      .send('Fetch.fulfillRequest', {
+        requestId: id,
+        responseCode: 200,
+        responseHeaders: [
+          { name: 'Content-Type', value: 'text/plain' },
+          { name: 'Cache-Control', value: 'no-store' },
+        ],
+        body: Buffer.from(ok ? 'ok' : 'no').toString('base64'),
+      })
+      .catch(noop);
+  }
+
+  /** the network rules for this page now, or null when the session's guard enforces nothing */
+  private currentRules(): import('./wsgate.ts').NetRule[] | null {
+    return this.wsEnforce ? wsRules(this.wsApproved, this.netCond) : null;
+  }
+
+
+  /**
+   * Chrome: the WebSocket rules of the page and its workers follow the guard and the approved origins. Without an
+   * enforcing guard the page has no rules of ours and Network.emulateNetworkConditions alone sets its network.
+   */
+  private async applyRules(): Promise<void> {
+    if (!this.backstop) return;
+    const rules = this.currentRules();
+    const sig = rules ? JSON.stringify(rules) : '';
+    if (sig === this.rulesSig) return;
+    const s = this.s;
+    try {
+      if (rules) {
+        await Promise.all([s, ...this.workers.values()].map((t) => t.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch((e) => {
+          if (t === s) throw e;
+        })));
+      } else {
+        const c = this.netCond;
+        await Promise.all([
+          s.send('Network.emulateNetworkConditions', { offline: !!c?.offline, latency: c?.latency ?? 0, downloadThroughput: c?.down ?? -1, uploadThroughput: c?.up ?? -1 }),
+          ...[...this.workers.values()].map((t) => t.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [] }).catch(noop)),
+        ]);
+      }
+      this.rulesSig = sig;
+    } catch (e) {
+      this.rulesSig = '';
+      throw e;
+    }
+  }
+
+  /**
+   * Chrome: a dedicated worker of the page (or of one of its workers), attached paused. Before its script runs it gets
+   * the network rules and the gate; then its own workers are attached the same way. One whose rules could not be put
+   * in place while the guard enforces is left paused: it never runs.
+   */
+  private async onWorker(p: any): Promise<void> {
+    const sid = String(p.sessionId ?? '');
+    const info = p.targetInfo ?? {};
+    if (!sid) return;
+    const w = this.cdp.session(sid);
+    if (info.type !== 'worker') {
+      void w.send('Runtime.runIfWaitingForDebugger').catch(noop);
+      return;
+    }
+    this.workers.set(sid, w);
+    w.on('Target.attachedToTarget', (q) => void this.onWorker(q));
+    w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
+    try {
+      await w.send('Network.enable', undefined, 5000);
+      const rules = this.backstop ? this.currentRules() : null;
+      await Promise.all([
+        rules ? w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }, 5000) : undefined,
+        w.send('Runtime.evaluate', { expression: wsGateSource(this.gatePath, this.backstop) }, 5000),
+        w.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'worker', exclude: false }] }, 5000).catch(noop),
+      ]);
+    } catch {
+      if (this.backstop && this.wsEnforce) {
+        this.note('a worker of the page was stopped: its connections could not be checked against the policy');
+        return;
+      }
+    }
+    await w.send('Runtime.runIfWaitingForDebugger').catch(noop);
+  }
+
+  private dropWorker(sid: string): void {
+    if (!sid || !this.workers.delete(sid)) return;
+    this.cdp.dropSession(sid, 'worker gone');
   }
 
   /**
@@ -909,6 +1102,8 @@ export class PageDriver {
     // (Lightpanda has no Network.setBlockedURLs: trackers are refused in Node on every paused request, as for odd host names)
     const needs = { guard: ctx.guard, images: this.opts.images, net: ctx.net, exoticTrackers: !!this.opts.lightpanda || hasExoticHosts(hosts), trackers: hosts };
     const patterns = this.withResponses(fetchPatterns(needs));
+    // the gate's questions are always paused (they must never reach the site)
+    if (!patterns.some((x) => x.urlPattern === '*')) patterns.push({ urlPattern: `*${this.gatePath}?*`, requestStage: 'Request' });
     const sig = JSON.stringify(patterns);
     if (sig !== this.icpSig) {
       await this.enableFetch(patterns);
@@ -919,6 +1114,10 @@ export class PageDriver {
     if (bsig !== this.blockSig) {
       await this.s.send('Network.setBlockedURLs', { urls });
       this.blockSig = bsig;
+    }
+    if (this.backstop) {
+      this.wsEnforce = guardChecksSubresources(ctx.guard);
+      await this.applyRules();
     }
   }
 
@@ -987,7 +1186,7 @@ export class PageDriver {
       s.send('Emulation.setLocaleOverride', e.locale ? { locale: e.locale } : {}).catch(e.locale ? bad('locale', e.locale) : noop),
       s.send('Emulation.setTimezoneOverride', { timezoneId: e.tz ?? '' }).catch(bad('timezone', e.tz ?? '')),
       s.send('Emulation.setEmulatedMedia', { features }).catch(noop),
-      s.send('Network.emulateNetworkConditions', { offline: !!e.offline, latency: net?.latency ?? 0, downloadThroughput: net?.down ?? -1, uploadThroughput: net?.up ?? -1 }).catch(noop),
+      this.emulateNetwork({ offline: !!e.offline, latency: net?.latency ?? 0, down: net?.down ?? -1, up: net?.up ?? -1 }),
       s.send('Emulation.setCPUThrottlingRate', { rate: e.cpu && e.cpu > 1 ? e.cpu : 1 }).catch(noop),
       // permissions are a browser-context setting: in the user's own profile they are not ours to change
       this.opts.shared
@@ -1001,6 +1200,21 @@ export class PageDriver {
     ]);
     this.viewport = { width: w, height: h };
     this.emuSig = sig;
+  }
+
+  /**
+   * The session's network emulation. Network.emulateNetworkConditions also clears the WebSocket rules, so where the
+   * page has them they are sent again right behind it, with the emulation folded in.
+   */
+  private emulateNetwork(c: NetCond): Promise<unknown> {
+    this.netCond = c;
+    const s = this.s;
+    const sent = s.send('Network.emulateNetworkConditions', { offline: c.offline, latency: c.latency, downloadThroughput: c.down, uploadThroughput: c.up }).catch(noop);
+    if (!this.backstop || !this.rulesSig) return sent;
+    const rules = this.currentRules();
+    if (!rules) return sent;
+    this.rulesSig = JSON.stringify(rules);
+    return Promise.all([sent, s.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch(() => void (this.rulesSig = ''))]);
   }
 
   // ───────────────────────────── downloads, logs, scripts ─────────────────────────────

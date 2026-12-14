@@ -15,8 +15,8 @@
 // depth, because Lightpanda resolves names again after Node checked them (DNS rebinding): cloud metadata ranges are
 // always blocked in the process (--block-cidrs), and private networks too (--block-private-networks) for sessions
 // whose guard does not allow private addresses, which therefore live in a separate "strict" server process.
-// Known gaps, the same as Chrome's: WebSocket connections are not paused by the Fetch domain (the process-level
-// blocks still apply to them).
+// WebSocket handshakes are not paused by the Fetch domain (nor refused by --block-urls): the in-page gate
+// (../chrome/wsgate.ts) puts each one to the guard before it connects, and the process-level blocks still apply.
 
 import { AwError, type EngineCaps, type SessionCtx } from '../../types.ts';
 import { createChromeEngine, type ChromeEngine, type ChromeEngineOptions } from '../chrome/engine.ts';
