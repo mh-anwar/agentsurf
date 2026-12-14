@@ -99,7 +99,7 @@ function inlineStr(b: Block, refs: Refs | null, o?: LineOpts): string {
   return s;
 }
 
-// ───────────────────────────── page text vs agentweb's own lines ─────────────────────────────
+// ───────────────────────────── page text vs agentsurf's own lines ─────────────────────────────
 
 /** Page text on one line: no line breaks, control or invisible formatting characters (bidi overrides, zero widths). */
 export function lineText(s: string): string {
@@ -118,9 +118,9 @@ export function titleText(s: string): string {
 }
 
 /**
- * A page line that starts like one of agentweb's own lines (a note in parentheses, a ⚠ warning, an ! alert, a ✗
+ * A page line that starts like one of agentsurf's own lines (a note in parentheses, a ⚠ warning, an ! alert, a ✗
  * failure, a … trailer, removed:/form:/note:/nav: lines, a tab or page header) is printed with a leading backslash.
- * agentweb never starts a line with one, so page text cannot pass for agentweb's notes.
+ * agentsurf never starts a line with one, so page text cannot pass for agentsurf's notes.
  */
 const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
 

@@ -11,24 +11,24 @@ type Orderable = Pick<TestCase, 'file' | 'name' | 'setup' | 'teardown' | 'fileSe
 export const durationKey = (file: string, name: string) => `${file}::${name}`;
 
 /**
- * --order / AGENTWEB_TEST_ORDER decide; otherwise longest when the memory is on, file when it is off
- * (AGENTWEB_TEST_MEMORY=0). Anything unknown counts as unset.
+ * --order / AGENTSURF_TEST_ORDER decide; otherwise longest when the memory is on, file when it is off
+ * (AGENTSURF_TEST_MEMORY=0). Anything unknown counts as unset.
  */
 export function resolveOrder(flag: string | undefined, env: Record<string, string | undefined> = process.env): { mode: OrderMode; explicit: boolean } {
-  const v = (flag || env.AGENTWEB_TEST_ORDER || '').trim().toLowerCase();
+  const v = (flag || env.AGENTSURF_TEST_ORDER || '').trim().toLowerCase();
   if (v === 'longest' || v === 'file') return { mode: v, explicit: true };
-  return { mode: env.AGENTWEB_TEST_MEMORY === '0' ? 'file' : 'longest', explicit: false };
+  return { mode: env.AGENTSURF_TEST_MEMORY === '0' ? 'file' : 'longest', explicit: false };
 }
 
 /**
- * Next to engines.json (AGENTWEB_TEST_MEMORY's folder, else node_modules/.cache/agentweb, else ./.agentweb). With the
+ * Next to engines.json (AGENTSURF_TEST_MEMORY's folder, else node_modules/.cache/agentsurf, else ./.agentsurf). With the
  * memory off (=0) there is no file, unless `explicit` (an explicit --order longest): then the default folder is used.
  */
 export function durationsPath(cwd: string, env: Record<string, string | undefined> = process.env, explicit = false): string | undefined {
-  const mem = env.AGENTWEB_TEST_MEMORY;
+  const mem = env.AGENTSURF_TEST_MEMORY;
   if (mem === '0' && !explicit) return undefined;
   if (mem && mem !== '0' && mem !== '1') return join(dirname(resolve(cwd, mem)), 'durations.json');
-  return existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'durations.json') : join(cwd, '.agentweb', 'durations.json');
+  return existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentsurf', 'durations.json') : join(cwd, '.agentsurf', 'durations.json');
 }
 
 const KEEP_MS = 30 * 86400_000;

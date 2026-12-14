@@ -9,15 +9,15 @@
 // Cloud metadata endpoints are refused in every mode.
 //
 // Environment:
-//   AGENTWEB_POLICY=<file>            JSON policy file (when loadPolicy gets no `file` argument)
-//   AGENTWEB_MODE=local|hosted
-//   AGENTWEB_ALLOW / AGENTWEB_DENY    comma/space separated host patterns
-//   AGENTWEB_ALLOW_PRIVATE / AGENTWEB_READ_ONLY = 1|0|true|false|yes|no|on|off
-//   AGENTWEB_CONFIRM=never|consequential   AGENTWEB_FLOW=off|warn|block
-//   AGENTWEB_CONFIRM_KEY=<string>     HMAC key for confirmation tokens (share across workers)
-//   AGENTWEB_SECRETS_FILE=<file>      secrets JSON (see secrets.ts)
-//   AGENTWEB_SECRETS_CMD=<command>    a command that prints the secrets JSON (a password manager), run once at start
-//   AGENTWEB_SECRET_<NAME>=<value>, AGENTWEB_SECRET_<NAME>_ORIGINS=<origins>
+//   AGENTSURF_POLICY=<file>            JSON policy file (when loadPolicy gets no `file` argument)
+//   AGENTSURF_MODE=local|hosted
+//   AGENTSURF_ALLOW / AGENTSURF_DENY    comma/space separated host patterns
+//   AGENTSURF_ALLOW_PRIVATE / AGENTSURF_READ_ONLY = 1|0|true|false|yes|no|on|off
+//   AGENTSURF_CONFIRM=never|consequential   AGENTSURF_FLOW=off|warn|block
+//   AGENTSURF_CONFIRM_KEY=<string>     HMAC key for confirmation tokens (share across workers)
+//   AGENTSURF_SECRETS_FILE=<file>      secrets JSON (see secrets.ts)
+//   AGENTSURF_SECRETS_CMD=<command>    a command that prints the secrets JSON (a password manager), run once at start
+//   AGENTSURF_SECRET_<NAME>=<value>, AGENTSURF_SECRET_<NAME>_ORIGINS=<origins>
 //
 // Host patterns: `example.com` matches example.com and every subdomain; `*.example.com` only
 // subdomains; `*` inside a pattern matches any run of characters (`api-*.example.com`). Deny
@@ -162,16 +162,16 @@ function readJson(path: string, what: string): Record<string, unknown> {
 const KNOWN_KEYS = new Set(['mode', 'allow', 'deny', 'allowPrivate', 'readOnly', 'confirm', 'flow', 'secrets', 'secretsFile', 'confirmKey', 'confirmed', 'flowLimits']);
 
 /**
- * Build the policy from defaults (by mode), then the JSON file (`file`, else AGENTWEB_POLICY),
+ * Build the policy from defaults (by mode), then the JSON file (`file`, else AGENTSURF_POLICY),
  * then the environment. Throws AwError('bad_request') on invalid values; messages never contain
  * secret values.
  */
 export function loadPolicy(env: Record<string, string | undefined> = process.env, file?: string): Policy {
-  const path = file ?? env.AGENTWEB_POLICY;
+  const path = file ?? env.AGENTSURF_POLICY;
   const f = path ? readJson(path, 'policy file') : {};
   for (const k of Object.keys(f)) if (!KNOWN_KEYS.has(k)) throw new AwError('bad_request', `policy file: unknown key "${k}"`, `known keys: ${[...KNOWN_KEYS].join(', ')}`);
 
-  const mode = oneOf(env.AGENTWEB_MODE ?? f.mode ?? 'local', ['local', 'hosted'] as const, 'mode');
+  const mode = oneOf(env.AGENTSURF_MODE ?? f.mode ?? 'local', ['local', 'hosted'] as const, 'mode');
   const p = defaultPolicy(mode);
 
   if (f.allow !== undefined) p.allow = list(f.allow, 'allow');
@@ -195,15 +195,15 @@ export function loadPolicy(env: Record<string, string | undefined> = process.env
   if (f.secrets !== undefined) secrets.push(...parseSecrets(f.secrets, 'policy file secrets'));
   if (typeof f.secretsFile === 'string') secrets.push(...secretsFromFile(f.secretsFile));
 
-  if (env.AGENTWEB_ALLOW !== undefined) p.allow = splitList(env.AGENTWEB_ALLOW);
-  if (env.AGENTWEB_DENY !== undefined) p.deny = splitList(env.AGENTWEB_DENY);
-  if (env.AGENTWEB_ALLOW_PRIVATE !== undefined) p.allowPrivate = bool(env.AGENTWEB_ALLOW_PRIVATE, 'AGENTWEB_ALLOW_PRIVATE');
-  if (env.AGENTWEB_READ_ONLY !== undefined) p.readOnly = bool(env.AGENTWEB_READ_ONLY, 'AGENTWEB_READ_ONLY');
-  if (env.AGENTWEB_CONFIRM !== undefined) p.confirm = oneOf(env.AGENTWEB_CONFIRM, ['never', 'consequential'] as const, 'AGENTWEB_CONFIRM');
-  if (env.AGENTWEB_FLOW !== undefined) p.flow = oneOf(env.AGENTWEB_FLOW, ['off', 'warn', 'block'] as const, 'AGENTWEB_FLOW');
-  if (env.AGENTWEB_CONFIRM_KEY) p.confirmKey = env.AGENTWEB_CONFIRM_KEY;
-  if (env.AGENTWEB_SECRETS_FILE) secrets.push(...secretsFromFile(env.AGENTWEB_SECRETS_FILE));
-  if (env.AGENTWEB_SECRETS_CMD) secrets.push(...secretsFromCommand(env.AGENTWEB_SECRETS_CMD, env));
+  if (env.AGENTSURF_ALLOW !== undefined) p.allow = splitList(env.AGENTSURF_ALLOW);
+  if (env.AGENTSURF_DENY !== undefined) p.deny = splitList(env.AGENTSURF_DENY);
+  if (env.AGENTSURF_ALLOW_PRIVATE !== undefined) p.allowPrivate = bool(env.AGENTSURF_ALLOW_PRIVATE, 'AGENTSURF_ALLOW_PRIVATE');
+  if (env.AGENTSURF_READ_ONLY !== undefined) p.readOnly = bool(env.AGENTSURF_READ_ONLY, 'AGENTSURF_READ_ONLY');
+  if (env.AGENTSURF_CONFIRM !== undefined) p.confirm = oneOf(env.AGENTSURF_CONFIRM, ['never', 'consequential'] as const, 'AGENTSURF_CONFIRM');
+  if (env.AGENTSURF_FLOW !== undefined) p.flow = oneOf(env.AGENTSURF_FLOW, ['off', 'warn', 'block'] as const, 'AGENTSURF_FLOW');
+  if (env.AGENTSURF_CONFIRM_KEY) p.confirmKey = env.AGENTSURF_CONFIRM_KEY;
+  if (env.AGENTSURF_SECRETS_FILE) secrets.push(...secretsFromFile(env.AGENTSURF_SECRETS_FILE));
+  if (env.AGENTSURF_SECRETS_CMD) secrets.push(...secretsFromCommand(env.AGENTSURF_SECRETS_CMD, env));
   secrets.push(...secretsFromEnv(env));
 
   // later sources override earlier ones by name

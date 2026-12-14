@@ -65,13 +65,13 @@ export function exportBotKey(k: BotKey): string {
   return JSON.stringify(k.privateKey.export({ format: 'jwk' }));
 }
 
-/** `AGENTWEB_BOT_KEY` (JWK JSON or PEM) or `AGENTWEB_BOT_KEY_FILE`; null if neither is set. */
+/** `AGENTSURF_BOT_KEY` (JWK JSON or PEM) or `AGENTSURF_BOT_KEY_FILE`; null if neither is set. */
 export function botKeyFromEnv(env: Record<string, string | undefined>): BotKey | null {
-  if (env.AGENTWEB_BOT_KEY) return loadBotKey(env.AGENTWEB_BOT_KEY);
-  if (env.AGENTWEB_BOT_KEY_FILE) {
+  if (env.AGENTSURF_BOT_KEY) return loadBotKey(env.AGENTSURF_BOT_KEY);
+  if (env.AGENTSURF_BOT_KEY_FILE) {
     let raw: string;
     try {
-      raw = readFileSync(env.AGENTWEB_BOT_KEY_FILE, 'utf8');
+      raw = readFileSync(env.AGENTSURF_BOT_KEY_FILE, 'utf8');
     } catch (e) {
       throw new AwError('bad_request', `cannot read bot key file: ${(e as NodeJS.ErrnoException).code ?? 'error'}`);
     }

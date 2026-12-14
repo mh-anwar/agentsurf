@@ -15,7 +15,7 @@ import { AwError } from '../types.ts';
 import { resolveUrl } from '../test/runner.ts';
 import { cleanName, deleteProgramFile, fillPlaceholders, loadProgram, programNames, programText, validateProgram, valuesFromOpts, writeProgramFile, readProgramFile } from './files.ts';
 
-export { agentwebHome, programsDir } from './files.ts';
+export { agentsurfHome, programsDir } from './files.ts';
 
 const RESERVED = new Set(['save', 'delete', 'show']);
 const MAX_DEPTH = 3;

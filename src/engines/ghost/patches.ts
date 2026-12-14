@@ -228,7 +228,7 @@ function submitForm(formImpl: any, submitterImpl: any): void {
   let body: Uint8Array;
   let contentType: string;
   if (enctype === 'multipart/form-data') {
-    const boundary = '----agentweb' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const boundary = '----agentsurf' + Math.random().toString(36).slice(2) + Date.now().toString(36);
     const esc = (s: string) => s.replace(/\r?\n|\r/g, '%0D%0A').replace(/"/g, '%22');
     let s = '';
     for (const [k, v] of entries) {

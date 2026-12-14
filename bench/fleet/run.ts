@@ -5,7 +5,7 @@
 //   node bench/fleet/run.ts --compare playwright-mcp  the same N and steps against one Playwright MCP per session
 //
 // What it does per stage N: starts the local farm (bench/sites/farm.ts, in this process, so it is not counted),
-// starts a fresh `agentweb serve` (src/cli.ts) with an in-memory store and a throwaway home, opens N sessions
+// starts a fresh `agentsurf serve` (src/cli.ts) with an in-memory store and a throwaway home, opens N sessions
 // at once (REST POST /v1/run, one session name each, spread over tenants so the per-tenant cap of 32 runs does
 // not throttle), and each session runs a short program of --steps steps. A session's tier is fixed by its
 // index: the first round(N*chrome) are chrome, the next round(N*ghost) are ghost, the rest wire.
@@ -46,15 +46,15 @@ const STEP_TIMEOUT = Number(opt('step-timeout-ms', '60000'));
 // `lightpanda serve`, one CDP connection per session)
 const LIGHT = opt('light', 'ghost') as 'ghost' | 'lightpanda';
 if (LIGHT !== 'ghost' && LIGHT !== 'lightpanda') throw new Error(`--light takes ghost or lightpanda, got ${LIGHT}`);
-const LIGHTPANDA_BIN = process.env.AGENTWEB_LIGHTPANDA ?? join(process.env.HOME ?? '', '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+const LIGHTPANDA_BIN = process.env.AGENTSURF_LIGHTPANDA ?? join(process.env.HOME ?? '', '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
 // the session store of `serve`: memory (1 worker), sqlite (default with workers), or a redis:// URL
 const STORE = opt('store', '');
-// --target stub: a do-nothing HTTP server instead of `agentweb serve`, to measure the load generator's own ceiling
-const TARGET = opt('target', 'agentweb');
+// --target stub: a do-nothing HTTP server instead of `agentsurf serve`, to measure the load generator's own ceiling
+const TARGET = opt('target', 'agentsurf');
 const STUB_MS = Number(opt('stub-ms', '0'));
 const LABEL = opt('label', ''); // appended to the result file names
 const KILL_GRACE = Number(opt('kill-grace-ms', '500')); // after a stage, ms the server gets to exit before its group is killed
-const AW = process.env.AGENTWEB_CLI ? ['node', process.env.AGENTWEB_CLI] : ['node', join(REPO, 'src', 'cli.ts')];
+const AW = process.env.AGENTSURF_CLI ? ['node', process.env.AGENTSURF_CLI] : ['node', join(REPO, 'src', 'cli.ts')];
 const PAGE_BYTES = 4096;
 
 // seeded randomness, so two runs do the same thing
@@ -171,7 +171,7 @@ interface StageResult {
   latency: Record<string, { n: number; p50: number; p95: number; p99: number }>;
   originRequests: number; runtimeFetches: number; originPerStep: number; originOverFetches: number;
   stoppedEarly?: string;
-  /** what ran: the light engine, the store, the target (agentweb or stub) */
+  /** what ran: the light engine, the store, the target (agentsurf or stub) */
   light?: string; store?: string; target?: string;
   /** lightpanda server process(es) in the tree: RSS peak (included in rssPeakMB) and how many */
   lightpandaRssPeakMB?: number; lightpandaProcs?: number;
@@ -238,8 +238,8 @@ const storeFor = (home: string) => {
 const STUB = `const http=require('http');const ms=Number(process.env.STUB_MS)||0;const body=JSON.stringify({ok:true,text:'x'.repeat(600),stats:{fetches:0}});
 http.createServer((q,r)=>{q.resume();q.on('end',()=>{const send=()=>{r.writeHead(200,{'content-type':'application/json'});r.end(body)};ms?setTimeout(send,ms):send()})}).listen(Number(process.env.PORT),'127.0.0.1');`;
 
-// agentweb stage
-async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
+// agentsurf stage
+async function agentsurfStage(n: number, farm: Farm): Promise<StageResult> {
   // the per-tenant cap (32 runs) is split across workers, so with W workers put fewer sessions on each tenant
   const perTenant = Number(WORKERS) > 1 ? Math.max(1, Math.floor(16 / Number(WORKERS))) : 16;
   const tenants = Math.max(1, Math.ceil(n / perTenant));
@@ -249,7 +249,7 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
   const extra = [...(WORKERS ? ['--workers', WORKERS] : []), ...(CHROME === 0 ? ['--no-chrome'] : []), ...((CHROME === 0 && GHOST === 0) || LIGHT !== 'ghost' ? ['--no-ghost'] : [])];
   const store = storeFor(home);
   if (TARGET !== 'stub' && store.startsWith('redis')) await flushRedis(store);
-  const env = { ...process.env, AGENTWEB_STORE: store, AGENTWEB_HOME: home, AGENTWEB_KEYS: keys, AGENTWEB_SECRET: 'fleet-secret-0123456789abcdef', AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', ...(LIGHT === 'lightpanda' ? { AGENTWEB_LIGHT: 'lightpanda', AGENTWEB_LIGHTPANDA: LIGHTPANDA_BIN } : {}) };
+  const env = { ...process.env, AGENTSURF_STORE: store, AGENTSURF_HOME: home, AGENTSURF_KEYS: keys, AGENTSURF_SECRET: 'fleet-secret-0123456789abcdef', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', ...(LIGHT === 'lightpanda' ? { AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN } : {}) };
   const child: ChildProcess =
     TARGET === 'stub'
       ? spawn(process.execPath, ['-e', STUB], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PORT: String(port), STUB_MS: String(STUB_MS) } })
@@ -269,7 +269,7 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
       try {
         if ((await fetch(`${base}/healthz`)).ok) break;
       } catch {}
-      if (i > 300) throw new Error('agentweb serve did not start:\n' + stderr);
+      if (i > 300) throw new Error('agentsurf serve did not start:\n' + stderr);
       await sleep(100);
     }
     await sleep(500);
@@ -336,7 +336,7 @@ async function agentwebStage(n: number, farm: Farm): Promise<StageResult> {
       lightpandaRssPeakMB: w.mem.lpRssPeak / 1024 ** 2, lightpandaProcs: w.mem.lpProcs,
       serverCpuS: cpuSince(w.mem, cpu0), genCpuS: (g.user + g.system) / 1e6,
       genLoopP99Ms: loop.percentile(99) / 1e6, genLoopMaxMs: loop.max / 1e6, runtimeMetrics,
-      tool: 'agentweb', n, steps: STEPS, tiers, wallS, sessionsDone: done, sessionsPerSec: done / wallS, stepsDone: rows.length,
+      tool: 'agentsurf', n, steps: STEPS, tiers, wallS, sessionsDone: done, sessionsPerSec: done / wallS, stepsDone: rows.length,
       failures: rows.filter((r) => !r.ok).length, failureKinds: kinds(rows),
       rssIdleMB: rssIdle / 1024 ** 2, rssPeakMB: w.mem.rssPeak / 1024 ** 2, pssPeakMB: w.mem.pssPeak / 1024 ** 2,
       rssPerSessionMB: (w.mem.rssPeak - rssIdle) / 1024 ** 2 / n, procsPeak: w.mem.procsPeak,
@@ -451,13 +451,13 @@ async function main() {
   const loadBefore = uptime();
   console.error(`farm at ${farm.url}; ramp ${RAMP.join(',')}; ${STEPS} steps; light share ${GHOST} on ${LIGHT}, chrome ${CHROME}; store ${STORE || 'default'}; target ${TARGET}; mem cap ${CAP_GB} GB; load ${loadBefore}`);
   const results: StageResult[] = [];
-  const tools = COMPARE ? (['agentweb', 'playwright-mcp'] as const) : (['agentweb'] as const);
+  const tools = COMPARE ? (['agentsurf', 'playwright-mcp'] as const) : (['agentsurf'] as const);
   try {
     for (const n of RAMP) {
       let stop = false;
       for (const tool of tools) {
         console.error(`-- ${tool} N=${n}`);
-        const r = tool === 'agentweb' ? await agentwebStage(n, farm) : await playwrightStage(n, farm);
+        const r = tool === 'agentsurf' ? await agentsurfStage(n, farm) : await playwrightStage(n, farm);
         results.push(r);
         console.error(`   ${r.sessionsDone}/${n} sessions, ${r.failures} failed steps, peak ${r.rssPeakMB.toFixed(0)} MB${r.stoppedEarly ? ' STOPPED: ' + r.stoppedEarly : ''}`);
         if (r.stoppedEarly) stop = true;
@@ -480,9 +480,9 @@ async function main() {
     '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
     ...results.map((r) => `| ${r.tool} | ${r.n} | ${r.sessionsDone} | ${f(r.sessionsPerSec, 2)} | ${r.failures} | ${lat(r)} | ${f(r.rssIdleMB)} | ${f(r.rssPeakMB)} | ${f(r.pssPeakMB)} | ${f(r.rssPerSessionMB, 2)} | ${r.procsPeak} | ${r.originRequests} | ${r.runtimeFetches || '-'} | ${f(r.originPerStep, 2)} | ${r.stoppedEarly ?? ''} |`),
     '',
-    'Per tier (agentweb), step latency p50 / p95 / p99 ms (successful steps):',
+    'Per tier (agentsurf), step latency p50 / p95 / p99 ms (successful steps):',
     '',
-    ...results.filter((r) => r.tool === 'agentweb').map((r) => `- N=${r.n}: ` + Object.entries(r.latency).filter(([k]) => k !== 'all').map(([k, v]) => `${k} ${f(v.p50)} / ${f(v.p95)} / ${f(v.p99)} (${v.n})`).join('; ')),
+    ...results.filter((r) => r.tool === 'agentsurf').map((r) => `- N=${r.n}: ` + Object.entries(r.latency).filter(([k]) => k !== 'all').map(([k, v]) => `${k} ${f(v.p50)} / ${f(v.p95)} / ${f(v.p99)} (${v.n})`).join('; ')),
     ...results.filter((r) => Object.keys(r.failureKinds).length).map((r) => `- failures ${r.tool} N=${r.n}: ` + JSON.stringify(r.failureKinds)),
     ...results
       .filter((r) => r.runtimeMetrics && Object.keys(r.runtimeMetrics).length)

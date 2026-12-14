@@ -306,8 +306,8 @@ export class Pool<T> {
     const b = await launch(this.opts);
     if (this.shared) {
       process.stderr.write(
-        "agentweb: AGENTWEB_CDP_SHARED is on. Pages open in YOUR browser's own profile (" + b.product + '): your cookies and logins are visible to the agent, ' +
-          'and it can act as you on any site you are signed in to. agentweb opens its own tabs and closes only those; it never closes your browser or your tabs.\n',
+        "agentsurf: AGENTSURF_CDP_SHARED is on. Pages open in YOUR browser's own profile (" + b.product + '): your cookies and logins are visible to the agent, ' +
+          'and it can act as you on any site you are signed in to. agentsurf opens its own tabs and closes only those; it never closes your browser or your tabs.\n',
       );
     }
     await this.wire(b);

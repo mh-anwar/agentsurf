@@ -130,7 +130,7 @@ describe('chrome fingerprint consistency', () => {
   });
 });
 
-describe('chrome shared profile (AGENTWEB_CDP_SHARED)', () => {
+describe('chrome shared profile (AGENTSURF_CDP_SHARED)', () => {
   it('sees the browser\'s own cookies, closes only its own tabs, and leaves the browser running', async () => {
     const exe = findBrowser();
     assert.ok(exe);
@@ -174,15 +174,15 @@ describe('chrome shared profile (AGENTWEB_CDP_SHARED)', () => {
       const b = await shared.open(ctx, { url: base + '/who' });
       process.stderr.write = write;
       assert.match(textOf(b.doc!.root), /cookie:\[owner=me\]/);
-      assert.ok(warned.some((w) => /AGENTWEB_CDP_SHARED/.test(w) && /your own|YOUR/i.test(w)), 'start-up warning: ' + warned.join('|'));
+      assert.ok(warned.some((w) => /AGENTSURF_CDP_SHARED/.test(w) && /your own|YOUR/i.test(w)), 'start-up warning: ' + warned.join('|'));
       assert.ok(b.events?.some((n) => /own browser profile/.test(n)), "page note: " + JSON.stringify(b.events));
       // nothing of the user's jar was copied into the session
       assert.equal(ctx.jar.all().length, 0);
       const during = await tabs();
-      assert.equal(during.length, before.length + 1, 'one tab opened by agentweb');
+      assert.equal(during.length, before.length + 1, 'one tab opened by agentsurf');
       await shared.close();
       const after = await tabs();
-      assert.deepEqual(after.sort(), before.sort(), 'only the tab agentweb opened was closed');
+      assert.deepEqual(after.sort(), before.sort(), 'only the tab agentsurf opened was closed');
       assert.ok(alive(child.pid!), 'the browser is still running');
       user.close('done');
     } finally {

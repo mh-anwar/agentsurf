@@ -13,12 +13,12 @@ import { createChromeEngine } from '../src/engines/chrome/index.ts';
 import { connect } from '../src/engines/chrome/cdp.ts';
 import { startHub, type Hub } from '../src/bridge/hub.ts';
 import { acceptWs } from '../src/bridge/ws.ts';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { byText, makeCtx, textOf } from './chrome.helpers.ts';
 
 /** A full Chromium that still loads unpacked extensions from the command line (branded Chrome no longer does). */
 function fullChromium(): string | undefined {
-  if (process.env.AGENTWEB_TEST_CHROMIUM) return process.env.AGENTWEB_TEST_CHROMIUM;
+  if (process.env.AGENTSURF_TEST_CHROMIUM) return process.env.AGENTSURF_TEST_CHROMIUM;
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH || join(homedir(), '.cache', 'ms-playwright');
   let dirs: string[] = [];
   try {
@@ -50,7 +50,7 @@ const waitFor = async (what: string, fn: () => boolean | Promise<boolean>, ms = 
   assert.fail(`timed out waiting for ${what}`);
 };
 
-describe('browser extension bridge', { skip: exe ? false : 'no full Chromium found (set AGENTWEB_TEST_CHROMIUM)' }, () => {
+describe('browser extension bridge', { skip: exe ? false : 'no full Chromium found (set AGENTSURF_TEST_CHROMIUM)' }, () => {
   before(async () => {
     server = createServer((req, res) => {
       const url = req.url ?? '/';
@@ -144,13 +144,13 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
 
   it("engine('mine') moves one session into the user's browser; other sessions stay isolated", async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
-    // a second agentweb process on the machine: the port is taken, so it joins the running hub through the state file
-    const saved = { home: process.env.AGENTWEB_HOME, port: process.env.AGENTWEB_EXTENSION_PORT };
-    process.env.AGENTWEB_HOME = join(dir, 'home');
-    process.env.AGENTWEB_EXTENSION_PORT = String(hub.port);
+    // a second agentsurf process on the machine: the port is taken, so it joins the running hub through the state file
+    const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
+    process.env.AGENTSURF_HOME = join(dir, 'home');
+    process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       const mine = await rt.run('mine', `engine('mine'); open('${base}/who'); click('Press me')`);
       assert.ok(mine.ok, mine.text);
@@ -171,7 +171,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     } finally {
       process.stderr.write = write;
       await rt.close();
-      for (const [k, v] of [['AGENTWEB_HOME', saved.home], ['AGENTWEB_EXTENSION_PORT', saved.port]] as const) {
+      for (const [k, v] of [['AGENTSURF_HOME', saved.home], ['AGENTSURF_EXTENSION_PORT', saved.port]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
@@ -195,7 +195,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     // (Chromium ships extensions of its own: ours is the one whose manifest says so)
     let extId: string | undefined;
     for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
-      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentweb') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
+      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
     }
     assert.ok(extId, 'the extension is loaded: ' + (await targets()).map((t) => t.type + ' ' + t.url).join(' | '));
     const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
@@ -209,12 +209,12 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     await user.send('Target.closeTarget', { targetId: popup });
     await waitFor('the hub to hear about the shared tab', () => hub.status().offered.length === 1);
 
-    const saved = { home: process.env.AGENTWEB_HOME, port: process.env.AGENTWEB_EXTENSION_PORT };
-    process.env.AGENTWEB_HOME = join(dir, 'home');
-    process.env.AGENTWEB_EXTENSION_PORT = String(hub.port);
+    const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
+    process.env.AGENTSURF_HOME = join(dir, 'home');
+    process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       const refused = await rt.run('iso', "tab('shared')");
       assert.ok(!refused.ok);
@@ -243,7 +243,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     } finally {
       process.stderr.write = write;
       await rt.close();
-      for (const [k, v] of [['AGENTWEB_HOME', saved.home], ['AGENTWEB_EXTENSION_PORT', saved.port]] as const) {
+      for (const [k, v] of [['AGENTSURF_HOME', saved.home], ['AGENTSURF_EXTENSION_PORT', saved.port]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
@@ -265,19 +265,19 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     };
     let extId: string | undefined;
     for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
-      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentweb') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
+      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
     }
     assert.ok(extId);
     const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
     await waitFor('the popup page', async () => (await evalIn(popup, 'typeof chrome !== "undefined" && !!chrome.runtime && document.readyState').catch(() => '')) === 'complete');
     const say = (msg: object) => evalIn(popup, `chrome.runtime.sendMessage(${JSON.stringify(msg)}).then((r) => JSON.stringify(r))`);
 
-    const saved = { home: process.env.AGENTWEB_HOME, port: process.env.AGENTWEB_EXTENSION_PORT };
-    process.env.AGENTWEB_HOME = join(dir, 'home');
-    process.env.AGENTWEB_EXTENSION_PORT = String(hub.port);
+    const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
+    process.env.AGENTSURF_HOME = join(dir, 'home');
+    process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       await say({ type: 'mode', mode: 'ask' });
       const first = await rt.run('perm', `engine('mine'); open('${base}/who')`);
@@ -299,7 +299,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
       await say({ type: 'mode', mode: 'all' }).catch(() => {});
       process.stderr.write = write;
       await rt.close();
-      for (const [k, v] of [['AGENTWEB_HOME', saved.home], ['AGENTWEB_EXTENSION_PORT', saved.port]] as const) {
+      for (const [k, v] of [['AGENTSURF_HOME', saved.home], ['AGENTSURF_EXTENSION_PORT', saved.port]] as const) {
         if (v === undefined) delete process.env[k];
         else process.env[k] = v;
       }
@@ -310,7 +310,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
 
   it('the extension sends nothing to a program on its port that cannot prove it holds the pairing code', async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
-    // something else listening where the extension looks for agentweb: it answers the handshake without the code
+    // something else listening where the extension looks for agentsurf: it answers the handshake without the code
     const heard: string[] = [];
     const impostor = createServer();
     impostor.on('upgrade', (req, socket, head) => {
@@ -330,7 +330,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     };
     let extId: string | undefined;
     for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
-      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentweb') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
+      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
     }
     assert.ok(extId);
     const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
@@ -338,7 +338,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     const say = (msg: object) => evalIn(popup, `chrome.runtime.sendMessage(${JSON.stringify(msg)}).then((r) => JSON.stringify(r))`);
     try {
       await say({ type: 'settings', port: (impostor.address() as AddressInfo).port, enabled: true });
-      await waitFor('the extension to see through it', async () => /not your agentweb/.test(JSON.parse(await say({ type: 'status' })).pairError ?? ''), 10_000);
+      await waitFor('the extension to see through it', async () => /not your agentsurf/.test(JSON.parse(await say({ type: 'status' })).pairError ?? ''), 10_000);
       assert.deepEqual(heard, [], 'no hello, no events, no tab offers');
       assert.equal(JSON.parse(await say({ type: 'status' })).connected, false);
     } finally {

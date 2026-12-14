@@ -1,4 +1,4 @@
-// Lightpanda in the light slot of the real runtime (createAgentweb, light: 'lightpanda', memory store) on the real
+// Lightpanda in the light slot of the real runtime (createAgentsurf, light: 'lightpanda', memory store) on the real
 // binary against the farm: which tier pages open in, the actions an agent uses, escalation to chrome for what
 // Lightpanda cannot do (and what survives it), pages Lightpanda cannot read (never ghost in between; slow ones mark
 // the origin), sessions holding an identity kept off it, engine('lightpanda'), the binary missing, the guard, the
@@ -12,7 +12,7 @@ import { createServer, type Server, type ServerResponse } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
@@ -22,7 +22,7 @@ import { startFarm, type Farm } from '../bench/sites/farm.ts';
 import { money } from '../bench/sites/rng.ts';
 import { alive } from './chrome.helpers.ts';
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const BIN = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 const skip = !BIN ? 'lightpanda is not installed' : !findBrowser() ? 'no Chromium' : false;
 
@@ -75,22 +75,22 @@ describe('lightpanda in the runtime (real binary, farm)', { skip }, () => {
 
   const env = (extra: Record<string, string> = {}) => ({
     ...process.env,
-    AGENTWEB_ALLOW_PRIVATE: '1',
-    AGENTWEB_NO_SANDBOX: '1',
-    AGENTWEB_USAGE_LOG: '',
-    AGENTWEB_ATLAS: '0',
-    AGENTWEB_SETTLE: 'test',
-    AGENTWEB_LIGHT: 'lightpanda',
-    AGENTWEB_LIGHTPANDA: BIN!,
-    AGENTWEB_HOME: home,
-    AGENTWEB_FILES: home,
-    AGENTWEB_DOWNLOADS: join(home, 'downloads'),
-    AGENTWEB_SECRET_LPTEST: 'hunter2-lightpanda',
-    AGENTWEB_SECRET_LPTEST_ORIGINS: farm.url,
+    AGENTSURF_ALLOW_PRIVATE: '1',
+    AGENTSURF_NO_SANDBOX: '1',
+    AGENTSURF_USAGE_LOG: '',
+    AGENTSURF_ATLAS: '0',
+    AGENTSURF_SETTLE: 'test',
+    AGENTSURF_LIGHT: 'lightpanda',
+    AGENTSURF_LIGHTPANDA: BIN!,
+    AGENTSURF_HOME: home,
+    AGENTSURF_FILES: home,
+    AGENTSURF_DOWNLOADS: join(home, 'downloads'),
+    AGENTSURF_SECRET_LPTEST: 'hunter2-lightpanda',
+    AGENTSURF_SECRET_LPTEST_ORIGINS: farm.url,
     ...extra,
   });
   const make = async (extra: Record<string, string> = {}, o: { profileFiles?: boolean } = {}) => {
-    const r = await createAgentweb({ store: 'memory:', atlas: false, light: 'lightpanda', profileFiles: o.profileFiles, env: env(extra) });
+    const r = await createAgentsurf({ store: 'memory:', atlas: false, light: 'lightpanda', profileFiles: o.profileFiles, env: env(extra) });
     runtimes.push(r);
     return r;
   };
@@ -337,7 +337,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
   });
 
   it('a page that never finishes in lightpanda: chrome after the try budget, the origin is a lightpanda misfit, the next open skips lightpanda; ghost never tried', async () => {
-    const r2 = await make({ AGENTWEB_LIGHTPANDA_TRY_MS: '1500' });
+    const r2 = await make({ AGENTSURF_LIGHTPANDA_TRY_MS: '1500' });
     const ghost = spy(r2, 'ghost');
     const lp = spy(r2, 'lightpanda');
     const t0 = Date.now();
@@ -413,11 +413,11 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
   });
 
   for (const [why, value] of [
-    ['disabled (AGENTWEB_LIGHTPANDA=0)', '0'],
+    ['disabled (AGENTSURF_LIGHTPANDA=0)', '0'],
     ['pointing at a missing file', '/nonexistent/lightpanda'],
   ] as const) {
     it(`binary ${why}: engine('lightpanda') says so and continues; the light slot falls back to ghost`, async () => {
-      const r0 = await make({ AGENTWEB_LIGHTPANDA: value });
+      const r0 = await make({ AGENTSURF_LIGHTPANDA: value });
       const r = await r0.run(fresh('none'), `engine('lightpanda')`);
       assert.equal(r.ok, false);
       assert.match(r.text, /the lightpanda engine is not installed here; engine\('auto'\) continues/);
@@ -439,8 +439,8 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     let r = await rt.run(fresh('leak'), `engine('lightpanda'); open('${fxUrl}/leak')`);
     assert.equal(r.ok, true, r.text);
     await until(() => done(/Lightpanda/) > d && leaks() > before, 5000, 'the control page to reach the second origin');
-    // refused: AGENTWEB_DENY names the second origin's host
-    const strict = await make({ AGENTWEB_DENY: new URL(farm.other).hostname });
+    // refused: AGENTSURF_DENY names the second origin's host
+    const strict = await make({ AGENTSURF_DENY: new URL(farm.other).hostname });
     for (const [tier, ua] of [['lightpanda', /Lightpanda/], ['chrome', /Chrome/]] as const) {
       d = done(ua);
       before = leaks();

@@ -1,8 +1,8 @@
-// `agentweb test`: find test files, run them, print a report an agent can afford to read.
+// `agentsurf test`: find test files, run them, print a report an agent can afford to read.
 
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { createAgentweb } from '../index.ts';
+import { createAgentsurf } from '../index.ts';
 import { loadTierMemory, saveTierMemory } from './memory.ts';
 import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
@@ -17,10 +17,10 @@ import { lastFailedKey, lastFailedPath, parseShard, readLastFailed, shardCases, 
 import { startServer, type RunningServer } from './server.ts';
 import { expandRepeats, mergeRepeats } from './retry.ts';
 
-const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failures in a few lines
+const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, failures in a few lines
 
-  agentweb test [paths|globs]       run *.aw / *.awtest files (default: ./tests, else .)
-        --base URL                  resolve relative open('/x') against it (also AGENTWEB_BASE; overrides "# base:")
+  agentsurf test [paths|globs]       run *.aw / *.awtest files (default: ./tests, else .)
+        --base URL                  resolve relative open('/x') against it (also AGENTSURF_BASE; overrides "# base:")
         --workers N                 tests in parallel (default 3)
         --grep TEXT                 only tests whose "file name" contains TEXT (the name after # each: values: --grep /admin/home picks one page)
         --grep-test TEXT            only tests whose "## " title as written, or its name with the "# each:" value ("page [/a]"), contains TEXT
@@ -48,20 +48,20 @@ const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failur
         --timeout SEC               per-test limit (default 60)
         --excerpt N                 tokens of page shown with a failure (default 200)
         --lazy                      experimental: an action returns once dispatched and the next step catches up with it
-                                    (also AGENTWEB_TEST_LAZY=1)
-  agentweb test --record out.aw "open('/'); click('Sign in'); expect('Welcome')" [--base URL] [--profile NAME]
+                                    (also AGENTSURF_TEST_LAZY=1)
+  agentsurf test --record out.aw "open('/'); click('Sign in'); expect('Welcome')" [--base URL] [--profile NAME]
                                     run the program; if it passes (and passes again in a fresh session), write it as a test
                                     with numbered targets replaced by their visible labels
-  agentweb test --from-playwright tests/login.spec.ts [-o tests/login.aw]
+  agentsurf test --from-playwright tests/login.spec.ts [-o tests/login.aw]
                                     translate a Playwright Test spec into a test file (stdout without -o); what it
                                     cannot translate is kept as "# TODO: <the statement>" lines
 
   CI:          --reporter junit[=FILE]|github  also write JUnit XML (default junit.xml, in --output-dir DIR if given) and/or print
                                     GitHub Actions ::error annotations (comma-separate: --reporter junit=r.xml,github)
         --shard i/n                 run the i-th of n deterministic slices of the tests (a file with file-level # setup:/# teardown: stays whole)
-        --order longest|file        longest known test first (default while the memory is on; durations in node_modules/.cache/agentweb/durations.json)
-                                    or file order (default with AGENTWEB_TEST_MEMORY=0); AGENTWEB_TEST_ORDER. Reports stay in file order
-        --last-failed               run only the tests that failed in the previous run (stored in node_modules/.cache/agentweb/last-failed.json)
+        --order longest|file        longest known test first (default while the memory is on; durations in node_modules/.cache/agentsurf/durations.json)
+                                    or file order (default with AGENTSURF_TEST_MEMORY=0); AGENTSURF_TEST_ORDER. Reports stay in file order
+        --last-failed               run only the tests that failed in the previous run (stored in node_modules/.cache/agentsurf/last-failed.json)
         --server CMD --wait-url URL start CMD (own process group), wait until URL answers, stop it after the run; an already-answering
                                     URL is reused unless --no-reuse-server;  --server-timeout SEC (default 60)
 
@@ -76,7 +76,7 @@ const TEST_HELP = `agentweb test - end-to-end tests in agentweb programs, failur
                ## sign in works
                open('/login'); fill('Email','a@b.co'); submit(); expect('Welcome'); expect(url='/dashboard')
   Commands:    exec('node scripts/otp.mjs', as='otp', retry=10); fill('Code', '\${otp}')
-               mail(to='\${email}', wait=30); open('\${mail.link}')   newest message in a local Mailpit (AGENTWEB_MAILPIT=http://127.0.0.1:54324);
+               mail(to='\${email}', wait=30); open('\${mail.link}')   newest message in a local Mailpit (AGENTSURF_MAILPIT=http://127.0.0.1:54324);
                                                                        also \${mail.subject}, \${mail.code}, \${mail.text}
   Assertions:  expect('text')  expect('Item', n=3)  expect(not='Error')  expect(url='/cart')  expect(title='Cart')
                expect(role='heading', level=1)  expect(axe=0, tags='wcag2a,wcag2aa', impact='serious', disable='…', exclude='…')
@@ -146,19 +146,19 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   // a flag that does nothing is worse than an error: the run would not be what was asked for
   const unknown = [...Object.keys(f.str), ...f.bool].filter((k) => !BOOL.has(k) && !VALUE.has(k));
   if (unknown.length) {
-    io.err(`agentweb test: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => '--' + k).join(', ')} (agentweb test --help lists them)`);
+    io.err(`agentsurf test: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => '--' + k).join(', ')} (agentsurf test --help lists them)`);
     return 2;
   }
   if (f.str['from-playwright'] !== undefined) return fromPlaywright(f, io);
   const env = process.env;
   // --lazy: actions return once dispatched and the next step catches up (experimental; docs/research/LAZY-ACTIONS.md)
-  if (f.bool.has('lazy')) env.AGENTWEB_TEST_LAZY = '1';
+  if (f.bool.has('lazy')) env.AGENTSURF_TEST_LAZY = '1';
   const engine = f.str.engine?.toLowerCase();
   const opts: RunOptions = {
     engine: engine && engine !== 'auto' ? engine : undefined,
     exec: !f.bool.has('no-exec'),
-    base: f.str.base ?? env.AGENTWEB_BASE,
-    workers: Math.max(1, Number(f.str.workers ?? env.AGENTWEB_TEST_WORKERS ?? 3) || 3),
+    base: f.str.base ?? env.AGENTSURF_BASE,
+    workers: Math.max(1, Number(f.str.workers ?? env.AGENTSURF_TEST_WORKERS ?? 3) || 3),
     bail: f.bool.has('bail'),
     update: f.bool.has('update'),
     ci: f.bool.has('ci') || (!!env.CI && env.CI !== '0' && env.CI !== 'false'),
@@ -187,14 +187,14 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (f.str.order && !/^(longest|file)$/i.test(f.str.order)) throw new Error(`--order wants longest or file (got "${f.str.order}")`);
     if (f.str.server && !f.str['wait-url']) throw new Error('--server needs --wait-url URL (what to wait for)');
   } catch (e) {
-    io.err(`agentweb test: ${(e as Error).message}`);
+    io.err(`agentsurf test: ${(e as Error).message}`);
     return 2;
   }
 
   let wantImages = f.bool.has('images');
   const browser = f.str.browser?.toLowerCase() === 'safari' ? 'webkit' : f.str.browser?.toLowerCase();
   const mk = () =>
-    createAgentweb({
+    createAgentsurf({
       store: 'memory:',
       cache: false,
       atlas: false,
@@ -202,7 +202,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       profileFiles: true,
       // Images cost time and memory and most page checks do not look at them, so a run loads them only when it
       // asks for something that does: a screenshot, a layout or accessibility check, a request check (--images forces it)
-      env: { ...process.env, AGENTWEB_IMAGES: process.env.AGENTWEB_IMAGES ?? (wantImages ? '1' : '0'), AGENTWEB_CONFIRM: process.env.AGENTWEB_CONFIRM ?? 'never', AGENTWEB_SETTLE: process.env.AGENTWEB_SETTLE ?? 'test' },
+      env: { ...process.env, AGENTSURF_IMAGES: process.env.AGENTSURF_IMAGES ?? (wantImages ? '1' : '0'), AGENTSURF_CONFIRM: process.env.AGENTSURF_CONFIRM ?? 'never', AGENTSURF_SETTLE: process.env.AGENTSURF_SETTLE ?? 'test' },
       budget: opts.excerptTokens,
       ...(f.bool.has('no-ghost') ? { ghost: false } : {}),
       ...(f.bool.has('no-lightpanda') ? { lightpanda: false } : {}),
@@ -211,11 +211,11 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     });
 
   if (f.str.record !== undefined || f.bool.has('record')) {
-    // agentweb test --record out.aw "program"   (--record may also come first: out.aw is then its value)
+    // agentsurf test --record out.aw "program"   (--record may also come first: out.aw is then its value)
     const [file, ...rest] = f.str.record !== undefined ? [f.str.record, ...f.paths] : f.paths;
     const program = rest.join(' ');
     if (!file || !program.trim()) {
-      io.err('usage: agentweb test --record out.aw "open(\'/\'); click(\'Sign in\'); expect(\'Welcome\')" [--base URL] [--profile NAME]');
+      io.err('usage: agentsurf test --record out.aw "open(\'/\'); click(\'Sign in\'); expect(\'Welcome\')" [--base URL] [--profile NAME]');
       return 2;
     }
     const rt = await mk();
@@ -338,7 +338,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       if (!f.bool.has('quiet')) io.err(server.reused ? `server: ${f.str['wait-url']} already answers, reusing it` : `server: ${f.str['wait-url']} is up`);
     } catch (e) {
       unwatchSignals();
-      io.err(`agentweb test: ${(e as Error).message}`);
+      io.err(`agentsurf test: ${(e as Error).message}`);
       return 1;
     }
   }
@@ -350,8 +350,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   });
   closeRuntime = () => rt.close();
   // which engine each site needed, remembered between runs (a week at most) so a suite does not re-learn it every time
-  const mem = env.AGENTWEB_TEST_MEMORY;
-  const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'engines.json') : undefined;
+  const mem = env.AGENTSURF_TEST_MEMORY;
+  const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentsurf', 'engines.json') : undefined;
   const tierMemory = memory ? loadTierMemory(memory, rt) : undefined;
   let results: TestResult[];
   let resources: ReturnType<typeof watch.stop>;
@@ -383,7 +383,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (durFile && results) try {
     writeDurations(durFile, results.filter((r) => !r.skipped && r.ms > 0).map((r) => ({ key: durationKey(rel(r.file), r.name), ms: r.ms })));
   } catch {}
-  // AGENTWEB_TEST_TRACE: the run's step time per phase, and per phase for each verb
+  // AGENTSURF_TEST_TRACE: the run's step time per phase, and per phase for each verb
   if (tracing()) process.stderr.write(formatTotals());
   results = [...bad, ...results].map((r) => ({ ...r, file: rel(r.file) }));
   const ms = Math.round(performance.now() - t0);
@@ -417,25 +417,25 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   return s.ok ? 0 : 1;
 }
 
-/** agentweb test --from-playwright spec.ts [-o out.aw] */
+/** agentsurf test --from-playwright spec.ts [-o out.aw] */
 function fromPlaywright(f: TestFlags, io: { out: (s: string) => void; err: (s: string) => void }): number {
   const spec = f.str['from-playwright'];
   if (!spec || f.paths.length) {
-    io.err('usage: agentweb test --from-playwright tests/login.spec.ts [-o tests/login.aw]');
+    io.err('usage: agentsurf test --from-playwright tests/login.spec.ts [-o tests/login.aw]');
     return 2;
   }
   let source: string;
   try {
     source = readFileSync(spec, 'utf8');
   } catch (e) {
-    io.err(`agentweb test: cannot read ${spec}: ${(e as Error).message}`);
+    io.err(`agentsurf test: cannot read ${spec}: ${(e as Error).message}`);
     return 2;
   }
   let r: ReturnType<typeof convertPlaywright>;
   try {
     r = convertPlaywright(source, { file: spec });
   } catch (e) {
-    io.err(`agentweb test: ${(e as Error).message}`);
+    io.err(`agentsurf test: ${(e as Error).message}`);
     return 2;
   }
   const summary = `converted ${r.steps} step${r.steps === 1 ? '' : 's'} in ${r.tests} test${r.tests === 1 ? '' : 's'}, ${r.todos} TODO${r.todos ? ' (lines starting "# TODO:" keep what was not converted)' : ''}`;
@@ -443,7 +443,7 @@ function fromPlaywright(f: TestFlags, io: { out: (s: string) => void; err: (s: s
     try {
       writeFileSync(f.str.out, r.text);
     } catch (e) {
-      io.err(`agentweb test: cannot write ${f.str.out}: ${(e as Error).message}`);
+      io.err(`agentsurf test: cannot write ${f.str.out}: ${(e as Error).message}`);
       return 2;
     }
     io.out(`${summary}\nwrote ${f.str.out}`);

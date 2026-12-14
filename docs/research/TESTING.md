@@ -1,4 +1,4 @@
-# agentweb test vs Playwright: what a failing test costs an agent
+# agentsurf test vs Playwright: what a failing test costs an agent
 
 Question: when an agent writes web tests and one fails, how much context does the failure cost, and how long
 does it take to learn about it?
@@ -8,7 +8,7 @@ does it take to learn about it?
 * Target: the local farm (`node bench/sites/serve.ts --port 4611`), `/shop`.
 * Playwright: `@playwright/test` 1.59, `list` reporter, chromium 1248 headless, 1 worker, ANSI colour removed.
   Default settings, so the 5 s `expect` timeout and the 30 s test timeout apply.
-* agentweb: `agentweb test shop.aw --workers 1` (default 200-token page excerpt).
+* agentsurf: `agentsurf test shop.aw --workers 1` (default 200-token page excerpt).
 * Tokens: `gpt-tokenizer` (o200k) over the exact text printed. For Playwright the `error-context.md` it writes and
   names in every failure ("Error Context: …") is counted separately, since an agent is meant to read it.
 * One passing test and two failing ones, written identically in both tools (sources below).
@@ -33,7 +33,7 @@ test('B: ambiguous click', async ({ page }) => {
 ```
 
 ```
-# agentweb: shop.aw
+# agentsurf: shop.aw
 # base: http://127.0.0.1:4611
 ## search finds keyboards
 open('/shop'); fill('Search', 'keyboard'); click('Go')
@@ -46,11 +46,11 @@ open('/shop/products')
 click('Add to cart')
 ```
 
-Test source: 11 lines / 3 tests of Playwright TypeScript against 7 lines of agentweb program.
+Test source: 11 lines / 3 tests of Playwright TypeScript against 7 lines of agentsurf program.
 
 ## Results
 
-| | Playwright | agentweb |
+| | Playwright | agentsurf |
 |:--|--:|--:|
 | failure A, text missing: report | 279 tokens | **81** |
 | failure B, ambiguous click: report | 666 tokens | **262** |
@@ -64,9 +64,9 @@ Why the reports differ:
 * Playwright's failure shows the call log, a 7-line code frame with the file path and column, the timeout and a
   pointer to a file. The agent usually has to open that file to see the page, and the ARIA snapshot in it is the
   whole page (7k tokens on a product list).
-* agentweb prints the test name, `file:line`, the step, the one-line error and the *main content region* of the page
+* agentsurf prints the test name, `file:line`, the step, the one-line error and the *main content region* of the page
   (site header, nav, cookie banner and footer omitted) in about 200 tokens, clipped to 8 lines.
-* On an assertion that cannot become true (server-rendered page, text absent) agentweb answers immediately.
+* On an assertion that cannot become true (server-rendered page, text absent) agentsurf answers immediately.
   Playwright cannot know the page is final, so it waits for the timeout; B's click waited for nothing but still
   printed 18 candidate buttons as raw HTML.
 
@@ -75,7 +75,7 @@ Why the reports differ:
 * One target site and three tests, not a sample. The ratios depend on how large the excerpt is; `--excerpt N`
   trades tokens for context.
 * Playwright drives a real browser with real layout, timing, network interception, multiple tabs, iframes, file
-  downloads, and visual diffs. agentweb tests check what an agent (or a screen reader) can read and do; for
+  downloads, and visual diffs. agentsurf tests check what an agent (or a screen reader) can read and do; for
   server-rendered pages that is the whole page, for script-driven pages the runtime escalates to its script or
   chrome engine. Pixel-level and layout assertions are out of scope.
-* Playwright's `getByPlaceholder('Search products')` initially worked where agentweb's `fill('Search products', …)` did not; placeholder, `aria-label` and `title` are now matched like a label.
+* Playwright's `getByPlaceholder('Search products')` initially worked where agentsurf's `fill('Search products', …)` did not; placeholder, `aria-label` and `title` are now matched like a label.

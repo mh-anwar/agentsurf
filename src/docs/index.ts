@@ -186,7 +186,7 @@ async function probeFile(rc: RunCtx, origin: string, file: string): Promise<bool
 
 async function llmsNote(rc: RunCtx): Promise<void> {
   const p = rc.rec.page;
-  // learning is the atlas's job: with the atlas off (AGENTWEB_ATLAS=0) agentweb makes no extra requests
+  // learning is the atlas's job: with the atlas off (AGENTSURF_ATLAS=0) agentsurf makes no extra requests
   if (!p || !/^https?:/.test(p.url) || !rc.rt.deps.atlas || !looksLikeDocs(p.url, p) || /\/llms(-full)?\.txt$/.test(new URL(p.url).pathname)) return;
   const store = rc.rt.deps.store;
   const origin = new URL(p.url).origin;

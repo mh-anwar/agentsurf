@@ -1,4 +1,4 @@
-// agentweb test: `# console: clean`, expect(overflow/audit/console/requests=…), screenshot() baselines.
+// agentsurf test: `# console: clean`, expect(overflow/audit/console/requests=…), screenshot() baselines.
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { testCommand } from '../src/test/cli.ts';
 import { parseConsoleRule, parseTestFile } from '../src/test/parse.ts';
 
 // runs here must not read or leave an engine memory file in the repository
-process.env.AGENTWEB_TEST_MEMORY = '0';
+process.env.AGENTSURF_TEST_MEMORY = '0';
 
 let server: Server;
 let base = '';
@@ -35,8 +35,8 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   dir = mkdtempSync(join(tmpdir(), 'aw-tchecks-'));
-  process.env.AGENTWEB_ALLOW_PRIVATE = '1';
-  process.env.AGENTWEB_NO_SANDBOX = '1';
+  process.env.AGENTSURF_ALLOW_PRIVATE = '1';
+  process.env.AGENTSURF_NO_SANDBOX = '1';
 });
 
 after(async () => {

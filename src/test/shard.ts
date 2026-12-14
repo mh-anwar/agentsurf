@@ -31,12 +31,12 @@ export function shardCases<T extends Shardable>(cases: T[], index: number, total
 
 export const lastFailedKey = (file: string, name: string) => `${file}::${name}`;
 
-/** Next to the engine memory: AGENTWEB_TEST_MEMORY's folder, else node_modules/.cache/agentweb, else ./.agentweb. AGENTWEB_TEST_MEMORY=0 turns it off. */
+/** Next to the engine memory: AGENTSURF_TEST_MEMORY's folder, else node_modules/.cache/agentsurf, else ./.agentsurf. AGENTSURF_TEST_MEMORY=0 turns it off. */
 export function lastFailedPath(cwd: string, env: Record<string, string | undefined> = process.env): string | undefined {
-  const mem = env.AGENTWEB_TEST_MEMORY;
+  const mem = env.AGENTSURF_TEST_MEMORY;
   if (mem === '0') return undefined;
   if (mem && mem !== '0' && mem !== '1') return join(dirname(resolve(cwd, mem)), 'last-failed.json');
-  return existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentweb', 'last-failed.json') : join(cwd, '.agentweb', 'last-failed.json');
+  return existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentsurf', 'last-failed.json') : join(cwd, '.agentsurf', 'last-failed.json');
 }
 
 export function readLastFailed(path: string): string[] {

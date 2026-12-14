@@ -1,8 +1,8 @@
-# Capability parity: can agentweb replace its competitors?
+# Capability parity: can agentsurf replace its competitors?
 
 Compared: Playwright MCP (tools + CLI flags + caps), agent-browser (33 MCP tools), Chrome DevTools MCP (33 tools),
 browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Verified by reading the code and running
-`agentweb run` against a local fixture (see `test/chrome.parity.test.ts`). "Fixed" marks gaps closed in this branch.
+`agentsurf run` against a local fixture (see `test/chrome.parity.test.ts`). "Fixed" marks gaps closed in this branch.
 
 ## Matrix
 
@@ -29,14 +29,14 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 | drag and drop (element to element, HTML5 DnD) | PW, CDT, AB | FIXED (`drag(a, b)`; draggable/ondrop elements are now numbered) |
 | drop files / data onto element (`browser_drop`) | PW | FIXED (`drop(target, path)`, `netcontrol.ts` + `inpage.ts drop`; `chrome.netcontrol.test.ts`) |
 | keyboard chords | all | HAS (`keys.ts`) |
-| mouse by coordinates (`--caps vision`) | PW | N/A: agentweb is text-first; targets are numbered elements. Low value |
+| mouse by coordinates (`--caps vision`) | PW | N/A: agentsurf is text-first; targets are numbered elements. Low value |
 | key typing with delay | AB `type delayMs` | N/A |
 
 ### Dialogs, downloads, files
 | Capability | Competitors | Status |
 |:--|:--|:--|
 | JS dialogs: report and answer | PW, CDT `handle_dialog` | FIXED: reported before; now `dialog('dismiss' / 'accept', 'prompt text')` sets the answer (`page.ts javascriptDialogOpening`) |
-| downloads | PW (saved to output dir) | FIXED: files are saved per session under `AGENTWEB_DOWNLOADS` (default `~/.agentweb/downloads`), path and size reported, 250 MB cap; before they were refused |
+| downloads | PW (saved to output dir) | FIXED: files are saved per session under `AGENTSURF_DOWNLOADS` (default `~/.agentsurf/downloads`), path and size reported, 250 MB cap; before they were refused |
 | file upload | all | HAS (`upload`) |
 
 ### Frames, shadow DOM
@@ -60,7 +60,7 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 | list network requests, failures, response body | PW, CDT | FIXED: `network('words', failed=1, n=40)`, `network('api', body=1)` |
 | mock/route requests, offline, throttle | PW caps network, CDT emulate | FIXED: `route()`/`routes()` (`netcontrol.ts`, `chrome/page.ts onPaused`), `emulate(offline=1, throttle=, cpu=)`; `chrome.netcontrol.test.ts` |
 | extra HTTP headers, basic-auth credentials | CDT emulate, PW `httpCredentials`, AB `set headers/credentials` | FIXED: `headers()`, `auth()` on wire, ghost and chrome (`net/http.ts`, `ghost/net.ts`, `chrome/page.ts`; `netcontrol.wire.test.ts`, `chrome.netcontrol.test.ts`) |
-| console / requests clean as an assertion | PW (`page.on('console')` + `expect`) | FIXED: `expect(console=0)`, `console='warn'`, `expect(requests=0)`, `allow=`, `all=1`; `# console: clean` header; agentweb's own blocking never counts (`checks/index.ts`, `chrome/page.ts problems`; `checks.test.ts`, `testrunner.checks.test.ts`) |
+| console / requests clean as an assertion | PW (`page.on('console')` + `expect`) | FIXED: `expect(console=0)`, `console='warn'`, `expect(requests=0)`, `allow=`, `all=1`; `# console: clean` header; agentsurf's own blocking never counts (`checks/index.ts`, `chrome/page.ts problems`; `checks.test.ts`, `testrunner.checks.test.ts`) |
 | HAR recording | PW devtools | FIXED: `network(har='name')` writes HAR 1.2 (`chrome/page.ts har`, `netcontrol.ts buildHar`; `chrome.netcontrol.test.ts`). Trace/video: MISSING (low) |
 
 ### JavaScript
@@ -73,9 +73,9 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 ### Emulation
 | Capability | Competitors | Status |
 |:--|:--|:--|
-| viewport size | PW `--viewport-size`, `browser_resize`, CDT resize | FIXED: `emulate(390, 844)` / `resize()`; env `AGENTWEB_VIEWPORT`; kept with the session |
-| device presets | PW `--device`, `--mobile` | FIXED: `emulate('iPhone 15')`, env `AGENTWEB_DEVICE` (`devices.ts`, 13 presets; others via width/height/mobile=1) |
-| user agent | PW `--user-agent` | HAS (`AGENTWEB_USER_AGENT`) + FIXED per session `emulate(ua=)` |
+| viewport size | PW `--viewport-size`, `browser_resize`, CDT resize | FIXED: `emulate(390, 844)` / `resize()`; env `AGENTSURF_VIEWPORT`; kept with the session |
+| device presets | PW `--device`, `--mobile` | FIXED: `emulate('iPhone 15')`, env `AGENTSURF_DEVICE` (`devices.ts`, 13 presets; others via width/height/mobile=1) |
+| user agent | PW `--user-agent` | HAS (`AGENTSURF_USER_AGENT`) + FIXED per session `emulate(ua=)` |
 | geolocation, locale, timezone | PW config, CDT | FIXED: `emulate(geo='lat,lon', locale=, tz=)` (grants the geolocation permission) |
 | color scheme, reduced motion, forced colors, contrast | PW emulate_media, CDT | FIXED: `dark=1`, `motion='reduce'`, `contrast='more'`, `forced_colors=1` (`chrome/page.ts emulate`; `chrome.netcontrol.test.ts`) |
 | permissions grant | PW `--grant-permissions` | FIXED: `emulate(permissions='clipboard-read,notifications')` (skipped in shared-profile mode); `chrome.netcontrol.test.ts` |
@@ -88,7 +88,7 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 | screencast / video | PW, CDT | FIXED (GIF): `record('name')` ... `record(stop=1)`, screencast frames, own PNG decoder and GIF/LZW encoder (`checks/gif.ts`, `chrome/record.ts`; `checks.test.ts`). Video formats: MISSING (low) |
 | annotated screenshots, highlight | PW, AB | FIXED: `shot(annotate=1)` draws the text view's element numbers (`checks/inpage.ts label`) |
 | screenshots at several viewport widths | PW (loop + `setViewportSize`) | FIXED: `shot(widths='375,768,1280', save=1)` restores the viewport; `checks.test.ts` |
-| screenshot comparison with a baseline | PW `toHaveScreenshot` | FIXED in `agentweb test`: `screenshot('name', widths=, threshold=)`, `--update`, `--ci` (`src/test/screenshots.ts`; `testrunner.checks.test.ts`). Masking regions, animations off: MISSING |
+| screenshot comparison with a baseline | PW `toHaveScreenshot` | FIXED in `agentsurf test`: `screenshot('name', widths=, threshold=)`, `--update`, `--ci` (`src/test/screenshots.ts`; `testrunner.checks.test.ts`). Masking regions, animations off: MISSING |
 
 ### Layout and accessibility checks
 | Capability | Competitors | Status |
@@ -100,13 +100,13 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 ### Attaching, endpoints, proxy
 | Capability | Competitors | Status |
 |:--|:--|:--|
-| attach to a running browser over CDP | PW `--cdp-endpoint`, AB, CDT `--browserUrl` | PARTIAL: `AGENTWEB_CDP` works (`engine.ts`, `launch.ts`) but each session gets a new isolated context, so the user's own logged-in tabs and cookies are not visible. Using the default context: MISSING (medium) |
+| attach to a running browser over CDP | PW `--cdp-endpoint`, AB, CDT `--browserUrl` | PARTIAL: `AGENTSURF_CDP` works (`engine.ts`, `launch.ts`) but each session gets a new isolated context, so the user's own logged-in tabs and cookies are not visible. Using the default context: MISSING (medium) |
 | CDP headers/timeouts | PW | MISSING (low) |
-| browser extension mode (act in the user's own signed-in browser) | Claude in Chrome, PW `--extension`, Browser MCP | FIXED: `extension/` (Manifest V3) + `src/bridge/hub.ts`; `engine('mine')` per session or `AGENTWEB_EXTENSION=1`; agent tabs in a tab group, tabs shared by the user, "Stop the agent" |
-| custom executable, headless, no-sandbox | PW | HAS (`AGENTWEB_CHROME`, `AGENTWEB_NO_SANDBOX`); headed mode MISSING (low) |
-| proxy | PW `--proxy-server`, `--proxy-bypass` | FIXED: `AGENTWEB_PROXY` (HTTP tiers and Chrome); SOCKS is browser-only (HTTP tiers are pinned to Chrome, `search` still goes direct); proxy credentials in the URL work for the HTTP tiers only; bypass list MISSING (low) |
-| ignore HTTPS errors | PW `--ignore-https-errors` | FIXED for the browser: `AGENTWEB_IGNORE_HTTPS_ERRORS=1` |
-| allowed/blocked origins | PW | HAS (`AGENTWEB_ALLOW/DENY`, stronger: a security boundary) |
+| browser extension mode (act in the user's own signed-in browser) | Claude in Chrome, PW `--extension`, Browser MCP | FIXED: `extension/` (Manifest V3) + `src/bridge/hub.ts`; `engine('mine')` per session or `AGENTSURF_EXTENSION=1`; agent tabs in a tab group, tabs shared by the user, "Stop the agent" |
+| custom executable, headless, no-sandbox | PW | HAS (`AGENTSURF_CHROME`, `AGENTSURF_NO_SANDBOX`); headed mode MISSING (low) |
+| proxy | PW `--proxy-server`, `--proxy-bypass` | FIXED: `AGENTSURF_PROXY` (HTTP tiers and Chrome); SOCKS is browser-only (HTTP tiers are pinned to Chrome, `search` still goes direct); proxy credentials in the URL work for the HTTP tiers only; bypass list MISSING (low) |
+| ignore HTTPS errors | PW `--ignore-https-errors` | FIXED for the browser: `AGENTSURF_IGNORE_HTTPS_ERRORS=1` |
+| allowed/blocked origins | PW | HAS (`AGENTSURF_ALLOW/DENY`, stronger: a security boundary) |
 | Firefox/WebKit/Edge | PW `--browser` | OTHER WORKSTREAM (hill-xbrowser) |
 
 ### Agent-level features
@@ -129,7 +129,7 @@ browser-use, Stagehand. Status: HAS (file), PARTIAL, MISSING, N/A (reason). Veri
 7. **Screenshot options and PDF** - FIXED.
 8. **Proxy** and **ignore HTTPS errors** - FIXED (see limits above).
 9. forward, double/right click, drag and drop - FIXED.
-10. Attach to the user's own running Chrome with its logins - FIXED twice over: `AGENTWEB_CDP_SHARED=1` (a debugging port) and the browser extension with `engine('mine')` (no flags, no restart).
+10. Attach to the user's own running Chrome with its logins - FIXED twice over: `AGENTSURF_CDP_SHARED=1` (a debugging port) and the browser extension with `engine('mine')` (no flags, no restart).
 11. Shared-cookie multiple tabs in one session - FIXED (`tabs`, `tab`); the record stays plain data: parked tabs are page models, cookies stay the session's.
 12. Request mocking/routing, extra headers, throttling, init scripts, HAR - FIXED (`netcontrol.ts`). Trace/video, Lighthouse, heap snapshots - REMAINING (low; developer tools, not browsing).
 13. Drop files onto an element - FIXED (`drop`). Coordinate mouse, headed mode, CDP headers - REMAINING (low).

@@ -1,10 +1,10 @@
-// Schedules and their logs as plain files under ~/.agentweb (or AGENTWEB_HOME):
+// Schedules and their logs as plain files under ~/.agentsurf (or AGENTSURF_HOME):
 //   schedules.json                   { "entries": [ {name, when, program, session, onChange?, createdAt, lastRunAt?, lastHash?} ] }
 //   schedule-logs/NAME.jsonl         one {at, ok, ms, text, changed?} per recorded run
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentwebHome } from '../programs/files.ts';
+import { agentsurfHome } from '../programs/files.ts';
 import { AwError } from '../types.ts';
 
 type Env = Record<string, string | undefined>;
@@ -48,8 +48,8 @@ export function cleanScheduleName(raw: unknown): string {
   return name;
 }
 
-export const schedulesPath = (env: Env = process.env) => join(agentwebHome(env), 'schedules.json');
-const logDir = (env: Env = process.env) => join(agentwebHome(env), 'schedule-logs');
+export const schedulesPath = (env: Env = process.env) => join(agentsurfHome(env), 'schedules.json');
+const logDir = (env: Env = process.env) => join(agentsurfHome(env), 'schedule-logs');
 export const logPath = (env: Env, name: string) => join(logDir(env), `${name}.jsonl`);
 
 export function readSchedules(env: Env = process.env): ScheduleEntry[] {
@@ -72,7 +72,7 @@ export function readSchedules(env: Env = process.env): ScheduleEntry[] {
 
 function writeSchedules(env: Env, entries: ScheduleEntry[]): void {
   const path = schedulesPath(env);
-  mkdirSync(agentwebHome(env), { recursive: true, mode: 0o700 });
+  mkdirSync(agentsurfHome(env), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify({ entries }, null, 2) + '\n', { mode: 0o600 });
   renameSync(tmp, path);

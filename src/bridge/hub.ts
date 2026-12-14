@@ -1,25 +1,25 @@
 // The bridge to the user's own browser.
 //
-// The agentweb browser extension (extension/) connects out to this hub from inside the user's
-// Chrome and relays DevTools commands to tabs through chrome.debugger. Towards agentweb the hub
+// The agentsurf browser extension (extension/) connects out to this hub from inside the user's
+// Chrome and relays DevTools commands to tabs through chrome.debugger. Towards agentsurf the hub
 // looks like a browser's DevTools socket, limited to what the chrome engine uses in "shared" mode
-// (pages open as tabs in the user's own profile; only tabs agentweb opened are closed):
+// (pages open as tabs in the user's own profile; only tabs agentsurf opened are closed):
 //
-//   agentweb chrome engine ──CDP over ws──▶ hub /cdp ──JSON──▶ extension ──chrome.debugger──▶ tab
+//   agentsurf chrome engine ──CDP over ws──▶ hub /cdp ──JSON──▶ extension ──chrome.debugger──▶ tab
 //
-// One hub serves every agentweb process on the machine: the first one to need it listens, the
-// others connect to it. The address and an access token are kept in ~/.agentweb/bridge.json
+// One hub serves every agentsurf process on the machine: the first one to need it listens, the
+// others connect to it. The address and an access token are kept in ~/.agentsurf/bridge.json
 // (readable only by the user). A web page cannot use the hub: /cdp needs the token and refuses
 // any connection that carries an Origin header; /extension accepts only an extension origin.
 //
 // Pairing: an Origin header is no proof (any local process can send one), so the hub and the
-// extension share a pairing code, made once and kept in ~/.agentweb/bridge-key (readable only by
-// the user); the person pastes it into the extension's popup once (`agentweb bridge` shows it).
+// extension share a pairing code, made once and kept in ~/.agentsurf/bridge-key (readable only by
+// the user); the person pastes it into the extension's popup once (`agentsurf bridge` shows it).
 // Neither end sends the code; each proves it holds it:
 //   extension → /extension?n=<extension nonce>
-//   hub       → { event: 'auth', nonce: <hub nonce>, proof: HMAC(code, "agentweb-hub\n" n "\n" hub nonce) }
-//   extension checks the proof (else it is not talking to agentweb and hangs up), then
-//             → { event: 'hello', …, proof: HMAC(code, "agentweb-ext\n" hub nonce "\n" n) }
+//   hub       → { event: 'auth', nonce: <hub nonce>, proof: HMAC(code, "agentsurf-hub\n" n "\n" hub nonce) }
+//   extension checks the proof (else it is not talking to agentsurf and hangs up), then
+//             → { event: 'hello', …, proof: HMAC(code, "agentsurf-ext\n" hub nonce "\n" n) }
 // Until that hello checks out the connection gets nothing and the connected extension stays.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -31,17 +31,17 @@ import { acceptWs, type WsConn } from './ws.ts';
 
 const DEFAULT_BRIDGE_PORT = 4466;
 const NOT_CONNECTED =
-  'the agentweb browser extension is not connected. Ask the user to open Chrome with the agentweb extension installed and switched on ' +
-  "(its toolbar icon shows whether it is connected; the first time, its popup asks for the pairing code that 'agentweb bridge' shows), then try again";
+  'the agentsurf browser extension is not connected. Ask the user to open Chrome with the agentsurf extension installed and switched on ' +
+  "(its toolbar icon shows whether it is connected; the first time, its popup asks for the pairing code that 'agentsurf bridge' shows), then try again";
 const AUTH_MS = 5000;
 
 export interface HubOptions {
   port?: number;
   host?: string;
-  /** where the address and token are written (default ~/.agentweb/bridge.json); false = nowhere */
+  /** where the address and token are written (default ~/.agentsurf/bridge.json); false = nowhere */
   stateFile?: string | false;
   token?: string;
-  /** pairing code the extension must prove it holds (default: ~/.agentweb/bridge-key next to stateFile, made on first use) */
+  /** pairing code the extension must prove it holds (default: ~/.agentsurf/bridge-key next to stateFile, made on first use) */
   pairCode?: string;
   /** how long a browser-level call waits for the extension to connect */
   waitForExtensionMs?: number;
@@ -82,7 +82,7 @@ interface Client {
 interface Tab {
   client: Client;
   targetId: string;
-  /** opened by agentweb (closed when released); false = the user's own tab, only detached */
+  /** opened by agentsurf (closed when released); false = the user's own tab, only detached */
   owned: boolean;
 }
 
@@ -93,7 +93,7 @@ interface Pending {
 }
 
 function bridgeStateFile(env: Record<string, string | undefined> = process.env): string {
-  return join(env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'bridge.json');
+  return join(env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'bridge.json');
 }
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
@@ -133,7 +133,7 @@ export function bridgeKey(stateFile: string = bridgeStateFile()): string {
   return code;
 }
 
-const proof = (code: string, who: 'hub' | 'ext', a: string, b: string) => createHmac('sha256', normPairCode(code)).update(`agentweb-${who}\n${a}\n${b}`).digest('hex');
+const proof = (code: string, who: 'hub' | 'ext', a: string, b: string) => createHmac('sha256', normPairCode(code)).update(`agentsurf-${who}\n${a}\n${b}`).digest('hex');
 function sameHex(a: unknown, b: string): boolean {
   if (typeof a !== 'string' || a.length !== b.length) return false;
   return timingSafeEqual(Buffer.from(a), Buffer.from(b));
@@ -246,7 +246,7 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
         // only tabs the user offered from the extension's popup can be taken over
         const m = /^tab:(\d+)$/.exec(String(p?.targetId ?? ''));
         const tabId = m ? Number(m[1]) : NaN;
-        if (!offered.some((o) => o.tabId === tabId)) throw new Error('that tab was not shared with agentweb: the user shares a tab from the extension\'s toolbar button');
+        if (!offered.some((o) => o.tabId === tabId)) throw new Error('that tab was not shared with agentsurf: the user shares a tab from the extension\'s toolbar button');
         if (tabs.has(tabId)) throw new Error('that tab is already in use by an agent');
         await needExtension();
         const r = await extCall<{ targetId: string }>('attachTab', { tabId });
@@ -270,12 +270,12 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
         await extCall('detachTab', { tabId }).catch(() => {});
         return {};
       }
-      case 'Agentweb.handoff':
-      case 'Agentweb.handoffDone': {
+      case 'Agentsurf.handoff':
+      case 'Agentsurf.handoffDone': {
         // the agent needs the person (a sign-in, a captcha): the extension brings the tab forward and says why
         const hit = [...tabs].find(([, t]) => t.targetId === p?.targetId && t.client === c);
         if (!hit) throw new Error('No target with given id');
-        await extCall(method === 'Agentweb.handoff' ? 'handoff' : 'handoffDone', { tabId: hit[0], message: String(p?.message ?? '') }, 10_000);
+        await extCall(method === 'Agentsurf.handoff' ? 'handoff' : 'handoffDone', { tabId: hit[0], message: String(p?.message ?? '') }, 10_000);
         return {};
       }
       default:
@@ -377,7 +377,7 @@ export async function startHub(opts: HubOptions = {}): Promise<Hub> {
       return;
     }
     if (path === '/status') {
-      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ agentweb: 'bridge', extension: ready() }));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ agentsurf: 'bridge', extension: ready() }));
       return;
     }
     res.writeHead(404).end();
@@ -501,10 +501,10 @@ let own: Promise<Hub> | undefined;
 
 /**
  * The DevTools endpoint of the bridge: this process's hub if it could take the port, otherwise the
- * hub another agentweb process on this machine is already running.
+ * hub another agentsurf process on this machine is already running.
  */
 export async function bridgeEndpoint(env: Record<string, string | undefined> = process.env): Promise<string> {
-  const port = Number(env.AGENTWEB_EXTENSION_PORT) || DEFAULT_BRIDGE_PORT;
+  const port = Number(env.AGENTSURF_EXTENSION_PORT) || DEFAULT_BRIDGE_PORT;
   if (own) {
     const h = await own.catch(() => undefined);
     if (h) return h.url;
@@ -522,7 +522,7 @@ export async function bridgeEndpoint(env: Record<string, string | undefined> = p
     const s = JSON.parse(readFileSync(bridgeStateFile(env), 'utf8'));
     if (s && s.port === port && typeof s.token === 'string') return `ws://127.0.0.1:${port}/cdp?token=${s.token}`;
   } catch {}
-  throw new Error(`port ${port} is in use by something that is not an agentweb bridge; set AGENTWEB_EXTENSION_PORT to another port (and the same port in the extension)`);
+  throw new Error(`port ${port} is in use by something that is not an agentsurf bridge; set AGENTSURF_EXTENSION_PORT to another port (and the same port in the extension)`);
 }
 
 export async function ownHub(): Promise<Hub | undefined> {

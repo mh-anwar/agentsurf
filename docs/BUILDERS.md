@@ -1,6 +1,6 @@
 # Rules for module builders
 
-You are building one module of **agentweb** in a checkout that several other agents are editing at
+You are building one module of **agentsurf** in a checkout that several other agents are editing at
 the same time. Read `docs/ARCHITECTURE.md`, `src/types.ts`, `src/tree.ts` and `src/blocks.ts` before
 writing anything (and `src/inpage/extract.ts` if your module touches a live DOM).
 

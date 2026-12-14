@@ -1,4 +1,4 @@
-// agentweb test: a test's own `# setup:` started while the test before it runs (lookahead), and in-process hooks
+// agentsurf test: a test's own `# setup:` started while the test before it runs (lookahead), and in-process hooks
 // (`# setup: import file.mjs#export`). No browser: the tests only run commands, against a stub runtime.
 
 import { after, before, beforeEach, describe, it } from 'node:test';
@@ -13,7 +13,7 @@ import type { RuntimeImpl } from '../src/runtime.ts';
 let dir = '';
 let log = '';
 let logger = '';
-const saved = process.env.AGENTWEB_TEST_LOOKAHEAD;
+const saved = process.env.AGENTSURF_TEST_LOOKAHEAD;
 
 // exec()-only tests never reach the runtime: it is there for runCase's clean-up, and fails loudly if a step does
 const rt = {
@@ -63,7 +63,7 @@ before(() => {
     logger,
     `import { appendFileSync } from 'node:fs';
 const [ev, ms] = process.argv.slice(2);
-const name = process.env.AGENTWEB_TEST_NAME;
+const name = process.env.AGENTSURF_TEST_NAME;
 const put = (what) => appendFileSync(process.env.LOOK_LOG, Date.now() + ' ' + ev + ':' + what + ' ' + name + '\\n');
 put('start');
 await new Promise((r) => setTimeout(r, Number(ms) || 0));
@@ -82,12 +82,12 @@ export function broken() { throw new TypeError('no world today'); }
 });
 
 beforeEach(() => {
-  delete process.env.AGENTWEB_TEST_LOOKAHEAD;
+  delete process.env.AGENTSURF_TEST_LOOKAHEAD;
 });
 
 after(() => {
-  if (saved === undefined) delete process.env.AGENTWEB_TEST_LOOKAHEAD;
-  else process.env.AGENTWEB_TEST_LOOKAHEAD = saved;
+  if (saved === undefined) delete process.env.AGENTSURF_TEST_LOOKAHEAD;
+  else process.env.AGENTSURF_TEST_LOOKAHEAD = saved;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -105,26 +105,26 @@ exec('${L('step', 800)}')
 exec('echo \${who}', expect='c')
 `;
 
-describe('agentweb test: lookahead', () => {
-  it('is opt-in: off unless AGENTWEB_TEST_LOOKAHEAD=1, with any number of workers', () => {
+describe('agentsurf test: lookahead', () => {
+  it('is opt-in: off unless AGENTSURF_TEST_LOOKAHEAD=1, with any number of workers', () => {
     assert.equal(lookaheadOn({ workers: 1 }, {}), false);
     assert.equal(lookaheadOn({ workers: 3 }, {}), false);
-    assert.equal(lookaheadOn({ workers: 3 }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
-    assert.equal(lookaheadOn({ workers: 3 }, { AGENTWEB_TEST_LOOKAHEAD: '0' }), false);
-    assert.equal(lookaheadOn({ workers: 1 }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
-    assert.equal(lookaheadOn({ workers: 3, exec: false }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
+    assert.equal(lookaheadOn({ workers: 3 }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), true);
+    assert.equal(lookaheadOn({ workers: 3 }, { AGENTSURF_TEST_LOOKAHEAD: '0' }), false);
+    assert.equal(lookaheadOn({ workers: 1 }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), true);
+    assert.equal(lookaheadOn({ workers: 3, exec: false }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), false);
   });
 
   it('is off when the tests run longest first on two or more workers (a claim would hold the next longest back)', () => {
     assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, {}), false);
-    assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), false);
-    assert.equal(lookaheadOn({ workers: 3, order: 'file' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
+    assert.equal(lookaheadOn({ workers: 3, order: 'longest' }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), false);
+    assert.equal(lookaheadOn({ workers: 3, order: 'file' }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), true);
     // one worker: the next test is that worker's anyway
-    assert.equal(lookaheadOn({ workers: 1, order: 'longest' }, { AGENTWEB_TEST_LOOKAHEAD: '1' }), true);
+    assert.equal(lookaheadOn({ workers: 1, order: 'longest' }, { AGENTSURF_TEST_LOOKAHEAD: '1' }), true);
   });
 
   it('runAll with order longest and two workers starts no setup ahead', async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     const names = [1, 2, 3, 4, 5, 6].map((n) => `t${n}`);
     const text = names.map((n) => `## ${n}\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\n`).join('');
     const rs = await run(text, { workers: 2, order: 'longest' });
@@ -156,7 +156,7 @@ describe('agentweb test: lookahead', () => {
   });
 
   it("starts the next test's setup while the test before it runs, and each test keeps its own values", async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     const rs = await run(three());
     assert.deepEqual(rs.map((r) => [r.name, r.ok, r.failure?.message]), [['a', true, undefined], ['b', true, undefined], ['c', true, undefined]]);
     assert.ok(at('setup:start', 'b') < at('step:stop', 'a'), "b's setup ran during a");
@@ -167,14 +167,14 @@ describe('agentweb test: lookahead', () => {
 
   it('runs setups in line with one worker by default, and when switched off', async () => {
     for (const env of [undefined, '0']) {
-      if (env === undefined) delete process.env.AGENTWEB_TEST_LOOKAHEAD;
-      else process.env.AGENTWEB_TEST_LOOKAHEAD = env;
+      if (env === undefined) delete process.env.AGENTSURF_TEST_LOOKAHEAD;
+      else process.env.AGENTSURF_TEST_LOOKAHEAD = env;
       const rs = await run(three());
       assert.ok(rs.every((r) => r.ok));
       assert.ok(at('setup:start', 'b') > at('step:stop', 'a'), `env=${env}`);
       assert.ok(at('setup:start', 'c') > at('step:stop', 'b'), `env=${env}`);
     }
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '0';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '0';
     const rs = await run(three(), { workers: 2 });
     assert.ok(rs.every((r) => r.ok));
   });
@@ -189,9 +189,9 @@ describe('agentweb test: lookahead', () => {
   it('reports a looked-ahead setup that fails exactly as one run in line', async () => {
     const text = `## a\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\n## b\n# setup: node -e "console.error('Error: no seed'); process.exit(3)"\nexec('echo never')\n## c\n# setup: ${L('setup')}\nexec('echo \${who}', expect='c')\n`;
     const strip = (rs: TestResult[]) => rs.map(({ ms: _ms, ...r }) => r);
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     const on = await run(text);
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '0';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '0';
     const off = await run(text);
     assert.deepEqual(strip(on), strip(off));
     assert.equal(on[1].ok, false);
@@ -201,7 +201,7 @@ describe('agentweb test: lookahead', () => {
   });
 
   it('--bail: a test claimed ahead is not run or reported, and the run waits for its setup to end', async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     const text = `## a\n# setup: ${L('setup')}\nexec('node -e "process.exit(1)"')\n## b\n# setup: ${L('setup', 600)}\nexec('${L('step')}')\n## c\nexec('${L('step')}')\n`;
     const rs = await run(text, { bail: true });
     assert.deepEqual(rs.map((r) => [r.name, r.ok]), [['a', false]]);
@@ -211,7 +211,7 @@ describe('agentweb test: lookahead', () => {
   });
 
   it("keeps a test's teardown before the next test's setup", async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     const text = `## a\n# setup: ${L('setup')}\n# teardown: ${L('teardown', 300)}\nexec('${L('step', 300)}')\n## b\n# setup: ${L('setup')}\nexec('${L('step')}')\n`;
     const rs = await run(text);
     assert.ok(rs.every((r) => r.ok));
@@ -219,7 +219,7 @@ describe('agentweb test: lookahead', () => {
   });
 
   it('does not look past the end of a file', async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     rmSync(log, { force: true });
     const cases: TestCase[] = [...parseTestFile(`## a\n# setup: ${L('setup')}\nexec('${L('step', 300)}')\n`, join(dir, 'one.aw')), ...parseTestFile(`## b\n# setup: ${L('setup')}\nexec('${L('step')}')\n`, join(dir, 'two.aw'))];
     const rs = (await runAll(rt, cases, opts())) as TestResult[];
@@ -228,7 +228,7 @@ describe('agentweb test: lookahead', () => {
   });
 
   it("--retries: a retried test's setup runs again before the next test's, whose looked-ahead setup is given up", async () => {
-    process.env.AGENTWEB_TEST_LOOKAHEAD = '1';
+    process.env.AGENTSURF_TEST_LOOKAHEAD = '1';
     // flip.mjs FILE: fails the first time (FILE absent), passes after
     const flip = join(dir, 'flip.mjs');
     const mark = join(dir, 'flip.mark');
@@ -246,7 +246,7 @@ describe('agentweb test: lookahead', () => {
   });
 });
 
-describe('agentweb test: in-process setup (import file#export)', () => {
+describe('agentsurf test: in-process setup (import file#export)', () => {
   it('tells the import form from a command that starts with "import"', () => {
     assert.deepEqual(IMPORT_HOOK.exec('import app/world.mjs#makeWorld')?.slice(1, 3), ['app/world.mjs', 'makeWorld']);
     assert.deepEqual(IMPORT_HOOK.exec('import ./w.ts')?.slice(1, 3), ['./w.ts', undefined]);

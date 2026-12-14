@@ -1,4 +1,4 @@
-// What Playwright journeys need from `agentweb test` (reported by a project moving 26 journey specs over):
+// What Playwright journeys need from `agentsurf test` (reported by a project moving 26 journey specs over):
 // assertions on any role with a name and a state, negative assertions with a locator, scoping to a dialog or a
 // row, a second user in the same test, waiting step targets, downloads, readable command failures, date keys.
 import { test, before, after } from 'node:test';
@@ -12,7 +12,7 @@ import { testCommand } from '../src/test/cli.ts';
 import { dateKey, NEEDS_BROWSER, whyFailed } from '../src/test/runner.ts';
 import { parseProgram } from '../src/dsl.ts';
 
-process.env.AGENTWEB_TEST_MEMORY = '0';
+process.env.AGENTSURF_TEST_MEMORY = '0';
 
 let server: Server;
 let base = '';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The fixture app for the agentweb-vs-Playwright scoreboard: a small staff app shaped like
+// The fixture app for the agentsurf-vs-Playwright scoreboard: a small staff app shaped like
 // Clockwork's journeys (sign-in, a "Report a problem" dialog, a students form, settings that
 // change another page, a sign-up code sent by email, a photo upload, a role menu). It renders a
 // skeleton and fills it from script, as a hydrating React app does.

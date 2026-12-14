@@ -9,14 +9,14 @@
 // (src/tokens.ts) and the line-set similarity of the text to chrome's.
 //
 // Timings mean nothing on a busy machine: run it on an idle one, one heavy process at a time
-// (`flock /tmp/agentweb-heavy.lock node bench/lightpanda/placement.ts`). The load before and after is kept with each row.
+// (`flock /tmp/agentsurf-heavy.lock node bench/lightpanda/placement.ts`). The load before and after is kept with each row.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFarm } from '../sites/farm.ts';
-import { createAgentweb } from '../../src/index.ts';
+import { createAgentsurf } from '../../src/index.ts';
 import { estimateTokens } from '../../src/tokens.ts';
 import { descendants, startLightpanda, usage, type Running } from './cdp.ts';
 
@@ -97,8 +97,8 @@ const pages: [string, string][] = [
 const LIMIT = Number(arg('--limit') ?? 0);
 if (LIMIT) pages.splice(LIMIT);
 const home = mkdtempSync(join(tmpdir(), 'lp-place-'));
-const env = { ...process.env, AGENTWEB_STORE: 'memory:', AGENTWEB_HOME: home, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_NO_SANDBOX: '1' } as Record<string, string | undefined>;
-delete env.AGENTWEB_CDP;
+const env = { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_NO_SANDBOX: '1' } as Record<string, string | undefined>;
+delete env.AGENTSURF_CDP;
 
 const results: Record<string, Record<string, any>> = {};
 const engineInfo: Record<string, any> = {};
@@ -112,11 +112,11 @@ for (const eng of ENGINES) {
     const t0 = performance.now();
     lp = await startLightpanda();
     engineInfo.lightpanda = { serverStartMs: Math.round(performance.now() - t0), idleRssKb: usage([lp.pid]).rssKb };
-    e.AGENTWEB_CDP = lp.ws;
+    e.AGENTSURF_CDP = lp.ws;
   }
   const tierWord = eng === 'ghost' ? 'ghost' : 'chrome';
   const enginePids = () => (lp ? [lp.pid] : descendants(process.pid));
-  let rt = await createAgentweb({ store: 'memory:', ghost: eng === 'ghost', env: e });
+  let rt = await createAgentsurf({ store: 'memory:', ghost: eng === 'ghost', env: e });
   let session = 0;
   const runOnce = async (sid: string, prog: string): Promise<Measure> => {
     const c0 = process.cpuUsage();
@@ -143,7 +143,7 @@ for (const eng of ENGINES) {
       // (chrome launched, ghost child spawned, lightpanda connected) and memory is one session's, not the sum of all
       // earlier pages. Lightpanda allows one browser context per connection, so one session per runtime is also what works.
       await rt.close?.().catch(() => {});
-      rt = await createAgentweb({ store: 'memory:', ghost: eng === 'ghost', env: e });
+      rt = await createAgentsurf({ store: 'memory:', ghost: eng === 'ghost', env: e });
       const sid = `p${session++}`;
       await runOnce(sid, `engine('${tierWord}'); open('${farm.url}/misc')`);
       const lb = await quiet();

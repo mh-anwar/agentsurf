@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 
 let withLlms: Server;
 let without: Server;
@@ -43,9 +43,9 @@ before(async () => {
   });
   const set = (s: Server) => new Promise<string>((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
   [a, b, c] = await Promise.all([set(withLlms), set(without), set(soft)]);
-  const env = { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '' };
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: true, cache: false, env });
-  noAtlas = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env });
+  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '' };
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: true, cache: false, env });
+  noAtlas = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env });
 });
 
 after(async () => {

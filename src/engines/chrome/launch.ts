@@ -11,13 +11,13 @@ import { Cdp, connect, pipeTransport, resolveEndpoint, wsTransport } from './cdp
 import { unixWsTransport } from './unixws.ts';
 
 export interface LaunchOptions {
-  /** path to a Chromium-family binary; default: AGENTWEB_CHROME, then discovery */
+  /** path to a Chromium-family binary; default: AGENTSURF_CHROME, then discovery */
   executable?: string;
   /** connect to a running browser (ws://… or http://host:port) instead of launching one */
   endpoint?: string;
   /** load images (default false: they cost memory and bandwidth and the agent never sees pixels) */
   images?: boolean;
-  /** force --no-sandbox. Default: only when AGENTWEB_NO_SANDBOX=1 or the sandboxed launch fails with the namespace error */
+  /** force --no-sandbox. Default: only when AGENTSURF_NO_SANDBOX=1 or the sandboxed launch fails with the namespace error */
   noSandbox?: boolean;
   /** extra command-line switches */
   args?: string[];
@@ -235,12 +235,12 @@ function systemBrowser(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: 
 }
 
 /**
- * Where is a browser? Order: AGENTWEB_CHROME, a headless shell from the Playwright or Puppeteer
+ * Where is a browser? Order: AGENTSURF_CHROME, a headless shell from the Playwright or Puppeteer
  * cache (smallest footprint), a full Chromium from those caches, then the system's Chrome,
  * Chromium or Edge. Returns undefined when nothing is installed.
  */
 export function findBrowser(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string | undefined {
-  const forced = env.AGENTWEB_CHROME;
+  const forced = env.AGENTSURF_CHROME;
   if (forced) return isFile(forced) ? forced : undefined;
   const n = binaryNames(platform);
   const pw = playwrightDirs(env, platform, home);
@@ -473,7 +473,7 @@ class LaunchFailure extends Error {
 }
 
 async function attempt(executable: string, opts: LaunchOptions, noSandbox: boolean): Promise<Attempt> {
-  const dir = mkdtempSync(join(tmpdir(), 'agentweb-chrome-'));
+  const dir = mkdtempSync(join(tmpdir(), 'agentsurf-chrome-'));
   const args = chromeArgs(dir, { images: opts.images, noSandbox, args: opts.args, proxy: opts.proxy });
   let child: ChildProcess;
   try {
@@ -563,11 +563,11 @@ export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
   const env = opts.env ?? process.env;
   const executable = opts.executable ?? findBrowser(env);
   if (!executable) {
-    throw new AwError('unsupported', 'no Chromium-family browser found', 'set AGENTWEB_CHROME to a Chrome, Chromium or Edge binary, or run `npx playwright install chromium`');
+    throw new AwError('unsupported', 'no Chromium-family browser found', 'set AGENTSURF_CHROME to a Chrome, Chromium or Edge binary, or run `npx playwright install chromium`');
   }
   if (!existsSync(executable)) throw new AwError('unsupported', `browser binary not found: ${executable}`);
 
-  let noSandbox = opts.noSandbox ?? (env.AGENTWEB_NO_SANDBOX === '1' || needsNoSandbox.has(executable) || (sandboxRefused() && !/^\/(opt|usr|snap|bin)\//.test(executable)));
+  let noSandbox = opts.noSandbox ?? (env.AGENTSURF_NO_SANDBOX === '1' || needsNoSandbox.has(executable) || (sandboxRefused() && !/^\/(opt|usr|snap|bin)\//.test(executable)));
   // (a browser installed system-wide usually comes with an AppArmor profile that lets its sandbox work: try it first)
   let a: Attempt;
   try {
@@ -586,7 +586,7 @@ export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
       }
     } else {
       const sandboxy = /sandbox/i.test(f.stderr ?? '');
-      throw new AwError('internal', `Chromium did not start: ${f.message}. ${lastLines(f.stderr ?? '', 3)}`, sandboxy ? 'if the sandbox cannot work here (container, root), set AGENTWEB_NO_SANDBOX=1' : undefined);
+      throw new AwError('internal', `Chromium did not start: ${f.message}. ${lastLines(f.stderr ?? '', 3)}`, sandboxy ? 'if the sandbox cannot work here (container, root), set AGENTSURF_NO_SANDBOX=1' : undefined);
     }
   }
 
@@ -661,7 +661,7 @@ export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
 }
 
 async function remote(endpoint: string, t0: number): Promise<Browser> {
-  // 'extension:' = the user's own browser through the agentweb extension; the bridge is found (or started) now
+  // 'extension:' = the user's own browser through the agentsurf extension; the bridge is found (or started) now
   if (/^extension:/i.test(endpoint)) endpoint = await (await import('../../bridge/hub.ts')).bridgeEndpoint();
   const cdp = await connect(endpoint);
   let version: { product: string; userAgent: string };

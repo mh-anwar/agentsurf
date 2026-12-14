@@ -28,11 +28,11 @@ but is our own text.
 ## Running
 
 ```
-box heavy -- node bench/public/run.ts --tools agentweb,playwright-mcp,agent-browser,browser-use \
+box heavy -- node bench/public/run.ts --tools agentsurf,playwright-mcp,agent-browser,browser-use \
   --split dev --limit 50 --out bench/out/public-dev50
 ```
 
-Options: `--tools a,b` (any of `agentweb, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
+Options: `--tools a,b` (any of `agentsurf, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
 chrome-devtools-mcp-slim, agent-browser-mcp, lightpanda-mcp, agent-browser, playwright-cli, browser-use`),
 `--split dev|sealed|all` (default dev), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
 `--turns 25`, `--repeats 1`, `--timeout 300` (seconds per run), `--out dir`, `--rejudge`

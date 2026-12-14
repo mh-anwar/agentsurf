@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 import { cronMatches, nextCronRun, nextDue, parseCron, parseWhen } from '../src/schedule/cron.ts';
 import { scheduleCommand } from '../src/schedule/cli.ts';
 import { startDaemon, isDue, runEntry } from '../src/schedule/run.ts';
@@ -109,14 +109,14 @@ let env: Record<string, string>;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'awsched-'));
-  env = { AGENTWEB_HOME: dir, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_STORE: 'memory:' };
+  env = { AGENTSURF_HOME: dir, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_STORE: 'memory:' };
   server = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html' });
     res.end(`<!doctype html><title>Status</title><main><h1>Status</h1><p>stock level is ${phase}</p></main>`);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env });
 });
 
 after(async () => {
@@ -189,9 +189,9 @@ describe('schedule files and the command line', () => {
   });
 
   it('a saved program name works as the program, with its placeholders given in program() form', async () => {
-    assert.equal(await programCommand(['save', 'lvl', `open('${base}/'); find('stock level')`], io().io, { ...env, AGENTWEB_PROGRAMS: join(dir, 'programs') }), 0);
-    const e = { ...env, AGENTWEB_PROGRAMS: join(dir, 'programs') };
-    const local = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: e });
+    assert.equal(await programCommand(['save', 'lvl', `open('${base}/'); find('stock level')`], io().io, { ...env, AGENTSURF_PROGRAMS: join(dir, 'programs') }), 0);
+    const e = { ...env, AGENTSURF_PROGRAMS: join(dir, 'programs') };
+    const local = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: e });
     try {
       const en = entry('byname', { program: 'lvl' });
       putSchedule(e, en);
@@ -318,10 +318,10 @@ describe('schedule() in the tool: read-only', () => {
   it('cannot add, change, run or remove: it prints the command for the user instead', async () => {
     const before = readFileSync(join(dir, 'schedules.json'), 'utf8');
     for (const [program, expected] of [
-      ["schedule('add', 'spy', 'every 1h', \"open('x.example')\")", /ask the user to run: agentweb schedule add spy "every 1h" "open\('x\.example'\)"/],
-      ["schedule('remove', 'tool-watch')", /ask the user to run: agentweb schedule remove tool-watch/],
-      ["schedule('run', 'tool-watch')", /agentweb schedule run tool-watch/],
-      ["schedule('x', every='1h', program='open(1)')", /ask the user to run: agentweb schedule add/],
+      ["schedule('add', 'spy', 'every 1h', \"open('x.example')\")", /ask the user to run: agentsurf schedule add spy "every 1h" "open\('x\.example'\)"/],
+      ["schedule('remove', 'tool-watch')", /ask the user to run: agentsurf schedule remove tool-watch/],
+      ["schedule('run', 'tool-watch')", /agentsurf schedule run tool-watch/],
+      ["schedule('x', every='1h', program='open(1)')", /ask the user to run: agentsurf schedule add/],
       ["schedule(add=1)", /ask the user to run/],
     ] as const) {
       const r = await rt.run('t2', program);

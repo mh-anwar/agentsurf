@@ -89,7 +89,7 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
         (out) => {
           if (out !== undefined) write(out);
         },
-        (e) => log(`agentweb stdio: ${e instanceof Error ? e.stack : String(e)}`),
+        (e) => log(`agentsurf stdio: ${e instanceof Error ? e.stack : String(e)}`),
       )
       .finally(() => {
         inflight--;
@@ -148,13 +148,13 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
     maybeFinish();
   };
   const onErr = (e: Error) => {
-    log(`agentweb stdio: stdin error: ${e.message}`);
+    log(`agentsurf stdio: stdin error: ${e.message}`);
     onEnd();
   };
   stdout.on('error', (e: Error) => {
     // EPIPE: the client went away. Stop writing; diagnostics only.
     outOk = false;
-    log(`agentweb stdio: stdout error: ${e.message}`);
+    log(`agentsurf stdio: stdout error: ${e.message}`);
   });
 
   stdin.on('data', onData);

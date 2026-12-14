@@ -1,20 +1,20 @@
-// `agentweb program ...`: the command-line side of saved programs.
+// `agentsurf program ...`: the command-line side of saved programs.
 
 import { readFileSync } from 'node:fs';
-import { createAgentweb, type AgentwebConfig } from '../index.ts';
+import { createAgentsurf, type AgentsurfConfig } from '../index.ts';
 import { cleanName, deleteProgramFile, loadProgram, parseProgramText, programNames, programsDir, programText, quoteValue, readProgramFile, validateProgram, writeProgramFile } from './files.ts';
 
-const PROGRAM_HELP = `agentweb program - named programs you can run again
+const PROGRAM_HELP = `agentsurf program - named programs you can run again
 
-  agentweb program list                      names, placeholders and first step
-  agentweb program show NAME                 the stored file
-  agentweb program save NAME "<program>"     store a program; {word} in it is a placeholder
-  agentweb program save NAME --from FILE     store a file (a recording made with: agentweb test --record out.aw "<program>")
-  agentweb program run NAME key=value ...    run it, filling the placeholders  (--session S, --budget N, --json)
-  agentweb program delete NAME
+  agentsurf program list                      names, placeholders and first step
+  agentsurf program show NAME                 the stored file
+  agentsurf program save NAME "<program>"     store a program; {word} in it is a placeholder
+  agentsurf program save NAME --from FILE     store a file (a recording made with: agentsurf test --record out.aw "<program>")
+  agentsurf program run NAME key=value ...    run it, filling the placeholders  (--session S, --budget N, --json)
+  agentsurf program delete NAME
 
-  Files are NAME.aw in ${'$'}AGENTWEB_PROGRAMS (default ~/.agentweb/programs), the format 'agentweb test' reads:
-  a program without placeholders can also be run as a test: agentweb test ~/.agentweb/programs/NAME.aw
+  Files are NAME.aw in ${'$'}AGENTSURF_PROGRAMS (default ~/.agentsurf/programs), the format 'agentsurf test' reads:
+  a program without placeholders can also be run as a test: agentsurf test ~/.agentsurf/programs/NAME.aw
   Inside the tool: program('NAME', key='v') · programs()
 `;
 
@@ -44,8 +44,8 @@ function parse(argv: string[]): Parsed {
   return p;
 }
 
-export function runtimeConfig(p: Parsed): AgentwebConfig {
-  const c: AgentwebConfig = {};
+export function runtimeConfig(p: Parsed): AgentsurfConfig {
+  const c: AgentsurfConfig = {};
   if (p.str.store) c.store = p.str.store;
   if (p.bool.has('no-chrome')) c.chrome = false;
   if (p.bool.has('no-ghost')) c.ghost = false;
@@ -67,7 +67,7 @@ export async function programCommand(argv: string[], io: IO = stdio, env: Record
       case 'ls': {
         const names = programNames(env);
         if (!names.length) {
-          io.out(`no saved programs in ${programsDir(env)}. Save one: agentweb program save NAME "open('site.example'); find('{word}')"`);
+          io.out(`no saved programs in ${programsDir(env)}. Save one: agentsurf program save NAME "open('site.example'); find('{word}')"`);
           return 0;
         }
         for (const n of names) {
@@ -101,7 +101,7 @@ export async function programCommand(argv: string[], io: IO = stdio, env: Record
         } else {
           const src = rest.slice(1).join(' ').trim();
           if (!src) {
-            io.err('usage: agentweb program save NAME "<program>"   (or --from FILE)');
+            io.err('usage: agentsurf program save NAME "<program>"   (or --from FILE)');
             return 2;
           }
           validateProgram(src);
@@ -135,7 +135,7 @@ export async function programCommand(argv: string[], io: IO = stdio, env: Record
           const i = x.indexOf('=');
           return `${x.slice(0, i)}=${quoteValue(x.slice(i + 1))}`;
         });
-        const rt = await createAgentweb({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
         try {
           const r = await rt.run(p.str.session ?? 'cli', `program(${[quoteValue(name), ...args].join(', ')})`, { budget: p.str.budget ? Number(p.str.budget) : undefined });
           io.out(p.bool.has('json') ? JSON.stringify(r, null, 2) : r.text);

@@ -358,7 +358,7 @@ export function alive(pid: number): boolean {
 /** pids of Chromium processes owned by this user that this test run could have started */
 export function chromePids(): number[] {
   try {
-    const out = execFileSync('pgrep', ['-u', String(process.getuid!()), '-f', 'agentweb-chrome-'], { encoding: 'utf8' });
+    const out = execFileSync('pgrep', ['-u', String(process.getuid!()), '-f', 'agentsurf-chrome-'], { encoding: 'utf8' });
     return out.split('\n').filter(Boolean).map(Number).filter((p) => p !== process.pid);
   } catch {
     return [];

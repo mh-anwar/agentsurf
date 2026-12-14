@@ -27,7 +27,7 @@
 | Network.loadingFailed | page.ts:541 failed requests | ok | net::ERR_UNSAFE_PORT | ok |
 | Network.getResponseBody | page.ts:947 non-HTML documents (JSON, text) | ok | {"real":true} | ok |
 | Network.setExtraHTTPHeaders | page.ts:757 headers() | ok | header reached the server | ok |
-| Emulation.setUserAgentOverride | page.ts:740 UA (agentweb sends a Chrome-like one) | ignored | Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentweb-test/1) | ok |
+| Emulation.setUserAgentOverride | page.ts:740 UA (agentsurf sends a Chrome-like one) | ignored | Mozilla UA accepted, applied=false; plain UA applied=true (navigator.userAgent=agentsurf-test/1) | ok |
 | Network.setBlockedURLs | page.ts:790 tracker block list | error | MissingField | ok |
 | Network.emulateNetworkConditions | page.ts:829 emulate(network=…) | ok | accepted | ok |
 | Fetch.enable + requestPaused + continueRequest | page.ts:316/551 SSRF guard: every request paused in Node | ok | paused: Document:/sub, XHR:/api; page: api:{"real":true} | error |

@@ -120,7 +120,7 @@ export function serper(opts: { key?: string } = {}): Provider {
   };
 }
 
-// ───────────── Google Programmable Search JSON API (AGENTWEB_GOOGLE_CSE_KEY + AGENTWEB_GOOGLE_CSE_CX) ─────────────
+// ───────────── Google Programmable Search JSON API (AGENTSURF_GOOGLE_CSE_KEY + AGENTSURF_GOOGLE_CSE_CX) ─────────────
 
 function parseGoogleCse(data: any, n: number): SearchResult[] {
   const rows = data?.items;
@@ -132,8 +132,8 @@ function parseGoogleCse(data: any, n: number): SearchResult[] {
 }
 
 export function googleCse(opts: { key?: string; cx?: string } = {}): Provider {
-  const key = () => opts.key ?? env('AGENTWEB_GOOGLE_CSE_KEY');
-  const cx = () => opts.cx ?? env('AGENTWEB_GOOGLE_CSE_CX');
+  const key = () => opts.key ?? env('AGENTSURF_GOOGLE_CSE_KEY');
+  const cx = () => opts.cx ?? env('AGENTSURF_GOOGLE_CSE_CX');
   return {
     name: 'google-cse', kind: 'web', rank: 1, family: 'google-cse', siteOp: true,
     available: () => !!key() && !!cx(),

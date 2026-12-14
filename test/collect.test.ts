@@ -2,7 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
@@ -43,7 +43,7 @@ before(async () => {
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const policy = defaultPolicy('local');
   policy.secrets = [{ name: 'test', value: 'hidden-password', origins: [url] }];
-  rt = await createAgentweb({ store: new MemoryStore(), policy, ghost: false, chrome: false, cache: false, atlas: false });
+  rt = await createAgentsurf({ store: new MemoryStore(), policy, ghost: false, chrome: false, cache: false, atlas: false });
 });
 after(async () => { await rt?.close(); await new Promise<void>(r => server.close(() => r())); });
 

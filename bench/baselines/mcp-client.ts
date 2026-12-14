@@ -92,7 +92,7 @@ export class McpClient {
     this.opts = {
       requestTimeoutMs: opts.requestTimeoutMs ?? 60_000,
       rootDir: opts.rootDir ?? spec.cwd ?? process.cwd(),
-      clientName: opts.clientName ?? 'agentweb-baselines',
+      clientName: opts.clientName ?? 'agentsurf-baselines',
       clientVersion: opts.clientVersion ?? '0.1.0',
       stderrLimit: opts.stderrLimit ?? 64 * 1024,
     };

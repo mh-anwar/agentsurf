@@ -46,7 +46,7 @@ describe('basics', () => {
 
   test('request headers: UA from ctx, Accept-Language, Accept by intent, merged extras', async () => {
     const a = JSON.parse((await open('/echo', {}, { headers: { 'X-Thing': '1', Host: 'evil' } })).body!.text!);
-    assert.equal(a.headers['user-agent'], 'agentweb-test/1.0');
+    assert.equal(a.headers['user-agent'], 'agentsurf-test/1.0');
     assert.match(a.headers['accept-language'], /^en-US/);
     assert.match(a.headers.accept, /^text\/html/);
     assert.match(a.headers['accept-encoding'], /gzip/);

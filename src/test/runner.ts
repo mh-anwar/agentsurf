@@ -1,4 +1,4 @@
-// Runs test cases against one agentweb runtime. No model, no randomness: every test gets a fresh
+// Runs test cases against one agentsurf runtime. No model, no randomness: every test gets a fresh
 // session (empty cookie jar, no history), steps run one at a time so a failure names its line,
 // and a failure carries a small excerpt of the page instead of a trace.
 
@@ -44,10 +44,10 @@ export interface RunOptions {
   runTeardown?: string[];
   /** --report dir: a full-page screenshot of where each test ended is saved there (tests that ran in a real browser) */
   report?: string;
-  /** Start the engines the run will need before its first test (opt-in: AGENTWEB_TEST_PREWARM=1; measured no gain on the scoreboard, Dec 5) */
+  /** Start the engines the run will need before its first test (opt-in: AGENTSURF_TEST_PREWARM=1; measured no gain on the scoreboard, Dec 5) */
   prewarm?: boolean;
   /**
-   * Same-site pinning (AGENTWEB_TEST_PIN): `static` (default) starts an automatic test in the real browser when another
+   * Same-site pinning (AGENTSURF_TEST_PIN): `static` (default) starts an automatic test in the real browser when another
    * test of the run on its site needs one, as read from the parsed tests before any runs; `dynamic` also when a test
    * of the run had to climb to the browser there; `off` never.
    */
@@ -122,7 +122,7 @@ export interface TestResult {
 //
 // Test setup the page language cannot express (seeding a database, reading a one-time code from a
 // local mailbox) is a shell command: `# setup:` / `# teardown:` headers, and the exec() step. They
-// exist only in `agentweb test`, which runs files the user wrote; the agent tool has no such verb.
+// exist only in `agentsurf test`, which runs files the user wrote; the agent tool has no such verb.
 
 export interface ExecResult {
   ok: boolean;
@@ -149,7 +149,7 @@ function runShell(cmd: string, env: Record<string, string | undefined>, timeoutM
   });
 }
 
-/** AGENTWEB_TEST_TRACE: a step the runner runs itself (not through the main step path) gets its trace line too */
+/** AGENTSURF_TEST_TRACE: a step the runner runs itself (not through the main step path) gets its trace line too */
 async function traceStep<T>(verb: string, name: string, src: string, fn: () => Promise<T>): Promise<T> {
   if (!tracing()) return fn();
   const t = await traced(fn);
@@ -159,7 +159,7 @@ async function traceStep<T>(verb: string, name: string, src: string, fn: () => P
 }
 
 /**
- * AGENTWEB_TEST_TRACE: a hook of a test (setup, teardown, exec, a lookahead's wait) is a step of its own in the trace.
+ * AGENTSURF_TEST_TRACE: a hook of a test (setup, teardown, exec, a lookahead's wait) is a step of its own in the trace.
  * Its phase is `spawn` for a shell command, `import` for an in-process `import file#export`, or the one given.
  */
 function traceHook(what: string, name: string, cmd: string, ms: number, phase?: string): void {
@@ -289,15 +289,15 @@ const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit)\s*\(|\b(?:
 
 /** Why a test pinned to lightpanda cannot run there (not installed, or it needs layout or pixels), or undefined. */
 export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: Pick<TestCase, 'console' | 'steps' | 'viewport'>, pinnedBy: string): Promise<string | undefined> {
-  if (!(await rt.available('lightpanda'))) return `${pinnedBy} needs the lightpanda engine, which is not installed here (agentweb lightpanda install, or AGENTWEB_LIGHTPANDA=/path/to/lightpanda; AGENTWEB_LIGHTPANDA=0 turns it off)`;
+  if (!(await rt.available('lightpanda'))) return `${pinnedBy} needs the lightpanda engine, which is not installed here (agentsurf lightpanda install, or AGENTSURF_LIGHTPANDA=/path/to/lightpanda; AGENTSURF_LIGHTPANDA=0 turns it off)`;
   const why = tc.console ? '# console: clean needs the browser\'s own console' : tc.viewport ? '# viewport: needs a real viewport' : undefined;
   const bad = why ? undefined : tc.steps.find((st) => LAYOUT_STEP.test(st.src));
   const need = why ?? (bad ? `line ${bad.line} (${bad.src.trim().slice(0, 60)}) needs layout or pixels` : undefined);
   return need ? `${pinnedBy}, but lightpanda has no layout and no pixels and ${need}; use "# engine: auto" or "# engine: chrome" for this test` : undefined;
 }
 
-/** ${today}, ${today+3}, ${today-1}: a date key (YYYY-MM-DD) in AGENTWEB_TZ (else TZ, else this machine's zone). */
-export function dateKey(offsetDays: number, tz = process.env.AGENTWEB_TZ || process.env.TZ || undefined): string {
+/** ${today}, ${today+3}, ${today-1}: a date key (YYYY-MM-DD) in AGENTSURF_TZ (else TZ, else this machine's zone). */
+export function dateKey(offsetDays: number, tz = process.env.AGENTSURF_TZ || process.env.TZ || undefined): string {
   let today: string;
   try {
     today = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -320,9 +320,9 @@ function substitute(src: string, vars: Record<string, string>): string {
 
 const hookEnv = (tc: TestCase, base: string | undefined, vars: Record<string, string>) => ({
   ...process.env,
-  AGENTWEB_BASE: base ?? '',
-  AGENTWEB_TEST_FILE: tc.file,
-  AGENTWEB_TEST_NAME: tc.name,
+  AGENTSURF_BASE: base ?? '',
+  AGENTSURF_TEST_FILE: tc.file,
+  AGENTSURF_TEST_NAME: tc.name,
   ...Object.fromEntries(Object.entries(vars).map(([k, v]) => ['AW_' + k.toUpperCase(), v])),
 });
 
@@ -390,8 +390,8 @@ const withBase = resolveUrl;
 
 const SNAPSHOT = /^(?:await\s+)?snap(?:shot)?\s*\(\s*(?:(['"`])(.*?)\1)?\s*\)\s*;?$/i;
 
-/** AGENTWEB_TEST_LAZY=1 (or --lazy): lazy actions in test runs (docs/research/LAZY-ACTIONS.md) */
-const LAZY_ON = () => /^(1|true|yes|on)$/i.test(process.env.AGENTWEB_TEST_LAZY ?? '');
+/** AGENTSURF_TEST_LAZY=1 (or --lazy): lazy actions in test runs (docs/research/LAZY-ACTIONS.md) */
+const LAZY_ON = () => /^(1|true|yes|on)$/i.test(process.env.AGENTSURF_TEST_LAZY ?? '');
 /** steps that go through the runtime and catch up with a lazy action before they need the page (lazyGate in src/runtime.ts) */
 const LAZY_NEXT = new Set(['expect', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'hover']);
 
@@ -484,7 +484,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // run in a real browser: starting there saves re-opening the page halfway through the test
   const needs = needsBrowser(tc, undefined);
   if (needs && !engine) steps.push({ line: tc.line, src: 'engine("chrome")' });
-  // Another test of this run on the same site needs a real browser (with AGENTWEB_TEST_PIN=dynamic: or had to climb to one): this one starts there
+  // Another test of this run on the same site needs a real browser (with AGENTSURF_TEST_PIN=dynamic: or had to climb to one): this one starts there
   // too, instead of trying the page without scripts, then in the script engine, then in the browser, each a full
   // load. A test with a stored view (snapshot) keeps its own climb; `# engine: auto` opts out.
   const site = originOf(base);
@@ -677,7 +677,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           // ${mail.link}, ${mail.code}, ${mail.text} are then set (as='name' changes the prefix)
           const ml = parseProgram(st.src.replace(/^\s*(?:await\s+)?mail\s*\(/, 'find('))[0];
           res.steps++;
-          const got = await readMail({ to: String(ml.opts.to ?? ml.args[0] ?? ''), subject: ml.opts.subject !== undefined ? String(ml.opts.subject) : undefined, waitMs: Math.min(120, Math.max(0, Number(ml.opts.wait ?? 15))) * 1000, api: ml.opts.api !== undefined ? String(ml.opts.api) : process.env.AGENTWEB_MAILPIT, signal: deadline });
+          const got = await readMail({ to: String(ml.opts.to ?? ml.args[0] ?? ''), subject: ml.opts.subject !== undefined ? String(ml.opts.subject) : undefined, waitMs: Math.min(120, Math.max(0, Number(ml.opts.wait ?? 15))) * 1000, api: ml.opts.api !== undefined ? String(ml.opts.api) : process.env.AGENTSURF_MAILPIT, signal: deadline });
           if ('failure' in got) {
             await fail(st0, got.failure, '');
             break;
@@ -752,11 +752,11 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       const acting = !snap && !PASSIVE_VERBS.has(step.verb);
       if (acting) lastAct = actionFrom(st.src, lazyAct);
       const src = snap ? 'view()' : stepToSource(step);
-      // AGENTWEB_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
+      // AGENTSURF_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
       if (acting) lazyAct = lazy ? lastAct : undefined;
       const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy });
-      // AGENTWEB_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
+      // AGENTSURF_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {
         const t = await traced(runStep);
@@ -778,7 +778,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         if (o.verbose || tracing()) process.stderr.write(`  ${tc.name} :: ${st.src.slice(0, 60)} → ${val.slice(0, 400) || '(empty)'}\n`);
       }
       res.steps++;
-      // this test climbed to a real browser on its own: with AGENTWEB_TEST_PIN=dynamic the run's later tests on that
+      // this test climbed to a real browser on its own: with AGENTSURF_TEST_PIN=dynamic the run's later tests on that
       // site start there (which tests that is depends on --order and the workers; static pinning does not)
       if (run?.pin === 'dynamic' && !pinned && hinted && step.verb === 'open' && isBrowser(r.stats.tier as Tier) && typeof step.args[0] === 'string') {
         const at = originOf(step.args[0]);
@@ -925,7 +925,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
  */
 async function readMail(o: { to: string; subject?: string; waitMs: number; api?: string; signal?: AbortSignal }): Promise<Record<string, string> | { failure: string }> {
   if (!o.to) return { failure: "mail needs an address: mail(to='user@example.com', wait=30)" };
-  if (!o.api) return { failure: 'no mailbox is configured: set AGENTWEB_MAILPIT=http://127.0.0.1:54324 (a Mailpit address), or mail(…, api=\'http://…\')' };
+  if (!o.api) return { failure: 'no mailbox is configured: set AGENTSURF_MAILPIT=http://127.0.0.1:54324 (a Mailpit address), or mail(…, api=\'http://…\')' };
   const api = o.api.replace(/\/+$/, '');
   const query = `to:${o.to}` + (o.subject ? ` subject:"${o.subject.replace(/"/g, '')}"` : '');
   const until = Date.now() + o.waitMs;
@@ -1060,7 +1060,7 @@ async function pageExcerpt(rt: RuntimeImpl, sid: string, tokens: number): Promis
 
 /**
  * Lookahead (a test's own `# setup:` started while the test before it runs on the same worker): opt-in,
- * AGENTWEB_TEST_LOOKAHEAD=1 (with any number of workers). Off by default since the Dec 5 measurement: 0.17 s on a
+ * AGENTSURF_TEST_LOOKAHEAD=1 (with any number of workers). Off by default since the Dec 5 measurement: 0.17 s on a
  * 4.7 s run with spawned setups, under the 0.2 s bar, and a per-worker reset script could pull data from under the
  * running test.
  */
@@ -1069,9 +1069,9 @@ export function lookaheadOn(o: Pick<RunOptions, 'workers' | 'exec' | 'order'>, e
   // Longest first, several workers: a worker that claims the next test while it runs a long one keeps that test (the
   // next longest) waiting behind it, while another worker that frees up takes a shorter one: the long tests end up
   // late, which is what the order is for. Which worker would take the next test anyway cannot be known ahead, so
-  // there is no lookahead then (AGENTWEB_TEST_LOOKAHEAD=1 does not override it; --order file brings it back).
+  // there is no lookahead then (AGENTSURF_TEST_LOOKAHEAD=1 does not override it; --order file brings it back).
   if (o.order === 'longest' && o.workers > 1) return false;
-  const v = env.AGENTWEB_TEST_LOOKAHEAD;
+  const v = env.AGENTSURF_TEST_LOOKAHEAD;
   return v !== undefined && /^(1|true|yes|on)$/i.test(v.trim());
 }
 
@@ -1089,23 +1089,23 @@ export function canLookAhead(cur: TestCase, nxt: TestCase, o: Pick<RunOptions, '
 }
 
 /**
- * AGENTWEB_TEST_PIN (or RunOptions.pin): static (default), dynamic, or off (also 0/false/no). Pinning is per site
+ * AGENTSURF_TEST_PIN (or RunOptions.pin): static (default), dynamic, or off (also 0/false/no). Pinning is per site
  * (the origin of the test's base), not per path: the decision is made as a test starts, before it has loaded anything,
  * and a test reaches most of its pages by clicking, so the path of its first open() says little about the rest. The
  * per-page memory (rt.tierHints, keyed by origin + path) still spares a climb per page after the first.
  */
 export function pinMode(o: Pick<RunOptions, 'pin'>, env: Record<string, string | undefined> = process.env): PinMode {
   if (o.pin) return o.pin;
-  const v = (env.AGENTWEB_TEST_PIN ?? '').trim().toLowerCase();
+  const v = (env.AGENTSURF_TEST_PIN ?? '').trim().toLowerCase();
   if (v === 'dynamic') return 'dynamic';
   if (/^(off|0|false|no)$/.test(v)) return 'off';
   return 'static';
 }
 
-/** AGENTWEB_TEST_PREWARM=1 (or RunOptions.prewarm=true): engines started ahead of the first test. Off by default. */
+/** AGENTSURF_TEST_PREWARM=1 (or RunOptions.prewarm=true): engines started ahead of the first test. Off by default. */
 export function prewarmOn(o: Pick<RunOptions, 'prewarm'>, env: Record<string, string | undefined> = process.env): boolean {
   if (o.prewarm !== undefined) return o.prewarm;
-  return /^(1|true|yes|on)$/i.test((env.AGENTWEB_TEST_PREWARM ?? '').trim());
+  return /^(1|true|yes|on)$/i.test((env.AGENTSURF_TEST_PREWARM ?? '').trim());
 }
 
 function originOf(url: string | undefined): string {
@@ -1278,7 +1278,7 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
   };
   // --setup: once for the whole run, before any test; what it prints is shared by every file
   const world: Record<string, string> = {};
-  const runEnv = { ...process.env, AGENTWEB_BASE: o.base ?? '', AW_WORKERS: String(Math.max(1, Math.min(o.workers, cases.length || 1))) };
+  const runEnv = { ...process.env, AGENTSURF_BASE: o.base ?? '', AW_WORKERS: String(Math.max(1, Math.min(o.workers, cases.length || 1))) };
   const runTeardown = async () => {
     for (const cmd of o.runTeardown ?? []) if (o.exec !== false) await runHook(cmd, { ...runEnv, ...Object.fromEntries(Object.entries(world).map(([k, v]) => ['AW_' + k.toUpperCase(), v])) }, { base: o.base ?? '', vars: { ...world } }, 600_000);
   };

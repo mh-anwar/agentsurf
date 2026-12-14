@@ -2,7 +2,7 @@
   "mcpServers": {
     "lightpanda": {
       "type": "stdio",
-      "command": "/home/pippin/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux",
+      "command": "/home/pippin/.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux",
       "args": [
         "mcp"
       ],

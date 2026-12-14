@@ -1,6 +1,6 @@
 // A fast token estimate with no tokenizer dependency. Budgets are enforced with this.
 //
-// The constants were fitted (scripts/fit.ts) against o200k_base on agentweb's own rendered output
+// The constants were fitted (scripts/fit.ts) against o200k_base on agentsurf's own rendered output
 // for 20 real pages: +4% in total, between -4% and +19% per page. Prose and link-dense lines
 // estimate closely; source code over-estimates, which errs on the side of the budget.
 

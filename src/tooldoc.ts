@@ -1,4 +1,4 @@
-// The one tool every surface exposes. This text is the entire cost of having agentweb installed
+// The one tool every surface exposes. This text is the entire cost of having agentsurf installed
 // (it is sent with every request), so every sentence has to earn its tokens.
 
 import type { ToolSpec } from './types.ts';

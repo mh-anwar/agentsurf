@@ -1,10 +1,10 @@
-// agentweb browser extension: relays DevTools commands from the local agentweb bridge to tabs.
+// agentsurf browser extension: relays DevTools commands from the local agentsurf bridge to tabs.
 //
 // It connects OUT to ws://127.0.0.1:<port>/extension (nothing listens in the browser). The bridge
-// may open tabs (kept in an "agentweb" tab group), drive them through chrome.debugger, and close
+// may open tabs (kept in an "agentsurf" tab group), drive them through chrome.debugger, and close
 // them. It can touch one of your own tabs only after you press "Share this tab" in the popup.
 //
-// Pairing: the bridge and this extension share a code (`agentweb bridge` shows it; it is pasted
+// Pairing: the bridge and this extension share a code (`agentsurf bridge` shows it; it is pasted
 // into the popup once). Each end proves it holds the code without sending it (src/bridge/hub.ts):
 // nothing is sent to a program on the port that cannot prove it, and the bridge sends nothing
 // to a connection that cannot.
@@ -32,7 +32,7 @@ const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 async function proof(code, who, a, b) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(normCode(code)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`agentweb-${who}\n${a}\n${b}`)));
+  return hex(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`agentsurf-${who}\n${a}\n${b}`)));
 }
 
 // ───────────────────────────── site permissions ─────────────────────────────
@@ -67,10 +67,10 @@ async function refusal(host) {
     asking.add(host);
     badge();
     try {
-      chrome.notifications.create('agentweb-site-' + host, { type: 'basic', iconUrl: 'icon128.png', title: 'agentweb: allow this site?', message: `An agent wants to use ${host}. Open the agentweb button to allow or block it.`, priority: 2 });
+      chrome.notifications.create('agentsurf-site-' + host, { type: 'basic', iconUrl: 'icon128.png', title: 'agentsurf: allow this site?', message: `An agent wants to use ${host}. Open the agentsurf button to allow or block it.`, priority: 2 });
     } catch {}
   }
-  return `the user has not allowed ${host} for agents yet: they were asked in the agentweb extension (toolbar button). Try again once they have answered, or work on another site`;
+  return `the user has not allowed ${host} for agents yet: they were asked in the agentsurf extension (toolbar button). Try again once they have answered, or work on another site`;
 }
 
 function send(obj) {
@@ -85,7 +85,7 @@ function badge() {
   const attention = waiting || asking.size;
   chrome.action.setBadgeText({ text: on ? (waiting ? '!' : asking.size ? '?' : n ? String(n) : '') : '' });
   chrome.action.setBadgeBackgroundColor({ color: attention ? '#dc2626' : '#2563eb' });
-  chrome.action.setTitle({ title: on && waiting ? `agentweb is waiting for you: ${waiting}` : on ? (n ? `agentweb: an agent is using ${n} tab${n > 1 ? 's' : ''}` : 'agentweb: connected') : pairError ? 'agentweb: ' + pairError : 'agentweb: not connected' });
+  chrome.action.setTitle({ title: on && waiting ? `agentsurf is waiting for you: ${waiting}` : on ? (n ? `agentsurf: an agent is using ${n} tab${n > 1 ? 's' : ''}` : 'agentsurf: connected') : pairError ? 'agentsurf: ' + pairError : 'agentsurf: not connected' });
 }
 
 async function connect() {
@@ -111,11 +111,11 @@ async function connect() {
       msg = JSON.parse(e.data);
     } catch {}
     if (msg && msg.event === 'refused') {
-      pairError = 'agentweb did not accept the pairing code: paste the one `agentweb bridge` shows';
+      pairError = 'agentsurf did not accept the pairing code: paste the one `agentsurf bridge` shows';
       return sock.close();
     }
     if (said || !msg || msg.event !== 'auth' || typeof msg.nonce !== 'string' || msg.proof !== (await proof(code, 'hub', mine, msg.nonce))) {
-      pairError = `the program on port ${port} is not your agentweb (it does not know the pairing code)`;
+      pairError = `the program on port ${port} is not your agentsurf (it does not know the pairing code)`;
       return sock.close();
     }
     said = true;
@@ -163,7 +163,7 @@ async function intoGroup(tabId) {
       if (!g) groupId = undefined;
     }
     groupId = await chrome.tabs.group(groupId === undefined ? { tabIds: [tabId] } : { tabIds: [tabId], groupId });
-    await chrome.tabGroups.update(groupId, { title: 'agentweb', color: 'blue' });
+    await chrome.tabGroups.update(groupId, { title: 'agentsurf', color: 'blue' });
   } catch {}
 }
 
@@ -191,7 +191,7 @@ const handlers = {
     return { tabId: tab.id, targetId: await targetOf(tab.id) };
   },
   async attachTab({ tabId }) {
-    if (!offered.has(tabId)) throw new Error('that tab was not shared with agentweb');
+    if (!offered.has(tabId)) throw new Error('that tab was not shared with agentsurf');
     await chrome.debugger.attach({ tabId }, '1.3');
     offered.delete(tabId);
     tabs.set(tabId, { owned: false });
@@ -221,7 +221,7 @@ const handlers = {
     waiting = String(message || 'The agent needs you in this tab').slice(0, 200);
     badge();
     try {
-      chrome.notifications.create('agentweb-handoff', { type: 'basic', iconUrl: 'icon128.png', title: 'agentweb needs you', message: waiting, priority: 2 });
+      chrome.notifications.create('agentsurf-handoff', { type: 'basic', iconUrl: 'icon128.png', title: 'agentsurf needs you', message: waiting, priority: 2 });
     } catch {}
     return {};
   },
@@ -363,7 +363,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
   return true;
 });
 
-chrome.alarms.create('agentweb-connect', { periodInMinutes: 0.5 });
+chrome.alarms.create('agentsurf-connect', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(() => void connect());
 chrome.runtime.onStartup.addListener(() => void connect());
 chrome.runtime.onInstalled.addListener(() => void connect());

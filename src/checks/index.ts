@@ -117,13 +117,13 @@ async function overflow(rc: RunCtx, step: Step): Promise<void> {
 // ───────────────────────────── audit ─────────────────────────────
 
 /**
- * axe-core's browser build, from the project the run started in. Looked for, in order: AGENTWEB_AXE (the file, or the
+ * axe-core's browser build, from the project the run started in. Looked for, in order: AGENTSURF_AXE (the file, or the
  * package folder), `axe-core` as the project resolves it, the copy a tool that bundles it depends on
  * (@axe-core/playwright and the like: pnpm does not hoist it), and pnpm's store folder.
  */
 export function axeSource(cwd = process.cwd(), env: Record<string, string | undefined> = process.env): string {
   // one read per process (and per place it was asked to look): ten expect(axe=0) in a run read the 500 KB once
-  const key = `${cwd}\0${env.AGENTWEB_AXE ?? ''}`;
+  const key = `${cwd}\0${env.AGENTSURF_AXE ?? ''}`;
   const hit = axeCache.get(key);
   if (hit !== undefined) return hit;
   const src = findAxeSource(cwd, env);
@@ -154,13 +154,13 @@ function findAxeSource(cwd: string, env: Record<string, string | undefined>): st
       return undefined;
     }
   };
-  if (env.AGENTWEB_AXE) {
-    const p = resolve(cwd, env.AGENTWEB_AXE);
-    tried.push(`AGENTWEB_AXE=${env.AGENTWEB_AXE}`);
+  if (env.AGENTSURF_AXE) {
+    const p = resolve(cwd, env.AGENTSURF_AXE);
+    tried.push(`AGENTSURF_AXE=${env.AGENTSURF_AXE}`);
     const src = read(p) ?? read(join(p, 'axe.min.js')) ?? read(join(p, 'node_modules', 'axe-core', 'axe.min.js'));
     if (src) return src;
   }
-  const here = join(cwd, 'agentweb-axe.cjs');
+  const here = join(cwd, 'agentsurf-axe.cjs');
   let src = fromRequire(here, `axe-core from ${cwd}`);
   if (src) return src;
   for (const host of ['@axe-core/playwright', '@axe-core/puppeteer', '@axe-core/cli', '@axe-core/webdriverjs', '@axe-core/react', 'jest-axe', 'vitest-axe', 'cypress-axe', 'pa11y']) {
@@ -188,7 +188,7 @@ function findAxeSource(cwd: string, env: Record<string, string | undefined>): st
     if (up === dir) break;
     dir = up;
   }
-  throw new AwError('unsupported', 'axe-core is not installed here', `looked for: ${tried.join('; ')}. Install it in the project (npm install --save-dev axe-core), or set AGENTWEB_AXE to its folder or to axe.min.js, or use audit() for the built-in rules`);
+  throw new AwError('unsupported', 'axe-core is not installed here', `looked for: ${tried.join('; ')}. Install it in the project (npm install --save-dev axe-core), or set AGENTSURF_AXE to its folder or to axe.min.js, or use audit() for the built-in rules`);
 }
 
 const list = (v: unknown): string[] | undefined => (v === undefined || v === '' ? undefined : String(v).split(',').map((x) => x.trim()).filter(Boolean));

@@ -1,9 +1,9 @@
-// WebMCP: a page publishes tools through navigator.modelContext; agentweb says so on open, lists them and calls one.
+// WebMCP: a page publishes tools through navigator.modelContext; agentsurf says so on open, lists them and calls one.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 const PAGE = `<!doctype html><title>Flights</title><main><h1>Flights</h1><p id="out">No search yet.</p></main>
 <script>
@@ -24,12 +24,12 @@ const PLAIN = '<!doctype html><title>Plain</title><main><h1>Plain</h1><p>Nothing
 
 let server: Server;
 let base = '';
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 before(async () => {
   server = createServer((q, s) => s.writeHead(200, { 'content-type': 'text/html' }).end(q.url === '/plain' ? PLAIN : PAGE));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', atlas: false, env: { ...process.env, AGENTWEB_ALLOW_PRIVATE: '1' } });
+  rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
 });
 after(async () => {
   await rt.close();

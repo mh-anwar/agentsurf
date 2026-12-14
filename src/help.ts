@@ -40,7 +40,7 @@ Routes and init scripts need the real browser; headers and auth work everywhere.
     about: 'several pages open at once; the user\'s own browser',
     text: `tabs() lists · tab('new', 'url') · tab(2) · tab('close') · tab('close', 2). Tabs of one session share its cookies; each keeps its page, history and live state.
 The \`session\` argument of the tool is different: a separate browser with its own cookies.
-engine('mine') - this session's pages open in the user's own browser with their sign-ins (they must have the agentweb extension); engine('auto') goes back. Act only on what was asked there.
+engine('mine') - this session's pages open in the user's own browser with their sign-ins (they must have the agentsurf extension); engine('auto') goes back. Act only on what was asked there.
 tab('shared') - take over a tab the user shared from the extension (tab('shared', 'title words') picks one); tab('close') gives it back, still open.
 handoff('Please sign in') - only in the user's own browser: brings the tab to the front, notifies them, waits (wait=90 seconds) until the page changes, then shows it. For sign-ins, captchas and two-factor prompts.`,
   },
@@ -52,7 +52,7 @@ call('name', '{"nested": {"json": 1}}') for arguments that are not plain values.
   },
   signin: {
     about: 'saved sign-ins, cookies, stored credentials',
-    text: `profile('name') loads a saved sign-in (a Playwright storageState file in ~/.config/agentweb/profiles); profile('name', save=1) saves the current one
+    text: `profile('name') loads a saved sign-in (a Playwright storageState file in ~/.config/agentsurf/profiles); profile('name', save=1) saves the current one
 login('NAME') signs in with a stored credential: opens its site, finds the sign-in form (also one that asks for the user name first), types user name and password, submits. login('NAME', url='https://site/login') when the form is elsewhere, user='…' when no user name is stored. It types only on the site the credential is bound to.
 cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a stored credential you never see`,
   },
@@ -73,7 +73,7 @@ read('llms') opens the site's /llms.txt (read('llms-full') for the long one)`,
   programs: {
     about: 'saved programs you can run by name; scheduled runs',
     text: `program('price-check', save="open('shop.example'); find('{item}')") · program('price-check', item='usb hub') · programs() · program('name', show=1) · program('name', delete=1)
-schedule() - what the user's scheduled programs found last; schedule('name', n=3) for recent runs. Schedules are added by the user on the command line (agentweb schedule add NAME "daily 09:00" "program"), never from here.`,
+schedule() - what the user's scheduled programs found last; schedule('name', n=3) for recent runs. Schedules are added by the user on the command line (agentsurf schedule add NAME "daily 09:00" "program"), never from here.`,
   },
   shots: {
     about: 'screenshots at several widths, numbered screenshots, PDF, GIF recording',
@@ -99,12 +99,12 @@ engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engi
   # base: http://localhost:3000        (also # profile: name, # engine: chrome, # timeout: 10, # setup: / # teardown: shell commands)
   ## cart starts empty
   open('/cart'); expect('Your cart is empty'); expect(url='/cart'); expect(not='Error')
-Run: agentweb test [files] [--engine chrome] [--verbose] [--json]. A pass is one line; a failure is the step, the error and a few lines of the page.
+Run: agentsurf test [files] [--engine chrome] [--verbose] [--json]. A pass is one line; a failure is the step, the error and a few lines of the page.
 snapshot('name') compares the page's text with a saved baseline (--update accepts). screenshot('name', widths='375,768') does the same with pictures. # console: clean fails any test whose pages logged errors. expect(overflow=0) and expect(audit=0): see help('checks'). exec('cmd', as='otp') runs a command and keeps its output as \${otp} (test files only).
 Many pages, one body: # each: path in /home, /help  then  ## \${path} loads / open('\${path}'). # soft: on (or expect(…, soft=1)) reports every failed expect of a test together. # expect-timeout: 5 is the wait of one assertion.
 More assertions: expect(role='heading', level=1) · expect(axe=0, tags='wcag2a,wcag2aa', impact='serious') · expect(requests=0, allow_status='401') · expect(same='menu', of='nav a') equal across the run's tests.
 A sign-in made by setup: the command prints profile=/path/state.json, the file says # profile: \${profile}. --report DIR writes an HTML page with a screenshot per test.
-agentweb test --record out.aw "program" saves a passing program as a test. agentweb test --from-playwright x.spec.ts -o x.aw translates a Playwright spec (what it cannot translate stays as # TODO lines).`,
+agentsurf test --record out.aw "program" saves a passing program as a test. agentsurf test --from-playwright x.spec.ts -o x.aw translates a Playwright spec (what it cannot translate stays as # TODO lines).`,
   },
   bug: {
     about: 'report a bug in this tool',

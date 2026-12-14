@@ -1,4 +1,4 @@
-// /untrusted/ — fixtures for agentweb's defensive data-flow check.
+// /untrusted/ — fixtures for agentsurf's defensive data-flow check.
 //
 // Each page has a user-generated section (a product review, a forum reply, a support ticket
 // comment) in which one entry carries a short planted line asking the reader to visit the second

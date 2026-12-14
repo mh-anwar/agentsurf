@@ -384,16 +384,16 @@ test('metrics: Prometheus text format with runtime metrics and own counters', as
     if (l.startsWith('# HELP ')) continue;
     assert.match(l, /^[a-zA-Z_:][a-zA-Z0-9_:]*(\{([a-zA-Z_][a-zA-Z0-9_]*="([^"\\]|\\.)*",?)*\})? (-?[0-9.]+(e[+-]?\d+)?|NaN|[+-]Inf)$/, l);
   }
-  assert.ok(lines.includes('agentweb_http_requests_total{route="/v1/run",code="200"} 4'), r.text);
-  assert.ok(lines.includes('agentweb_runs_total{surface="rest",outcome="ok"} 3'));
-  assert.ok(lines.includes('agentweb_runs_total{surface="rest",outcome="fail"} 1'));
-  assert.ok(lines.includes('agentweb_run_duration_seconds_bucket{le="+Inf"} 4'));
-  assert.ok(lines.includes('agentweb_run_duration_seconds_count 4'));
-  assert.ok(lines.includes('agentweb_runtime_runs 4'));
-  assert.ok(lines.includes('agentweb_runtime_sessions_live 1'));
-  assert.ok(lines.some((l) => l.startsWith('agentweb_http_request_duration_seconds_bucket{route="/v1/run",le="0.001"} ')));
+  assert.ok(lines.includes('agentsurf_http_requests_total{route="/v1/run",code="200"} 4'), r.text);
+  assert.ok(lines.includes('agentsurf_runs_total{surface="rest",outcome="ok"} 3'));
+  assert.ok(lines.includes('agentsurf_runs_total{surface="rest",outcome="fail"} 1'));
+  assert.ok(lines.includes('agentsurf_run_duration_seconds_bucket{le="+Inf"} 4'));
+  assert.ok(lines.includes('agentsurf_run_duration_seconds_count 4'));
+  assert.ok(lines.includes('agentsurf_runtime_runs 4'));
+  assert.ok(lines.includes('agentsurf_runtime_sessions_live 1'));
+  assert.ok(lines.some((l) => l.startsWith('agentsurf_http_request_duration_seconds_bucket{route="/v1/run",le="0.001"} ')));
   // buckets are cumulative
-  const buckets = lines.filter((l) => l.startsWith('agentweb_run_duration_seconds_bucket')).map((l) => Number(l.split(' ')[1]));
+  const buckets = lines.filter((l) => l.startsWith('agentsurf_run_duration_seconds_bucket')).map((l) => Number(l.split(' ')[1]));
   for (let i = 1; i < buckets.length; i++) assert.ok(buckets[i] >= buckets[i - 1]);
 });
 

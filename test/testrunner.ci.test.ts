@@ -1,4 +1,4 @@
-// agentweb test CI kit: JUnit and GitHub reporters, --shard, --last-failed store, --server helper. No browser.
+// agentsurf test CI kit: JUnit and GitHub reporters, --shard, --last-failed store, --server helper. No browser.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +33,7 @@ describe('reporters', () => {
   it('JUnit: a suite per file, counts, escaped failure with step and page', () => {
     const x = junitXml(sum);
     assert.match(x, /^<\?xml version="1.0" encoding="UTF-8"\?>/);
-    assert.match(x, /<testsuites name="agentweb" tests="3" failures="1" errors="0" skipped="1" time="1.500">/);
+    assert.match(x, /<testsuites name="agentsurf" tests="3" failures="1" errors="0" skipped="1" time="1.500">/);
     assert.match(x, /<testsuite name="tests\/a.aw" tests="2" failures="1" errors="0" skipped="0" time="1.020">/);
     assert.match(x, /<testsuite name="tests\/b.aw" tests="1" failures="0" errors="0" skipped="1"/);
     assert.match(x, /name="cart &lt;b&gt; &amp; &quot;q&quot;"/);
@@ -120,9 +120,9 @@ describe('shard', () => {
 });
 
 describe('last failed store', () => {
-  it('lives beside the engine memory, off with AGENTWEB_TEST_MEMORY=0', () => {
-    assert.equal(lastFailedPath('/w', { AGENTWEB_TEST_MEMORY: '0' }), undefined);
-    assert.equal(lastFailedPath('/w', { AGENTWEB_TEST_MEMORY: 'cache/engines.json' }), '/w/cache/last-failed.json');
+  it('lives beside the engine memory, off with AGENTSURF_TEST_MEMORY=0', () => {
+    assert.equal(lastFailedPath('/w', { AGENTSURF_TEST_MEMORY: '0' }), undefined);
+    assert.equal(lastFailedPath('/w', { AGENTSURF_TEST_MEMORY: 'cache/engines.json' }), '/w/cache/last-failed.json');
   });
 
   it('a run replaces the entries of tests that ran and keeps those that did not', () => {
@@ -186,7 +186,7 @@ describe('server helper', () => {
     await assert.rejects(startServer({ cmd: 'echo starting; sleep 30', waitUrl: `http://127.0.0.1:${port}/`, timeoutMs: 600, intervalMs: 50 }), /did not answer within.*starting/s);
   });
 
-  it('Ctrl-C (SIGINT) or SIGTERM on `agentweb test` stops the --server command too', async () => {
+  it('Ctrl-C (SIGINT) or SIGTERM on `agentsurf test` stops the --server command too', async () => {
     const cli = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
     for (const sig of ['SIGINT', 'SIGTERM'] as const) {
       const port = await free();
@@ -195,7 +195,7 @@ describe('server helper', () => {
       const srv = `node -e "require('http').createServer((q,r)=>{if(q.url!=='/hang')r.end('ok')}).listen(${port},'127.0.0.1')"`;
       writeFileSync(join(dir, 't.aw'), `open('http://127.0.0.1:${port}/hang')\n`);
       const child = spawn(process.execPath, [cli, 'test', dir, '--server', srv, '--wait-url', `http://127.0.0.1:${port}/ok`], {
-        env: { ...process.env, AGENTWEB_TEST_MEMORY: '0', AGENTWEB_TEST_PREWARM: '0' },
+        env: { ...process.env, AGENTSURF_TEST_MEMORY: '0', AGENTSURF_TEST_PREWARM: '0' },
         stdio: ['ignore', 'ignore', 'pipe'],
       });
       try {

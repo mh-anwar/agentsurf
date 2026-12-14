@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseHtml } from '../src/parse.ts';
 import type { Fetcher, Loaded, NavRequest } from '../src/types.ts';
 
-export const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
+export const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentsurf/0.1';
 export const FIXTURES = fileURLToPath(new URL('./fixtures/search/', import.meta.url));
 
 export function toLoaded(req: NavRequest, url: string, status: number, contentType: string, text: string, headers: Record<string, string>, ms: number): Loaded {

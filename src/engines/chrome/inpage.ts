@@ -895,7 +895,7 @@ export function installHelpers(win: any): void {
 
 /**
  * WebMCP: a page may publish tools for agents through navigator.modelContext (registerTool / provideContext).
- * Runs in the page's MAIN world at document start and keeps what the page registers where agentweb can list and
+ * Runs in the page's MAIN world at document start and keeps what the page registers where agentsurf can list and
  * call it; where the browser has no navigator.modelContext yet, it provides one. Nothing here is trusted: the
  * names, descriptions and results are page content.
  */
@@ -941,7 +941,7 @@ export function dialogShim(win: any, name: string, ans: { accept: boolean; text:
 
 export function webmcpShim(win: any): void {
   try {
-    const key = win.Symbol.for('agentweb.webmcp');
+    const key = win.Symbol.for('agentsurf.webmcp');
     if (win[key]) return;
     const reg = new win.Map();
     win.Object.defineProperty(win, key, { value: reg });
@@ -989,7 +989,7 @@ export function webmcpShim(win: any): void {
 }
 
 /** Main-world expression: the page's registered tools as JSON ('' when there are none). */
-export const WEBMCP_LIST = `(()=>{try{const r=window[Symbol.for('agentweb.webmcp')];if(!r||!r.size)return '';return JSON.stringify([...r.values()].slice(0,40).map(t=>{const p=(t.inputSchema&&t.inputSchema.properties)||{};const q=(t.inputSchema&&t.inputSchema.required)||[];return {name:String(t.name).slice(0,80),description:String(t.description||'').replace(/\\s+/g,' ').slice(0,240),params:Object.keys(p).slice(0,20).map(k=>({name:k,type:String((p[k]&&p[k].type)||''),required:q.includes(k)}))}}))}catch(e){return ''}})()`;
+export const WEBMCP_LIST = `(()=>{try{const r=window[Symbol.for('agentsurf.webmcp')];if(!r||!r.size)return '';return JSON.stringify([...r.values()].slice(0,40).map(t=>{const p=(t.inputSchema&&t.inputSchema.properties)||{};const q=(t.inputSchema&&t.inputSchema.required)||[];return {name:String(t.name).slice(0,80),description:String(t.description||'').replace(/\\s+/g,' ').slice(0,240),params:Object.keys(p).slice(0,20).map(k=>({name:k,type:String((p[k]&&p[k].type)||''),required:q.includes(k)}))}}))}catch(e){return ''}})()`;
 
 /**
  * Runs in the page's MAIN world at document start. Remembers which elements got a click-type

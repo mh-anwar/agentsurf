@@ -9,7 +9,7 @@
     ],
     "MAX_CONN": "512",
     "PAGE": "/spa-preact/",
-    "BIN": "/home/radagast/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux"
+    "BIN": "/home/radagast/.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux"
   },
   "rows": [
     {

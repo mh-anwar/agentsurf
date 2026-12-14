@@ -1,6 +1,6 @@
 # Hill-climb checkpoint: 2026-11-11
 
-Agentweb matched Playwright MCP's completion on this development set while using substantially
+Agentsurf matched Playwright MCP's completion on this development set while using substantially
 less model input. This is a focused checkpoint, not a claim of broad superiority.
 
 [Matched results](summary.md) · [chart](comparison.html) · [source/tool manifest](manifest.json) ·
@@ -23,7 +23,7 @@ they are not a random sample or a fresh held-out set. Three repetitions measure 
 these six tasks, not performance across 18 independent kinds of task.
 
 ```bash
-node bench/run.ts --tools agentweb,agent-browser,playwright-mcp \
+node bench/run.ts --tools agentsurf,agent-browser,playwright-mcp \
   --tasks shop-five-cheapest-rated,shop-purchase,forms-registration,docs-config-late,hard-infinite-scroll,misc-revalidation \
   --repeats 3 --port 4670 --out bench/out/hill-6556ee3
 ```
@@ -32,7 +32,7 @@ node bench/run.ts --tools agentweb,agent-browser,playwright-mcp \
 
 | Tool | Passed, corrected (raw) | Total model input | Median calls | Median wall |
 |:--|--:|--:|--:|--:|
-| agentweb | 18/18 (17/18) | 633,193 | 3 | 7.0 s |
+| agentsurf | 18/18 (17/18) | 633,193 | 3 | 7.0 s |
 | agent-browser | 16/18 (16/18) | 3,348,364 | 9.5 | 19.2 s |
 | Playwright MCP | 18/18 (18/18) | 2,506,543 | 6 | 12.2 s |
 
@@ -46,7 +46,7 @@ helper programs are restricted in this harness. This limits conclusions about un
 performance; it also affects token counts through retries. Do not present this as an optimized
 agent-browser result. Playwright CLI and alternate browser engines were not included here.
 
-One raw agentweb failure is a grader false negative: its answer quoted the correct entry content
+One raw agentsurf failure is a grader false negative: its answer quoted the correct entry content
 and stated “Entry 45” separately, while the grader required the page's whole label inside the
 quote. The corrected grader still requires all unique content, including the verification suffix,
 and rejects neighboring entries or altered suffixes. Every tool's applicable full answer was

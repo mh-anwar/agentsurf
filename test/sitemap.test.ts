@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 import { parseRobots, parseSitemap } from '../src/sitemap/parse.ts';
 
 const hits: string[] = [];
@@ -67,9 +67,9 @@ before(async () => {
     await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
     set(`http://127.0.0.1:${(s.address() as AddressInfo).port}`);
   }
-  const env = { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '' };
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env });
-  strict = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env: { ...env, AGENTWEB_ALLOW_PRIVATE: '0' } });
+  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '' };
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env });
+  strict = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env: { ...env, AGENTSURF_ALLOW_PRIVATE: '0' } });
 });
 
 after(async () => {
@@ -92,7 +92,7 @@ describe('robots.txt and sitemap parsing', () => {
     assert.ok(!r.allows('/doc/file.pdf'));
     assert.ok(r.allows('/doc/file.pdfx'));
     assert.ok(!r.allows('/tmpfoox'));
-    const mine = parseRobots('User-agent: agentweb\nDisallow: /me/\nUser-agent: *\nDisallow: /\n');
+    const mine = parseRobots('User-agent: agentsurf\nDisallow: /me/\nUser-agent: *\nDisallow: /\n');
     assert.ok(mine.allows('/other') && !mine.allows('/me/x')); // a group that names us replaces *
     assert.ok(parseRobots('User-agent: *\nDisallow:\n').allows('/anything')); // empty Disallow allows all
     assert.ok(parseRobots('').allows('/x'));

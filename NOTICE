@@ -1,5 +1,5 @@
-agentweb
-Copyright the agentweb authors.
+agentsurf
+Copyright the agentsurf authors.
 
 This product includes ideas, and in places small adaptations of code, from:
 
@@ -12,9 +12,9 @@ This product includes ideas, and in places small adaptations of code, from:
   - typing key by key for autocomplete fields (browser_type "slowly"): src/engines/chrome/engine.ts
 
 * Lightpanda (Lightpanda, AGPL-3.0), https://github.com/lightpanda-io/browser
-  - Not bundled and not linked. `agentweb lightpanda install` (or `setup --with-lightpanda`) downloads its release binary on the user's request, and agentweb runs it unmodified as a separate process (src/engines/lightpanda). Its telemetry is always disabled.
+  - Not bundled and not linked. `agentsurf lightpanda install` (or `setup --with-lightpanda`) downloads its release binary on the user's request, and agentsurf runs it unmodified as a separate process (src/engines/lightpanda). Its telemetry is always disabled.
 
-The re-implementations are written in agentweb's own style; the Apache License 2.0 applies to the originals.
+The re-implementations are written in agentsurf's own style; the Apache License 2.0 applies to the originals.
 
 The npm packages bundled into dist/ (htmlparser2, undici and their dependencies) are listed with their licences in
 dist/THIRD_PARTY_NOTICES.md, which the build writes (scripts/build.mjs).

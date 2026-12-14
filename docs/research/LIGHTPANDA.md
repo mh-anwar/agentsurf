@@ -1,18 +1,18 @@
 # Lightpanda as an engine tier
 
 Lightpanda 1.0.7 (Zig + V8, no rendering, CDP server) sits between ghost (jsdom, src/engines/ghost) and chrome
-(src/engines/chrome). This note says what it can and cannot do for agentweb, measured three ways:
+(src/engines/chrome). This note says what it can and cannot do for agentsurf, measured three ways:
 
 1. **CDP coverage**: every CDP method the chrome engine sends, tried over a raw WebSocket against lightpanda and Chrome
    (bench/lightpanda/cdp-coverage.ts, results/cdp-coverage.{json,md}).
-2. **Verbs**: one agentweb program per verb class through lightpanda and through chrome on the local farm and fixtures
+2. **Verbs**: one agentsurf program per verb class through lightpanda and through chrome on the local farm and fixtures
    (bench/lightpanda/verbs.ts, results/verbs.{json,md}).
 3. **Placement**: farm and live pages through ghost, lightpanda and chrome, one engine at a time
    (bench/lightpanda/placement.ts, results/placement.{json,md}).
 
 Lightpanda was run as `lightpanda serve --load-resources stylesheet --disable-metrics --log-level warn` with
 `LIGHTPANDA_DISABLE_TELEMETRY=true`, the configuration we would ship. Lightpanda was reached through the existing chrome engine
-(`engine('chrome')` with `AGENTWEB_CDP=ws://…`), so every gap below is what the current chrome engine code meets.
+(`engine('chrome')` with `AGENTSURF_CDP=ws://…`), so every gap below is what the current chrome engine code meets.
 
 ## Short version
 
@@ -43,7 +43,7 @@ comes); **wrong** a result, but not Chrome's. Chrome passed every probe. In the 
 |---|---|---|---|
 | Target.createBrowserContext, two at once | pool.ts:504, a context per session | **error** | `Cannot have more than one browser context at a time` (per CDP connection). One context created and disposed after another works: 20 in a row, ~25 ms each. |
 | Network.setBlockedURLs | page.ts:790, tracker block list | **error** | `MissingField`. The engine calls it when it narrows interception, so this throws in the chrome engine. |
-| Emulation.setUserAgentOverride | page.ts:740 | **ignored** | Any UA containing "Mozilla" is dropped with a log warning; a UA without it is applied. agentweb's default UA contains Mozilla, so the page sees lightpanda's own UA. |
+| Emulation.setUserAgentOverride | page.ts:740 | **ignored** | Any UA containing "Mozilla" is dropped with a log warning; a UA without it is applied. agentsurf's default UA contains Mozilla, so the page sees lightpanda's own UA. |
 | Emulation.setEmulatedMedia | emulate(dark=1), print | **ignored** | `prefers-color-scheme: dark` and `print` stay false. |
 | Emulation.setLocaleOverride / setTimezoneOverride | emulate(locale, tz) | **ignored** | Intl locale and time zone unchanged. The time zone works only with `--cdp-allow-timezone-override`, and then it is one zone per process (every connection sees it). |
 | Emulation.setTouchEmulationEnabled | emulate(device) | **ignored** | `ontouchstart in window` stays false. |
@@ -105,7 +105,7 @@ in verbs.md are not meaningful; use section 3 for time.
 | pdf() | works | a PDF is saved (43 KB vs chrome 101 KB). There is no renderer, so it is not a picture of the page. |
 | shot() | **LOUD** | `Page.captureScreenshot: unsupported screenshot format` |
 | iframes (/hard/frames) | **SILENT** | the frame shows as `[frame: Order status]` with no content; the verification code inside it is missing |
-| confirm() dialog | **SILENT** | the page gets `false` though agentweb accepts dialogs; the agent sees `answer:false` |
+| confirm() dialog | **SILENT** | the page gets `false` though agentsurf accepts dialogs; the agent sees `answer:false` |
 | download link | **SILENT** | no file is saved; the page navigates to the file and shows its bytes as text (`hello — …/file.bin`) |
 | window.open popup | works, differently | the popup URL replaces the current page; no new tab, no note, so back() goes elsewhere |
 | emulate(dark, locale, tz) | **SILENT** | accepted, nothing changes: `[false,"America/Toronto"]` vs `[true,"Europe/Paris"]` |
@@ -121,7 +121,7 @@ trigger is visible before or during the action (see section 4).
 bench/lightpanda/placement.ts, results/placement.{json,md}. Run on nar-shaddaa (4 cores), one engine at a time,
 22 farm pages and 13 live pages, with a fresh runtime per page (the engine is started by an untimed open first).
 Cold is the first open of the page, warm an immediate re-open. RSS is the engine processes after the page: the
-lightpanda server; the chrome tree (full Chromium 1255 via AGENTWEB_CHROME, RSS summed per process, so shared pages
+lightpanda server; the chrome tree (full Chromium 1255 via AGENTSURF_CHROME, RSS summed per process, so shared pages
 are counted more than once); ghost's child processes. **Caveat:** a WebVoyager agent ran on the same machine, and load1 was
 6.3-11 during farm pages and up to 15 during ghost's live pages. Every row records its load. Ratios between engines are
 more reliable than absolute times.
@@ -193,5 +193,5 @@ flow (no body margin, estimated text heights, buttons too narrow). Mouse clicks 
 right element, so click() works. Anything that judges size or position (target size, overflow amounts, visibility
 by box) belongs in chrome.
 
-Reproduce: `flock /tmp/agentweb-heavy.lock node bench/lightpanda/cdp-coverage.ts` (then verbs.ts, placement.ts),
+Reproduce: `flock /tmp/agentsurf-heavy.lock node bench/lightpanda/cdp-coverage.ts` (then verbs.ts, placement.ts),
 on an idle machine for placement.

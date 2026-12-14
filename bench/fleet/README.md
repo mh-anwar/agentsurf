@@ -1,7 +1,7 @@
 # Fleet harness: the real runtime under many concurrent agents
 
 The owner's criterion "scales to millions of agents" has no evidence yet. `src/server/bench.ts` loads a fake
-runtime, so it measures the HTTP layer only. This harness runs the real thing: `agentweb serve` (`src/cli.ts`),
+runtime, so it measures the HTTP layer only. This harness runs the real thing: `agentsurf serve` (`src/cli.ts`),
 real engines, real fetches against the local farm (`bench/sites/farm.ts`), N sessions at once. Status: written and
 smoke-tested at N=2 on the wire tier only; **never run at scale**. Nothing in here is a result yet.
 
@@ -13,8 +13,8 @@ node bench/fleet/run.ts --compare playwright-mcp     # each N also against one P
 
 ## What a stage does
 
-1. Starts the farm in this process (not counted in any measurement) and a fresh `agentweb serve` on a free port:
-   `AGENTWEB_STORE=memory:`, a throwaway `AGENTWEB_HOME`, `AGENTWEB_ALLOW_PRIVATE=1` (the farm is on loopback),
+1. Starts the farm in this process (not counted in any measurement) and a fresh `agentsurf serve` on a free port:
+   `AGENTSURF_STORE=memory:`, a throwaway `AGENTSURF_HOME`, `AGENTSURF_ALLOW_PRIVATE=1` (the farm is on loopback),
    `--no-chrome` / `--no-ghost` when their share is 0 so those engines cannot be the reason for a result.
 2. Opens N sessions at once (`--launch-per-sec` staggers them). Each is a name (`s<i>`) on `POST /v1/run`, spread over
    tenants (16 sessions each) so the per-tenant cap of 32 concurrent runs is not what you measure.
@@ -31,15 +31,15 @@ node bench/fleet/run.ts --compare playwright-mcp     # each N also against one P
 
 `--ramp 10,50,200,1000` `--steps 6` `--ghost 0.1` `--chrome 0.02` `--think-ms 200` `--mem-cap-gb 16` `--workers K`
 (node:cluster workers for `serve`) `--launch-per-sec R` `--step-timeout-ms 60000` `--seed 7` `--out DIR`
-`--compare playwright-mcp`. `AGENTWEB_CLI=path/to/dist/agentweb.mjs` runs a built or installed CLI instead of `src/cli.ts`.
+`--compare playwright-mcp`. `AGENTSURF_CLI=path/to/dist/agentsurf.mjs` runs a built or installed CLI instead of `src/cli.ts`.
 
 - `--light ghost|lightpanda` (default ghost): the engine the light share (`--ghost`) runs on. `lightpanda` pins
-  `engine('lightpanda')`, sets `AGENTWEB_LIGHT=lightpanda` and `AGENTWEB_LIGHTPANDA` (default
-  `~/.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux`), and passes `--no-ghost`. The `lightpanda serve`
+  `engine('lightpanda')`, sets `AGENTSURF_LIGHT=lightpanda` and `AGENTSURF_LIGHTPANDA` (default
+  `~/.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux`), and passes `--no-ghost`. The `lightpanda serve`
   process is a child of `serve`, so it is in the tree RSS; its own peak is reported separately.
 - `--store memory|sqlite|redis://host:port/db`: the session store (default memory with one process, sqlite with
   `--workers`). A redis store gets `FLUSHDB` before each stage.
-- `--target stub` (`--stub-ms M`): a do-nothing HTTP server answers every step after M ms instead of `agentweb serve`.
+- `--target stub` (`--stub-ms M`): a do-nothing HTTP server answers every step after M ms instead of `agentsurf serve`.
   What it reaches is the load generator's own ceiling.
 - `--label NAME` (appended to the result file names), `--kill-grace-ms 500` (the server gets SIGTERM alone first, so
   it stops its workers and `--cpu-prof` profiles get written, then the process group is killed).
@@ -72,7 +72,7 @@ the mode has not been run and exits with code 2 and this pointer if it is missin
 `@playwright/mcp --headless --isolated --no-sandbox` process (one browser each, as an agent harness runs it), sends
 `browser_navigate` for each `open(...)` and `browser_snapshot` for each look step. Its process tree is the harness
 process's children, so the tree figure includes this harness and the farm (a few tens of MB, constant). Playwright
-sessions are all chrome: it has no cheaper tier, which is the point of the comparison. The agentweb run at the same
+sessions are all chrome: it has no cheaper tier, which is the point of the comparison. The agentsurf run at the same
 N uses the ghost/chrome shares you pass, so for a like-for-like page mix pass `--ghost 0 --chrome 1`.
 
 ### Comparing without the harness (manual procedure)
@@ -82,7 +82,7 @@ N uses the ghost/chrome shares you pass, so for a like-for-like page mix pass `-
 3. For N in 10, 50, 200: start N copies of `node bench/baselines/node_modules/@playwright/mcp/cli.js --headless --isolated --no-sandbox --executable-path $CHROME`
    (stdio MCP; drive them with `bench/baselines/mcp-client.ts`), do `browser_navigate http://127.0.0.1:4600/shop/` then `browser_snapshot` on each.
 4. Record the sum of RSS of all those processes and their children (`ps -o rss= --ppid` over the tree, as in `bench/vs-playwright/run.mjs`).
-5. Stop when the total passes the memory cap. Compare RSS per session against the agentweb table.
+5. Stop when the total passes the memory cap. Compare RSS per session against the agentsurf table.
 
 ## Honest limits
 

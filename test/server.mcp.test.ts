@@ -20,7 +20,7 @@ test('initialize answers each supported version with that version', async () => 
     assert.equal(r.id, 1);
     assert.equal(r.result.protocolVersion, v);
     assert.deepEqual(r.result.capabilities, { tools: { listChanged: false } });
-    assert.deepEqual(r.result.serverInfo, { name: 'agentweb', version: '9.9.9' });
+    assert.deepEqual(r.result.serverInfo, { name: 'agentsurf', version: '9.9.9' });
   }
   for (const v of ['2024-11-05', '2025-03-26', '2025-06-18']) assert.ok(SUPPORTED_PROTOCOL_VERSIONS.includes(v));
 });

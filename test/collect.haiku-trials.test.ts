@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
@@ -85,7 +85,7 @@ async function world(route: Route, body: (w: World) => Promise<void>): Promise<v
     await new Promise<void>(r => server!.listen(0, '127.0.0.1', r));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const policy = defaultPolicy('local');
-    rt = await createAgentweb({ store: new MemoryStore(), policy, ghost: false, chrome: false, cache: false, atlas: false });
+    rt = await createAgentsurf({ store: new MemoryStore(), policy, ghost: false, chrome: false, cache: false, atlas: false });
     const w: World = {
       base,
       rt,

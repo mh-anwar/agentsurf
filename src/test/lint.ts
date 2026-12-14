@@ -4,7 +4,7 @@
 //   unknown verbs · unknown option keys (expect() has one authoritative list: src/checks/keys.ts) ·
 //   `${name}` that nothing can set · unknown, malformed or misplaced `#` headers
 //
-// It runs before any engine starts (`agentweb test` does it first; `agentweb test --check` does only this). It
+// It runs before any engine starts (`agentsurf test` does it first; `agentsurf test --check` does only this). It
 // reports only what would certainly fail, or be silently ignored, at run time: a name a `# setup:` command may
 // print is never called unknown, and a `#` line that is not near a header name is a comment.
 

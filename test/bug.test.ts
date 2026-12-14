@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { bugsText, readBugs, redactProgram, redactText } from '../src/usage.ts';
 
 test('redaction masks typed secrets, e-mail addresses, tokens and query values, and keeps the rest', () => {
@@ -26,12 +26,12 @@ test('redaction masks typed secrets, e-mail addresses, tokens and query values, 
 
 test("bug() in the tool saves the previous call's program, engine and status lines, never the page", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aw-bug-'));
-  const saved = process.env.AGENTWEB_USAGE_LOG;
-  process.env.AGENTWEB_USAGE_LOG = join(dir, 'usage.jsonl');
+  const saved = process.env.AGENTSURF_USAGE_LOG;
+  process.env.AGENTSURF_USAGE_LOG = join(dir, 'usage.jsonl');
   const server = createServer((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Shop</title><h1>PAGE-SECRET-CONTENT</h1><form><input name="password" aria-label="Password"><button>Go</button></form>'));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1' } });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1' } });
   try {
     const r1 = await rt.run('s', `open('${base}/'); fill('Password', 'hunter2'); click('Checkout')`);
     assert.ok(!r1.ok);
@@ -59,14 +59,14 @@ test("bug() in the tool saves the previous call's program, engine and status lin
   } finally {
     await rt.close();
     await new Promise<void>((r) => server.close(() => r()));
-    if (saved === undefined) delete process.env.AGENTWEB_USAGE_LOG;
-    else process.env.AGENTWEB_USAGE_LOG = saved;
+    if (saved === undefined) delete process.env.AGENTSURF_USAGE_LOG;
+    else process.env.AGENTSURF_USAGE_LOG = saved;
   }
 });
 
-test('agentweb bug on the command line: site | program | expected | got, and a program may contain |', () => {
+test('agentsurf bug on the command line: site | program | expected | got, and a program may contain |', () => {
   const dir = mkdtempSync(join(tmpdir(), 'aw-bugcli-'));
-  const env = { ...process.env, AGENTWEB_USAGE_LOG: join(dir, 'usage.jsonl') };
+  const env = { ...process.env, AGENTSURF_USAGE_LOG: join(dir, 'usage.jsonl') };
   const cli = new URL('../src/cli.ts', import.meta.url).pathname;
   const out = execFileSync(process.execPath, [cli, 'bug', "localhost:3987 | open('http://localhost:3987/a'); js('a || b') | the dialog opens | no visible change", '--engine', 'ghost'], { env, encoding: 'utf8' });
   assert.match(out, /bug recorded/);
@@ -97,7 +97,7 @@ test('server-rendered fade-in content (opacity:0 with a transform, on a page wit
     '<form><input name="email" aria-label="Email"><input name="website" aria-label="Website" style="opacity:0;position:absolute;left:0"><div style="opacity:0;pointer-events:none">ghost text</div></form><p style="opacity:0">plain transparent</p></body></html>';
   const server = createServer((_q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(html));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1' } });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1' } });
   try {
     const r = await rt.run('f', `open('http://127.0.0.1:${(server.address() as AddressInfo).port}/'); view()`);
     assert.match(r.text, /Editor examples/);
@@ -117,9 +117,9 @@ test('help() lists topics and help(topic) shows syntax; the tool description sta
   const { TOOL, estimateTokens } = await import('../src/index.ts');
   assert.match(helpText(), /network - mock or block requests/);
   assert.match(helpText('route'), /route\('\*\/api\/cart\*', status=500/);
-  assert.match(helpText('testing'), /agentweb test/);
+  assert.match(helpText('testing'), /agentsurf test/);
   assert.match(helpText('nonsense-zzz'), /no help topic/);
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false });
   try {
     const r = await rt.run('h', "help('tabs')");
     assert.ok(r.ok, r.text);
@@ -137,7 +137,7 @@ test('a control answers to its test id: as plain text and as testid=', async () 
   const html = '<html><head><title>T</title></head><body><main><h1>Form</h1><form action="/go"><input name="q" data-testid="search-box" aria-label="Find"><button data-testid="go-btn">Search now</button></form><a href="/a" data-cy="first-link">Alpha</a> <a href="/b">Beta</a></main></body></html>';
   const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/a' ? '<title>A</title><h1>Page A</h1>' : html));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1' } });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1' } });
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const a = await rt.run('t', `open('${base}'); fill('search-box', 'usb hub'); view()`);
@@ -175,7 +175,7 @@ test('a control answers to its role: click(role=, name=), and role alone when th
   const html = '<html><head><title>T</title></head><body><main><h1>Docs</h1><p><a href="/a">Save</a></p><form action="/saved"><input name="email" aria-label="Email"><input type="checkbox" name="ok" aria-label="Agree"><button>Save</button></form></main></body></html>';
   const server = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(req.url === '/a' ? '<title>A</title><h1>Link page</h1>' : req.url!.startsWith('/saved') ? '<title>S</title><h1>Saved ' + req.url + '</h1>' : html));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTWEB_ALLOW_PRIVATE: '1' } });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1' } });
   try {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
     const amb = await rt.run('r', `open('${base}'); click('Save')`);
@@ -186,7 +186,7 @@ test('a control answers to its role: click(role=, name=), and role alone when th
     assert.ok(form.ok, form.text);
     assert.match(form.text, /Saved \/saved\?email=a%40b\.co&ok=on/);
     const bad = await rt.run('r', `open('${base}'); click(role='slider', name='x')`);
-    assert.match(bad.text, /role='slider' is not one agentweb knows/);
+    assert.match(bad.text, /role='slider' is not one agentsurf knows/);
   } finally {
     await rt.close();
     await new Promise<void>((r) => server.close(() => r()));

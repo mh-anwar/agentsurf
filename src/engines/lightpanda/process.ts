@@ -171,7 +171,7 @@ const WATCHER = [
   '  i=0; while [ $i -lt 8 ] && alive "$c"; do sleep 0.25; i=$((i+1)); done',
   '  alive "$c" && kill -KILL "$c" 2>/dev/null',
   'fi',
-  'case "$d" in */agentweb-lp-*) rm -rf "$d" ;; esac',
+  'case "$d" in */agentsurf-lp-*) rm -rf "$d" ;; esac',
 ].join('\n');
 
 function watchChild(pid: number, dir: string | undefined): void {
@@ -246,8 +246,8 @@ export function serveArgs(o: StartOptions, where: Target): string[] {
 /** a fresh private dir for the socket; sun_path is ~104-108 bytes, so fall back to /tmp when tmpdir() is long */
 function socketDir(): string {
   let base = tmpdir();
-  if (Buffer.byteLength(join(base, 'agentweb-lp-XXXXXX', 'cdp.sock')) > 100 && process.platform !== 'win32') base = '/tmp';
-  const dir = mkdtempSync(join(base, 'agentweb-lp-'));
+  if (Buffer.byteLength(join(base, 'agentsurf-lp-XXXXXX', 'cdp.sock')) > 100 && process.platform !== 'win32') base = '/tmp';
+  const dir = mkdtempSync(join(base, 'agentsurf-lp-'));
   chmodSync(dir, 0o700);
   return dir;
 }
@@ -260,7 +260,7 @@ const IN_USE = /AddressInUse|address already in use|EADDRINUSE/i;
  */
 export async function startLightpanda(o: StartOptions = {}): Promise<LightpandaProcess> {
   const bin = o.bin ?? findLightpanda(o.env ?? process.env)?.path;
-  if (!bin) throw new AwError('unsupported', 'lightpanda is not installed', 'run `agentweb lightpanda install`, or set AGENTWEB_LIGHTPANDA=<path to the binary>');
+  if (!bin) throw new AwError('unsupported', 'lightpanda is not installed', 'run `agentsurf lightpanda install`, or set AGENTSURF_LIGHTPANDA=<path to the binary>');
   const unix = o.unixSocket ?? (process.platform !== 'win32' && o.host === undefined && o.port === undefined);
   for (let attempt = 0; ; attempt++) {
     const r = await startOnce(bin, o, unix);
@@ -313,7 +313,7 @@ async function startOnce(bin: string, o: StartOptions, unix: boolean): Promise<{
     removeDir(dir);
     const last = log.slice(-5).join('\n');
     return {
-      error: new AwError('internal', `lightpanda did not start: ${why}${last ? `\n${last}` : ''}`, 'run `agentweb lightpanda status`; AGENTWEB_LIGHTPANDA=0 turns this engine off'),
+      error: new AwError('internal', `lightpanda did not start: ${why}${last ? `\n${last}` : ''}`, 'run `agentsurf lightpanda status`; AGENTSURF_LIGHTPANDA=0 turns this engine off'),
       inUse: IN_USE.test(log.join('\n')),
     };
   };

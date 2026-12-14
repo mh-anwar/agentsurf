@@ -1,4 +1,4 @@
-// `agentweb test --from-playwright spec.ts`: a Playwright Test spec as an agentweb test file.
+// `agentsurf test --from-playwright spec.ts`: a Playwright Test spec as an agentsurf test file.
 //
 //   test.describe / test / test.only / test.skip / test.fixme      one `## ` test each (describe titles joined by ' › ')
 //   test.beforeEach / test.afterEach                               their steps put at the start / end of every test in scope
@@ -880,7 +880,7 @@ interface Loc {
   scope?: Loc;
 }
 
-/** a string (with agentweb ${name} placeholders in it) or a regular expression */
+/** a string (with agentsurf ${name} placeholders in it) or a regular expression */
 type Text = { re?: false; s: string } | { re: true; src: string; flags: string };
 
 type Val =
@@ -1046,7 +1046,7 @@ function evalNode(n: Node, env: Env, ctx: Ctx): Val {
       }
       if (o.k === 'obj' && n.prop in o.props) return o.props[n.prop];
       if (o.k === 'mail') {
-        // Mailpit's message JSON: Subject, Text (agentweb: ${mail.subject}, ${mail.text})
+        // Mailpit's message JSON: Subject, Text (agentsurf: ${mail.subject}, ${mail.text})
         if (/^subject$/i.test(n.prop)) return { k: 'str', v: '${mail.subject}' };
         if (/^text$/i.test(n.prop)) return { k: 'mailtext' };
         return no(`the mail's ${n.prop}`);
@@ -1186,7 +1186,7 @@ function evalCall(n: Extract<Node, { t: 'call' }>, env: Env, ctx: Ctx): Val {
   return no(`${p}()`);
 }
 
-/** page.locator('…'): CSS, or one of Playwright's selector engines agentweb has a keyword for */
+/** page.locator('…'): CSS, or one of Playwright's selector engines agentsurf has a keyword for */
 function selectorLoc(sel: string): Loc {
   const s = sel.trim();
   let m: RegExpExecArray | null;
@@ -1202,7 +1202,7 @@ function selectorLoc(sel: string): Loc {
   return { by: 'css', value: { s } };
 }
 
-/** /\b(\d{6})\b/: a run of digits agentweb's ${mail.code} stands for (its first 4 to 8 digit code); the number of groups, else undefined */
+/** /\b(\d{6})\b/: a run of digits agentsurf's ${mail.code} stands for (its first 4 to 8 digit code); the number of groups, else undefined */
 export function codePattern(src: string): number | undefined {
   let s = src.replace(/^\^/, '').replace(/\$$/, '');
   s = s.replace(/^(\\b)+/, '').replace(/(\\b)+$/, '');
@@ -1298,7 +1298,7 @@ function bindImport(st: Extract<Stmt, { t: 'import' }>, env: Env, ctx: Ctx): voi
 
 /**
  * test.extend({ world: async ({ baseURL }, use) => use(await makeWorld(baseURL)) }): a fixture whose value is what a
- * function of a module returns for the base address is agentweb's `# setup: import app/world.mjs#makeWorld`
+ * function of a module returns for the base address is agentsurf's `# setup: import app/world.mjs#makeWorld`
  * (the same call, made by the runner before the test; worker-scoped fixtures run once per file).
  */
 function defineFixtures(obj: Extract<Node, { t: 'obj' }>, env: Env, ctx: Ctx): void {
@@ -1339,7 +1339,7 @@ function defineFixtures(obj: Extract<Node, { t: 'obj' }>, env: Env, ctx: Ctx): v
 
 // ───────────────────────────── output ─────────────────────────────
 
-/** an agentweb string literal: '…' with \' for a quote; \d, \. and other escapes stay as written */
+/** an agentsurf string literal: '…' with \' for a quote; \d, \. and other escapes stay as written */
 export function quote(s: string): string {
   let out = "'";
   for (let i = 0; i < s.length; i++) {
@@ -1364,10 +1364,10 @@ function argOf(v: Val, what = 'value'): Arg {
   return str(v, what);
 }
 
-/** a text as a name: plain, a regex that is plain text, or '/re/flags' (allowed only where agentweb takes patterns) */
+/** a text as a name: plain, a regex that is plain text, or '/re/flags' (allowed only where agentsurf takes patterns) */
 function nameArg(t: Text, patterns: boolean): string {
   if (!t.re) return t.s;
-  // agentweb names match a substring, case-insensitively: /Showing their code/i is 'Showing their code'
+  // agentsurf names match a substring, case-insensitively: /Showing their code/i is 'Showing their code'
   const plain = reLiteral(t.src);
   if (plain !== undefined) return plain;
   if (patterns) return `/${t.src}/${t.flags.replace(/[gy]/g, '')}`;
@@ -1439,7 +1439,7 @@ function expectTarget(l: Loc): { pos?: string; opts: [string, Arg][]; plainText:
     if (l.hasText) return no('filter({ hasText }) on getByText');
     const plain = v.re ? (v.flags.replace(/[gimsuy]/g, '') === '' ? reLiteral(v.src) : undefined) : v.s;
     if (plain !== undefined) {
-      // first()/last() on text only keep Playwright's strict mode quiet: agentweb's expect holds when one visible match does
+      // first()/last() on text only keep Playwright's strict mode quiet: agentsurf's expect holds when one visible match does
       if (l.exact) opts.push(['exact', 1]);
       scope();
       return { pos: plain, opts, plainText: !l.exact };
@@ -1654,7 +1654,7 @@ class Translator {
             bindPattern(d.pat, evalNode(d.init, env, this.ctx), env, '');
           } catch (e) {
             if (!(e instanceof Unsupported)) throw e;
-            // const email = `parent-${Date.now()}@x.test`: a text agentweb cannot compute; the steps that use it say
+            // const email = `parent-${Date.now()}@x.test`: a text agentsurf cannot compute; the steps that use it say
             // ${email}, and the one TODO line says what has to set it
             const isText = (x: Node): boolean => x.t === 'tpl' || x.t === 'str' || (x.t === 'bin' && x.op === '+' && (isText(x.l) || isText(x.r)));
             if (d.pat.t === 'pid' && isText(init) && !env.has(d.pat.name)) {
@@ -1731,7 +1731,7 @@ class Translator {
     }
   }
 
-  /** one call statement as lines; undefined (or Unsupported) when it is not something agentweb has */
+  /** one call statement as lines; undefined (or Unsupported) when it is not something agentsurf has */
   call(n: Extract<Node, { t: 'call' }>, env: Env, meta: TestMeta): Line[] | undefined {
     const c = n.callee;
     if (c.t !== 'member') return undefined;
@@ -1815,7 +1815,7 @@ class Translator {
           return S(step('expect', t.pos !== undefined ? [t.pos] : [], t.opts));
         }
         case 'waitForLoadState': case 'waitForTimeout': case 'pause':
-          return N(`# (${this.src(n)}: not needed, agentweb steps wait for what they need)`);
+          return N(`# (${this.src(n)}: not needed, agentsurf steps wait for what they need)`);
         case 'screenshot': {
           const o = opts(0);
           return S(step('shot', [], [...(o.fullPage?.k === 'bool' && o.fullPage.v ? [['full', 1] as [string, Arg]] : []), ['save', 1]]));
@@ -2006,7 +2006,7 @@ class Translator {
         if (v.k === 'arr') v = v.items.length === 1 ? v.items[0] : no('several files');
         let path = v.k === 'dir' ? v.path : str(v, 'a file path');
         if (isAbsolute(path)) {
-          // agentweb reads upload paths relative to the folder the test runs in
+          // agentsurf reads upload paths relative to the folder the test runs in
           const r = relative(this.ctx.cwd, path);
           path = r.startsWith('..') ? path : r;
         }
@@ -2018,7 +2018,7 @@ class Translator {
     return no(`${p}()`);
   }
 
-  /** expect(x).not?.matcher(args) / expect.soft(x)… as an agentweb expect step; undefined if n is not an expect */
+  /** expect(x).not?.matcher(args) / expect.soft(x)… as an agentsurf expect step; undefined if n is not an expect */
   expectCall(n: Extract<Node, { t: 'call' }>, env: Env): string | undefined {
     const c = n.callee;
     if (c.t !== 'member') return undefined;
@@ -2373,7 +2373,7 @@ class Converter {
     try {
       if (isDescribe) {
         if (chain[1] === 'configure') {
-          this.head.push({ k: 'note', text: `# (${this.src(n)}: agentweb runs every test on its own)` });
+          this.head.push({ k: 'note', text: `# (${this.src(n)}: agentsurf runs every test on its own)` });
           return true;
         }
         const fn = fnArg(n.args);
@@ -2439,7 +2439,7 @@ class Converter {
     this.tr.body(fn.body as Stmt[], fixtureEnv(fn, scope.env), meta);
     for (const h of scope.after) {
       if (!Array.isArray(h.fn.body)) continue;
-      meta.lines.push({ k: 'note', text: '# from test.afterEach (agentweb stops at a failing step, so these run only after a pass)' });
+      meta.lines.push({ k: 'note', text: '# from test.afterEach (agentsurf stops at a failing step, so these run only after a pass)' });
       this.tr.body(h.fn.body, fixtureEnv(h.fn, h.env), meta);
     }
     const title = [...scope.titles, name].join(' › ');
@@ -2465,12 +2465,12 @@ class Converter {
       if (def.worker) this.fileSetup.add(def.cmd);
       else if (!out.some((l) => l.text === `# setup: ${def.cmd}`)) out.push({ k: 'note', text: `# setup: ${def.cmd}` });
     }
-    const body = meta.lines.length ? meta.lines : [{ k: 'todo' as const, text: '# TODO: this test has no steps agentweb could convert' }];
+    const body = meta.lines.length ? meta.lines : [{ k: 'todo' as const, text: '# TODO: this test has no steps agentsurf could convert' }];
     this.blocks.push({ head: out, body });
   }
 }
 
-/** Translate a Playwright Test spec into an agentweb test file. */
+/** Translate a Playwright Test spec into an agentsurf test file. */
 export function convertPlaywright(source: string, opts: { file?: string; cwd?: string } = {}): ConvertResult {
   const file = resolve(opts.cwd ?? process.cwd(), opts.file ?? 'spec.ts');
   const ctx: Ctx = { src: source, file, cwd: opts.cwd ?? process.cwd(), fixtures: new Map(), fixtureDefs: new Map(), modules: new Map() };
@@ -2489,7 +2489,7 @@ export function convertPlaywright(source: string, opts: { file?: string; cwd?: s
   const scope: Scope = { titles: [], before: [], after: [], use: { steps: [], todos: [] }, each: [], env };
   conv.walk(stmts, scope);
 
-  const lines: Line[] = [{ k: 'note', text: `# Converted from ${opts.file ?? 'a Playwright spec'} by agentweb test --from-playwright.` }];
+  const lines: Line[] = [{ k: 'note', text: `# Converted from ${opts.file ?? 'a Playwright spec'} by agentsurf test --from-playwright.` }];
   if (conv.fileUse.base !== undefined) lines.push({ k: 'note', text: `# base: ${conv.fileUse.base}` });
   if (conv.fileUse.profile !== undefined) lines.push({ k: 'note', text: `# profile: ${conv.fileUse.profile}` });
   for (const t of conv.fileUse.todos) lines.push({ k: 'todo', text: t });

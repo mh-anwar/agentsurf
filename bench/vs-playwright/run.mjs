@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// The agentweb-vs-Playwright scoreboard. One command:
+// The agentsurf-vs-Playwright scoreboard. One command:
 //
 //   node run.mjs                      everything: 5 clean runs per tool, every benign variant, every planted bug
 //   node run.mjs --runs 3 --only aw   options: --runs N, --workers N, --only aw|pw, --mutants a,b (or none), --benign a,b (or none),
 //   --label NAME (ablation arm, kept in the raw JSON and its file name), --no-table (don't touch RESULTS.md); env AW_SUITE=<folder>
 //
-// Both tools run the same journeys (playwright/*.spec.ts and agentweb/*.aw) against the fixture app
+// Both tools run the same journeys (playwright/*.spec.ts and agentsurf/*.aw) against the fixture app
 // (app/server.mjs), started fresh for every run, with the same number of workers. Writes
 // results/raw/<stamp>.json and rewrites the "Latest" section of RESULTS.md (older runs stay below it).
 //
@@ -27,10 +27,10 @@ const opt = (k, d) => {
 const RUNS = Number(opt('runs', 5));
 const WORKERS = Number(opt('workers', 2));
 const ONLY = opt('only', '');
-const AW_CLI = process.env.AGENTWEB_CLI ?? join(HERE, '..', '..', 'dist', 'agentweb.mjs');
-// AW_SUITE: the agentweb test folder (e.g. an older journeys.aw kept for a before/after); --label names an ablation arm;
+const AW_CLI = process.env.AGENTSURF_CLI ?? join(HERE, '..', '..', 'dist', 'agentsurf.mjs');
+// AW_SUITE: the agentsurf test folder (e.g. an older journeys.aw kept for a before/after); --label names an ablation arm;
 // --no-table leaves RESULTS.md alone (ablation rounds write only results/raw/*.json)
-const AW_SUITE = process.env.AW_SUITE ?? 'agentweb';
+const AW_SUITE = process.env.AW_SUITE ?? 'agentsurf';
 const LABEL = opt('label', '');
 const NO_TABLE = args.includes('--no-table');
 const loadavg = () => {
@@ -137,9 +137,9 @@ const TOOLS = {
     },
   },
   aw: {
-    label: 'agentweb test',
-    run: (base) => measure(process.execPath, [AW_CLI, 'test', AW_SUITE, '--base', base, '--workers', String(WORKERS), '--verbose', '--quiet'], { AGENTWEB_TEST_MEMORY: '0', NO_COLOR: '1' }),
-    // "✓ sign in, wrong password, sign out  agentweb/journeys.aw:4 [chrome] 1.2s" / "✗ name  file:line ..."
+    label: 'agentsurf test',
+    run: (base) => measure(process.execPath, [AW_CLI, 'test', AW_SUITE, '--base', base, '--workers', String(WORKERS), '--verbose', '--quiet'], { AGENTSURF_TEST_MEMORY: '0', NO_COLOR: '1' }),
+    // "✓ sign in, wrong password, sign out  agentsurf/journeys.aw:4 [chrome] 1.2s" / "✗ name  file:line ..."
     tests: (out) => {
       const t = {};
       for (const m of out.matchAll(/^(✓|✗|-) (.+?)  \S+\.aw\b/gm)) t[m[2].trim()] = m[1] === '✓' ? 'pass' : m[1] === '✗' ? 'fail' : 'skip';
@@ -174,9 +174,9 @@ const median = (xs) => {
   return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : NaN;
 };
 const log = (s) => process.stderr.write(s + '\n');
-const raw = { stamp: new Date().toISOString(), label: LABEL, arm: { cli: AW_CLI, suite: AW_SUITE, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('AGENTWEB_'))) }, load: { start: loadavg(), end: '' }, runs: RUNS, workers: WORKERS, host: process.env.HOSTNAME ?? '', agentweb: '', playwright: '', clean: {}, benign: {}, mutants: {} };
+const raw = { stamp: new Date().toISOString(), label: LABEL, arm: { cli: AW_CLI, suite: AW_SUITE, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('AGENTSURF_'))) }, load: { start: loadavg(), end: '' }, runs: RUNS, workers: WORKERS, host: process.env.HOSTNAME ?? '', agentsurf: '', playwright: '', clean: {}, benign: {}, mutants: {} };
 try {
-  raw.agentweb = (await measure(process.execPath, [AW_CLI, '--version'], {})).out.trim().split('\n')[0];
+  raw.agentsurf = (await measure(process.execPath, [AW_CLI, '--version'], {})).out.trim().split('\n')[0];
   raw.playwright = JSON.parse(readFileSync(join(HERE, 'node_modules', '@playwright', 'test', 'package.json'), 'utf8')).version;
 } catch {}
 
@@ -278,7 +278,7 @@ if (toolNames.length === 2) {
 }
 const missed = (t) => Object.entries(raw.mutants).filter(([, m]) => m[t] && !m[t].caught).map(([k]) => k);
 const alarms = (t) => Object.entries(raw.benign).filter(([, b]) => b[t] && !b[t].ok).map(([k]) => k);
-const head = toolNames.length === 2 ? `| Metric | agentweb (${raw.agentweb}) | Playwright ${raw.playwright} |\n|:--|--:|--:|` : `| Metric | ${toolNames[0]} |\n|:--|--:|`;
+const head = toolNames.length === 2 ? `| Metric | agentsurf (${raw.agentsurf}) | Playwright ${raw.playwright} |\n|:--|--:|--:|` : `| Metric | ${toolNames[0]} |\n|:--|--:|`;
 const section = `### ${raw.stamp.slice(0, 16).replace('T', ' ')} UTC · ${RUNS} clean runs per tool · ${WORKERS} workers · ${mutants.length} planted bugs · ${benign.length} benign variants
 
 ${head}
@@ -288,7 +288,7 @@ ${toolNames.map((t) => `- ${TOOLS[t].label}: missed ${missed(t).join(', ') || 'n
 - Raw data: \`results/raw/${stamp}.json\`. ✓ marks the better value.
 `;
 const file = join(HERE, 'RESULTS.md');
-const intro = `# agentweb vs Playwright: scoreboard
+const intro = `# agentsurf vs Playwright: scoreboard
 
 Rerun: \`cd bench/vs-playwright && npm install && node run.mjs\` (about 25 minutes; \`--runs 1 --mutants none --benign none\` for a quick look).
 What is compared and how: [README.md](README.md). Newest first; losses are reported as losses.

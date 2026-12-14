@@ -31,7 +31,7 @@
       "genLoopP99Ms": 677.904383,
       "genLoopMaxMs": 677.904383,
       "runtimeMetrics": {},
-      "tool": "agentweb",
+      "tool": "agentsurf",
       "n": 1000,
       "steps": 6,
       "tiers": {
@@ -81,7 +81,7 @@
       "genLoopP99Ms": 3445.620735,
       "genLoopMaxMs": 3445.620735,
       "runtimeMetrics": {},
-      "tool": "agentweb",
+      "tool": "agentsurf",
       "n": 4000,
       "steps": 6,
       "tiers": {

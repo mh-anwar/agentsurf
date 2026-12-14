@@ -2,8 +2,8 @@
 //
 //   openStore('memory:')                         in-process LRU
 //   openStore('memory:?maxBytes=67108864')
-//   openStore('file:/var/lib/agentweb')           directory store (also file:///abs, file:./rel)
-//   openStore('sqlite:/var/lib/agentweb/aw.db')   node:sqlite store (sqlite::memory: for RAM)
+//   openStore('file:/var/lib/agentsurf')           directory store (also file:///abs, file:./rel)
+//   openStore('sqlite:/var/lib/agentsurf/aw.db')   node:sqlite store (sqlite::memory: for RAM)
 //   openStore('redis://user:pass@host:6379/2')    Redis (rediss:// for TLS)
 //   openStore('tiered+redis://host')              2 s L1 memory cache in front of any of the above
 //
@@ -59,7 +59,7 @@ function fsPath(rest: string, scheme: string): string {
     p = slash === -1 ? '' : p.slice(slash);
   }
   p = decodeURIComponent(p);
-  if (!p) throw new AwError('bad_request', `${scheme}: URL needs a path, e.g. ${scheme}:/var/lib/agentweb`);
+  if (!p) throw new AwError('bad_request', `${scheme}: URL needs a path, e.g. ${scheme}:/var/lib/agentsurf`);
   return p;
 }
 

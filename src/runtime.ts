@@ -107,7 +107,7 @@ export interface RuntimeOptions {
   profileFiles?: boolean;
   /** folders drop() may read files from, besides the working directory */
   fileRoots?: string[];
-  /** a step waits this long for its target to appear (the test runner: AGENTWEB_SETTLE=test); 0 = an agent's step answers at once */
+  /** a step waits this long for its target to appear (the test runner: AGENTSURF_SETTLE=test); 0 = an agent's step answers at once */
   targetWaitMs?: number;
   /**
    * the time the light script engine gets for a page when a real browser is there to fall back on (default 5000 ms, killed 1 s later;
@@ -119,7 +119,7 @@ export interface RuntimeOptions {
   /** what lightpanda gets for a page when a real browser is there to fall back on (default 5000 ms, as ghostTryMs) */
   lightpandaTryMs?: number;
   /**
-   * which engine fills the one light script engine slot between wire and the real browser (AGENTWEB_LIGHT): ghost (default),
+   * which engine fills the one light script engine slot between wire and the real browser (AGENTSURF_LIGHT): ghost (default),
    * lightpanda (ghost when its binary is not installed), or auto (for now the same as lightpanda). There is never more
    * than one light rung: a page that needs a browser never pays both light engines' try time.
    */
@@ -192,11 +192,11 @@ export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefine
 /** ghost took longer than this on a page while a real browser was there to fall back on: the browser is the better engine for it */
 const GHOST_SLOW_MS = 4500;
 const engineNames = (lightpanda: boolean) =>
-  `auto, wire (HTTP only), ghost (JavaScript, no pixels), ${lightpanda ? 'lightpanda (JavaScript, no pixels or layout), ' : ''}chrome, firefox, webkit (Safari's engine; alias safari), mine (the user's own browser, through the agentweb extension)`;
+  `auto, wire (HTTP only), ghost (JavaScript, no pixels), ${lightpanda ? 'lightpanda (JavaScript, no pixels or layout), ' : ''}chrome, firefox, webkit (Safari's engine; alias safari), mine (the user's own browser, through the agentsurf extension)`;
 
 export type VerbHandler = (rc: RunCtx, step: Step) => Promise<void>;
 
-const DEFAULT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
+const DEFAULT_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 agentsurf/0.1';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** store namespace of the per-session run leases (RuntimeImpl.leased) */
 const LEASE_NS = 'lease';
@@ -642,13 +642,13 @@ export class RunCtx {
           break;
         }
       }
-      page.notes.push(tier === 'wire' && !(await this.nextTier('wire')) ? `${why}; no script engine is available (install Chrome or set AGENTWEB_CHROME)` : why);
+      page.notes.push(tier === 'wire' && !(await this.nextTier('wire')) ? `${why}; no script engine is available (install Chrome or set AGENTSURF_CHROME)` : why);
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
       page.notes.push(
         `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-          "It may open through another network (AGENTWEB_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
+          "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
       );
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
@@ -942,7 +942,7 @@ export class RunCtx {
     const p = this.page;
     if (p.tier !== 'wire') return;
     const up = await this.nextTier('wire');
-    if (!up) throw new AwError('unsupported', `${reason}, and no script engine is available`, 'install Chrome or set AGENTWEB_CHROME to enable the browser engine');
+    if (!up) throw new AwError('unsupported', `${reason}, and no script engine is available`, 'install Chrome or set AGENTSURF_CHROME to enable the browser engine');
     if (p.method !== 'GET') throw new AwError('unsupported', `${reason}, but this page is the result of a form POST and cannot be re-opened safely`, "go back to the form with engine('" + up + "') set, then repeat the steps");
     const dirty = this.rec.dirty ?? {};
     let to: Tier = up;
@@ -1128,7 +1128,7 @@ export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): 
     const top = rc.rt.ladder[rc.rt.ladder.length - 1];
     target = isBrowser(rc.rec.engine) && (await rc.rt.available(rc.rec.engine)) ? rc.rec.engine : isBrowser(top) && (await rc.rt.available(top)) ? top : await rc.otherBrowser(new Set());
   } else if (!(await rc.rt.available('chrome'))) target = undefined;
-  if (!target) throw new AwError('unsupported', `${what} need ${anyBrowser ? 'a real browser engine' : 'the chrome engine'}, which is not available`, 'install Chrome or set AGENTWEB_CHROME');
+  if (!target) throw new AwError('unsupported', `${what} need ${anyBrowser ? 'a real browser engine' : 'the chrome engine'}, which is not available`, 'install Chrome or set AGENTSURF_CHROME');
   const p = rc.page;
   if (p.method !== 'GET') throw new AwError('unsupported', `${what} need a browser, but this page is the result of a form POST and cannot be re-opened in one`);
   // a page that was live in the script engine has what the agent filled in so far: put it back in the browser
@@ -1505,7 +1505,7 @@ const VERBS: Record<string, VerbHandler> = {
     }
     const eq = rc.wallSeen ? searchEngineQuery(u) : undefined;
     if (eq) {
-      // a search engine is walling this address: answer with agentweb's own search instead, and say so
+      // a search engine is walling this address: answer with agentsurf's own search instead, and say so
       const wall = rc.wallSeen!;
       const walled = rc.rec.page?.url;
       const alt = await webSearchPage(rc, eq.q, eq.q, 8).catch(() => undefined);
@@ -1741,7 +1741,7 @@ const VERBS: Record<string, VerbHandler> = {
     let stale = false;
     let lastRead = Date.now();
     const end = Date.now() + timeoutMs;
-    // after a lazy action (test runs with AGENTWEB_TEST_LAZY=1): accept it as soon as it becomes true, without settling
+    // after a lazy action (test runs with AGENTSURF_TEST_LAZY=1): accept it as soon as it becomes true, without settling
     if (rc.rec.lazy && rc.isLive() && lazyKind(step, rc.rec) === 'text' && (await lazyExpect(rc, { own, url, title, heading }, end))) return;
     for (;;) {
       try {
@@ -2060,7 +2060,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!pdf) rc.note('screenshot attached');
   },
 
-  // upload(t, 'path/to/file') reads the file (working directory, downloads, AGENTWEB_FILES); upload(t, 'a.txt', text='…') sends that text
+  // upload(t, 'path/to/file') reads the file (working directory, downloads, AGENTSURF_FILES); upload(t, 'a.txt', text='…') sends that text
   async upload(rc, step) {
     const name = str(step.args[1]) || 'file.txt';
     const inline = step.opts.text !== undefined || step.args[2] !== undefined;
@@ -2101,7 +2101,7 @@ const VERBS: Record<string, VerbHandler> = {
   /** tools(): the tools this page published for agents (WebMCP), with their parameters */
   async tools(rc) {
     await needChrome(rc, 'page tools live in a real browser page');
-    const res = await rc.live({ do: 'js', code: `(()=>{const r=window[Symbol.for('agentweb.webmcp')];return r&&r.size?[...r.values()].map(t=>{const p=(t.inputSchema&&t.inputSchema.properties)||{};const q=(t.inputSchema&&t.inputSchema.required)||[];return t.name+'('+Object.keys(p).map(k=>k+(q.includes(k)?'':'?')+': '+((p[k]&&(p[k].enum?p[k].enum.join('|'):p[k].type))||'any')).join(', ')+')'+(t.description?' - '+String(t.description).replace(/\\s+/g,' ').slice(0,300):'')}).join('\\n'):''})()` });
+    const res = await rc.live({ do: 'js', code: `(()=>{const r=window[Symbol.for('agentsurf.webmcp')];return r&&r.size?[...r.values()].map(t=>{const p=(t.inputSchema&&t.inputSchema.properties)||{};const q=(t.inputSchema&&t.inputSchema.required)||[];return t.name+'('+Object.keys(p).map(k=>k+(q.includes(k)?'':'?')+': '+((p[k]&&(p[k].enum?p[k].enum.join('|'):p[k].type))||'any')).join(', ')+')'+(t.description?' - '+String(t.description).replace(/\\s+/g,' ').slice(0,300):'')}).join('\\n'):''})()` });
     let text = res.value ?? '';
     try {
       text = JSON.parse(text);
@@ -2128,7 +2128,7 @@ const VERBS: Record<string, VerbHandler> = {
     await needChrome(rc, 'page tools live in a real browser page');
     const res = await rc.live({
       do: 'js',
-      code: `await (async()=>{const r=window[Symbol.for('agentweb.webmcp')];const t=r&&r.get(${JSON.stringify(name)});if(!t)throw new Error('no page tool is called '+${JSON.stringify(name)}+(r&&r.size?'; this page has: '+[...r.keys()].join(', '):'; this page offers none'));const out=await t.execute(${JSON.stringify(args)},{requestUserInteraction:async f=>(typeof f==='function'?f():undefined)});if(out&&Array.isArray(out.content))return out.content.map(c=>c&&typeof c.text==='string'?c.text:JSON.stringify(c)).join('\\n');return typeof out==='string'?out:out===undefined?'done':JSON.stringify(out)})()`,
+      code: `await (async()=>{const r=window[Symbol.for('agentsurf.webmcp')];const t=r&&r.get(${JSON.stringify(name)});if(!t)throw new Error('no page tool is called '+${JSON.stringify(name)}+(r&&r.size?'; this page has: '+[...r.keys()].join(', '):'; this page offers none'));const out=await t.execute(${JSON.stringify(args)},{requestUserInteraction:async f=>(typeof f==='function'?f():undefined)});if(out&&Array.isArray(out.content))return out.content.map(c=>c&&typeof c.text==='string'?c.text:JSON.stringify(c)).join('\\n');return typeof out==='string'?out:out===undefined?'done':JSON.stringify(out)})()`,
     });
     let text = res.value ?? '';
     try {
@@ -2221,7 +2221,7 @@ const VERBS: Record<string, VerbHandler> = {
     rc.ctx.emulate = rc.rec.emulate;
     // the HTTP tiers cannot show any of it except the user agent
     const browserOnly = Object.keys(next).some((k) => k !== 'ua' && k !== 'label');
-    if (browserOnly && !(await rc.rt.available('chrome'))) throw new AwError('unsupported', 'viewport, locale, timezone, location and dark mode need the chrome engine, which is not available', 'install Chrome or set AGENTWEB_CHROME');
+    if (browserOnly && !(await rc.rt.available('chrome'))) throw new AwError('unsupported', 'viewport, locale, timezone, location and dark mode need the chrome engine, which is not available', 'install Chrome or set AGENTSURF_CHROME');
     if (rc.ctx.userAgent !== (next.ua ?? rc.rt.opts.userAgent)) rc.ctx.userAgent = next.ua ?? rc.rt.opts.userAgent;
     const p = rc.rec.page;
     const reopen = !!p && p.method === 'GET' && /^https?:/.test(p.url);
@@ -2267,7 +2267,7 @@ const VERBS: Record<string, VerbHandler> = {
       throw new AwError(
         'bad_request',
         name ? `no stored sign-in is called '${name}'` : "login needs a name: login('github')",
-        stored.length ? `stored: ${stored.join(', ')}` : 'none are stored. The user sets AGENTWEB_SECRET_<NAME> (password), AGENTWEB_SECRET_<NAME>_ORIGINS (https://site) and AGENTWEB_SECRET_<NAME>_USER; or use profile() for a saved browser sign-in',
+        stored.length ? `stored: ${stored.join(', ')}` : 'none are stored. The user sets AGENTSURF_SECRET_<NAME> (password), AGENTSURF_SECRET_<NAME>_ORIGINS (https://site) and AGENTSURF_SECRET_<NAME>_USER; or use profile() for a saved browser sign-in',
       );
     }
     const user = step.opts.user !== undefined ? str(step.opts.user) : rc.rt.opts.secretOrigins[name + '_user'] ? `{{secret:${name}_user}}` : undefined;
@@ -2291,12 +2291,12 @@ const VERBS: Record<string, VerbHandler> = {
       const link = allActs(rc.page).find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
       if (link) await rc.verb('click', [rc.refs.of(link.act)]);
     }
-    if (!bound(rc.page.url)) throw new AwError('policy', `the sign-in form is on ${originOf(rc.page.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTWEB_SECRET_<NAME>_ORIGINS)');
+    if (!bound(rc.page.url)) throw new AwError('policy', `the sign-in form is on ${originOf(rc.page.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
     let pw = password();
     if (!pw) {
       // user name first, password on the next page
       const u = userField();
-      if (!u || !user) throw new AwError('bad_request', u ? `this form asks for a user name, and none is stored for '${name}'` : `no sign-in form on ${rc.page.url}`, u ? `login('${name}', user='…'), or the user sets AGENTWEB_SECRET_${name.toUpperCase()}_USER` : `login('${name}', url='the sign-in page')`);
+      if (!u || !user) throw new AwError('bad_request', u ? `this form asks for a user name, and none is stored for '${name}'` : `no sign-in form on ${rc.page.url}`, u ? `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER` : `login('${name}', url='the sign-in page')`);
       await rc.verb('fill', [rc.refs.of(u.act), user]);
       await rc.verb('submit');
       pw = password();
@@ -2328,7 +2328,7 @@ const VERBS: Record<string, VerbHandler> = {
     const file = step.opts.file !== undefined ? str(step.opts.file) : rc.rt.opts.profileFiles && /[\\/]|\.json$/i.test(name) ? name : undefined;
     let p: ReturnType<typeof loadProfile>;
     if (file !== undefined) {
-      if (!rc.rt.opts.profileFiles) throw new AwError('policy', 'a sign-in is loaded by name here, not from a file path', `profile('name') reads the user's saved sign-ins; files are for agentweb test`);
+      if (!rc.rt.opts.profileFiles) throw new AwError('policy', 'a sign-in is loaded by name here, not from a file path', `profile('name') reads the user's saved sign-ins; files are for agentsurf test`);
       let text: string;
       try {
         text = readFileSync(file, 'utf8');
@@ -2373,7 +2373,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!tier) throw new AwError('bad_request', `unknown engine '${name}'`, `engines: ${engineNames(await rc.rt.available('lightpanda'))}`);
     if (tier === 'lightpanda' && !(await rc.rt.available(tier))) throw new AwError('unsupported', "the lightpanda engine is not installed here; engine('auto') continues");
     if (!(await rc.rt.available(tier))) {
-      const how = tier === 'firefox' || tier === 'webkit' ? `npm i playwright-core && npx playwright-core install ${tier}` : tier === 'chrome' ? 'install Chrome or set AGENTWEB_CHROME' : '';
+      const how = tier === 'firefox' || tier === 'webkit' ? `npm i playwright-core && npx playwright-core install ${tier}` : tier === 'chrome' ? 'install Chrome or set AGENTSURF_CHROME' : '';
       throw new AwError('unsupported', `the ${tier} engine is not available here`, how || undefined);
     }
     if (name === 'safari') rc.note("safari: using WebKit, Safari's engine (not Safari itself)");
@@ -2397,7 +2397,7 @@ VERBS.help = async (rc, step) => {
   rc.emit(helpText(step.args.length ? str(step.args[0]) : undefined));
 };
 
-// bug('expected | got'): an agent tells the maintainers that agentweb itself got something wrong. Saved: the
+// bug('expected | got'): an agent tells the maintainers that agentsurf itself got something wrong. Saved: the
 // program of this call (or, when bug() is alone, of the previous call), the engine, the status lines and the
 // version. Never the page, and typed secrets are masked.
 VERBS.bug = async (rc, step) => {
@@ -2426,7 +2426,7 @@ VERBS.bug = async (rc, step) => {
     result: own ? undefined : last?.head,
     from: 'tool',
   });
-  rc.emit(`bug recorded (${path}): the program, engine and agentweb version, no page text. Carry on with the task another way if you can.`);
+  rc.emit(`bug recorded (${path}): the program, engine and agentsurf version, no page text. Carry on with the task another way if you can.`);
 };
 
 // Tabs: several pages kept open in one session, sharing its cookies and storage. tabs() lists them,
@@ -2463,7 +2463,7 @@ VERBS.handoff = async (rc, step) => {
     throw new AwError(
       'unsupported',
       'nobody can see this page: it is in a browser without a window',
-      "engine('mine') opens it in the user's own browser (they need the agentweb extension); then handoff('what to do') asks them. Without it, tell the user what is needed and stop",
+      "engine('mine') opens it in the user's own browser (they need the agentsurf extension); then handoff('what to do') asks them. Without it, tell the user what is needed and stop",
     );
   }
   await rc.ensureLive();
@@ -2496,11 +2496,11 @@ VERBS.tab = async (rc, step) => {
   }
   if (word === 'shared' || word === 'adopt' || word === 'theirs') {
     const eng = rc.rt.deps.engines.chrome;
-    if (!eng?.adopt || !(rc.rec.own || rc.rt.opts.userBrowser)) throw new AwError('unsupported', "taking over a tab the user shared needs their own browser", "engine('mine') first; the user shares a tab from the agentweb extension's toolbar button");
+    if (!eng?.adopt || !(rc.rec.own || rc.rt.opts.userBrowser)) throw new AwError('unsupported', "taking over a tab the user shared needs their own browser", "engine('mine') first; the user shares a tab from the agentsurf extension's toolbar button");
     const shared = await sharedTabs(rc);
     const want = step.args.length > 1 ? lc(str(step.args[1])) : '';
     const pick = want ? shared.find((t) => want.split(/\s+/).every((w) => (t.title + ' ' + t.url).toLowerCase().includes(w))) : shared[0];
-    if (!pick) throw new AwError('bad_request', shared.length ? `no shared tab matches '${want}'` : 'the user has not shared a tab', shared.length ? 'shared: ' + shared.map((t) => t.title || t.url).join(' · ') : "ask them to press 'Share this tab with the agent' in the agentweb extension, then try again");
+    if (!pick) throw new AwError('bad_request', shared.length ? `no shared tab matches '${want}'` : 'the user has not shared a tab', shared.length ? 'shared: ' + shared.map((t) => t.title || t.url).join(' · ') : "ask them to press 'Share this tab with the agent' in the agentsurf extension, then try again");
     if (known.length >= MAX_TABS) throw new AwError('bad_request', `a session keeps at most ${MAX_TABS} tabs`, "close one with tab('close', N)");
     const v = await rc.guard.checkStep({ verb: 'open', origin: rec.page ? originOf(rec.page.url) : undefined, dest: pick.url, method: 'GET' });
     if (!v.ok) throw new AwError('policy', v.reason);
@@ -2869,7 +2869,7 @@ export class RuntimeImpl implements Runtime {
           return undefined;
         }
       };
-      // in a test run a step waits for its target to appear, as an assertion does (AGENTWEB_SETTLE=test)
+      // in a test run a step waits for its target to appear, as an assertion does (AGENTSURF_SETTLE=test)
       const waitMs = rc.isLive() ? rc.rt.opts.targetWaitMs : 0;
       let waits = 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {

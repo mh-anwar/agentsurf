@@ -92,7 +92,7 @@ export function makeCtx(over: Partial<SessionCtx> = {}): SessionCtx {
     id: 's' + ++n + '-' + Math.random().toString(36).slice(2, 6),
     jar: new TestJar(),
     storage: {},
-    userAgent: 'agentweb-test/1.0',
+    userAgent: 'agentsurf-test/1.0',
     guard: new TestGuard(),
     timeoutMs: 20000,
     ...over,

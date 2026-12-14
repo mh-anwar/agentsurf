@@ -29,7 +29,7 @@ export interface SessionClaims {
 
 export function secretBytes(secret: string | Uint8Array): Buffer {
   const b = typeof secret === 'string' ? Buffer.from(secret, 'utf8') : Buffer.from(secret);
-  if (b.length < 16) throw new Error('agentweb: server secret must be at least 16 bytes');
+  if (b.length < 16) throw new Error('agentsurf: server secret must be at least 16 bytes');
   return b;
 }
 
@@ -41,7 +41,7 @@ export class SessionTokens {
 
   constructor(secret: string | Uint8Array, ttlSec: number) {
     // Derive a purpose-bound key so the raw secret can be reused for other things safely.
-    this.#key = createHmac('sha256', secretBytes(secret)).update('agentweb/mcp-session/v1').digest();
+    this.#key = createHmac('sha256', secretBytes(secret)).update('agentsurf/mcp-session/v1').digest();
     this.#ttl = ttlSec;
   }
 

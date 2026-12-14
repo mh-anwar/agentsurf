@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb, type Runtime } from '../src/index.ts';
+import { createAgentsurf, type Runtime } from '../src/index.ts';
 import { extractRow } from '../src/extract/collect.ts';
 import { textBlock } from '../src/blocks.ts';
 import { estimateTokens } from '../src/tokens.ts';
@@ -46,7 +46,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '' } });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, cache: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '' } });
 });
 
 after(async () => {

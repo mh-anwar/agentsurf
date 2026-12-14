@@ -3,10 +3,10 @@
 // work as they are. profile('instructor') loads one into the session; profile('x', save=1) writes
 // the session's current sign-in out. Values never reach the model: only counts are reported.
 //
-// Files live in AGENTWEB_PROFILES (default ~/.config/agentweb/profiles), one <name>.json each.
+// Files live in AGENTSURF_PROFILES (default ~/.config/agentsurf/profiles), one <name>.json each.
 // A run on behalf of a tenant (an HTTP server's API key) has its own folder, tenants/<tenant>/, so one
 // tenant's profile('bob') is never another's. The one tenant of a server without keys ("anon") is the
-// machine's own user and shares the main folder with the CLI and stdio. AGENTWEB_PROFILES=off
+// machine's own user and shares the main folder with the CLI and stdio. AGENTSURF_PROFILES=off
 // disables the verb.
 
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from 'node:fs';
@@ -36,9 +36,9 @@ interface PwState {
 }
 
 function profileDir(env: Record<string, string | undefined> = process.env): string | undefined {
-  const d = env.AGENTWEB_PROFILES;
+  const d = env.AGENTSURF_PROFILES;
   if (d === 'off' || d === '0') return undefined;
-  return d || join(homedir(), '.config', 'agentweb', 'profiles');
+  return d || join(homedir(), '.config', 'agentsurf', 'profiles');
 }
 
 /** the tenant's folder name: every character outside [A-Za-z0-9_-] as ~xx, so ".", ".." and "a:b" are plain names */
@@ -46,7 +46,7 @@ const tenantDir = (t: string) => t.replace(/[^A-Za-z0-9_-]/g, (c) => '~' + c.cha
 
 function pathFor(name: string, env?: Record<string, string | undefined>, tenant?: string): string {
   let dir = profileDir(env);
-  if (!dir) throw new AwError('policy', 'saved sign-ins are turned off on this server (AGENTWEB_PROFILES=off)');
+  if (!dir) throw new AwError('policy', 'saved sign-ins are turned off on this server (AGENTSURF_PROFILES=off)');
   if (!/^[\w.-]{1,64}$/.test(name) || name.startsWith('.')) throw new AwError('bad_request', `profile names are letters, digits, '-', '_' and '.', got '${name}'`);
   if (tenant !== undefined && tenant !== 'anon') dir = join(dir, 'tenants', tenantDir(tenant));
   return join(dir, name.endsWith('.json') ? name : name + '.json');

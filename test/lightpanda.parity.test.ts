@@ -10,13 +10,13 @@ import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
 import { startFarm, type Farm } from '../bench/sites/farm.ts';
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const BIN = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 const skip = !BIN ? 'lightpanda is not installed' : !findBrowser() ? 'no Chromium' : false;
 
@@ -147,11 +147,11 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     });
     await new Promise<void>((r) => fx.listen(0, '127.0.0.1', r));
     fxUrl = `http://127.0.0.1:${(fx.address() as AddressInfo).port}`;
-    rt = await createAgentweb({
+    rt = await createAgentsurf({
       store: 'memory:',
       atlas: false,
       light: 'lightpanda',
-      env: { ...process.env, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_SETTLE: 'test', AGENTWEB_LIGHTPANDA: BIN!, AGENTWEB_HOME: home },
+      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_LIGHTPANDA: BIN!, AGENTSURF_HOME: home },
     });
   });
 

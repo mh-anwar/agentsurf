@@ -7,7 +7,7 @@
 // first DOM mutation / input event / navigation after the last read (debounced), or at the old interval when
 // nothing changes, so the worst case is today's. One CDP round trip per wake, no busy loop.
 //
-// Off with AGENTWEB_TEST_EVENTWAIT=0 (every wait is the old timer again). The light engines (ghost, lightpanda)
+// Off with AGENTSURF_TEST_EVENTWAIT=0 (every wait is the old timer again). The light engines (ghost, lightpanda)
 // and the wire tier keep the timer: ghost runs on virtual time (a read advances its clock) and wire has no live page.
 
 import type { LocResult, LocSpec } from './checks/locate.ts';
@@ -17,7 +17,7 @@ import type { RunCtx } from './runtime.ts';
 export const FULL_READ_MS = 1000;
 
 export function eventWaitOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.AGENTWEB_TEST_EVENTWAIT !== '0';
+  return env.AGENTSURF_TEST_EVENTWAIT !== '0';
 }
 
 export interface PollPlan {

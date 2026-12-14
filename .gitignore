@@ -1,6 +1,6 @@
 node_modules/
 dist/
-.agentweb/
+.agentsurf/
 bench/out/
 bench/baselines/node_modules
 *.log

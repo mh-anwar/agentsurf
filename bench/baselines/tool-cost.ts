@@ -1,6 +1,6 @@
 // Tool-definition cost of chosen MCP arms, without touching mcp-configs/ (schemas.ts rewrites those).
 //
-//   node bench/baselines/tool-cost.ts lightpanda-mcp,agentweb [out.json]
+//   node bench/baselines/tool-cost.ts lightpanda-mcp,agentsurf [out.json]
 //
 // Per arm: tool count, bytes and o200k proxy tokens of the definitions as a client sends them, and the real
 // Claude input-token delta (`claude -p` one-word reply, haiku, with the tool loaded minus no tools).
@@ -12,7 +12,7 @@ import { sizeTools } from './schemas.ts';
 import { measureContextTokens } from './run-agent.ts';
 import type { ToolId } from './run-agent.ts';
 
-const ids = (process.argv[2] ?? 'lightpanda-mcp,agentweb').split(',');
+const ids = (process.argv[2] ?? 'lightpanda-mcp,agentsurf').split(',');
 const out = process.argv[3];
 const base = await measureContextTokens('none');
 const res: Record<string, unknown> = { baselineNoTools: base.total, versions: VERSIONS, arms: {} };

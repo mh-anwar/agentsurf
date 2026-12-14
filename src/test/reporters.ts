@@ -1,4 +1,4 @@
-// CI reporters for `agentweb test`: JUnit XML (any CI's test tab) and GitHub Actions annotations.
+// CI reporters for `agentsurf test`: JUnit XML (any CI's test tab) and GitHub Actions annotations.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -64,7 +64,7 @@ export function junitXml(s: Summary): string {
     const skip = ts.filter((t) => t.skipped).length;
     return `  <testsuite name="${xml(file)}" tests="${ts.length}" failures="${fail}" errors="0" skipped="${skip}" time="${sec(ts.reduce((a, t) => a + t.ms, 0))}">\n${cases.join('\n')}\n  </testsuite>`;
   });
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="agentweb" tests="${s.tests.length}" failures="${s.failed + (s.failOnFlaky ? (s.flaky ?? 0) : 0)}" errors="0" skipped="${s.skipped}" time="${sec(s.ms)}">\n${suites.join('\n')}\n</testsuites>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="agentsurf" tests="${s.tests.length}" failures="${s.failed + (s.failOnFlaky ? (s.flaky ?? 0) : 0)}" errors="0" skipped="${s.skipped}" time="${sec(s.ms)}">\n${suites.join('\n')}\n</testsuites>\n`;
 }
 
 export function writeJunit(s: Summary, path: string): void {

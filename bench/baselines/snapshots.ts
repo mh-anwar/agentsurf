@@ -104,13 +104,13 @@ export const MODES: Mode[] = [
     note: 'typical web-fetch tool pipeline (main content only)',
   },
   { id: 'fetch-turndown', label: 'fetch → whole-page Turndown', note: 'script/style/noscript removed' },
-  { id: 'agentweb', label: "agentweb: web({run: \"open('URL')\"})", note: 'one call, default budget (2000 tokens); escalates to a browser only when needed' },
-  { id: 'agentweb-full', label: 'agentweb, budget 40000', note: 'same call with a large budget: the whole compiled page' },
+  { id: 'agentsurf', label: "agentsurf: web({run: \"open('URL')\"})", note: 'one call, default budget (2000 tokens); escalates to a browser only when needed' },
+  { id: 'agentsurf-full', label: 'agentsurf, budget 40000', note: 'same call with a large budget: the whole compiled page' },
 ];
 
 // ---------------------------------------------------------------------------------------------
 
-const FETCH_UA = 'Mozilla/5.0 (compatible; agentweb-baselines/0.1; fetch-to-markdown baseline)';
+const FETCH_UA = 'Mozilla/5.0 (compatible; agentsurf-baselines/0.1; fetch-to-markdown baseline)';
 
 function mcpText(r: McpCallResult): { text: string; images: { data: string; mimeType: string }[] } {
   const texts: string[] = [];
@@ -141,7 +141,7 @@ class Writer {
     const d = join(this.dir, mode);
     mkdirSync(d, { recursive: true });
     // Step headers are for humans; byte/token counts come from the per-step text only.
-    const body = parts.map((p) => `<<<agentweb-bench step=${p.step} call=${JSON.stringify(p.call)}>>>\n${p.text}`).join('\n');
+    const body = parts.map((p) => `<<<agentsurf-bench step=${p.step} call=${JSON.stringify(p.call)}>>>\n${p.text}`).join('\n');
     writeFileSync(join(d, `${slug}.txt`), body);
   }
 }
@@ -389,7 +389,7 @@ export async function runSnapshots(opts: {
   const cdp = want.has('chrome-devtools-mcp') ? new McpSession('chrome-devtools-mcp') : undefined;
   const ab = want.has('agent-browser') || want.has('agent-browser-i') ? new AgentBrowserSession() : undefined;
   const pwc = want.has('playwright-cli') ? new PlaywrightCliSession() : undefined;
-  const aw = want.has('agentweb') || want.has('agentweb-full') ? new McpSession('agentweb') : undefined;
+  const aw = want.has('agentsurf') || want.has('agentsurf-full') ? new McpSession('agentsurf') : undefined;
   let cdpPage: number | undefined;
 
   try {
@@ -405,7 +405,7 @@ export async function runSnapshots(opts: {
     if (ab) await ab.start();
     if (pwc) await pwc.start();
     if (aw) await aw.start((c) => c.callTool('web', { run: 'version()', session: 'warmup' }).catch(() => undefined));
-    for (const [k, s] of Object.entries({ 'playwright-mcp': pw, 'playwright-mcp-vision': pwv, 'chrome-devtools-mcp': cdp, 'agent-browser': ab, 'playwright-cli': pwc, agentweb: aw })) {
+    for (const [k, s] of Object.entries({ 'playwright-mcp': pw, 'playwright-mcp-vision': pwv, 'chrome-devtools-mcp': cdp, 'agent-browser': ab, 'playwright-cli': pwc, agentsurf: aw })) {
       if (s) launches[k] = { ms: s.launchMs, ...(s.error ? { error: s.error } : {}) };
     }
     log(`launch: ${JSON.stringify(launches)}`);
@@ -472,7 +472,7 @@ export async function runSnapshots(opts: {
         }
       }
 
-      for (const [mode, budget] of [['agentweb', undefined], ['agentweb-full', 40000]] as const) {
+      for (const [mode, budget] of [['agentsurf', undefined], ['agentsurf-full', 40000]] as const) {
         if (!aw || !want.has(mode)) continue;
         const t = at();
         if (aw.error) {

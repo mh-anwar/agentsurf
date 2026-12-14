@@ -16,7 +16,7 @@ import type { ChromeEngine } from '../src/engines/chrome/engine.ts';
 import { AwError, type Loaded } from '../src/types.ts';
 import { alive, byId, makeCtx, textOf } from './chrome.helpers.ts';
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const BIN = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 const skip = BIN ? false : 'lightpanda is not installed';
 
@@ -33,14 +33,14 @@ describe('lightpanda engine: options', () => {
     assert.equal(proxyProblem('http://proxy:3128'), '');
     assert.match(proxyProblem('socks5://proxy:1080'), /socks5 proxy/);
     assert.match(proxyProblem('http://u:p@proxy:3128'), /credentials/);
-    const e = createLightpandaEngine({ bin: BIN ?? '/x', env: { ...process.env, AGENTWEB_PROXY: 'socks5://127.0.0.1:1' } });
+    const e = createLightpandaEngine({ bin: BIN ?? '/x', env: { ...process.env, AGENTSURF_PROXY: 'socks5://127.0.0.1:1' } });
     assert.equal(await e.available(), false);
     await assert.rejects(e.open(makeCtx('p'), { url: 'http://127.0.0.1:1/' }), (err: any) => err instanceof AwError && err.code === 'unsupported' && /socks5/.test(err.message));
     await e.close();
   });
 
   it('is unavailable when disabled', async () => {
-    const e = createLightpandaEngine({ env: { ...process.env, AGENTWEB_LIGHTPANDA: 'off' } });
+    const e = createLightpandaEngine({ env: { ...process.env, AGENTSURF_LIGHTPANDA: 'off' } });
     assert.equal(await e.available(), false);
   });
 });
@@ -162,10 +162,10 @@ var f=document.createElement('form');f.method='POST';f.action='${secret.base}/fo
   it('pages see an honest user agent, the same in the request header and in navigator.userAgent', async () => {
     const e = make();
     const ctx = makeCtx('ua');
-    ctx.userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0.0.0 Safari/537.36 agentweb/0.1';
+    ctx.userAgent = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/141.0.0.0 Safari/537.36 agentsurf/0.1';
     const r = await e.open(ctx, { url: site.base + '/ua' });
     const hdr = text(r, 'hdr');
-    assert.match(hdr, /^Lightpanda\/[\d.]+ agentweb\/[\w.+-]+$/);
+    assert.match(hdr, /^Lightpanda\/[\d.]+ agentsurf\/[\w.+-]+$/);
     assert.doesNotMatch(hdr, /Mozilla/);
     assert.equal(text(r, 'js'), hdr);
   });

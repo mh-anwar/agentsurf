@@ -32,8 +32,8 @@ function esc(v: string): string {
   return String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
 }
 
-/** "agentweb_" + a valid metric name derived from an arbitrary key */
-function metricName(key: string, prefix = 'agentweb_'): string {
+/** "agentsurf_" + a valid metric name derived from an arbitrary key */
+function metricName(key: string, prefix = 'agentsurf_'): string {
   let n = key.replace(/[^a-zA-Z0-9_:]/g, '_').replace(/_+/g, '_');
   if (/^[0-9]/.test(n)) n = '_' + n;
   return prefix + n;
@@ -135,7 +135,7 @@ export class Registry {
     if (runtime) {
       for (const [k, v] of Object.entries(runtime).sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
         if (typeof v !== 'number' || !Number.isFinite(v)) continue;
-        const n = metricName(k, 'agentweb_runtime_');
+        const n = metricName(k, 'agentsurf_runtime_');
         lines.push(`# TYPE ${n} untyped`, `${n} ${fmt(v)}`);
       }
     }

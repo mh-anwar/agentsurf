@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export const LIGHTPANDA_BIN = process.env.LIGHTPANDA_BIN || join(homedir(), '.cache/agentweb-lightpanda/1.0.7/lightpanda-x86_64-linux');
+export const LIGHTPANDA_BIN = process.env.LIGHTPANDA_BIN || join(homedir(), '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
 import { findBrowser } from '../../src/engines/chrome/launch.ts';
 
 /** The browser the chrome engine itself would pick (a Playwright headless shell here). */

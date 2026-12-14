@@ -4,13 +4,13 @@ Pass rate = judge SUCCESS / judged runs, with a 95% Wilson interval. Live sites 
 
 | Tool | Runs | Pass rate [95% CI] | Median input tok | p90 input tok | Total input tok | Cost | Median wall | Median calls | Errors | Timeouts | Perm. denials | Unjudged |
 |:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| agentweb | 24 | 19/24 = 79% [60%-91%] | 40,320 | 225,285 | 1,773,442 | $0.10 | 16s | 4 | 1 | 0 | 0 | 0 |
+| agentsurf | 24 | 19/24 = 79% [60%-91%] | 40,320 | 225,285 | 1,773,442 | $0.10 | 16s | 4 | 1 | 0 | 0 | 0 |
 
 Agent cost is claude's total_cost_usd at list prices. Judge cost (not included above): $0.73. "Errors" are runs where claude reported a non-success result (max turns, API error, harness error) excluding timeouts; such runs are still judged on whatever answer exists.
 
 ## Pass by site
 
-| Site | agentweb |
+| Site | agentsurf |
 |:--|--:|
 | Amazon | 0/2 |
 | Apple | 2/2 |
@@ -30,11 +30,11 @@ Agent cost is claude's total_cost_usd at list prices. Judge cost (not included a
 
 | Tool | Pass rate [95% CI] | Median input tok | Total input tok | Cost | Median wall | Median calls |
 |:--|:--|--:|--:|--:|--:|--:|
-| agentweb | 19/24 = 79% [60%-91%] | 40,320 | 1,773,442 | $0.10 | 16s | 4 |
+| agentsurf | 19/24 = 79% [60%-91%] | 40,320 | 1,773,442 | $0.10 | 16s | 4 |
 
 ## Every run
 
-| Task | agentweb (verdict · calls · input) |
+| Task | agentsurf (verdict · calls · input) |
 |:--|:--|
 | Amazon--15 | ✗ · 14 · 225,285 |
 | Apple--18 | ✓ · 3 · 32,813 |

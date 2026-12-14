@@ -116,7 +116,7 @@ async function residentChild(): Promise<void> {
 
 async function main(): Promise<void> {
   if (process.argv.includes('--resident-child')) return residentChild();
-  const base = arg('--dir') ?? join(homedir(), '.cache', 'agentweb-store-bench');
+  const base = arg('--dir') ?? join(homedir(), '.cache', 'agentsurf-store-bench');
   execFileSync('mkdir', ['-p', base]);
   const dir = mkdtempSync(join(base, 'run-'));
   const fs = execFileSync('df', ['-T', base], { encoding: 'utf8' }).trim().split('\n').pop()!.split(/\s+/)[1];

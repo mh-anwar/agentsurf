@@ -1,26 +1,26 @@
-// `agentweb schedule ...`: the only place schedules are created, changed and run.
+// `agentsurf schedule ...`: the only place schedules are created, changed and run.
 
-import { createAgentweb } from '../index.ts';
+import { createAgentsurf } from '../index.ts';
 import { runtimeConfig } from '../programs/cli.ts';
 import { checkProgram, runEntry, startDaemon } from './run.ts';
 import { nextDue, parseWhen } from './cron.ts';
 import { cleanScheduleName, logPath, putSchedule, readLog, readSchedules, removeSchedule, schedulesPath, type ScheduleEntry } from './store.ts';
 
-const SCHEDULE_HELP = `agentweb schedule - run programs on a timetable and keep what they found
+const SCHEDULE_HELP = `agentsurf schedule - run programs on a timetable and keep what they found
 
-  agentweb schedule add NAME "<when>" "<program or program name>" [--session S] [--on-change]
+  agentsurf schedule add NAME "<when>" "<program or program name>" [--session S] [--on-change]
         when:  a cron expression ('0 9 * * 1-5'), 'every 30m' | 'every 6h' | 'every 2d',
                'hourly', 'daily 09:00', 'weekdays 08:30', 'weekly mon 09:00'   (local time)
         --session S   the session the runs use; its cookies carry over, its page does not (default schedule-NAME)
         --on-change   keep only runs whose output differs from the previous run's (marked "changed")
-  agentweb schedule list                      entries, next run, last result
-  agentweb schedule run NAME                  run it now (and record it)
-  agentweb schedule log NAME [--n 5]          the last recorded runs
-  agentweb schedule remove NAME               remove it and its log
-  agentweb schedule daemon                    stay in the foreground and run what is due
-                                              (agentweb serve --schedules does the same inside the server)
+  agentsurf schedule list                      entries, next run, last result
+  agentsurf schedule run NAME                  run it now (and record it)
+  agentsurf schedule log NAME [--n 5]          the last recorded runs
+  agentsurf schedule remove NAME               remove it and its log
+  agentsurf schedule daemon                    stay in the foreground and run what is due
+                                              (agentsurf serve --schedules does the same inside the server)
 
-  Entries: ~/.agentweb/schedules.json   Logs: ~/.agentweb/schedule-logs/NAME.jsonl ({at, ok, ms, text})
+  Entries: ~/.agentsurf/schedules.json   Logs: ~/.agentsurf/schedule-logs/NAME.jsonl ({at, ok, ms, text})
   An agent can read results with schedule() in the tool, but cannot add or remove schedules.
 `;
 
@@ -62,7 +62,7 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
         const whenText = rest[1];
         const program = rest.slice(2).join(' ').trim();
         if (!whenText || !program) {
-          io.err('usage: agentweb schedule add NAME "<when>" "<program or program name>" [--session S] [--on-change]');
+          io.err('usage: agentsurf schedule add NAME "<when>" "<program or program name>" [--session S] [--on-change]');
           return 2;
         }
         const when = parseWhen(whenText);
@@ -71,14 +71,14 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
         if (p.bool.has('on-change')) entry.onChange = true;
         const { replaced } = putSchedule(env, entry);
         const next = nextDue(when, entry.createdAt);
-        io.out(`${replaced ? 'replaced' : 'added'} schedule ${name} [${when.text}], next run ${fmt(next)}${entry.onChange ? ', recording only changes' : ''}. A scheduler must be running: agentweb schedule daemon (or agentweb serve --schedules)`);
+        io.out(`${replaced ? 'replaced' : 'added'} schedule ${name} [${when.text}], next run ${fmt(next)}${entry.onChange ? ', recording only changes' : ''}. A scheduler must be running: agentsurf schedule daemon (or agentsurf serve --schedules)`);
         return 0;
       }
       case 'list':
       case 'ls': {
         const all = readSchedules(env);
         if (!all.length) {
-          io.out(`no schedules (${schedulesPath(env)}). Add one: agentweb schedule add NAME "every 6h" "<program>"`);
+          io.out(`no schedules (${schedulesPath(env)}). Add one: agentsurf schedule add NAME "every 6h" "<program>"`);
           return 0;
         }
         for (const e of all) {
@@ -124,7 +124,7 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
           io.err(`no schedule '${name}'`);
           return 1;
         }
-        const rt = await createAgentweb({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
         try {
           const r = await runEntry(rt, env, entry);
           io.out(r.record.text);
@@ -135,13 +135,13 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
         }
       }
       case 'daemon': {
-        const rt = await createAgentweb({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
         const d = startDaemon(rt, env, {
           tickMs: p.str.tick ? Number(p.str.tick) : undefined,
           onRun: (e, r) => io.err(`${new Date().toISOString()} ran ${e.name}: ${r.record.ok ? 'ok' : 'FAILED'} ${r.record.ms}ms${r.record.changed ? ' changed' : ''}${r.logged ? '' : ' (unchanged, not recorded)'}`),
           onError: (err) => io.err(`schedule error: ${err.message}`),
         });
-        io.err(`agentweb schedule daemon: ${readSchedules(env).length} schedule(s) in ${schedulesPath(env)}; Ctrl-C to stop`);
+        io.err(`agentsurf schedule daemon: ${readSchedules(env).length} schedule(s) in ${schedulesPath(env)}; Ctrl-C to stop`);
         await new Promise<void>((resolve) => {
           const stop = () => resolve();
           process.once('SIGINT', stop);

@@ -1,6 +1,6 @@
 // The option keys expect(...) understands: one list, read by the code that consumes them (expectloc.ts, the
 // expect verb in runtime.ts, expectChecks in index.ts, the test runner for same=/of=/download=/soft=) and by
-// the static check of test files (src/test/lint.ts). A key added to expect() goes here, or `agentweb test`
+// the static check of test files (src/test/lint.ts). A key added to expect() goes here, or `agentsurf test`
 // refuses the file; test/lint.test.ts compares this list with the keys those files read.
 
 /** expect(checked='Kiosk'), expect(role='button', name='Save', disabled=1): the state of the control */

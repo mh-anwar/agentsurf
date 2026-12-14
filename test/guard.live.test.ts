@@ -21,7 +21,7 @@ import { createLightpandaEngine } from '../src/engines/lightpanda/engine.ts';
 import { findLightpanda } from '../src/engines/lightpanda/binary.ts';
 import type { Engine } from '../src/types.ts';
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const LP = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 
 const page = (body: string) => `<!doctype html><html><head><title>Shop</title></head><body><main><h1>Shop</h1>${body}</main></body></html>`;

@@ -1,4 +1,4 @@
-// agentweb test: which engines a run starts ahead of its first test, and which tests start in the real browser
+// agentsurf test: which engines a run starts ahead of its first test, and which tests start in the real browser
 // because another test on their site needs one. Reads parsed tests only: no browser, no page process, no server.
 
 import { describe, it } from 'node:test';
@@ -8,7 +8,7 @@ import { ghostPages, pinMode, planRun, prewarmOn } from '../src/test/runner.ts';
 
 const cases = (text: string, file = 't.aw') => parseTestFile(text, file);
 
-describe('agentweb test prewarm plan', () => {
+describe('agentsurf test prewarm plan', () => {
   it('a site with a browser-only test pins the climbing tests there; other sites, snapshots and engine: auto keep the climb', () => {
     const app = cases(
       [
@@ -65,13 +65,13 @@ describe('agentweb test prewarm plan', () => {
     assert.deepEqual([wire.browser, wire.ghost, wire.climb], [1, 1, 0]);
   });
 
-  it('pinning switched off (AGENTWEB_TEST_PIN=off or pin: off): no site is pinned, nothing extra starts in the browser', () => {
+  it('pinning switched off (AGENTSURF_TEST_PIN=off or pin: off): no site is pinned, nothing extra starts in the browser', () => {
     const t = cases("# base: http://a.test\n## b\nopen('/'); expect(console=0)\n## plain\nopen('/x')\n");
-    assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: '0' }), false);
-    assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: 'off' }), false);
+    assert.equal(prewarmOn({}, { AGENTSURF_TEST_PREWARM: '0' }), false);
+    assert.equal(prewarmOn({}, { AGENTSURF_TEST_PREWARM: 'off' }), false);
     assert.equal(prewarmOn({}, {}), false, 'opt-in since the Dec 5 measurement');
-    assert.equal(prewarmOn({}, { AGENTWEB_TEST_PREWARM: '1' }), true);
-    assert.equal(prewarmOn({ prewarm: true }, { AGENTWEB_TEST_PREWARM: '0' }), true);
+    assert.equal(prewarmOn({}, { AGENTSURF_TEST_PREWARM: '1' }), true);
+    assert.equal(prewarmOn({ prewarm: true }, { AGENTSURF_TEST_PREWARM: '0' }), true);
     const off = planRun(t, { pin: 'off' }, true);
     assert.equal(off.browserOrigins.size, 0);
     assert.equal(off.browser, 1);
@@ -82,22 +82,22 @@ describe('agentweb test prewarm plan', () => {
     assert.equal(none.climb, 1);
   });
 
-  it('AGENTWEB_TEST_PIN: static by default, dynamic, off; its own switch, apart from AGENTWEB_TEST_PREWARM', () => {
+  it('AGENTSURF_TEST_PIN: static by default, dynamic, off; its own switch, apart from AGENTSURF_TEST_PREWARM', () => {
     assert.equal(pinMode({}, {}), 'static');
-    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'dynamic' }), 'dynamic');
-    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'off' }), 'off');
-    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: '0' }), 'off');
-    assert.equal(pinMode({}, { AGENTWEB_TEST_PIN: 'nonsense' }), 'static');
-    assert.equal(pinMode({ pin: 'dynamic' }, { AGENTWEB_TEST_PIN: 'off' }), 'dynamic');
+    assert.equal(pinMode({}, { AGENTSURF_TEST_PIN: 'dynamic' }), 'dynamic');
+    assert.equal(pinMode({}, { AGENTSURF_TEST_PIN: 'off' }), 'off');
+    assert.equal(pinMode({}, { AGENTSURF_TEST_PIN: '0' }), 'off');
+    assert.equal(pinMode({}, { AGENTSURF_TEST_PIN: 'nonsense' }), 'static');
+    assert.equal(pinMode({ pin: 'dynamic' }, { AGENTSURF_TEST_PIN: 'off' }), 'dynamic');
     // prewarm off no longer switches pinning off
     const t = cases("# base: http://a.test\n## b\nopen('/'); expect(console=0)\n## plain\nopen('/x')\n");
-    const prev = process.env.AGENTWEB_TEST_PREWARM;
-    process.env.AGENTWEB_TEST_PREWARM = '0';
+    const prev = process.env.AGENTSURF_TEST_PREWARM;
+    process.env.AGENTSURF_TEST_PREWARM = '0';
     try {
       assert.deepEqual([...planRun(t, {}, true).browserOrigins], ['http://a.test']);
     } finally {
-      if (prev === undefined) delete process.env.AGENTWEB_TEST_PREWARM;
-      else process.env.AGENTWEB_TEST_PREWARM = prev;
+      if (prev === undefined) delete process.env.AGENTSURF_TEST_PREWARM;
+      else process.env.AGENTSURF_TEST_PREWARM = prev;
     }
   });
 

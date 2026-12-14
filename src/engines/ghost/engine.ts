@@ -124,8 +124,8 @@ class Proc {
     this.child = fork(child, [], {
       execArgv,
       serialization: 'advanced',
-      // AGENTWEB_GHOST_DEBUG=1 shows page-process stderr (crash traces) instead of keeping a tail
-      stdio: ['ignore', 'ignore', process.env.AGENTWEB_GHOST_DEBUG ? 'inherit' : 'pipe', 'ipc'],
+      // AGENTSURF_GHOST_DEBUG=1 shows page-process stderr (crash traces) instead of keeping a tail
+      stdio: ['ignore', 'ignore', process.env.AGENTSURF_GHOST_DEBUG ? 'inherit' : 'pipe', 'ipc'],
       env: { NODE_ENV: 'production' },
     });
     this.child.stderr?.on('data', (d: Buffer) => {
@@ -560,7 +560,7 @@ export class GhostEngine implements Engine {
 
   /** run one page operation; a crash or kill becomes an AwError and the session's page is gone */
   private callPage(live: Live, msg: any, op: OpState): Promise<PageResult> {
-    // AGENTWEB_TEST_TRACE: the page process's own time (scripts, settle in virtual time, extraction)
+    // AGENTSURF_TEST_TRACE: the page process's own time (scripts, settle in virtual time, extraction)
     return span('ghost', () => this.callPageNow(live, msg, op));
   }
 

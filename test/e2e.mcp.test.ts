@@ -1,4 +1,4 @@
-// End to end through the shipped artifact: dist/agentweb.mjs as an MCP stdio server, driven the
+// End to end through the shipped artifact: dist/agentsurf.mjs as an MCP stdio server, driven the
 // way an agent harness drives it, against the local farm. Run `npm run build` first.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startFarm, type Farm } from '../bench/sites/farm.ts';
 
-const BIN = new URL('../dist/agentweb.mjs', import.meta.url).pathname;
+const BIN = new URL('../dist/agentsurf.mjs', import.meta.url).pathname;
 let farm: Farm;
 let proc: ChildProcessWithoutNullStreams;
 let home: string;
@@ -36,9 +36,9 @@ before(async () => {
   proc = spawn(process.execPath, [BIN, 'mcp', '--store', 'memory:', '--no-chrome', '--no-ghost'], {
     env: {
       ...process.env,
-      AGENTWEB_HOME: home,
-      AGENTWEB_SECRET_BANK: farm.truth.bank.password,
-      AGENTWEB_SECRET_BANK_ORIGINS: farm.url,
+      AGENTSURF_HOME: home,
+      AGENTSURF_SECRET_BANK: farm.truth.bank.password,
+      AGENTSURF_SECRET_BANK_ORIGINS: farm.url,
     },
   }) as ChildProcessWithoutNullStreams;
   let buf = '';
@@ -66,7 +66,7 @@ after(async () => {
 
 test('MCP handshake exposes exactly one small tool', async () => {
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } });
-  assert.equal(init.result.serverInfo.name, 'agentweb');
+  assert.equal(init.result.serverInfo.name, 'agentsurf');
   proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const list = await rpc('tools/list');
   assert.deepEqual(list.result.tools.map((t: any) => t.name), ['web']);
@@ -83,7 +83,7 @@ test('log in with a stored secret, read the balance, in one call', async () => {
   assert.deepEqual(logins.map((l: any) => l.ok), [true], 'the server saw exactly one successful login');
 });
 
-test('the session persists between calls (cookie kept server-side by agentweb)', async () => {
+test('the session persists between calls (cookie kept server-side by agentsurf)', async () => {
   const r = await call(`open('${farm.url}/bank/'); find('balance')`);
   assert.equal(r.isError, false, r.text);
   assert.doesNotMatch(r.text, /Log in/i);
@@ -127,11 +127,11 @@ test('the shipped binary says which commit it was built from', async () => {
   const { execFileSync } = await import('node:child_process');
   const out = execFileSync(process.execPath, [BIN, '--version'], { encoding: 'utf8' }).trim();
   assert.match(out, /^\d+\.\d+\.\d+(\+[0-9a-f]{7,40})?$/, out);
-  // in a git checkout the build knows its commit (a copy without .git is told it: AGENTWEB_COMMIT)
+  // in a git checkout the build knows its commit (a copy without .git is told it: AGENTSURF_COMMIT)
   let head = '';
   try {
     head = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {}
   if (head && existsSync(new URL('../.git', import.meta.url).pathname)) assert.match(out, /\+[0-9a-f]{7,40}$/, 'built in a git checkout: ' + out);
-  assert.ok(execFileSync(process.execPath, [BIN, 'doctor'], { encoding: 'utf8', env: { ...process.env, AGENTWEB_USAGE_LOG: '' } }).startsWith(`agentweb ${out} on node `));
+  assert.ok(execFileSync(process.execPath, [BIN, 'doctor'], { encoding: 'utf8', env: { ...process.env, AGENTSURF_USAGE_LOG: '' } }).startsWith(`agentsurf ${out} on node `));
 });

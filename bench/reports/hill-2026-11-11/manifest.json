@@ -3,7 +3,7 @@
   "turns": 20,
   "repeats": 3,
   "tools": [
-    "agentweb",
+    "agentsurf",
     "agent-browser",
     "playwright-mcp"
   ],

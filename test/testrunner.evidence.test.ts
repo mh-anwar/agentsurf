@@ -1,4 +1,4 @@
-// agentweb test: the evidence line under a failure (requests and console errors since the last action). No browser.
+// agentsurf test: the evidence line under a failure (requests and console errors since the last action). No browser.
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';

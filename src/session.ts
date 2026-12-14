@@ -302,7 +302,7 @@ export function destKey(href: string, depth = 0): string {
   return `${u.origin}/${path}${params.length ? '?' + new URLSearchParams(params).toString() : ''}`;
 }
 
-/** ARIA role -> the kinds of control agentweb gives that role. */
+/** ARIA role -> the kinds of control agentsurf gives that role. */
 const ROLE_KINDS: Record<string, ActKind[]> = {
   button: ['button', 'click'],
   link: ['link'],
@@ -340,7 +340,7 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   if (o.wide) kinds = new Set<ActKind>([...(kinds ?? []), 'click', 'button']);
   if (o.role) {
     const of = ROLE_KINDS[o.role.toLowerCase()];
-    if (!of) throw new AwError('bad_request', `role='${o.role}' is not one agentweb knows: ${Object.keys(ROLE_KINDS).join(', ')}`);
+    if (!of) throw new AwError('bad_request', `role='${o.role}' is not one agentsurf knows: ${Object.keys(ROLE_KINDS).join(', ')}`);
     kinds = new Set(of);
   }
   if (typeof target === 'number') {

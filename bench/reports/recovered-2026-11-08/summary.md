@@ -4,7 +4,7 @@
 
 | Tool | Pass (adjusted / raw) | Total input tokens | Median calls | Median wall | Cost | Permission denials |
 |:--|--:|--:|--:|--:|--:|--:|
-| agentweb | 52/52 / 52/52 | 1,341,212 | 2.5 | 7.9s | $0.094 | not recorded |
+| agentsurf | 52/52 / 52/52 | 1,341,212 | 2.5 | 7.9s | $0.094 | not recorded |
 | agent-browser | 49/52 / 49/52 | 4,715,911 | 5 | 12.7s | $0.217 | not recorded |
 | playwright-mcp | 50/52 / 49/52 | 4,664,132 | 5 | 9.5s | $0.204 | not recorded |
 

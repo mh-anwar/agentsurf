@@ -1,8 +1,8 @@
-# Where agentweb can win
+# Where agentsurf can win
 
 Research checked 2026-11-11. These are product bets and acceptance criteria, not claims of measured superiority.
 
-Position agentweb as a web task runtime: reliable answers and verified actions for a given token,
+Position agentsurf as a web task runtime: reliable answers and verified actions for a given token,
 latency, and compute budget. The first target should be research, monitoring, and structured
 collection across many pages. Broad interactive QA, pixel fidelity, and developer debugging
 already have strong tools.
@@ -23,7 +23,7 @@ already have strong tools.
 - Lightpanda ships its own MCP server with 40 tools and a browser engine with no rendering.
   It covers fast, low-memory page loads and many page actions. See the
   [Lightpanda section](#lightpanda-2026-12-10) for what we measured. Its engine is something
-  agentweb can use; its tool layer is the thing to compare.
+  agentsurf can use; its tool layer is the thing to compare.
 - The old local report's claim that agent-browser `read` starts Chrome should be treated as
   version-specific historical behavior. Current docs explicitly describe a browser-free URL read.
 
@@ -112,7 +112,7 @@ Question: Lightpanda ships its own MCP server. Why not just use that?
 All from [bench/reports/webvoyager-lightpanda-2026-12-10/README.md](../../bench/reports/webvoyager-lightpanda-2026-12-10/README.md).
 Haiku via `claude -p`, one run per task, one machine (nar-shaddaa), one day.
 
-| | Lightpanda MCP | agentweb |
+| | Lightpanda MCP | agentsurf |
 |:--|--:|--:|
 | Tools | 40 | 1 |
 | Claude input tokens added to every turn by the tool definitions | 17,626 | 1,484 |
@@ -155,11 +155,11 @@ The engine and the tool layer are different layers.
   calls a task takes, and what is allowed (secrets, SSRF checks, sign-in rules).
 - The measurements above are about the tool layer: 40 tools and raw `extract` output cost tokens no
   matter which engine runs underneath. They do not say Lightpanda's engine is slow or wrong.
-- So agentweb uses their engine as an optional tier and keeps its own tool layer. The tier sits
+- So agentsurf uses their engine as an optional tier and keeps its own tool layer. The tier sits
   between ghost (jsdom) and Chrome. The cheapest engine that works handles the page. Chrome takes
   anything that needs pixels, layout, screenshots, emulation, downloads or PDF. A session with a
   sign-in does not use Lightpanda automatically. Details: `docs/PROGRESS.md` (top section).
-- It is off by default (`AGENTWEB_LIGHT=ghost`) until it is measured to be better than ghost.
+- It is off by default (`AGENTSURF_LIGHT=ghost`) until it is measured to be better than ghost.
 - Where it is wrong, it is wrong quietly: the draft verb table
   (`bench/lightpanda/results/verbs.md`) lists cases such as iframes, hidden text, dialogs and downloads
   where Lightpanda returned a plausible page with something missing. Those are the reason for the
@@ -167,7 +167,7 @@ The engine and the tool layer are different layers.
 
 ### What Lightpanda does better
 
-- **It got into Allrecipes.** Its own user agent got HTTP 200 on search and recipe pages; agentweb got
+- **It got into Allrecipes.** Its own user agent got HTTP 200 on search and recipe pages; agentsurf got
   402 on every page (report README, "What the transcripts show", point 1). It still failed the task, but it got further. This is the one
   place it clearly beat us in this sample. Lightpanda ignores a user-agent override that contains
   "Mozilla", so sites see its own UA (`docs/research/LIGHTPANDA.md`). We do not know why that UA is
@@ -183,7 +183,7 @@ The engine and the tool layer are different layers.
 
 ### Not yet measured
 
-- **Pending: ablation.** agentweb with the Lightpanda tier on versus off (`AGENTWEB_LIGHT=lightpanda`
+- **Pending: ablation.** agentsurf with the Lightpanda tier on versus off (`AGENTSURF_LIGHT=lightpanda`
   versus the default), same tasks, same day. No numbers yet. Do not claim the tier helps or hurts
   until this is in.
 - **Pending: fleet measurements.** Process-tree memory, CPU and p95 latency for many sessions with

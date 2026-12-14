@@ -1,15 +1,15 @@
 // A drop-down reads the same in every engine, and a list that takes several takes several.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { parseProgram } from '../src/dsl.ts';
 import { startFarm, type Farm } from '../bench/sites/farm.ts';
 
 let farm: Farm;
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 before(async () => {
   farm = await startFarm({ seed: 7 });
-  rt = await createAgentweb({ store: 'memory:', atlas: false, env: { ...process.env, AGENTWEB_ALLOW_PRIVATE: '1' } });
+  rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
 });
 after(async () => {
   await rt.close();

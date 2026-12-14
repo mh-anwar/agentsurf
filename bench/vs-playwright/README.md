@@ -1,13 +1,13 @@
-# agentweb vs Playwright
+# agentsurf vs Playwright
 
-The question this answers: is `agentweb test` better than Playwright Test for a real app's browser tests, and
+The question this answers: is `agentsurf test` better than Playwright Test for a real app's browser tests, and
 by how much? Results: [RESULTS.md](RESULTS.md). Rerun:
 
 ```bash
 cd bench/vs-playwright && npm install
 node run.mjs                         # 5 clean runs per tool, every benign variant, every planted bug (~25 min)
 node run.mjs --runs 1 --mutants none --benign none     # a quick look
-AGENTWEB_CLI=~/.local/share/agentweb/current/dist/agentweb.mjs node run.mjs   # the installed build instead of ../../dist
+AGENTSURF_CLI=~/.local/share/agentsurf/current/dist/agentsurf.mjs node run.mjs   # the installed build instead of ../../dist
 ```
 
 ## What is compared
@@ -19,10 +19,10 @@ AGENTWEB_CLI=~/.local/share/agentweb/current/dist/agentweb.mjs node run.mjs   # 
   render a skeleton and fill it from script, as a hydrating React app does.
 - **The suites**: the same 9 journeys written idiomatically in each tool. `playwright/` follows Clockwork's
   `e2e/` style (role locators, a `checkDesign` helper with axe, overflow, tap targets, console and failed requests);
-  `agentweb/journeys.aw` uses the built-in equivalents. Shared infrastructure (`app/world.mjs`: a fresh center and
+  `agentsurf/journeys.aw` uses the built-in equivalents. Shared infrastructure (`app/world.mjs`: a fresh center and
   two signed-in users per test) is used by both and not counted in either's size.
 - **Tap targets**: both suites use the same strict rule, any control under 24x24 px fails (inline links and controls
-  inside a 24 px label excepted): `audit='target24'` in agentweb, the `checkDesign` size check in Playwright.
+  inside a 24 px label excepted): `audit='target24'` in agentsurf, the `checkDesign` size check in Playwright.
 - **Planted bugs** (`mutants.mjs`, 24): each is one realistic defect, switched on with `MUTANT=name`: security
   (wrong password accepted, sign-out keeps the session, staff can open an instructor page), behaviour (no toast,
   dialog stays open, report not saved, no validation, count off by one, not persisted, API 500 hidden by an
@@ -46,13 +46,13 @@ AGENTWEB_CLI=~/.local/share/agentweb/current/dist/agentweb.mjs node run.mjs   # 
 | Test code | non-blank, non-comment lines and characters of the test files (Playwright: specs, harness and config) |
 
 Both tools run with the same number of workers (2), headless Chromium, a fresh app per run, and tool order
-alternating between runs. agentweb runs with `AGENTWEB_TEST_MEMORY=0` (no engine memory carried between runs), which
+alternating between runs. agentsurf runs with `AGENTSURF_TEST_MEMORY=0` (no engine memory carried between runs), which
 is its slowest setting. Clockwork's own suite is the real-world half: its numbers come from the Clockwork thread
-(`scripts/agentweb/compare.mjs` there) and are copied into RESULTS.md with the date and build.
+(`scripts/agentsurf/compare.mjs` there) and are copied into RESULTS.md with the date and build.
 
 ## Honest limits
 
-- The journeys and the bugs were written by the same author (agentweb's developer). The Playwright suite follows
+- The journeys and the bugs were written by the same author (agentsurf's developer). The Playwright suite follows
   Clockwork's real specs closely to keep it idiomatic, and every planted bug is something those specs check for.
 - 24 bugs is a small sample; "caught" depends on what the journeys assert, which is the same in both suites by design,
   so this measures whether each tool can express and reliably run those assertions, not test design.
@@ -60,11 +60,11 @@ is its slowest setting. Clockwork's own suite is the real-world half: its number
 
 ## The Playwright suite, converted
 
-`agentweb-converted/journeys.aw` is `playwright/journeys.spec.ts` put through the converter and then finished by hand:
+`agentsurf-converted/journeys.aw` is `playwright/journeys.spec.ts` put through the converter and then finished by hand:
 
 ```bash
 cd bench/vs-playwright && node ../../src/cli.ts test --from-playwright playwright/journeys.spec.ts -o out.aw
-AW_SUITE=agentweb-converted node run.mjs --runs 1 --only aw --no-table   # it against the fixture and every variant
+AW_SUITE=agentsurf-converted node run.mjs --runs 1 --only aw --no-table   # it against the fixture and every variant
 ```
 
 - **What the converter does on its own** (83 steps and 16 TODO lines; it was 31 TODO before it read
@@ -75,11 +75,11 @@ AW_SUITE=agentweb-converted node run.mjs --runs 1 --only aw --no-table   # it ag
   `readFileSync(file).length` is the file's size, and `menus[path] = await …allInnerTexts()` compared across pages
   becomes `expect(same='menus', of='nav [data-menu]')`.
 - **What was filled by hand** (each `# TODO:` line is kept, the line after it is marked `# filled by hand`):
-  `signInAs(context, world.sid)` sets a cookie, which agentweb has no step for, so it is `profile(file='${profile}')`;
+  `signInAs(context, world.sid)` sets a cookie, which agentsurf has no step for, so it is `profile(file='${profile}')`;
   the parent's `Date.now()` address is an `exec('echo parent-…')`; `checkDesign()` (axe, overflow, tap targets,
   errors) is an `# after-open:` line, with `audit='target24'` only at 390 px as `{ touch }` does; the 10 s expect
   wait comes from `playwright.config.ts`, which the converter does not read.
-- **Result** (giedi-prime, 2026-12-10, one run each, same build): the converted suite and `agentweb/journeys.aw`
+- **Result** (giedi-prime, 2026-12-10, one run each, same build): the converted suite and `agentsurf/journeys.aw`
   both pass clean, raise no false alarm on the 5 benign variants, and catch and name the cause of all 24 planted bugs.
   The one difference: `tap-small` fails only the 390 px sweep in the converted suite (the 1440 px one does not check
   tap targets, as in Playwright), and both sweeps in the hand-written one.

@@ -1,6 +1,7 @@
 // Composition root: wires the modules into one Runtime. Everything else in src/ depends on
 // interfaces only; this is the single place that knows the concrete pieces.
 
+import './legacy.ts'; // first: old AGENTWEB_* settings and ~/.agentweb are adopted before anything reads them
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
@@ -13,35 +14,35 @@ import { mineEmbedded, readBody } from './readers/index.ts';
 import { search, toBlocks } from './search/index.ts';
 import { AwError, type Atlas, type Engine, type Store, type Tier } from './types.ts';
 
-export interface AgentwebConfig extends RuntimeOptions {
-  /** store URL (memory:, file:/path, sqlite:/path, redis://…, tiered+…) or a Store. Default: sqlite in ~/.agentweb */
+export interface AgentsurfConfig extends RuntimeOptions {
+  /** store URL (memory:, file:/path, sqlite:/path, redis://…, tiered+…) or a Store. Default: sqlite in ~/.agentsurf */
   store?: string | Store;
   policy?: Policy;
   /** which script engines to use: 'auto' = when available on this machine (default) */
   ghost?: boolean | 'auto';
   chrome?: boolean | 'auto';
-  /** the Lightpanda browser (a separate binary, AGENTWEB_LIGHTPANDA); 'auto' = when its binary is found */
+  /** the Lightpanda browser (a separate binary, AGENTSURF_LIGHTPANDA); 'auto' = when its binary is found */
   lightpanda?: boolean | 'auto';
   /** Firefox and WebKit through Playwright (needs playwright-core and its browser builds); 'auto' = when installed */
   firefox?: boolean | 'auto';
   webkit?: boolean | 'auto';
-  /** the real browser automatic escalation uses: chrome (default), firefox, or webkit / safari (AGENTWEB_BROWSER) */
+  /** the real browser automatic escalation uses: chrome (default), firefox, or webkit / safari (AGENTSURF_BROWSER) */
   browser?: 'chrome' | 'firefox' | 'webkit';
   /** share fetched public pages between sessions (default true) */
   cache?: boolean;
   /** learn per-site facts and reuse them across sessions (default true) */
   atlas?: boolean;
-  /** profile() may load a sign-in from a file path (agentweb test sets it) */
+  /** profile() may load a sign-in from a file path (agentsurf test sets it) */
   profileFiles?: boolean;
   /** remote Chromium DevTools endpoint instead of launching one (ws://… or http://host:port) */
   cdp?: string;
   /**
    * With `cdp`: open pages in that browser's default context, the user's own profile and logins
-   * (AGENTWEB_CDP_SHARED=1). Off by default: each session otherwise gets an isolated context.
+   * (AGENTSURF_CDP_SHARED=1). Off by default: each session otherwise gets an isolated context.
    */
   cdpShared?: boolean;
   /**
-   * Use the user's own Chrome through the agentweb browser extension (AGENTWEB_EXTENSION=1): pages
+   * Use the user's own Chrome through the agentsurf browser extension (AGENTSURF_EXTENSION=1): pages
    * open as tabs in their profile, with their sign-ins. Needs the extension from extension/.
    */
   extension?: boolean;
@@ -55,28 +56,28 @@ export interface AgentwebConfig extends RuntimeOptions {
 }
 
 /**
- * AGENTWEB_FAST_SETTLE (chrome): `0` turns it off. On by default: a page whose DOM keeps changing for 1 s with the network
- * idle is read as a snapshot then, not after the 3 s cap. AGENTWEB_FAST_SETTLE_NOISY_MS sets that 1 s;
- * AGENTWEB_FAST_SETTLE_GATE_MS > 0 also ends an action's settle that long after it when it started no request or
+ * AGENTSURF_FAST_SETTLE (chrome): `0` turns it off. On by default: a page whose DOM keeps changing for 1 s with the network
+ * idle is read as a snapshot then, not after the 3 s cap. AGENTSURF_FAST_SETTLE_NOISY_MS sets that 1 s;
+ * AGENTSURF_FAST_SETTLE_GATE_MS > 0 also ends an action's settle that long after it when it started no request or
  * navigation (off by default: measured, a 150 ms gate saved ~150 ms per click but missed a fetch started by a 250 ms
  * timer in 3 of 5 clicks, which the 300 ms network-quiet window catches).
  */
 export function fastSettle(env: Record<string, string | undefined>): { noisyMs: number; gateMs: number } | undefined {
-  if (/^(0|false|no|off)$/i.test(env.AGENTWEB_FAST_SETTLE ?? '')) return undefined;
+  if (/^(0|false|no|off)$/i.test(env.AGENTSURF_FAST_SETTLE ?? '')) return undefined;
   const num = (v: string | undefined, d: number) => (/^\d{1,5}$/.test(v ?? '') ? Number(v) : d);
-  const noisyMs = num(env.AGENTWEB_FAST_SETTLE_NOISY_MS, 1000);
-  const gateMs = num(env.AGENTWEB_FAST_SETTLE_GATE_MS, 0);
+  const noisyMs = num(env.AGENTSURF_FAST_SETTLE_NOISY_MS, 1000);
+  const gateMs = num(env.AGENTSURF_FAST_SETTLE_GATE_MS, 0);
   return noisyMs || gateMs ? { noisyMs, gateMs } : undefined;
 }
 
 export function defaultStoreUrl(env: Record<string, string | undefined> = process.env): string {
-  if (env.AGENTWEB_STORE) return env.AGENTWEB_STORE;
-  const dir = env.AGENTWEB_HOME ?? join(homedir(), '.agentweb');
+  if (env.AGENTSURF_STORE) return env.AGENTSURF_STORE;
+  const dir = env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf');
   mkdirSync(dir, { recursive: true });
   return 'sqlite:' + join(dir, 'state.db');
 }
 
-export async function createAgentweb(config: AgentwebConfig = {}): Promise<RuntimeImpl> {
+export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<RuntimeImpl> {
   const env = config.env ?? process.env;
   const policy = config.policy ?? loadPolicy(env);
   let store: Store;
@@ -86,12 +87,12 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
     try {
       store = await openStore(url);
     } catch (e) {
-      if (config.store || env.AGENTWEB_STORE) throw e;
+      if (config.store || env.AGENTSURF_STORE) throw e;
       store = await openStore('memory:'); // no sqlite in this Node: keep working, without persistence
     }
   }
 
-  const proxy = config.proxy ?? env.AGENTWEB_PROXY ?? undefined;
+  const proxy = config.proxy ?? env.AGENTSURF_PROXY ?? undefined;
   const socks = !!proxy && /^socks/i.test(proxy);
   const wire = createWireEngine({
     proxy: proxy && !socks ? proxy : undefined,
@@ -103,25 +104,25 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
   let userBrowser = false;
 
   // the browser's settle windows, window size, proxy and downloads: shared by chrome and lightpanda (both driven over CDP)
-  const vp = /^(\d{3,4})\s*[x,]\s*(\d{3,4})$/.exec(env.AGENTWEB_VIEWPORT ?? '');
-  const dl = env.AGENTWEB_DOWNLOADS;
+  const vp = /^(\d{3,4})\s*[x,]\s*(\d{3,4})$/.exec(env.AGENTSURF_VIEWPORT ?? '');
+  const dl = env.AGENTSURF_DOWNLOADS;
   const common = {
     proxy: proxy ? proxy.replace(/\/\/[^@/]*@/, '//') : undefined,
     viewport: config.viewport ?? (vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined),
     downloadDir: dl === 'off' || dl === '0' ? (false as const) : dl || undefined,
-    // pictures and layout checks want the page's images (AGENTWEB_IMAGES=1); by default they are not downloaded
-    images: /^(1|true|yes|on)$/i.test(env.AGENTWEB_IMAGES ?? ''),
-    // AGENTWEB_SETTLE=test (agentweb test sets it): a short quiet window after each action, because every assertion
+    // pictures and layout checks want the page's images (AGENTSURF_IMAGES=1); by default they are not downloaded
+    images: /^(1|true|yes|on)$/i.test(env.AGENTSURF_IMAGES ?? ''),
+    // AGENTSURF_SETTLE=test (agentsurf test sets it): a short quiet window after each action, because every assertion
     // and every step target waits for what it needs; an agent reading a page gets the longer default
-    ...(/^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
-    // AGENTWEB_SETTLE_NET_MS / AGENTWEB_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
-    ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTWEB_SETTLE_NET_MS) } : {}),
-    ...(/^\d{1,4}$/.test(env.AGENTWEB_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTWEB_SETTLE_DOM_MS) } : {}),
+    ...(/^(test|fast)$/i.test(env.AGENTSURF_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
+    // AGENTSURF_SETTLE_NET_MS / AGENTSURF_SETTLE_DOM_MS: the quiet windows set directly (measuring their cost, docs/research/WALLTIME.md)
+    ...(/^\d{1,4}$/.test(env.AGENTSURF_SETTLE_NET_MS ?? '') ? { netQuietMs: Number(env.AGENTSURF_SETTLE_NET_MS) } : {}),
+    ...(/^\d{1,4}$/.test(env.AGENTSURF_SETTLE_DOM_MS ?? '') ? { domQuietMs: Number(env.AGENTSURF_SETTLE_DOM_MS) } : {}),
     fastSettle: fastSettle(env),
   };
 
   const want = (v: boolean | 'auto' | undefined, envName: string) => (v === undefined ? env[envName] !== '0' && env[envName] !== 'off' : v !== false);
-  if (want(config.ghost, 'AGENTWEB_GHOST')) {
+  if (want(config.ghost, 'AGENTSURF_GHOST')) {
     try {
       const mod = await import('./engines/ghost/index.ts');
       // ghost page requests go through the wire engine's connection pool and its address check
@@ -130,19 +131,19 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
       // the ghost engine or its DOM dependency is not installed: the other tiers still work
     }
   }
-  if (want(config.chrome, 'AGENTWEB_CHROME_ENGINE')) {
+  if (want(config.chrome, 'AGENTSURF_CHROME_ENGINE')) {
     try {
       const mod = await import('./engines/chrome/index.ts');
-      // The user's own browser through the agentweb extension is a shared DevTools endpoint found through
-      // the bridge. AGENTWEB_EXTENSION=1 sends every session there; otherwise a session asks with engine('mine').
-      const viaExtension = config.extension ?? /^(1|true|yes|on)$/i.test(env.AGENTWEB_EXTENSION ?? '');
+      // The user's own browser through the agentsurf extension is a shared DevTools endpoint found through
+      // the bridge. AGENTSURF_EXTENSION=1 sends every session there; otherwise a session asks with engine('mine').
+      const viaExtension = config.extension ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_EXTENSION ?? '');
       if (viaExtension) void import('./bridge/hub.ts').then((m) => m.bridgeEndpoint(env)).catch(() => {}); // listen now, so the extension is connected by the first call
-      userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTWEB_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTWEB_CDP_SHARED ?? '')));
+      userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTSURF_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')));
       const isolated = mod.createChromeEngine({
         ...common,
-        endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTWEB_CDP,
-        shared: viaExtension || (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTWEB_CDP_SHARED ?? '')),
-        args: config.ignoreHttpsErrors || /^(1|true|yes|on)$/i.test(env.AGENTWEB_IGNORE_HTTPS_ERRORS ?? '') ? ['--ignore-certificate-errors'] : undefined,
+        endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTSURF_CDP,
+        shared: viaExtension || (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')),
+        args: config.ignoreHttpsErrors || /^(1|true|yes|on)$/i.test(env.AGENTSURF_IGNORE_HTTPS_ERRORS ?? '') ? ['--ignore-certificate-errors'] : undefined,
       });
       let own: Engine | undefined;
       const mine = () => (own ??= mod.createChromeEngine({ ...common, proxy: undefined, endpoint: 'extension:', shared: true }));
@@ -181,8 +182,8 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
   }
 
   // Lightpanda: a separate binary (JS + DOM, no layout or pixels) driven over CDP; available() = the binary was found.
-  // It is the light slot's engine only when chosen (light / AGENTWEB_LIGHT), otherwise engine('lightpanda') pins it.
-  if (want(config.lightpanda, 'AGENTWEB_LIGHTPANDA')) {
+  // It is the light slot's engine only when chosen (light / AGENTSURF_LIGHT), otherwise engine('lightpanda') pins it.
+  if (want(config.lightpanda, 'AGENTSURF_LIGHTPANDA')) {
     try {
       const mod = await import('./engines/lightpanda/engine.ts');
       // the proxy as configured: lightpanda cannot answer proxy auth, so it refuses one with credentials (chrome's copy has them stripped)
@@ -194,7 +195,7 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
 
   // Firefox and WebKit: creating them costs nothing; playwright-core is loaded the first time one is asked for
   for (const b of ['firefox', 'webkit'] as const) {
-    if (!want(config[b], b === 'firefox' ? 'AGENTWEB_FIREFOX_ENGINE' : 'AGENTWEB_WEBKIT_ENGINE')) continue;
+    if (!want(config[b], b === 'firefox' ? 'AGENTSURF_FIREFOX_ENGINE' : 'AGENTSURF_WEBKIT_ENGINE')) continue;
     try {
       const mod = await import('./engines/playwright/index.ts');
       engines[b] = mod.createPlaywrightEngine({ browser: b });
@@ -202,13 +203,13 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
       // no playwright engine in this build
     }
   }
-  const asked = String(config.browser ?? env.AGENTWEB_BROWSER ?? '').toLowerCase().trim();
+  const asked = String(config.browser ?? env.AGENTSURF_BROWSER ?? '').toLowerCase().trim();
   const browser = asked === 'safari' ? 'webkit' : asked === 'firefox' || asked === 'webkit' || asked === 'chrome' ? asked : undefined;
-  const lightAsked = String(config.light ?? env.AGENTWEB_LIGHT ?? '').toLowerCase().trim();
+  const lightAsked = String(config.light ?? env.AGENTSURF_LIGHT ?? '').toLowerCase().trim();
   const light = lightAsked === 'ghost' || lightAsked === 'lightpanda' || lightAsked === 'auto' ? lightAsked : undefined;
 
   let atlas: Atlas | undefined;
-  if (config.atlas !== false && env.AGENTWEB_ATLAS !== '0') {
+  if (config.atlas !== false && env.AGENTSURF_ATLAS !== '0') {
     try {
       const mod = await import('./atlas/index.ts');
       atlas = mod.createAtlas(store);
@@ -230,30 +231,30 @@ export async function createAgentweb(config: AgentwebConfig = {}): Promise<Runti
     atlas,
     scoreInjection: (t) => scoreInjection(t).score,
     options: {
-      budget: config.budget ?? (env.AGENTWEB_BUDGET ? Number(env.AGENTWEB_BUDGET) : undefined),
+      budget: config.budget ?? (env.AGENTSURF_BUDGET ? Number(env.AGENTSURF_BUDGET) : undefined),
       timeoutMs: config.timeoutMs,
       runTimeoutMs: config.runTimeoutMs,
-      userAgent: config.userAgent ?? env.AGENTWEB_USER_AGENT,
+      userAgent: config.userAgent ?? env.AGENTSURF_USER_AGENT,
       defaultEngine: socks ? 'chrome' : undefined,
-      emulate: env.AGENTWEB_DEVICE ? findDevice(env.AGENTWEB_DEVICE)?.emu : undefined,
+      emulate: env.AGENTSURF_DEVICE ? findDevice(env.AGENTSURF_DEVICE)?.emu : undefined,
       sessionTtlSec: config.sessionTtlSec,
       profileFiles: config.profileFiles,
-      targetWaitMs: /^(test|fast)$/i.test(env.AGENTWEB_SETTLE ?? '') ? 5000 : 0,
-      // AGENTWEB_GHOST_TRY_MS: what the light script engine gets before the real browser is tried (0 = the whole call);
-      // AGENTWEB_GHOST_SKIP=0: always try it, however heavy the page looks
-      ghostTryMs: /^\d{1,6}$/.test(env.AGENTWEB_GHOST_TRY_MS ?? '') ? Number(env.AGENTWEB_GHOST_TRY_MS) : undefined,
-      ghostSkip: !/^(0|false|no|off)$/i.test(env.AGENTWEB_GHOST_SKIP ?? ''),
-      // AGENTWEB_LIGHTPANDA_TRY_MS: the same for lightpanda (default: as ghost's)
-      lightpandaTryMs: /^\d{1,6}$/.test(env.AGENTWEB_LIGHTPANDA_TRY_MS ?? '') ? Number(env.AGENTWEB_LIGHTPANDA_TRY_MS) : undefined,
+      targetWaitMs: /^(test|fast)$/i.test(env.AGENTSURF_SETTLE ?? '') ? 5000 : 0,
+      // AGENTSURF_GHOST_TRY_MS: what the light script engine gets before the real browser is tried (0 = the whole call);
+      // AGENTSURF_GHOST_SKIP=0: always try it, however heavy the page looks
+      ghostTryMs: /^\d{1,6}$/.test(env.AGENTSURF_GHOST_TRY_MS ?? '') ? Number(env.AGENTSURF_GHOST_TRY_MS) : undefined,
+      ghostSkip: !/^(0|false|no|off)$/i.test(env.AGENTSURF_GHOST_SKIP ?? ''),
+      // AGENTSURF_LIGHTPANDA_TRY_MS: the same for lightpanda (default: as ghost's)
+      lightpandaTryMs: /^\d{1,6}$/.test(env.AGENTSURF_LIGHTPANDA_TRY_MS ?? '') ? Number(env.AGENTSURF_LIGHTPANDA_TRY_MS) : undefined,
       light,
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
       browser,
       userBrowser,
-      // drop() reads files from the downloads folder, AGENTWEB_FILES (a path list) and the working directory
+      // drop() reads files from the downloads folder, AGENTSURF_FILES (a path list) and the working directory
       fileRoots: [
-        env.AGENTWEB_DOWNLOADS && !/^(off|0)$/.test(env.AGENTWEB_DOWNLOADS) ? env.AGENTWEB_DOWNLOADS : join(env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'downloads'),
-        ...(env.AGENTWEB_FILES ?? '').split(delimiter).filter(Boolean),
+        env.AGENTSURF_DOWNLOADS && !/^(off|0)$/.test(env.AGENTSURF_DOWNLOADS) ? env.AGENTSURF_DOWNLOADS : join(env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'downloads'),
+        ...(env.AGENTSURF_FILES ?? '').split(delimiter).filter(Boolean),
       ],
     },
   });

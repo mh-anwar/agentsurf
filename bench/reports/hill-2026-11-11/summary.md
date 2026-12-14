@@ -4,7 +4,7 @@
 
 | Tool | Pass (adjusted / raw) | Total input tokens | Median calls | Median wall | Cost | Permission denials |
 |:--|--:|--:|--:|--:|--:|--:|
-| agentweb | 18/18 / 17/18 | 633,193 | 3 | 7.0s | $0.038 | 0 |
+| agentsurf | 18/18 / 17/18 | 633,193 | 3 | 7.0s | $0.038 | 0 |
 | agent-browser | 16/18 / 16/18 | 3,348,364 | 9.5 | 19.2s | $0.119 | 7 |
 | playwright-mcp | 18/18 / 18/18 | 2,506,543 | 6 | 12.2s | $0.090 | 0 |
 

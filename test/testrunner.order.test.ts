@@ -39,18 +39,18 @@ describe('orderLongestFirst', () => {
 describe('resolveOrder / durationsPath', () => {
   it('default follows the memory; flag beats env beats default', () => {
     assert.deepEqual(resolveOrder(undefined, {}), { mode: 'longest', explicit: false });
-    assert.deepEqual(resolveOrder(undefined, { AGENTWEB_TEST_MEMORY: '0' }), { mode: 'file', explicit: false });
-    assert.deepEqual(resolveOrder(undefined, { AGENTWEB_TEST_MEMORY: '0', AGENTWEB_TEST_ORDER: 'longest' }), { mode: 'longest', explicit: true });
-    assert.deepEqual(resolveOrder('file', { AGENTWEB_TEST_ORDER: 'longest' }), { mode: 'file', explicit: true });
+    assert.deepEqual(resolveOrder(undefined, { AGENTSURF_TEST_MEMORY: '0' }), { mode: 'file', explicit: false });
+    assert.deepEqual(resolveOrder(undefined, { AGENTSURF_TEST_MEMORY: '0', AGENTSURF_TEST_ORDER: 'longest' }), { mode: 'longest', explicit: true });
+    assert.deepEqual(resolveOrder('file', { AGENTSURF_TEST_ORDER: 'longest' }), { mode: 'file', explicit: true });
   });
   it('beside engines.json; memory 0 only when explicit', () => {
     const dir = mkdtempSync(join(tmpdir(), 'awo-'));
-    assert.equal(durationsPath(dir, {}), join(dir, '.agentweb', 'durations.json'));
+    assert.equal(durationsPath(dir, {}), join(dir, '.agentsurf', 'durations.json'));
     mkdirSync(join(dir, 'node_modules'));
-    assert.equal(durationsPath(dir, {}), join(dir, 'node_modules', '.cache', 'agentweb', 'durations.json'));
-    assert.equal(durationsPath(dir, { AGENTWEB_TEST_MEMORY: join(dir, 'm', 'engines.json') }), join(dir, 'm', 'durations.json'));
-    assert.equal(durationsPath(dir, { AGENTWEB_TEST_MEMORY: '0' }), undefined);
-    assert.equal(durationsPath(dir, { AGENTWEB_TEST_MEMORY: '0' }, true), join(dir, 'node_modules', '.cache', 'agentweb', 'durations.json'));
+    assert.equal(durationsPath(dir, {}), join(dir, 'node_modules', '.cache', 'agentsurf', 'durations.json'));
+    assert.equal(durationsPath(dir, { AGENTSURF_TEST_MEMORY: join(dir, 'm', 'engines.json') }), join(dir, 'm', 'durations.json'));
+    assert.equal(durationsPath(dir, { AGENTSURF_TEST_MEMORY: '0' }), undefined);
+    assert.equal(durationsPath(dir, { AGENTSURF_TEST_MEMORY: '0' }, true), join(dir, 'node_modules', '.cache', 'agentsurf', 'durations.json'));
   });
 });
 

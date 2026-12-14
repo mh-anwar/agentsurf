@@ -12,7 +12,7 @@ describe('loadPolicy', () => {
     assert.equal(l.mode, 'local');
     assert.equal(l.allowPrivate, true);
     assert.equal(l.flow, 'warn');
-    const h = loadPolicy({ AGENTWEB_MODE: 'hosted' });
+    const h = loadPolicy({ AGENTSURF_MODE: 'hosted' });
     assert.equal(h.allowPrivate, false);
     assert.equal(h.flow, 'block');
     assert.equal(h.confirm, 'consequential');
@@ -22,7 +22,7 @@ describe('loadPolicy', () => {
     try {
       const f = join(dir, 'p.json');
       writeFileSync(f, JSON.stringify({ mode: 'hosted', allow: ['example.com'], deny: ['bad.example.com'], readOnly: true, flow: 'warn', confirmed: ['0123abcd'], secrets: { a: { value: 'v', origins: ['https://example.com'] } } }));
-      const p = loadPolicy({ AGENTWEB_FLOW: 'off', AGENTWEB_ALLOW: 'a.com, b.com' }, f);
+      const p = loadPolicy({ AGENTSURF_FLOW: 'off', AGENTSURF_ALLOW: 'a.com, b.com' }, f);
       assert.equal(p.mode, 'hosted');
       assert.equal(p.allowPrivate, false);
       assert.equal(p.readOnly, true);
@@ -31,7 +31,7 @@ describe('loadPolicy', () => {
       assert.deepEqual(p.deny, ['bad.example.com']);
       assert.deepEqual(p.confirmed, ['0123abcd']);
       assert.equal(p.secrets[0].name, 'a');
-      assert.equal(loadPolicy({ AGENTWEB_POLICY: f }).flow, 'warn');
+      assert.equal(loadPolicy({ AGENTSURF_POLICY: f }).flow, 'warn');
       writeFileSync(f, JSON.stringify({ alow: [] }));
       assert.throws(() => loadPolicy({}, f), /unknown key "alow"/);
     } finally {
@@ -39,7 +39,7 @@ describe('loadPolicy', () => {
     }
   });
   it('rejects bad values with bad_request', () => {
-    for (const env of [{ AGENTWEB_MODE: 'cloud' }, { AGENTWEB_FLOW: 'maybe' }, { AGENTWEB_READ_ONLY: 'sure' }, { AGENTWEB_CONFIRM: 'always' }])
+    for (const env of [{ AGENTSURF_MODE: 'cloud' }, { AGENTSURF_FLOW: 'maybe' }, { AGENTSURF_READ_ONLY: 'sure' }, { AGENTSURF_CONFIRM: 'always' }])
       assert.throws(() => loadPolicy(env), (e: AwError) => e.code === 'bad_request');
     assert.throws(() => loadPolicy({}, '/nonexistent/policy.json'), (e: AwError) => e.code === 'bad_request');
   });

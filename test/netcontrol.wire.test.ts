@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { parseProgram } from '../src/dsl.ts';
 import { buildHar, globToRegExp, matchRoute, normalizePattern, parseHeaderLine, parsePermissions, parseThrottle, urlMatcher } from '../src/netcontrol.ts';
 
@@ -15,8 +15,8 @@ const PASS = 'correct horse';
 let server: Server;
 let base = '';
 let challenges = 0;
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
-let ghostRt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
+let ghostRt: Awaited<ReturnType<typeof createAgentsurf>>;
 
 before(async () => {
   server = createServer((q, s) => {
@@ -44,17 +44,17 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const env = {
-    AGENTWEB_ALLOW_PRIVATE: '1',
-    AGENTWEB_NO_SANDBOX: '1',
-    AGENTWEB_USAGE_LOG: '',
-    AGENTWEB_ATLAS: '0',
-    AGENTWEB_SECRET_LAB_PW: PASS,
-    AGENTWEB_SECRET_LAB_PW_ORIGINS: base,
-    AGENTWEB_SECRET_ELSEWHERE: PASS,
-    AGENTWEB_SECRET_ELSEWHERE_ORIGINS: 'https://example.org',
+    AGENTSURF_ALLOW_PRIVATE: '1',
+    AGENTSURF_NO_SANDBOX: '1',
+    AGENTSURF_USAGE_LOG: '',
+    AGENTSURF_ATLAS: '0',
+    AGENTSURF_SECRET_LAB_PW: PASS,
+    AGENTSURF_SECRET_LAB_PW_ORIGINS: base,
+    AGENTSURF_SECRET_ELSEWHERE: PASS,
+    AGENTSURF_SECRET_ELSEWHERE_ORIGINS: 'https://example.org',
   };
-  rt = await createAgentweb({ store: 'memory:', ghost: false, chrome: false, cache: false, env });
-  ghostRt = await createAgentweb({ store: 'memory:', ghost: true, chrome: false, cache: false, env });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, cache: false, env });
+  ghostRt = await createAgentsurf({ store: 'memory:', ghost: true, chrome: false, cache: false, env });
 });
 
 after(async () => {

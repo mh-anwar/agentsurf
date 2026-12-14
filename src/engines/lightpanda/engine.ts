@@ -100,7 +100,7 @@ export function createLightpandaEngine(opts: LightpandaEngineOptions = {}): Chro
   const env = opts.env ?? process.env;
   // the configured proxy as the user wrote it: src/index.ts strips credentials from opts.proxy for Chrome, which
   // answers proxy auth itself; Lightpanda cannot, so a proxy with credentials makes the engine unavailable
-  const rawProxy = env.AGENTWEB_PROXY || opts.proxy || '';
+  const rawProxy = env.AGENTSURF_PROXY || opts.proxy || '';
   const refused = proxyProblem(rawProxy);
   const proxy = refused ? undefined : rawProxy || undefined;
   const maxContexts = Math.max(1, opts.maxContexts ?? 24);
@@ -117,9 +117,9 @@ export function createLightpandaEngine(opts: LightpandaEngineOptions = {}): Chro
       // every page is a connection: room for all of them plus the blank ones made ahead
       maxConnections: Math.max(64, maxContexts * 2 + 8),
       logLevel: 'warn',
-      // Lightpanda refuses any UA that says "Mozilla" (1.0.7, 1.0.8), so pages see an honest one: Lightpanda/X.Y agentweb/V.
+      // Lightpanda refuses any UA that says "Mozilla" (1.0.7, 1.0.8), so pages see an honest one: Lightpanda/X.Y agentsurf/V.
       // A --user-agent in serveArgs replaces it (the two flags may not be combined).
-      userAgentSuffix: (opts.serveArgs ?? []).includes('--user-agent') ? undefined : `agentweb/${VERSION}`,
+      userAgentSuffix: (opts.serveArgs ?? []).includes('--user-agent') ? undefined : `agentsurf/${VERSION}`,
       idleMs: opts.serverIdleMs,
       args: [...BASE_ARGS, ...(opts.serveArgs ?? [])],
     });
@@ -150,7 +150,7 @@ export function createLightpandaEngine(opts: LightpandaEngineOptions = {}): Chro
   };
 
   async function spawnServe(variant: string): Promise<ServeHandle> {
-    if (refused) throw new AwError('unsupported', refused, 'unset AGENTWEB_PROXY for lightpanda, or use the chrome engine');
+    if (refused) throw new AwError('unsupported', refused, 'unset AGENTSURF_PROXY for lightpanda, or use the chrome engine');
     const srv = serverFor(variant);
     used.add(srv);
     const lease = await srv.lease();

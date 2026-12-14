@@ -1,5 +1,5 @@
-// Agent-level behaviour: one short agentweb program per verb class, run through lightpanda (engine('chrome') with
-// AGENTWEB_CDP pointing at `lightpanda serve`) and through the real chrome engine, on the local farm plus a few
+// Agent-level behaviour: one short agentsurf program per verb class, run through lightpanda (engine('chrome') with
+// AGENTSURF_CDP pointing at `lightpanda serve`) and through the real chrome engine, on the local farm plus a few
 // fixture pages (hidden text, overflow, audit, dialogs, popups, downloads).
 //
 //   node bench/lightpanda/verbs.ts            # writes results/verbs.json and results/verbs.md
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFarm } from '../sites/farm.ts';
-import { createAgentweb } from '../../src/index.ts';
+import { createAgentsurf } from '../../src/index.ts';
 import { estimateTokens } from '../../src/tokens.ts';
 import { startLightpanda } from './cdp.ts';
 
@@ -182,7 +182,7 @@ function similarity(a: string, b: string): number {
 async function runCase(cs: Case, env: Record<string, string | undefined>, c: Ctx, farm: { reset(): void }): Promise<{ ok: boolean; text: string; ms: number; error?: string }> {
   if (cs.reset) farm.reset();
   const t0 = performance.now();
-  const rt = await createAgentweb({ store: 'memory:', ghost: false, env });
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, env });
   try {
     const r = await rt.run('v-' + cs.id, `engine('chrome'); ${cs.program(c)}`);
     return { ok: r.ok, text: r.text, ms: Math.round(performance.now() - t0) };
@@ -197,15 +197,15 @@ const farm = await startFarm({ seed: 7 });
 const fx = await fixtures();
 const home = mkdtempSync(join(tmpdir(), 'lp-verbs-'));
 const ctx: Ctx = { F: farm.url, X: fx.url, truth: farm.truth, state: () => farm.state() };
-const base = { ...process.env, AGENTWEB_STORE: 'memory:', AGENTWEB_HOME: home, AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_DOWNLOADS: join(home, 'dl'), AGENTWEB_NO_SANDBOX: '1' };
-delete (base as any).AGENTWEB_CDP;
+const base = { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_DOWNLOADS: join(home, 'dl'), AGENTSURF_NO_SANDBOX: '1' };
+delete (base as any).AGENTSURF_CDP;
 
 const cases = CASES.filter((x) => !only || only.has(x.id));
 const rows: any[] = [];
 const lp = await startLightpanda();
 try {
   for (const cs of cases) {
-    const a = await runCase(cs, { ...base, AGENTWEB_CDP: lp.ws }, ctx, farm);
+    const a = await runCase(cs, { ...base, AGENTSURF_CDP: lp.ws }, ctx, farm);
     const b = await runCase(cs, base, ctx, farm);
     const lpText = a.error ? 'THREW ' + a.error : a.text;
     const chText = b.error ? 'THREW ' + b.error : b.text;
@@ -230,7 +230,7 @@ try {
   }
   // one runtime, two sessions alive at once: the chrome engine gives each its own browser context
   {
-    const rt = await createAgentweb({ store: 'memory:', ghost: false, env: { ...base, AGENTWEB_CDP: lp.ws } });
+    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { ...base, AGENTSURF_CDP: lp.ws } });
     let note = '';
     try {
       const r1 = await rt.run('s1', `engine('chrome'); open('${ctx.F}/shop')`);

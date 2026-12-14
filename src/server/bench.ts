@@ -105,7 +105,7 @@ async function main() {
       workers,
       workerScript: fileURLToPath(new URL('./testing.ts', import.meta.url)),
       secret: 'bench-secret-0123456789abcdef',
-      workerEnv: { AGENTWEB_FAKE_HTTP: JSON.stringify({ maxConcurrent: 0 }), AGENTWEB_FAKE_RECORD: '0' },
+      workerEnv: { AGENTSURF_FAKE_HTTP: JSON.stringify({ maxConcurrent: 0 }), AGENTSURF_FAKE_RECORD: '0' },
     });
     const { url } = await srv.listen(0);
     const sid = await new Promise<string>((resolve) => {

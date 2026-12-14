@@ -19,7 +19,7 @@ export function makePdf(pages: Run[][], info: { title?: string } = {}): Uint8Arr
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
   objs[pagesObj - 1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${kids.length} >>`;
-  const infoObj = info.title ? add(`<< /Title (${info.title}) /Producer (agentweb test) >>`) : 0;
+  const infoObj = info.title ? add(`<< /Title (${info.title}) /Producer (agentsurf test) >>`) : 0;
   let out = '%PDF-1.4\n%\xe2\xe3\xcf\xd3\n';
   const offsets: number[] = [];
   objs.forEach((o, i) => {

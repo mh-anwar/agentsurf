@@ -1,4 +1,4 @@
-// The engine memory of `agentweb test`: which engine each page of a site needed, kept between runs (engines.json, a week
+// The engine memory of `agentsurf test`: which engine each page of a site needed, kept between runs (engines.json, a week
 // at most) so a suite does not re-learn it every time. Light engines (ghost, lightpanda) are remembered per engine: a page
 // that passed on ghost says nothing about lightpanda and the other way round, so a run only uses the hints of the engine
 // in its light slot and keeps the others in the file for a run that has them.

@@ -1,4 +1,4 @@
-// Where a step's wall time goes (AGENTWEB_TEST_TRACE=1). `agentweb test` opens a step bucket around each step; the
+// Where a step's wall time goes (AGENTSURF_TEST_TRACE=1). `agentsurf test` opens a step bucket around each step; the
 // code on the path (engines, runtime) wraps its phases in span('name', fn). Spans record self time: a span inside
 // another one is taken out of its parent, so the phases of a step add up to at most the step's wall time and the
 // rest is shown as `other`. Workers run concurrently in one process, so the open bucket travels with the async call
@@ -20,11 +20,11 @@ interface Frame {
   child: number;
 }
 
-const env = process.env.AGENTWEB_TEST_TRACE;
+const env = process.env.AGENTSURF_TEST_TRACE;
 const on = !!env && !/^(0|false|no|off)$/i.test(env);
 let als: AsyncLocalStorage<Frame> | undefined;
 
-/** Is tracing on (AGENTWEB_TEST_TRACE set and not 0/false/no/off)? */
+/** Is tracing on (AGENTSURF_TEST_TRACE set and not 0/false/no/off)? */
 export function tracing(): boolean {
   return on;
 }

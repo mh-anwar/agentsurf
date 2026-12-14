@@ -1,8 +1,8 @@
 {
-  "name": "agentweb-vs-playwright",
+  "name": "agentsurf-vs-playwright",
   "private": true,
   "type": "module",
-  "description": "Scoreboard: agentweb test vs Playwright Test on the same journeys, with planted bugs",
+  "description": "Scoreboard: agentsurf test vs Playwright Test on the same journeys, with planted bugs",
   "scripts": { "score": "node run.mjs" },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",

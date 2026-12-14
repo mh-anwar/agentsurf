@@ -31,7 +31,7 @@ export interface ChromeEngineOptions extends PoolOptions {
   settleCapMs?: number;
   /** fast settle (DriverOptions.fastSettle); undefined = off */
   fastSettle?: { noisyMs: number; gateMs: number };
-  /** where files the page downloads are kept (default ~/.agentweb/downloads); false refuses downloads */
+  /** where files the page downloads are kept (default ~/.agentsurf/downloads); false refuses downloads */
   downloadDir?: string | false;
   /** the tier this engine is (default 'chrome'); src/engines/lightpanda runs this engine as 'lightpanda' */
   tier?: Tier;
@@ -71,7 +71,7 @@ export interface ChromeEngine extends Engine {
   browser(): Browser | undefined;
 }
 
-export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENTWEB_CDP_SHARED): their logins are live here, so act only on what was asked";
+export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENTSURF_CDP_SHARED): their logins are live here, so act only on what was asked";
 export const RESTORED = 'browser state restored from cookies; in-page state was reset';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -108,7 +108,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     fastSettle: opts.fastSettle,
     defaultUserAgent: '',
     shared: !!opts.shared && !!opts.endpoint,
-    downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTWEB_HOME ?? join(homedir(), '.agentweb'), 'downloads'),
+    downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'downloads'),
     caps,
     lightpanda: !!opts.lightpanda,
   };
@@ -574,7 +574,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     need('upload', 'uploading a file');
     if (!Array.isArray(files) || !files.length) throw new AwError('bad_request', 'upload needs at least one file');
     let total = 0;
-    const dir = mkdtempSync(join(tmpdir(), 'agentweb-upload-'));
+    const dir = mkdtempSync(join(tmpdir(), 'agentsurf-upload-'));
     d.tmpDirs.push(dir); // kept until the context goes: the page reads the files when the form is sent
     const paths: string[] = [];
     const seen = new Set<string>();
@@ -617,7 +617,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** Write a file the agent asked to keep next to the session's downloads and say where it is. */
   function keep(d: PageDriver, bytes: Buffer, stem: string, ext: string): string {
-    const dir = d.downloadDir || mkdtempSync(join(tmpdir(), 'agentweb-files-'));
+    const dir = d.downloadDir || mkdtempSync(join(tmpdir(), 'agentsurf-files-'));
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `${stem}-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}.${ext}`);
     writeFileSync(path, bytes);
@@ -692,7 +692,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'handoff': {
         // Only the extension can bring the tab forward and notify; on a plain debugging port the person is told by the caller.
-        await slot.browser.cdp.send('Agentweb.handoff', { targetId: slot.targetId, message: action.message }, { timeoutMs: 8000 }).catch(() => {});
+        await slot.browser.cdp.send('Agentsurf.handoff', { targetId: slot.targetId, message: action.message }, { timeoutMs: 8000 }).catch(() => {});
         const sig = () => d.run<string>('location.href+"|"+document.title+"|"+(document.body?document.body.innerText.length:0)', { timeoutMs: 3000 }).catch(() => '');
         const before = await sig();
         const end = Math.min(deadline - 2500, Date.now() + action.waitMs);
@@ -710,7 +710,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           }
           last = now;
         }
-        if (changed) await slot.browser.cdp.send('Agentweb.handoffDone', { targetId: slot.targetId }, { timeoutMs: 3000 }).catch(() => {});
+        if (changed) await slot.browser.cdp.send('Agentsurf.handoffDone', { targetId: slot.targetId }, { timeoutMs: 3000 }).catch(() => {});
         out.value = changed ? 'changed' : 'unchanged';
         return;
       }

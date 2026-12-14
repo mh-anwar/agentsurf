@@ -1,4 +1,4 @@
-// Transport-independent MCP core: JSON-RPC 2.0 dispatch for the one agentweb tool.
+// Transport-independent MCP core: JSON-RPC 2.0 dispatch for the one agentsurf tool.
 //
 // Transports (stdio, Streamable HTTP) parse bytes into JSON values and hand them to
 // `McpCore.handle`, together with a `CallContext` that says who is calling and how tool-level
@@ -290,7 +290,7 @@ export class McpCore {
     try {
       return await this.#request(replyId as JsonRpcId, m.method, (params ?? {}) as Record<string, unknown>, ctx);
     } catch (e) {
-      this.#log(`agentweb mcp: ${m.method} failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+      this.#log(`agentsurf mcp: ${m.method} failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
       return rpcError(replyId, RpcCode.InternalError, 'Internal error');
     }
   }
@@ -302,7 +302,7 @@ export class McpCore {
         const result: Record<string, unknown> = {
           protocolVersion: negotiateVersion(params.protocolVersion),
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: this.#opts.serverName ?? 'agentweb', version: this.#opts.serverVersion ?? '0.1.0' },
+          serverInfo: { name: this.#opts.serverName ?? 'agentsurf', version: this.#opts.serverVersion ?? '0.1.0' },
         };
         if (this.#opts.instructions) result.instructions = this.#opts.instructions;
         return ok(result);
@@ -395,7 +395,7 @@ export class McpCore {
       return { jsonrpc: '2.0', id, result: toCallResult(result) };
     } catch (e) {
       if (cancelled) return undefined; // cancelled requests get no response
-      if (!(e instanceof AwError || e instanceof ServerError)) this.#log(`agentweb mcp: run failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
+      if (!(e instanceof AwError || e instanceof ServerError)) this.#log(`agentsurf mcp: run failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
       return { jsonrpc: '2.0', id, result: errorResult(e) };
     } finally {
       outer?.removeEventListener('abort', onOuter);

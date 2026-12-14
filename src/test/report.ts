@@ -6,8 +6,8 @@ import { flakyNote } from './retry.ts';
 
 export interface Summary {
   ok: boolean;
-  /** the agentweb build that ran the tests (0.1.0+commit) */
-  agentweb?: string;
+  /** the agentsurf build that ran the tests (0.1.0+commit) */
+  agentsurf?: string;
   /** tests by the engine their last page was on */
   engines?: Record<string, number>;
   /** CPU and memory of the whole process tree (runner, browser, renderers), sampled; Linux only */
@@ -29,7 +29,7 @@ export function summarize(tests: TestResult[], ms: number, o: { failOnFlaky?: bo
   const flaky = tests.filter((t) => t.ok && t.flaky).length;
   const engines: Record<string, number> = {};
   for (const t of tests) if (t.engine && !t.skipped) engines[t.engine] = (engines[t.engine] ?? 0) + 1;
-  return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentweb: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ...(o.failOnFlaky ? { failOnFlaky: true } : {}), ms, tests };
+  return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentsurf: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ...(o.failOnFlaky ? { failOnFlaky: true } : {}), ms, tests };
 }
 
 const secs = (ms: number) => (ms < 950 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
@@ -71,7 +71,7 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
     // add it to the command that ran; pointless when the run held just this one test
     if (s.tests.length > 1 && t.name.length <= 80) out.push(`  rerun: --grep-test "${t.name.replace(/(["\\$`])/g, '\\$1')}"`);
   }
-  if (o.verbose && s.agentweb) out.push(`agentweb ${s.agentweb}`);
+  if (o.verbose && s.agentsurf) out.push(`agentsurf ${s.agentsurf}`);
   if (o.verbose && s.resources) out.push(`resources: ${(s.resources.cpuMs / 1000).toFixed(1)} s CPU, ${s.resources.peakRssMb} MiB peak memory, up to ${s.resources.processes} processes (whole process tree, sampled)`);
   const wrote = s.tests.flatMap((t) => t.wrote ?? []);
   const parts = [`${s.passed} passed`];
@@ -97,7 +97,7 @@ export function htmlReport(s: Summary): string {
 ${(t.warnings ?? []).map((w) => `<p class="warn">! ${esc(w)}</p>`).join('')}${f ? `<pre>${esc((f.step ? 'step:  ' + f.step + '\n' : '') + 'error: ' + f.message + (f.evidence?.length ? '\n' + f.evidence.join('\n') : ''))}</pre>` : ''}
 ${(t.shots ?? []).map((x) => `<figure><figcaption>${esc(x.label)}</figcaption><a href="${esc(x.file)}"><img loading="lazy" src="${esc(x.file)}" alt="${esc(x.label)}"></a></figure>`).join('')}${t.shot ? `<a href="${esc(t.shot)}"><img loading="lazy" src="${esc(t.shot)}" alt="where ${esc(t.name)} ended"></a>` : t.skipped ? '' : '<p class="meta">no screenshot: this test did not end in a real browser</p>'}</section>`;
   });
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>agentweb test report</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>agentsurf test report</title>
 <style>body{font:15px/1.45 system-ui,sans-serif;margin:0 auto;max-width:1100px;padding:16px;color:#1b1f24;background:#fff}h1{font-size:20px}h2{font-size:16px;margin:0}
 section{border:1px solid #d0d7de;border-left-width:5px;border-radius:6px;padding:12px;margin:12px 0}.ok{border-left-color:#1a7f37}.bad{border-left-color:#cf222e}.skip{border-left-color:#8c959f}
 .meta{color:#57606a;margin:4px 0;font-size:13px}.warn{color:#9a6700;margin:4px 0}pre{background:#f6f8fa;padding:8px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -105,7 +105,7 @@ figure{margin:8px 0}figcaption{font-size:13px;color:#57606a}img{max-width:100%;m
 @media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}section{border-color:#30363d}pre{background:#161b22}.meta{color:#8b949e}img{border-color:#30363d}}</style></head><body>
 <h1>${s.failed ? '✗' : '✓'} ${s.failed ? s.failed + ' failed, ' : ''}${s.passed} passed${s.skipped ? ', ' + s.skipped + ' skipped' : ''} (${secs(s.ms)})</h1>
 ${rows.join('\n')}
-<p class="meta">agentweb ${esc(s.agentweb ?? '')}</p>
+<p class="meta">agentsurf ${esc(s.agentsurf ?? '')}</p>
 </body></html>
 `;
 }

@@ -77,7 +77,7 @@ export async function recordStop(d: PageDriver): Promise<string> {
   if (rec.frames.length < 1) throw new AwError('bad_request', 'the page did not change while recording, so there are no frames', 'do something on the page between record() and record(stop=1)');
   const frames: GifFrame[] = rec.frames.map((f, i) => ({ png: f.png, ms: (rec.frames[i + 1]?.at ?? Math.max(end, f.at + 500)) - f.at }));
   const r = encodeGif(frames);
-  const dir = d.downloadDir || mkdtempSync(join(tmpdir(), 'agentweb-files-'));
+  const dir = d.downloadDir || mkdtempSync(join(tmpdir(), 'agentsurf-files-'));
   mkdirSync(dir, { recursive: true });
   const path = join(dir, `${rec.name}-${new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}.gif`);
   writeFileSync(path, r.gif);

@@ -141,7 +141,7 @@ const settle = () => new Promise((r) => setTimeout(r, 150));
 
 // ───────────────────────────── chrome and lightpanda ─────────────────────────────
 
-const fallback = join(homedir(), '.cache', 'agentweb-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+const fallback = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
 const LP = findLightpanda(process.env)?.path ?? (existsSync(fallback) ? fallback : undefined);
 
 for (const tier of ['chrome', 'lightpanda'] as const) {
@@ -183,11 +183,11 @@ for (const tier of ['chrome', 'lightpanda'] as const) {
       assert.equal(await js(ctx, `tryWs('ftp://${site.host}/')`), 'threw SyntaxError');
       assert.equal(await js(ctx, `tryWs('ws://${site.host}/#frag')`), 'threw SyntaxError');
       // the gate's questions are answered by the engine: the site never sees them
-      assert.ok(!site.hits.some((h) => h.includes('__agentweb_gate')), site.hits.join(' '));
+      assert.ok(!site.hits.some((h) => h.includes('__agentsurf_gate')), site.hits.join(' '));
       // ...and leave no trace in what the agent reads of the page
       const net = String((await e.act(ctx, { do: 'log', kind: 'network' })).value);
       const log = String((await e.act(ctx, { do: 'log', kind: 'console' })).value);
-      assert.doesNotMatch(net + log, /__agentweb_gate|Synchronous XMLHttpRequest/, net + log);
+      assert.doesNotMatch(net + log, /__agentsurf_gate|Synchronous XMLHttpRequest/, net + log);
     });
 
     it('a page cannot get around the gate: an iframe, the prototype, a window it opens, patched built-ins', async () => {

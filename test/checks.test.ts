@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { createAgentweb } from '../src/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 import { decodePng, encodeGif } from '../src/checks/gif.ts';
 import { imageSize, parseWidths } from '../src/checks/shots.ts';
 import { parseRules, auditLines, overflowLines } from '../src/checks/report.ts';
@@ -68,7 +68,7 @@ const SITE: Record<string, string> = {
 let server: Server;
 let base = '';
 let dir = '';
-let rt: Awaited<ReturnType<typeof createAgentweb>>;
+let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'aw-checks-'));
@@ -82,7 +82,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_DOWNLOADS: dir, AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0', AGENTWEB_IMAGES: '1' } });
+  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '1' } });
 });
 
 after(async () => {
@@ -303,14 +303,14 @@ describe('expect(axe=0)', { concurrency: false }, () => {
     }
   });
 
-  it('AGENTWEB_AXE names the file or the folder; the error says where it looked', async () => {
+  it('AGENTSURF_AXE names the file or the folder; the error says where it looked', async () => {
     const { axeSource } = await import('../src/checks/index.ts');
     const dir = mkdtempSync(join(tmpdir(), 'aw-axe-'));
     try {
       writeFileSync(join(dir, 'axe.min.js'), 'window.axe={}');
-      assert.equal(axeSource(tmpdir(), { AGENTWEB_AXE: dir }), 'window.axe={}');
-      assert.equal(axeSource(tmpdir(), { AGENTWEB_AXE: join(dir, 'axe.min.js') }), 'window.axe={}');
-      assert.throws(() => axeSource(dir, {}), (e: Error & { hint?: string }) => /axe-core is not installed here/.test(e.message) && /looked for: axe-core from /.test(e.hint ?? '') && /AGENTWEB_AXE/.test(e.hint ?? ''));
+      assert.equal(axeSource(tmpdir(), { AGENTSURF_AXE: dir }), 'window.axe={}');
+      assert.equal(axeSource(tmpdir(), { AGENTSURF_AXE: join(dir, 'axe.min.js') }), 'window.axe={}');
+      assert.throws(() => axeSource(dir, {}), (e: Error & { hint?: string }) => /axe-core is not installed here/.test(e.message) && /looked for: axe-core from /.test(e.hint ?? '') && /AGENTSURF_AXE/.test(e.hint ?? ''));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -323,7 +323,7 @@ describe('axeSource cache', () => {
     const dir = mkdtempSync(join(tmpdir(), 'aw-axec-'));
     try {
       forgetAxeSource();
-      const env = { AGENTWEB_AXE: join(dir, 'axe.min.js') };
+      const env = { AGENTSURF_AXE: join(dir, 'axe.min.js') };
       assert.throws(() => axeSource(dir, env), /not installed/);
       writeFileSync(join(dir, 'axe.min.js'), 'window.axe={v:1}');
       assert.equal(axeSource(dir, env), 'window.axe={v:1}');
@@ -339,7 +339,7 @@ describe('axeSource cache', () => {
 });
 
 describe('expect(console=0) and expect(requests=0)', { concurrency: false }, () => {
-  it('lists the first three errors, one line each; logs and agentweb-blocked trackers never count', async () => {
+  it('lists the first three errors, one line each; logs and agentsurf-blocked trackers never count', async () => {
     const r = await at('/noisy', 'co1', 'expect(console=0)');
     assert.equal(r.ok, false);
     assert.match(r.text, /✗ expect\(console=0\) — console has 5 errors since the page loaded:\n  error: Failed to load resource: the server responded with a status of 404 \(Not Found\) \(\/missing\.png\)\n  error ×2: boom one\n/, r.text);
@@ -425,7 +425,7 @@ describe('shot(widths=…)', { concurrency: false }, () => {
 
 describe('shot(annotate=1)', { concurrency: false }, () => {
   it('draws the element numbers the text view shows, and leaves nothing behind', async () => {
-    const r = await at('/clean', 'an1', "shot(annotate=1); js('document.querySelectorAll(\"[data-agentweb-labels]\").length')");
+    const r = await at('/clean', 'an1', "shot(annotate=1); js('document.querySelectorAll(\"[data-agentsurf-labels]\").length')");
     assert.equal(r.ok, true, r.text);
     assert.equal(r.images?.length, 1);
     assert.match(r.text, /(^|\n)0\n/, 'the labels are removed again');
@@ -557,9 +557,9 @@ describe('record()', { concurrency: false }, () => {
   });
 });
 
-describe('what agentweb blocks itself is never the page\'s fault', { concurrency: false }, () => {
-  it('images and trackers that agentweb refuses do not count; with AGENTWEB_IMAGES=1 a broken image does', async () => {
-    const plain = await createAgentweb({ store: 'memory:', ghost: false, env: { AGENTWEB_ALLOW_PRIVATE: '1', AGENTWEB_NO_SANDBOX: '1', AGENTWEB_USAGE_LOG: '', AGENTWEB_ATLAS: '0' } });
+describe('what agentsurf blocks itself is never the page\'s fault', { concurrency: false }, () => {
+  it('images and trackers that agentsurf refuses do not count; with AGENTSURF_IMAGES=1 a broken image does', async () => {
+    const plain = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       const r = await plain.run('bl1', `open('${base}/imgs'); engine('chrome'); expect(console=0, requests=0)`);
       assert.equal(r.ok, true, r.text);
@@ -575,7 +575,7 @@ describe('what agentweb blocks itself is never the page\'s fault', { concurrency
 
 describe('the page is left as it was found', { concurrency: false }, () => {
   it('overflow, audit and annotated screenshots change no DOM, focus or scroll position', async () => {
-    const state = "js('JSON.stringify([document.documentElement.outerHTML.length, document.documentElement.outerHTML.slice(-300), String(document.activeElement && document.activeElement.tagName), scrollX, scrollY, document.querySelectorAll(\"[data-agentweb-labels]\").length])')";
+    const state = "js('JSON.stringify([document.documentElement.outerHTML.length, document.documentElement.outerHTML.slice(-300), String(document.activeElement && document.activeElement.tagName), scrollX, scrollY, document.querySelectorAll(\"[data-agentsurf-labels]\").length])')";
     const before = (await at('/a11y', 'pg1', state)).text.split('\n').find((l) => l.startsWith('"['))!;
     await run('pg1', "overflow(clipped=1); audit(); shot(annotate=1); shot(widths='375,768', save=1); expect(console=0, requests=0, overflow=0, audit=0)");
     const after = (await run('pg1', state)).text.split('\n').find((l) => l.startsWith('"['))!;

@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "agentweb": {
+    "agentsurf": {
       "type": "stdio",
       "command": "node",
       "args": [

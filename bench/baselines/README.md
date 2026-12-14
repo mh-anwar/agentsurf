@@ -1,6 +1,6 @@
 # bench/baselines: other agent browsers, measured the same way
 
-This directory installs the existing agent-browser tools and wraps them, so agentweb can be
+This directory installs the existing agent-browser tools and wraps them, so agentsurf can be
 compared with them using the same method. It has its own `package.json` (`npm install` here, never
 in the repo root). Outputs go to `bench/out/baselines/`, which is git-ignored.
 
@@ -22,7 +22,7 @@ node smoke.ts all|<id…>             # the six smoke runs → out/smoke/
 | `snapshots.ts` | `runSnapshots()`: the text each tool returns for "open URL" (+ "snapshot"), saved raw. |
 | `run-agent.ts` | `runAgentTask({tool, prompt, model, maxTurns, timeoutMs, cwd})` and `parseStream()`. |
 | `smoke.ts` | The six smoke runs. |
-| `mcp-configs/` | `--mcp-config` files for each MCP tool, and one for agentweb (`node src/cli.ts mcp`, not run yet). |
+| `mcp-configs/` | `--mcp-config` files for each MCP tool, and one for agentsurf (`node src/cli.ts mcp`, not run yet). |
 
 ## Versions (comparison tools refreshed 2026-11-11)
 

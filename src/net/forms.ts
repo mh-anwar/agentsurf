@@ -112,7 +112,7 @@ export function encodeForm(form: FormDef, submitter?: Field, opts: EncodeOptions
 
   const enctype = (form.enctype || '').toLowerCase().trim();
   if (enctype === 'multipart/form-data') {
-    const boundary = opts.boundary ?? `----agentweb${randomBytes(12).toString('hex')}`;
+    const boundary = opts.boundary ?? `----agentsurf${randomBytes(12).toString('hex')}`;
     const esc = (s: string) => s.replace(/\r\n|\r|\n/g, '\r\n').replace(/"/g, '%22').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
     let body = '';
     for (const e of entries) {
