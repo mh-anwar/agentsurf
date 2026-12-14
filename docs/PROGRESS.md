@@ -171,7 +171,7 @@ sietchtabr, nar-shaddaa, giedi-prime and minastirith.
   the full gate.
 - The same reviewer checked the cleanup commits: no behaviour change; the 78 dropped exports have no users; the public
   names of src/index.ts and src/types.ts are unchanged; `node scripts/build.mjs` builds. It found the Lightpanda MCP
-  report fair; its one wrong number is agentweb's total wall time, 158 s, where the README says 157 s.
+  report fair; its one wrong number, agentweb's total wall time (157 s for 158 s), is fixed.
 
 **5. Benchmarks and research**
 | What | Where | Result | How to recheck |

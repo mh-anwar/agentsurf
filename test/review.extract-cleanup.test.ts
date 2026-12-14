@@ -920,7 +920,7 @@ describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its res
     assert.equal(line('| **Total** |')[5], `${Math.round(sum(lp.map((r) => r.durationMs)) / 1000)} s`);
   });
 
-  it("the agentweb total wall time is the sum of its runs' durations", { todo: 'bug: README says 157 s (the rounded per-task values added up); the durations sum to 158,085 ms = 158 s' }, () => {
+  it("the agentweb total wall time is the sum of its runs' durations", () => {
     assert.equal(line('| **Total** |')[9], `${Math.round(sum(of('agentweb').map((r) => r.durationMs)) / 1000)} s`);
   });
 
