@@ -142,3 +142,14 @@ test('tokens left over after a step are an error, not dropped', () => {
   assert.deepEqual(p("page.getByRole('button', { name: 'Save' }).first().click()"), [['click', 'Save']]);
   assert.deepEqual(p('js document.querySelector("a").click()').map((x) => x[0]), ['js']);
 });
+
+test('a comma between two calls separates steps, and only there', () => {
+  assert.deepEqual(p("open('a.test'), click('Buy')"), [['open', 'a.test'], ['click', 'Buy']]);
+  assert.deepEqual(p("await page.goto('a.test'), await page.getByText('Buy').click(), read()"), [['open', 'a.test'], ['click', 'Buy'], ['read']]);
+  assert.deepEqual(splitStatements("a('x, y'), b({k: 'v'}, 1)"), ["a('x, y')", "b({k: 'v'}, 1)"]);
+  // commas inside arguments and quotes stay where they are
+  assert.deepEqual(p("fill('Name', 'Ada, Countess')"), [['fill', 'Name', 'Ada, Countess']]);
+  // after something that is not a finished call there is no way to tell what was meant: an error
+  assert.throws(() => parseProgram("open('a.test'), 'Buy'"), /cannot read , after open/);
+  assert.throws(() => parseProgram("open('a.test'), click"), /cannot read , after open/);
+});

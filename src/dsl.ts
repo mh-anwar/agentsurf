@@ -141,7 +141,7 @@ function tokenize(src: string, problems: string[] = []): Tok[] {
   return toks;
 }
 
-/** Split a program into statements on ';' and newlines that are outside quotes and brackets. */
+/** Split a program into statements on ';', newlines and a comma between two calls, outside quotes and brackets. */
 export function splitStatements(src: string): string[] {
   const out: string[] = [];
   let depth = 0;
@@ -166,6 +166,12 @@ export function splitStatements(src: string): string[] {
     else if (c === ')' || c === '}' || c === ']') depth = Math.max(0, depth - 1);
     if ((c === ';' || c === '\n') && depth === 0) {
       if (cur.trim()) out.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    // open('a'), click('Buy'): a comma right after a finished call, with another call after it, separates steps
+    if (c === ',' && depth === 0 && /\)\s*$/.test(cur) && /^\s*(?:await\s+)?[A-Za-z_$][\w.$]*\s*\(/.test(src.slice(i + 1))) {
+      out.push(cur.trim());
       cur = '';
       continue;
     }
