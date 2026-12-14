@@ -493,6 +493,8 @@ function parseStatement(src: string): Step | undefined {
   }
   const chain = whole.filter((c) => !(NOISE_PREFIX.has(c.name.toLowerCase()) && !c.args.length));
   if (!chain.length) throw new AwError('bad_request', `cannot read step: ${src}`, hintFor());
+  const pw = playwrightExpect(chain, src);
+  if (pw) return pw;
   // the last call that is a known verb is the action; locator calls before it carry the target
   let actionIx = -1;
   for (let k = chain.length - 1; k >= 0; k--) {
@@ -517,6 +519,103 @@ function parseStatement(src: string): Step | undefined {
   const after = chain.slice(actionIx + 1);
   if (verb === 'expect') for (const c of after) if (c.args.length && typeof c.args[0] === 'string') args.push(c.args[0]);
   return shape(verb, args, opts, src, action.name);
+}
+
+const EXPECT_FORMS = "expect('text') is present · expect(not='text') is absent · expect(role='button', name='Save', disabled=1) a state (checked= disabled= enabled= focused= value= attr='k=v') · expect(css='#total', hidden=1) · expect(url='/cart') · expect(title='Cart') · expect('Item', n=3)";
+
+/**
+ * Playwright's expect(locator).not.toBeVisible() / .toHaveText('x') / .toHaveCount(3) ...: a matcher this DSL has a form
+ * for becomes that form (the `.not` turns it into its negative); any other is refused, never dropped, because
+ * expect('Total') for expect(...).not.toBeVisible() would assert the opposite of what was written.
+ */
+function playwrightExpect(chain: Call[], src: string): Step | undefined {
+  if (chain[0].name.toLowerCase() !== 'expect' || chain.length < 2) return undefined;
+  let subject = chain[0];
+  let rest = chain.slice(1);
+  const soft = rest[0].name.toLowerCase() === 'soft'; // expect.soft(locator)
+  if (soft) {
+    subject = rest[0];
+    rest = rest.slice(1);
+  }
+  if (!rest.some((c) => /^(not|to[a-z]+)$/i.test(c.name))) return undefined;
+  let not = false;
+  let m: Call | undefined;
+  for (const c of rest) {
+    const n = c.name.toLowerCase();
+    if (n === 'not') not = !not;
+    else if (/^to[a-z]+$/.test(n) && !m) m = c;
+    else throw new AwError('bad_request', `cannot read ${c.name} in: ${src}`, `write the assertion in this DSL: ${EXPECT_FORMS}`);
+  }
+  const unsupported = (why: string) => new AwError('bad_request', `${why}: ${src}`, `this DSL cannot say that; ${EXPECT_FORMS}`);
+  if (!m) throw unsupported('expect(…).not needs a matcher');
+  const name = m.name.toLowerCase();
+  const subj = subject.args[0];
+  const opts: Record<string, Arg> = { ...subject.opts };
+  if (m.opts.timeout !== undefined) opts.timeout = m.opts.timeout;
+  if (soft) opts.soft = 1;
+  const arg = m.args[0];
+  const isCss = typeof subj === 'string' && /^css\s*=/i.test(subj);
+  const sel = isCss ? cssOf(subj as string)! : undefined;
+  /** the element the assertion is about: its css, else its text */
+  const aim = (): [Arg[], Record<string, Arg>] => {
+    if (sel !== undefined) return [[], { css: sel }];
+    if (typeof subj === 'string' && subj !== 'page') return [[subj], {}];
+    throw unsupported(`${m!.name} needs an element: expect(page.getByText('…')) or expect(page.locator('…'))`);
+  };
+  const named = (): Record<string, Arg> => {
+    if (sel !== undefined) return { css: sel };
+    if (typeof subj === 'string' && subj !== 'page') return { name: subj };
+    throw unsupported(`${m!.name} needs an element: expect(page.getByText('…')) or expect(page.locator('…'))`);
+  };
+  const text = (): string => {
+    if (typeof arg !== 'string' || m!.args.length !== 1) throw unsupported(`${m!.name}() takes one text or pattern here`);
+    return arg;
+  };
+  const done = (args: Arg[], o: Record<string, Arg>) => shape('expect', args, { ...opts, ...o }, src, 'expect');
+  switch (name) {
+    case 'tobevisible':
+    case 'tobehidden': {
+      const absent = (name === 'tobehidden') !== not; // not.toBeVisible() and toBeHidden() both say: not on the page
+      const [a, o] = aim();
+      if (!absent) return done(a, o);
+      return sel !== undefined ? done([], { ...o, hidden: 1 }) : done([], { not: a[0] });
+    }
+    case 'tohavetext':
+    case 'tocontaintext': {
+      const x = text();
+      const [a, o] = aim();
+      if (not) return sel !== undefined ? done([], { not: x, in: `css=${sel}` }) : done([], { not: x });
+      return sel !== undefined ? done([], { ...o, text: x }) : done([...a, x], {});
+    }
+    case 'tohaveurl':
+    case 'tohavetitle': {
+      if (not) throw unsupported(`there is no negative ${name === 'tohaveurl' ? 'url' : 'title'} assertion`);
+      return done([], { [name === 'tohaveurl' ? 'url' : 'title']: text() });
+    }
+    case 'tohavecount': {
+      if (not || typeof arg !== 'number') throw unsupported('toHaveCount takes one number, and has no negative');
+      const [a, o] = aim();
+      return done(a, { ...o, n: arg });
+    }
+    case 'tobechecked':
+    case 'tobedisabled':
+    case 'tobeenabled':
+    case 'tobefocused': {
+      if (m.args.length) throw unsupported(`${m.name}() with an argument`);
+      const key = name.slice(4); // tobechecked -> checked
+      return done([], { ...named(), [key]: not ? 0 : 1 });
+    }
+    case 'tohavevalue': {
+      if (not) throw unsupported('toHaveValue has no negative');
+      return done([], { ...named(), value: text() });
+    }
+    case 'tohaveattribute': {
+      if (not || typeof m.args[0] !== 'string' || typeof m.args[1] !== 'string') throw unsupported('toHaveAttribute takes a name and a value, and has no negative');
+      return done([], { ...named(), attr: `${m.args[0]}=${m.args[1]}` });
+    }
+    default:
+      throw unsupported(`${m.name}() has no form in this DSL`);
+  }
 }
 
 const ONE_ARG = new Set(['open', 'find', 'read', 'search', 'expect', 'links', 'view', 'wait', 'engine', 'confirm', 'scroll', 'check', 'uncheck', 'submit', 'hover']);
