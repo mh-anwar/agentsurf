@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStore } from '../src/store/index.ts';
-import { createAtlas, searchTemplate, feedLinks, bestTier, merge } from '../src/atlas/index.ts';
+import { createAtlas, searchTemplate, feedLinks, bestTier, merge, routeKey } from '../src/atlas/index.ts';
 import type { FormDef } from '../src/types.ts';
 
 const O = 'https://shop.example';
@@ -21,10 +21,10 @@ test('learns that a site needs scripts after wire shells, and shares it through 
     a.observe(load('ghost', true));
   }
   // visible to the same worker before flushing
-  assert.equal((await a.site(O))?.tier, 'ghost');
+  assert.equal((await a.site(O, `${O}/`))?.tier, 'ghost');
   await a.flush();
   const b = createAtlas(store, { flushEveryMs: 0 });
-  const info = await b.site(`${O}/some/path?x=1`);
+  const info = await b.site(O, `${O}/?x=1`);
   assert.equal(info?.tier, 'ghost');
   assert.ok((info?.tierConf ?? 0) >= 0.6, `conf ${info?.tierConf}`);
 });
@@ -33,7 +33,7 @@ test('one success is not enough confidence to skip the cheap tier', async () => 
   const a = createAtlas(new MemoryStore(), { flushEveryMs: 0 });
   a.observe(load('wire', false));
   a.observe(load('ghost', true));
-  const info = await a.site(O);
+  const info = await a.site(O, `${O}/`);
   assert.equal(info?.tier, 'ghost');
   assert.ok((info?.tierConf ?? 1) < 0.6);
 });
@@ -48,6 +48,57 @@ test('counts decay so a changed site is re-learned', () => {
   let rec = merge(undefined, O, { tiers: { wire: { ok: 0, fail: 40 } } }, 1, 0.5, 40);
   rec = merge(rec, O, { tiers: { wire: { ok: 10, fail: 0 } } }, 2, 0.5, 40);
   assert.deepEqual(rec.tiers.wire, { ok: 5, fail: 20 });
+});
+
+test('routeKey: the first path segment, ids folded, a locale kept with the segment after it', () => {
+  assert.equal(routeKey(`${O}/`), '/');
+  assert.equal(routeKey(`${O}/About?x=1#y`), '/about');
+  assert.equal(routeKey(`${O}/blog/2024/post`), '/blog/*');
+  assert.equal(routeKey(`${O}/123/edit`), '/:id/*');
+  assert.equal(routeKey(`${O}/en-us/shop/kettle`), '/en-us/shop/*');
+  assert.equal(routeKey('not a url'), undefined);
+});
+
+const at = (path: string, tier: 'wire' | 'ghost' | 'chrome', ok: boolean) => ({ type: 'load' as const, origin: O, url: `${O}${path}`, tier, ok, shell: !ok, ms: 5 });
+const needsChrome = (a: ReturnType<typeof createAtlas>, path: string) => {
+  for (let i = 0; i < 3; i++) {
+    a.observe(at(path, 'wire', false));
+    a.observe(at(path, 'ghost', false));
+    a.observe(at(path, 'chrome', true));
+  }
+};
+
+test("a route that needs chrome does not move the site's other pages; the whole origin moves only when most routes agree", async () => {
+  const a = createAtlas(new MemoryStore(), { flushEveryMs: 0 });
+  needsChrome(a, '/app/1');
+  a.observe(at('/about', 'wire', true));
+  assert.equal((await a.site(O, `${O}/app/2`))?.tier, 'chrome');
+  assert.equal((await a.site(O, `${O}/about`))?.tier, 'wire');
+  assert.notEqual((await a.site(O, `${O}/unknown`))?.tier, 'chrome', 'one route is not the whole origin');
+  needsChrome(a, '/cart');
+  assert.notEqual((await a.site(O, `${O}/unknown`))?.tier, 'chrome', 'two routes are not the whole origin');
+  needsChrome(a, '/account/x');
+  needsChrome(a, '/search');
+  // four routes of five need chrome: an unknown route starts there; the static one still does not
+  assert.equal((await a.site(O, `${O}/unknown`))?.tier, 'chrome');
+  assert.equal((await a.site(O, `${O}/about`))?.tier, 'wire');
+});
+
+test("a route's verdict that the wire fails is re-checked after a few days", async () => {
+  let now = 1_000_000;
+  const a = createAtlas(new MemoryStore(), { flushEveryMs: 0, now: () => now });
+  needsChrome(a, '/app/1');
+  await a.flush();
+  // only chrome loads since: nothing re-confirms that the cheaper tiers fail
+  now += 2 * 24 * 3600_000;
+  a.observe(at('/app/1', 'chrome', true));
+  await a.flush();
+  assert.equal((await a.site(O, `${O}/app/2`))?.tier, 'chrome');
+  now += 2 * 24 * 3600_000;
+  assert.equal((await a.site(O, `${O}/app/2`))?.tier, undefined, 'due a re-check: starts cheap again');
+  // the wire still fails: the verdict holds again
+  a.observe(at('/app/2', 'wire', false));
+  assert.equal((await a.site(O, `${O}/app/2`))?.tier, 'chrome');
 });
 
 test('merges concurrent workers through the store', async () => {

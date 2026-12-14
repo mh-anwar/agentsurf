@@ -1,5 +1,9 @@
 // Atlas: what the fleet has learned about each origin.
 //
+// The starting tier is learned per route (the URL's first path segment, see routeKey), not per origin: a site's
+// script-built pages say nothing about its static ones. A whole origin starts higher only when most of its known
+// routes agree, and a route's verdict that a cheaper tier fails is re-checked once it is a few days old.
+//
 // Only facts the runtime itself observed are stored (which tier worked, GET search forms, feed links,
 // markdown support); never text an agent wrote. Learning is write-behind: observe() only touches memory,
 // flush() merges per-origin deltas into the shared Store, so any number of workers can feed one atlas
@@ -20,10 +24,26 @@ interface TierStat {
   fail: number;
 }
 
+/** What one route of a site taught: its tier counts, when it was last seen, and when a tier last failed there. */
+export interface RouteRecord {
+  tiers: Partial<Record<Tier, TierStat>>;
+  at: number;
+  failAt?: number;
+}
+
+/** routes kept per origin (the most recently seen) */
+const MAX_ROUTES = 64;
+/** an origin as a whole starts above the wire only when this many of its routes say so… */
+const ORIGIN_ROUTES = 3;
+/** …and they are at least this share of the routes it knows */
+const ORIGIN_SHARE = 0.75;
+
 /** What is persisted per origin. */
 export interface SiteRecord {
   origin: string;
+  /** the whole site's counts (kept for stats; the starting tier comes from `routes`) */
   tiers: Partial<Record<Tier, TierStat>>;
+  routes?: Record<string, RouteRecord>;
   search?: string;
   md?: boolean;
   feeds?: string[];
@@ -32,6 +52,7 @@ export interface SiteRecord {
 
 interface Pending {
   tiers: Partial<Record<Tier, TierStat>>;
+  routes?: Record<string, { tiers: Partial<Record<Tier, TierStat>>; fail: boolean }>;
   search?: string;
   md?: boolean;
   feeds?: string[];
@@ -51,6 +72,8 @@ export interface AtlasOptions {
   /** counts are multiplied by this on each merge, once they pass `decayAbove` total */
   decay?: number;
   decayAbove?: number;
+  /** a route's verdict that a cheaper tier fails is trusted this long after the last such failure (ms), then re-checked */
+  relearnMs?: number;
   now?: () => number;
 }
 
@@ -73,9 +96,10 @@ export class AtlasImpl implements Atlas {
       maxOrigins: 10_000,
       flushAt: 64,
       flushEveryMs: 5_000,
-      ttlSec: 30 * 24 * 3600,
+      ttlSec: 14 * 24 * 3600,
       decay: 0.5,
-      decayAbove: 40,
+      decayAbove: 12,
+      relearnMs: 3 * 24 * 3600_000,
       now: Date.now,
       ...opts,
     };
@@ -85,7 +109,8 @@ export class AtlasImpl implements Atlas {
     }
   }
 
-  async site(origin: string): Promise<SiteInfo | undefined> {
+  /** What is known of `origin`; with `url`, the starting tier is the one learned for that URL's route. */
+  async site(origin: string, url?: string): Promise<SiteInfo | undefined> {
     const key = normOrigin(origin);
     if (!key) return undefined;
     const now = this.o.now();
@@ -98,8 +123,8 @@ export class AtlasImpl implements Atlas {
     }
     // what this worker learned but has not written yet counts too
     const p = this.pending.get(key);
-    if (p) rec = merge(rec, key, p, now, 1, Infinity);
-    return rec ? toInfo(rec) : undefined;
+    if (p) rec = merge(rec, key, p, now, 1, Infinity, this.o.ttlSec * 1000);
+    return rec ? toInfo(rec, url, now, this.o.relearnMs) : undefined;
   }
 
   observe(ev: AtlasEvent): void {
@@ -113,6 +138,15 @@ export class AtlasImpl implements Atlas {
           const s = (p.tiers[ev.tier] ??= { ok: 0, fail: 0 });
           if (ev.ok) s.ok++;
           else s.fail++;
+          const rk = routeKey(ev.url);
+          if (!rk) break;
+          const r = ((p.routes ??= {})[rk] ??= { tiers: {}, fail: false });
+          const rs = (r.tiers[ev.tier] ??= { ok: 0, fail: 0 });
+          if (ev.ok) rs.ok++;
+          else {
+            rs.fail++;
+            r.fail = true;
+          }
           break;
         }
         case 'forms': {
@@ -145,7 +179,7 @@ export class AtlasImpl implements Atlas {
         [...batch].map(async ([key, p]) => {
           try {
             const cur = sane(await this.store.get<SiteRecord>(NS, key));
-            const next = merge(cur, key, p, now, this.o.decay, this.o.decayAbove);
+            const next = merge(cur, key, p, now, this.o.decay, this.o.decayAbove, this.o.ttlSec * 1000);
             await this.store.set(NS, key, next, this.o.ttlSec);
             this.remember(key, next);
           } catch {
@@ -191,21 +225,54 @@ export function normOrigin(origin: string): string | undefined {
   }
 }
 
-/** Merge pending deltas into a stored record. */
-export function merge(cur: SiteRecord | undefined, origin: string, p: Pending, now: number, decay: number, decayAbove: number): SiteRecord {
-  const out: SiteRecord = { origin, tiers: {}, updated: now };
+/**
+ * The route a URL belongs to, for tier learning: its first path segment ("/blog/*", "/about", "/"), an id-like
+ * segment as ":id", and a leading locale ("/en-us/") kept with the segment after it.
+ */
+export function routeKey(url: string): string | undefined {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return undefined;
+  }
+  const segs = u.pathname.split('/').filter(Boolean).map((x) => (/^(?:\d+|[0-9a-f]{12,}|[0-9a-f-]{32,36})$/i.test(x) ? ':id' : x.toLowerCase().slice(0, 64)));
+  if (!segs.length) return '/';
+  const n = segs.length > 1 && /^[a-z]{2}(?:[-_][a-z]{2})?$/.test(segs[0]) ? 2 : 1;
+  return '/' + segs.slice(0, n).join('/') + (segs.length > n ? '/*' : '');
+}
+
+function mergeTiers(a: Partial<Record<Tier, TierStat>> | undefined, b: Partial<Record<Tier, TierStat>> | undefined, decay: number, decayAbove: number): Partial<Record<Tier, TierStat>> {
+  const out: Partial<Record<Tier, TierStat>> = {};
   for (const t of TIERS) {
-    const a = cur?.tiers[t];
-    const b = p.tiers[t];
-    if (!a && !b) continue;
-    let ok = (a?.ok ?? 0) + (b?.ok ?? 0);
-    let fail = (a?.fail ?? 0) + (b?.fail ?? 0);
+    const x = a?.[t];
+    const y = b?.[t];
+    if (!x && !y) continue;
+    let ok = (x?.ok ?? 0) + (y?.ok ?? 0);
+    let fail = (x?.fail ?? 0) + (y?.fail ?? 0);
     if (ok + fail > decayAbove) {
       ok *= decay;
       fail *= decay;
     }
-    out.tiers[t] = { ok: round(ok), fail: round(fail) };
+    out[t] = { ok: round(ok), fail: round(fail) };
   }
+  return out;
+}
+
+/** Merge pending deltas into a stored record. Routes not seen for `routeTtlMs` are dropped. */
+export function merge(cur: SiteRecord | undefined, origin: string, p: Pending, now: number, decay: number, decayAbove: number, routeTtlMs = Infinity): SiteRecord {
+  const out: SiteRecord = { origin, tiers: mergeTiers(cur?.tiers, p.tiers, decay, decayAbove), updated: now };
+  const routes: [string, RouteRecord][] = [];
+  const old = cur?.routes && typeof cur.routes === 'object' ? cur.routes : {};
+  for (const k of new Set([...Object.keys(old), ...Object.keys(p.routes ?? {})])) {
+    const a = old[k];
+    const b = p.routes?.[k];
+    const r: RouteRecord = { tiers: mergeTiers(a?.tiers, b?.tiers, decay, decayAbove), at: b ? now : a?.at ?? now };
+    const failAt = b?.fail ? now : a?.failAt;
+    if (failAt) r.failAt = failAt;
+    if (now - r.at <= routeTtlMs) routes.push([k, r]);
+  }
+  if (routes.length) out.routes = Object.fromEntries(routes.sort((x, y) => y[1].at - x[1].at).slice(0, MAX_ROUTES));
   const search = p.search ?? cur?.search;
   if (search) out.search = search;
   if (p.md || cur?.md) out.md = true;
@@ -228,9 +295,44 @@ export function bestTier(tiers: SiteRecord['tiers']): { tier: Tier; conf: number
   return undefined;
 }
 
-export function toInfo(rec: SiteRecord): SiteInfo {
+const rung = (t: Tier) => (t === 'wire' ? 0 : t === 'chrome' ? 2 : 1);
+
+/** A route's verdict, or undefined when it has none or its verdict that cheaper tiers fail is due a re-check. */
+function routeVerdict(r: RouteRecord | undefined, now: number, relearnMs: number): { tier: Tier; conf: number } | undefined {
+  if (!r?.tiers) return undefined;
+  const b = bestTier(r.tiers);
+  if (!b || (b.tier !== 'wire' && now - (r.failAt ?? r.at) > relearnMs)) return undefined;
+  return b;
+}
+
+/**
+ * The starting tier for `url`: its route's verdict if the route is known; otherwise the whole origin's, which starts
+ * above the wire only when at least ORIGIN_ROUTES routes, and ORIGIN_SHARE of the routes it knows, need that much.
+ */
+function startTier(rec: SiteRecord, url: string | undefined, now: number, relearnMs: number): { tier: Tier; conf: number } | undefined {
+  const routes = rec.routes && typeof rec.routes === 'object' ? rec.routes : {};
+  const rk = url ? routeKey(url) : undefined;
+  const own = rk ? routeVerdict(routes[rk], now, relearnMs) : undefined;
+  if (own) return own;
+  const vs = Object.values(routes)
+    .map((r) => routeVerdict(r, now, relearnMs))
+    .filter((v): v is { tier: Tier; conf: number } => !!v);
+  if (!vs.length) return undefined;
+  for (const need of [2, 1]) {
+    const up = vs.filter((v) => rung(v.tier) >= need);
+    const share = up.length / vs.length;
+    if (up.length >= ORIGIN_ROUTES && share >= ORIGIN_SHARE) {
+      const tier = up.find((v) => rung(v.tier) === need)!.tier;
+      return { tier, conf: round(Math.min(share, ...up.map((v) => v.conf))) };
+    }
+  }
+  const wire = vs.filter((v) => v.tier === 'wire').length;
+  return wire ? { tier: 'wire', conf: round(wire / vs.length) } : undefined;
+}
+
+export function toInfo(rec: SiteRecord, url?: string, now = Date.now(), relearnMs = 3 * 24 * 3600_000): SiteInfo {
   const info: SiteInfo = { origin: rec.origin, updated: rec.updated };
-  const b = bestTier(rec.tiers);
+  const b = startTier(rec, url, now, relearnMs);
   if (b) {
     info.tier = b.tier;
     info.tierConf = b.conf;

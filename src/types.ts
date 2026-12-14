@@ -525,7 +525,7 @@ export interface SearchProvider {
 /** What the fleet has learned about one origin. Only server-derived facts; never agent-authored text. */
 export interface SiteInfo {
   origin: string;
-  /** cheapest tier known to work, with a 0..1 confidence */
+  /** cheapest tier known to work (for the URL asked about, else for the site as a whole), with a 0..1 confidence */
   tier?: Tier;
   tierConf?: number;
   /** site search URL template containing {q} */
@@ -542,7 +542,8 @@ export type AtlasEvent =
   | { type: 'meta'; origin: string; url: string; links: DocMeta['links']; markdown: boolean };
 
 export interface Atlas {
-  site(origin: string): Promise<SiteInfo | undefined>;
+  /** what is known of the origin; with `url`, `tier` is where a page of that URL's route should start */
+  site(origin: string, url?: string): Promise<SiteInfo | undefined>;
   /** fire-and-forget learning; must never throw */
   observe(ev: AtlasEvent): void;
   flush(): Promise<void>;
