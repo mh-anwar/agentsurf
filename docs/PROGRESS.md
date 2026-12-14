@@ -64,6 +64,17 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   session is closed (22390a1). Left: a service worker's WebSocket only reaches origins the page already approved; the
   user's own browser (shared mode) still refuses shared/service workers. Also 69962f2: Chrome 158 rejects TextTrack
   and Prefetch in Fetch.enable filters, which broke every Chrome session with a permissive guard.
+- Teardown 2026-12-14 (37 Haiku reviewers + Opus; report in the T3 thread "Teardown agentweb"). Fixed from it:
+  purchase/transfer confirmation now runs on every live click/Enter/select in every engine (92ec301); the extension
+  bridge needs a pairing code from ~/.agentweb/bridge-key (7f6b3fb); profiles per tenant, /v1/events per tenant and
+  loopback-only without keys, store compare-and-set on every backend and a per-session lease (b85e631); the repeat
+  view matches lines in order so a changed line is never masked (fca911d); titles and page lines can't forge
+  agentweb's header or notes (301aacb, 1d02535); the DSL no longer silently misreads commas, Playwright `.not`
+  chains, quotes, leading zeros, CSS selectors or deep nesting (ef45d80..8374d02); 429 is rate limiting, not a wall
+  (1d8b42c); tiers are learned per route, not per origin (7ef9705); crash and engine-switch notes reach the agent
+  (a330088); third-party notices ship (0bec7cb). Owner decisions open: allowPrivate default in local mode, the
+  scale default (ghost collapses near 50 concurrent sessions), confirmation through the user (MCP elicitation)
+  instead of a token the model can echo, and the unbacked README WebVoyager table / "a few hundred tokens" claim.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
   LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
   the UA refusal to it).
