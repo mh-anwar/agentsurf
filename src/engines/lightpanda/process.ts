@@ -159,15 +159,17 @@ function installExitHook(): void {
  * The 'exit' hook cannot run when we are killed (SIGKILL, the OOM killer), and Node has no
  * PR_SET_PDEATHSIG: the child would run on, reparented to init, with its socket dir left behind.
  * So a small detached `sh` watches both pids: once we are gone it ends the child (SIGTERM, then
- * SIGKILL after 2 s) and removes the dir; once the child is gone it just ends.
+ * SIGKILL after 2 s) and removes the dir; once the child is gone (or a zombie) it removes the dir and ends.
  */
 const WATCHER = [
   'p=$1; c=$2; d=$3',
-  'while kill -0 "$p" 2>/dev/null && kill -0 "$c" 2>/dev/null; do sleep 1; done',
-  'if kill -0 "$c" 2>/dev/null; then',
+  // a zombie (dead, not yet reaped by whoever adopted it) answers kill -0: on Linux /proc says Z
+  'alive() { kill -0 "$1" 2>/dev/null || return 1; [ -r "/proc/$1/stat" ] || return 0; s=$(sed "s/.*) //" "/proc/$1/stat" 2>/dev/null | cut -c1); [ "$s" != Z ]; }',
+  'while alive "$p" && alive "$c"; do sleep 1; done',
+  'if alive "$c"; then',
   '  kill -TERM "$c" 2>/dev/null',
-  '  i=0; while [ $i -lt 8 ] && kill -0 "$c" 2>/dev/null; do sleep 0.25; i=$((i+1)); done',
-  '  kill -KILL "$c" 2>/dev/null',
+  '  i=0; while [ $i -lt 8 ] && alive "$c"; do sleep 0.25; i=$((i+1)); done',
+  '  alive "$c" && kill -KILL "$c" 2>/dev/null',
   'fi',
   'case "$d" in */agentweb-lp-*) rm -rf "$d" ;; esac',
 ].join('\n');
