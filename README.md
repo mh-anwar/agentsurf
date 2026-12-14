@@ -6,8 +6,6 @@
 Chrome, Firefox or Safari's engine only when a page needs it. Your agent browses, signs in,
 fills forms, collects data and tests your site, using 3–4x fewer tokens than Playwright MCP.
 
-*Formerly agentweb: setups and `AGENTWEB_*` settings from before the rename keep working, and `~/.agentweb` is moved to `~/.agentsurf` on first run.*
-
 ```
 open('shop.example/login'); profile('alice'); search('usb hub'); click('Add to cart', near='USB-C'); expect('Cart (1)')
 ```
