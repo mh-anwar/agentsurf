@@ -46,6 +46,13 @@ Gate: full `npm test` on sietchtabr before each merge round. Last run (with #5-#
   cart to `Lightpanda/1.0 agentweb/0.1.0` and on the lightpanda engine. The check did find a gap: Akamai's
   interstitial (the bench/fixtures/amazon.html page) comes with a 200, and detectBotWall only knew it on 403/429/503,
   so a light slot that got it would not escalate. Now recognised at any status on a page with little visible text.
+- Audit of the bugs named in older sections (2026-12-14): still real and fixed, each with a test: a SIGKILLed parent
+  left the Lightpanda child running (e7e1c84, a detached watcher shell); Playwright `createSlot` went over
+  `maxContexts` when sessions started together (bcb678d); a ghost poller that throws repeated its "script error" in
+  every step (3a9647d); Ctrl-C left the `--server` command (and the prewarmed browser) running (60c4dff). Already
+  fixed earlier: `# console: clean` after `profile()`, disabled controls on wire pages, popup/eviction console loss,
+  converter cases, the rerun-line escape. Left by design: a control disabled on a POST result page fails at once
+  (re-running a POST in a script engine is not safe); a user's `# setup: import` module can still exit the runner.
 - Not done: the 24-task x 2 ablation and the farm task benchmark that decide whether `DEFAULT_LIGHT` flips; refresh
   LIGHTPANDA.md/ARCHITECTURE with the numbers; owner decision on filing docs/research/LIGHTPANDA-UPSTREAM.md (add
   the UA refusal to it).
