@@ -124,6 +124,16 @@ const CASCADE: Case[] = [
   ['n26', 'visible', '', '<p id=n26 style="/* x; opacity:0; */ color:red">opacity inside a comment</p>'],
   ['n30', 'visible', '@keyframes n30k{to{opacity:1}}.n30{opacity:0;animation:n30k 1ms forwards}', '<p id=n30 class=n30>faded in by an animation</p>'],
   ['a1', 'absent', '.a1{opacity:0}', '<div class=a1><p id=a1>inside a hidden ancestor</p></div>'],
+  // font-size is inherited: a child may set it back, em is of the parent's, and a picture shows whatever it is
+  ['fi1', 'visible', '.fi1{font-size:0}.fi1>b{font-size:14px}', '<p class=fi1>gone <b id=fi1>a child sets it back</b></p>'],
+  ['fi2', 'absent', '.fi2{font-size:0}', '<div class=fi2><p id=fi2>inherits a font-size of zero</p></div>'],
+  ['fi3', 'absent', '.fi3{font-size:0}.fi3 i{font-size:1.5em}', '<div class=fi3><i id=fi3>1.5em of zero is zero</i></div>'],
+  ['fi4', 'visible', '.fi4{font-size:0}', '<a class=fi4 href=/h>link text<img id=fi4 alt="a picture under font-size:0" src="x.gif"></a>'],
+  // custom properties: inherited, set back further down, a fallback
+  ['vr1', 'hidden', ':root{--vr-zero:0}.vr1{opacity:var(--vr-zero)}', '<p id=vr1 class=vr1>opacity from a custom property</p>'],
+  ['vr2', 'visible', ':root{--vr-zero2:0}.vr2w{--vr-zero2:1}.vr2{opacity:var(--vr-zero2)}', '<div class=vr2w><p id=vr2 class=vr2>the custom property is set back above it</p></div>'],
+  ['vr3', 'hidden', '.vr3{opacity:var(--vr-none, 0)}', '<p id=vr3 class=vr3>the fallback of a property nobody declares</p>'],
+  ['vr4', 'hidden', '', '<p id=vr4 style="--vr-in:0;opacity:var(--vr-in)">declared inline</p>'],
 ];
 
 // What layout decides in Chrome, told here from the declared sizes and offsets.
@@ -165,6 +175,18 @@ const LAYOUT: Case[] = [
   ['fb3', 'visible', '.fb3{flex-basis:50%;height:0;overflow:hidden}', '<div id=fb3 class=fb3>flex-basis longhand</div>'],
   ['sl1', 'visible', '.sl1{position:relative;left:-1200px}', `<div id=sl1 class=sl1>${many(15, '<div><a href="/s">slide</a></div>')}</div>`],
   ['sl2', 'sr', '.sl2{position:absolute;left:-1000px}', '<a id=sl2 class=sl2 href="#m">skip link a thousand pixels left</a>'],
+  ['ms1', 'sr', '.ms1{position:absolute;margin-left:-9999px}', '<p id=ms1 class=ms1>margin far left</p>'],
+  ['ms2', 'visible', '.ms2{margin-left:-9999px}', '<p id=ms2 class=ms2>margin far left, in the flow</p>'],
+  ['ms4', 'visible', '.ms4{position:absolute;left:50%;margin-left:-1000px}', '<p id=ms4 class=ms4>centred: half the width, then a margin back</p>'],
+  ['ms3', 'sr', '.ms3{position:absolute;margin:-9999px 0 0}', '<p id=ms3 class=ms3>margin shorthand far up</p>'],
+  ['tf1', 'sr', '.tf1{position:absolute;transform:translateX(-9999px)}', '<p id=tf1 class=tf1>transform far left</p>'],
+  ['tf2', 'sr', '.tf2{position:fixed;transform:translate(0, -5000px)}', '<p id=tf2 class=tf2>transform far up</p>'],
+  ['tf3', 'visible', '.tf3{position:absolute;transform:translateX(-50%)}', '<p id=tf3 class=tf3>transform by a percentage</p>'],
+  ['in1', 'sr', '.in1{position:absolute;inset-inline-start:-9999px}', '<p id=in1 class=in1>inset-inline-start far left</p>'],
+  ['in2', 'sr', '.in2{position:absolute;inset:auto auto auto -9999px}', '<p id=in2 class=in2>inset shorthand far left</p>'],
+  ['fx1', 'hidden', '', '<div style="display:flex"><span id=fx1 style="width:0;overflow:hidden">a flex item is a block</span></div>'],
+  ['tc1', 'absent', '.tcz{height:0;overflow:hidden}.tct{transform:translateZ(0)}', '<div class=tcz><div class=tct><p id=tc1 style="position:fixed;top:10px">fixed under a transformed ancestor</p></div></div>'],
+  ['tc2', 'visible', '', '<div class=tcz><div><p id=tc2 style="position:fixed;top:10px">fixed, nothing transformed</p></div></div>'],
   ['sl3', 'sr', '.sl3{position:absolute;top:-6000px}', `<div id=sl3 class=sl3>${many(15, '<div><a href="/m">menu</a></div>')}</div>`],
   ['bt1', 'hidden', '.bt1{width:0;overflow:hidden}', '<button id=bt1 class=bt1 style="padding:0;border:0">button without padding</button>'],
   ['bt2', 'visible', '.bt2{width:0;overflow:hidden}', '<button id=bt2 class=bt2>button with its own padding</button>'],
@@ -193,6 +215,33 @@ describe('review: styleRules resolves the declared style (jsdom, Lightpanda-like
       if (want === 'visible') continue;
       assert.equal(verdict(plain, id), 'visible', `${id} is hidden without styleRules`);
     }
+  });
+
+  it('html{font-size:0}: the text under it is hidden, a child that sets it back is read', () => {
+    const dom = new JSDOM('<!doctype html><html><head><style>html{font-size:0}.back{font-size:16px}</style></head><body><p id=r1>under html{font-size:0}</p><p id=r2 class=back>set back</p><p id=r3 style="font-size:2rem">2rem of a root of zero</p></body></html>', { pretendToBeVisual: true });
+    lightpandaLike(dom.window);
+    const root = read(dom.window);
+    assert.equal(verdict(root, 'r1'), 'hidden');
+    assert.equal(verdict(root, 'r2'), 'visible');
+    assert.equal(verdict(root, 'r3'), 'hidden');
+  });
+
+  it(':host rules: a host hidden by its own sheet hides its shadow tree; the page\'s rule for the host wins over them', () => {
+    const dom = new JSDOM('<!doctype html><html><head><style>#k2{opacity:1}</style></head><body><div id=k1></div><div id=k2></div><div id=k3 class=off></div><div id=k4 class=on></div><p id=k0>plain</p></body></html>', { pretendToBeVisual: true });
+    const win: any = dom.window;
+    lightpandaLike(win);
+    const shadow = (id: string, css: string) => (win.document.getElementById(id).attachShadow({ mode: 'open' }).innerHTML = `<style>${css}</style><p id=${id}s>inside ${id}</p>`);
+    shadow('k1', ':host{opacity:0}');
+    shadow('k2', ':host{opacity:0}');
+    shadow('k3', ':host(.off){opacity:0}');
+    shadow('k4', ':host(.off){opacity:0}');
+    const root = read(win);
+    assert.equal(verdict(root, 'k0'), 'visible');
+    assert.equal(verdict(root, 'k1'), 'hidden');
+    assert.equal(verdict(root, 'k1s'), 'absent');
+    assert.equal(verdict(root, 'k2s'), 'visible', 'the page sets the host back');
+    assert.equal(verdict(root, 'k3s'), 'absent');
+    assert.equal(verdict(root, 'k4s'), 'visible', ':host(.off) does not select it');
   });
 
   it('ghost (jsdom, no layout): a picture under font-size:0 is read, the text beside it is not', () => {
@@ -398,16 +447,16 @@ const AGREE: Record<string, [string, string, Verdict]> = {
   e60: [many(300, '.e60{opacity:0}') + '.e60{opacity:1}', '<p id=e60 class=e60>last of three hundred wins</p>', 'visible'],
   e61: ['.e61h{height:0}.e61o{overflow:hidden}.\\32 xl\\:e61a{height:auto}', '<div id=e61 class="e61h e61o 2xl:e61a">a class that starts with a digit sets it back</div>', 'visible'],
   e62: ['.e62o{overflow:hidden}.\\32 xl\\:e62h{height:0}', '<div id=e62 class="e62o 2xl:e62h">a class that starts with a digit hides</div>', 'hidden'],
+  g2: [':root{--zero:0}.g2{opacity:var(--zero)}', '<p id=g2 class=g2>opacity from a custom property</p>', 'hidden'],
+  g3: ['.g3{position:absolute;margin-left:-9999px}', '<p id=g3 class=g3>margin far left</p>', 'sr'],
+  g4: ['.g4{position:absolute;transform:translateX(-9999px)}', '<p id=g4 class=g4>transform far left</p>', 'sr'],
+  g5: ['.g5{position:absolute;inset-inline-start:-9999px}', '<p id=g5 class=g5>inset far left</p>', 'sr'],
+  g6: ['', '<div style="display:flex"><span id=g6 style="width:0;overflow:hidden">flex child span</span></div>', 'hidden'],
 };
 
 /** id -> [css, html, what Chrome reads it as, what is wrong]: Lightpanda still reads these as visible */
 const GAPS: Record<string, [string, string, Verdict, string]> = {
   g1: ['@import url("/imported.css");', '<p id=g1 class=g1>hidden by an imported sheet</p>', 'hidden', 'bug: lightpanda does not expose an @import-ed sheet (no styleSheet, no cssRules): its rules are not read'],
-  g2: [':root{--zero:0}.g2{opacity:var(--zero)}', '<p id=g2 class=g2>opacity from a custom property</p>', 'hidden', 'bug: styleRules does not resolve var() values'],
-  g3: ['.g3{position:absolute;margin-left:-9999px}', '<p id=g3 class=g3>margin far left</p>', 'sr', 'bug: styleRules does not read a negative margin as an off-screen offset'],
-  g4: ['.g4{position:absolute;transform:translateX(-9999px)}', '<p id=g4 class=g4>transform far left</p>', 'sr', 'bug: styleRules does not read a transform as an off-screen offset'],
-  g5: ['.g5{position:absolute;inset-inline-start:-9999px}', '<p id=g5 class=g5>inset far left</p>', 'sr', 'bug: styleRules reads left and top only, not inset or its logical forms'],
-  g6: ['', '<div style="display:flex"><span id=g6 style="width:0;overflow:hidden">flex child span</span></div>', 'hidden', 'bug: styleRules does not know a flex item is blockified (an inline span takes a width there)'],
   g7: ['.g7{opacity:0;opacity:wrong}', '<p id=g7 class=g7>invalid value after a valid one</p>', 'hidden', 'bug: lightpanda keeps only the invalid declaration, so the valid opacity:0 before it is lost'],
 };
 
@@ -434,12 +483,13 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
       if (url.pathname === '/shell') return void res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>shell</title><style>body{margin:0;overflow:hidden}#app{position:fixed;inset:0}</style></head><body><div id=app><h1 id=s1>an app shell</h1></div></body></html>');
       if (url.pathname === '/boxes') {
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(
-          '<!doctype html><html><head><title>boxes</title><style>body{margin:0}.z{height:0;overflow:hidden}</style></head><body><p id=q0>plain</p>' +
+          '<!doctype html><html><head><title>boxes</title><style>body{margin:0}.z{height:0;overflow:hidden}.tf{transform:translateZ(0)}</style></head><body><p id=q0>plain</p>' +
             '<div style="height:0;overflow:auto"><p id=q1>in a scroll box of no height</p></div><div style="max-height:0;overflow-y:scroll"><p id=q2>in a scroll box of no max-height</p></div>' +
             '<div style="display:flex;flex-direction:column;height:120px"><div style="flex:1 1 auto;height:0;overflow:auto"><p id=q3>a scrolling pane that grows</p></div></div>' +
             '<div class=z><div id=q4 style="position:absolute;top:200px;left:10px">absolute, its containing block is outside the clip</div></div><div class=z><div id=q5 style="position:fixed;top:240px;left:10px">fixed</div></div>' +
             '<div id=q10 class=z>clipped text beside<p id=q11>clipped, in flow</p><div><span id=q12 style="position:fixed;top:280px;left:10px">fixed, two levels down</span></div><span id=q13 class=sr style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)">sr label of a closed panel</span></div>' +
             '<div class=z style="position:relative"><div id=q6 style="position:absolute;top:20px;left:10px">absolute in a clip that is its containing block</div></div>' +
+            '<div class=z><div class=tf><div id=q14 style="position:fixed;top:320px;left:10px">fixed under a transformed ancestor in the clip</div></div></div>' +
             '<iframe width=1 height=1 srcdoc="<p id=q7>text in a 1x1 frame</p>"></iframe><div id=q8 style="width:0;overflow:hidden;border-left:3px solid">no width, a left border</div>' +
             '<p id=q9 style="position:absolute;width:1px;height:1px;overflow:hidden;border:1px solid">a 1px clip with a border</p></body></html>',
         );
@@ -490,28 +540,27 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     });
   }
 
-  it('html{font-size:0}: the text under it is hidden in lightpanda too', { todo: 'bug: styleRules does not follow inheritance from html (the walk starts at body and font-size is read per element)' }, () => {
+  it('html{font-size:0}: the text under it is hidden in lightpanda too', () => {
     assert.equal(seen('chrome', '/root', 'rt'), 'hidden', 'chrome (the reference)');
     assert.equal(seen('lightpanda', '/root', 'rt'), 'hidden', 'lightpanda');
   });
 
-  it(':host{opacity:0}: the shadow tree of a host hidden by its own sheet is hidden in lightpanda too', { todo: 'bug: styleRules does not read :host rules for the host element' }, () => {
+  it(':host{opacity:0}: the shadow tree of a host hidden by its own sheet is hidden in lightpanda too', () => {
     assert.equal(seen('chrome', '/host', 'h0'), 'visible');
     assert.equal(seen('chrome', '/host', 'hs'), 'hidden', 'chrome (the reference)');
     assert.equal(seen('lightpanda', '/host', 'hs'), 'hidden', 'lightpanda');
   });
 
-  // Older than this push and the same in every engine: hiddenness() drops the whole subtree for a property that is
-  // inherited, although a descendant can set it back.
+  // visibility and font-size are inherited: a descendant can set them back (Lightpanda: font-size from the declared style)
   for (const tier of ['chrome', 'lightpanda']) {
-    it(`${tier}: a child that sets font-size back under font-size:0 is read`, { todo: tier === 'lightpanda' ? "bug: Lightpanda's getComputedStyle does not read font-size from the sheets, and the declared-style reader (styleRules) drops the subtree under font-size:0" : undefined }, () => {
+    it(`${tier}: a child that sets font-size back under font-size:0 is read`, () => {
       assert.equal(seen(tier, '/inherit', 'p0'), 'visible');
       assert.equal(seen(tier, '/inherit', 'p1'), 'visible');
     });
     it(`${tier}: a visibility:visible child of a visibility:hidden parent is read`, () => {
       assert.equal(seen(tier, '/inherit', 'p2'), 'visible');
     });
-    it(`${tier}: a picture under font-size:0 is read, the text beside it is not`, { todo: tier === 'lightpanda' ? 'bug: the declared-style reader (styleRules) drops the subtree under font-size:0, pictures with it' : undefined }, () => {
+    it(`${tier}: a picture under font-size:0 is read, the text beside it is not`, () => {
       assert.equal(seen(tier, '/inherit', 'p6'), 'visible');
       assert.equal(seen(tier, '/inherit', 'p5'), 'visible', 'the link stays: its picture is what it shows');
       assert.ok(!JSON.stringify(byId(roots[tier + '/inherit'], 'p5')).includes('link text'), 'its own text is not read');
@@ -552,6 +601,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     });
     it(`${tier}: what is positioned out of a clipped box of no size is read`, () => {
       assert.equal(seen(tier, '/boxes', 'q6'), 'hidden', 'clipped: the box is its containing block');
+      assert.equal(seen(tier, '/boxes', 'q14'), 'hidden', 'clipped: a transformed ancestor in the box is its containing block');
       assert.equal(seen(tier, '/boxes', 'q4'), 'visible');
       assert.equal(seen(tier, '/boxes', 'q5'), 'visible');
       assert.equal(seen(tier, '/boxes', 'q12'), 'visible', 'fixed, under an element in flow');

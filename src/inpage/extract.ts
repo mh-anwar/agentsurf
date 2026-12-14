@@ -25,10 +25,11 @@ export interface ExtractOptions {
   /**
    * For an engine without layout whose getComputedStyle reflects the stylesheets only for display and visibility
    * (Lightpanda 1.0.7): read what hides text from the inline style and the stylesheet rules instead, resolved through
-   * the cascade. That is opacity, font-size, clip and clip-path, and what layout would have shown: a far negative
-   * text-indent, an off-screen left or top on a positioned element, a clipped box of no width or height, a frame of
-   * no size. Rules in @media, @supports and @layer blocks, nested rules, shadow roots and adopted sheets are read;
-   * @import and @container are not. Off for every other engine.
+   * the cascade. That is opacity, font-size (inherited), clip and clip-path, and what layout would have shown: a far
+   * negative text-indent, a positioned element moved off-screen (left, top, inset, margin, a translation), a clipped
+   * box of no width or height, a frame of no size, and which ancestor is the containing block (a transform makes
+   * one). Rules in @media, @supports and @layer blocks, nested rules, shadow roots, their :host rules and adopted
+   * sheets are read, and var(); @import and @container are not. Off for every other engine.
    */
   styleRules?: boolean;
   /** stop after this many emitted nodes (default 25000) */
@@ -120,10 +121,10 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   // what else hides text (Lightpanda 1.0.7). The inline style and the stylesheet rules are read as text and resolved
   // through the cascade (!important, layers, inline, specificity, order) for the few properties that hide text, and
   // only for the elements a hiding declaration could select. The verdicts are the ones hiddenness() reaches from
-  // Chromium's computed style and boxes: opacity 0 and font-size 0 hide; a zero clip, a far negative text-indent and
-  // an off-screen offset are screen-reader-only; a box of no size that clips its content is one or the other.
-  // Not read: @import (the imported sheet is not exposed there), @container, @scope, :host and ::slotted rules, and
-  // values that need computing (var(), calc() beyond a plain product).
+  // Chromium's computed style and boxes: opacity 0 and font-size 0 hide (font-size inherited, see fsZero); a zero clip,
+  // a far negative text-indent and an off-screen offset are screen-reader-only; a box of no size that clips its
+  // content is one or the other. Not read: @import (the imported sheet is not exposed there), @container, @scope,
+  // ::slotted rules, and values that need computing beyond var() and a plain product in calc().
   const T_OP = 1;
   const T_FS = 2;
   const T_CLIP = 4;
@@ -137,12 +138,14 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const T_MH = 1024;
   const T_OVER = 2048; // clips its overflow: hides nothing by itself, but a box of no size hides only when it clips
   const T_SIZE = T_W | T_H | T_MW | T_MH;
-  const WATCHED = /(?:^|[;{\s])(opacity|font(?:-size)?|clip(?:-path)?|position|display|left|top|text-indent|(?:m(?:ax|in)-)?(?:width|height)|overflow(?:-[xy])?|padding(?:-(?:top|right|bottom|left))?|flex(?:-grow|-basis)?|animation(?:-name)?)\s*:\s*([^;]*)/gi;
-  const KEYS: Record<string, string> = { opacity: 'op', 'font-size': 'fs', clip: 'clip', 'clip-path': 'cp', position: 'pos', display: 'disp', left: 'l', top: 't', width: 'w', height: 'h', 'max-width': 'mw', 'max-height': 'mh', 'min-width': 'nw', 'min-height': 'nh', 'overflow-x': 'ox', 'overflow-y': 'oy', 'padding-top': 'pt', 'padding-right': 'pr', 'padding-bottom': 'pb', 'padding-left': 'pl', 'flex-grow': 'fg', 'flex-basis': 'fb', 'animation-name': 'an' };
+  const WATCHED = /(?:^|[;{\s])(opacity|font(?:-size)?|clip(?:-path)?|position|display|left|top|inset(?:-(?:inline|block)(?:-start)?)?|margin(?:-(?:top|left|inline-start|block-start))?|text-indent|(?:m(?:ax|in)-)?(?:width|height)|overflow(?:-[xy])?|padding(?:-(?:top|right|bottom|left))?|flex(?:-grow|-basis)?|animation(?:-name)?|transform|filter|perspective|contain|will-change)\s*:\s*([^;]*)/gi;
+  const KEYS: Record<string, string> = { opacity: 'op', 'font-size': 'fs', clip: 'clip', 'clip-path': 'cp', position: 'pos', display: 'disp', left: 'l', top: 't', 'inset-inline-start': 'l', 'inset-block-start': 't', 'margin-left': 'ml', 'margin-top': 'mt', 'margin-inline-start': 'ml', 'margin-block-start': 'mt', width: 'w', height: 'h', 'max-width': 'mw', 'max-height': 'mh', 'min-width': 'nw', 'min-height': 'nh', 'overflow-x': 'ox', 'overflow-y': 'oy', 'padding-top': 'pt', 'padding-right': 'pr', 'padding-bottom': 'pb', 'padding-left': 'pl', 'flex-grow': 'fg', 'flex-basis': 'fb', 'animation-name': 'an', transform: 'tf', filter: 'fi', perspective: 'pe', contain: 'ct', 'will-change': 'wc' };
   const QUOTED = /\/\*[\s\S]*?\*\/|url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"']*)\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/gi;
-  const VARS = /(?:^|[;{\s])(--[\w-]+)\s*:/g;
+  const VARS = /(?:^|[;{\s])(--[\w-]+)\s*:\s*([^;]*)/g;
   /** the custom properties some rule declares: calc(var(--spacing) * 0) is zero only where --spacing exists */
   const vars = new Set<string>();
+  /** those that some rule sets to zero: a value that uses one of them may hide (opacity:var(--zero)) */
+  const zeroVars = new Set<string>();
   /** the size a font shorthand sets ('0/0 a', 'bold 12px serif'), '' when it names none */
   const fontSize = (v: string): string => {
     const m = /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]*)\s*\//.exec(v) || /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]+)(?=\s)/.exec(v) || /(?:^|\s)(0)(?=\s)/.exec(v);
@@ -159,6 +162,17 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       if (!imp && o[k] && o[k].charCodeAt(0) === 33) return; // an !important earlier in the same block stays
       o[k] = imp ? '!' + v : v;
     };
+    if (css.indexOf('--') >= 0) {
+      // custom properties, by name in lower case as the values that use them are read
+      VARS.lastIndex = 0;
+      for (let m = VARS.exec(css); m; m = VARS.exec(css)) {
+        const name = m[1].toLowerCase();
+        const v = m[2].trim().toLowerCase();
+        vars.add(name);
+        if (px(v) === 0) zeroVars.add(name);
+        put(name, v.replace(/\s*!\s*important$/, ''), /!\s*important$/.test(v));
+      }
+    }
     WATCHED.lastIndex = 0;
     for (let m = WATCHED.exec(css); m; m = WATCHED.exec(css)) {
       const name = m[1].toLowerCase();
@@ -170,7 +184,15 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       else if (name === 'text-indent') put('ti', t[0], imp);
       else if (name === 'font') put('fs', fontSize(v), imp);
       else if (name === 'animation') put('an', t[0] === 'none' ? 'none' : v, imp);
-      else if (name === 'overflow') {
+      else if (name === 'inset') {
+        put('t', t[0], imp);
+        put('l', t[3] || t[1] || t[0], imp);
+      } else if (name === 'inset-inline') put('l', t[0], imp);
+      else if (name === 'inset-block') put('t', t[0], imp);
+      else if (name === 'margin') {
+        put('mt', t[0], imp);
+        put('ml', t[3] || t[1] || t[0], imp);
+      } else if (name === 'overflow') {
         put('ox', t[0], imp);
         put('oy', t[1] || t[0], imp);
       } else if (name === 'padding') {
@@ -243,8 +265,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
    * declared extent that reaches back or is more than 100% tells it; with no extent declared, a moderate offset parks
    * only what holds little (a skip link, a label, a honeypot field).
    */
-  const parked = (el: any, off: string, size: string): boolean => {
-    const o = px(off);
+  const parked = (el: any, o: number, size: string): boolean => {
     if (!(o <= -999)) return false;
     const n = px(size);
     if (n === n) return o + n < 0;
@@ -256,16 +277,41 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       return true;
     }
   };
+  const TRANSLATE = /(translate(?:3d|x|y)?|matrix(?:3d)?)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g;
+  /** how far a transform moves the box along x (y = 0) or y (y = 1), in px; a step that cannot be told counts as none */
+  const shift = (v: string, y: number): number => {
+    let n = 0;
+    if (!v || v === 'none') return 0;
+    TRANSLATE.lastIndex = 0;
+    for (let m = TRANSLATE.exec(v); m; m = TRANSLATE.exec(v)) {
+      const f = m[1];
+      const a = m[2].split(',');
+      const s = f === 'translatex' ? (y ? '' : a[0]) : f === 'translatey' ? (y ? a[0] : '') : f === 'matrix' ? a[4 + y] : f === 'matrix3d' ? a[12 + y] : a[y];
+      const k = !s ? 0 : f.charAt(0) === 'm' ? parseFloat(s) : px(s.trim());
+      if (k === k) n += k;
+    }
+    return n;
+  };
+  const VAR_REF = /var\(\s*(--[\w-]+)\s*(?:,\s*([^()]*))?\)/g;
+  const VAR_ZERO = new RegExp(VAR_REF.source, 'g');
+  /** a value that takes a custom property some rule sets to zero (or falls back to zero) */
+  const zeroVar = (v: string): boolean => {
+    if (v.indexOf('var(') < 0) return false;
+    VAR_ZERO.lastIndex = 0;
+    for (let m = VAR_ZERO.exec(v); m; m = VAR_ZERO.exec(v)) if (zeroVars.has(m[1]) || (m[2] !== undefined && px(m[2].trim()) === 0)) return true;
+    return false;
+  };
   const bare = (v: string | undefined): string => (v ? (v.charCodeAt(0) === 33 ? v.slice(1) : v) : '');
   /** which of a block's declarations could hide text (T_ bits) */
   const hiders = (d: Record<string, string>): number => {
     let m = 0;
-    if (d.op !== undefined && noOpacity(bare(d.op))) m |= T_OP;
-    if (d.fs !== undefined && px(bare(d.fs)) === 0) m |= T_FS;
+    if (d.op !== undefined && (noOpacity(bare(d.op)) || zeroVar(d.op))) m |= T_OP;
+    if (d.fs !== undefined && (px(bare(d.fs)) === 0 || zeroVar(d.fs))) m |= T_FS;
     if (d.clip !== undefined && noClip(bare(d.clip))) m |= T_CLIP;
     if (d.cp !== undefined && noClipPath(bare(d.cp))) m |= T_CP;
-    if (d.l !== undefined && far(bare(d.l))) m |= T_L;
-    if (d.t !== undefined && far(bare(d.t))) m |= T_T;
+    // an offset, a margin or a translation that parks the box: they add up (see offset in ruleHides)
+    if ((d.l !== undefined && far(bare(d.l))) || (d.ml !== undefined && far(bare(d.ml))) || (d.tf !== undefined && shift(bare(d.tf), 0) <= -999)) m |= T_L;
+    if ((d.t !== undefined && far(bare(d.t))) || (d.mt !== undefined && far(bare(d.mt))) || (d.tf !== undefined && shift(bare(d.tf), 1) <= -999)) m |= T_T;
     if (d.ti !== undefined && far(bare(d.ti))) m |= T_TI;
     if (d.w !== undefined && tiny(bare(d.w))) m |= T_W;
     if (d.h !== undefined && tiny(bare(d.h))) m |= T_H;
@@ -364,13 +410,15 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     m = TYPE_SEL.exec(flat);
     return m ? unesc(m[0]).toLowerCase() : '*';
   };
-  /** a rule's selectors one by one, each with the key it is filed under */
+  /** a shadow root's selector of its host and nothing else: :host, :host(.x), :host-context(.x) */
+  const HOST_ONLY = /^:host(-context)?(?:\(((?:[^()]|\([^()]*\))*)\))?$/i;
+  /** a rule's selectors one by one, each with the key it is filed under (':host' for one that selects the host) */
   const partsOf = (r: any): any[] => {
     if (!r.parts) {
       r.parts = [];
       for (const s of splitSel(r.sel)) {
         const sel = s.trim();
-        const key = sel ? keyOf(sel) : '';
+        const key = !sel ? '' : HOST_ONLY.test(sel) ? ':host' : keyOf(sel);
         if (key) r.parts.push({ sel, key, spec: -1, r });
       }
     }
@@ -442,10 +490,6 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         } catch {}
         if (sel) {
           if (css) {
-            if (css.indexOf('--') >= 0) {
-              VARS.lastIndex = 0;
-              for (let m = VARS.exec(css); m; m = VARS.exec(css)) vars.add(m[1]);
-            }
             const dd = declsOf(css);
             if (dd) rules.push({ sel, ord: ord++, lay, d: dd, parts: null });
           }
@@ -515,11 +559,14 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const cand = new Map<any, number>();
     let every = 0; // hiding declarations too many to ask the tree about: every element is checked for them
     let asked = 0;
+    let host = 0; // a shadow root's rules for its host: what they could hide there, -1 when they hide nothing
     for (const r of rules) {
+      if (!host && r.sel.indexOf(':host') >= 0) host = -1;
       const m = hiders(r.d);
       if (!m) continue;
       for (const p of partsOf(r)) {
-        if (p.key !== '*') bm.set(p.key, (bm.get(p.key) || 0) | m);
+        if (p.key === ':host') host = (host > 0 ? host : 0) | m;
+        else if (p.key !== '*') bm.set(p.key, (bm.get(p.key) || 0) | m);
         else if (asked++ < 1000) {
           try {
             const els = root.querySelectorAll(p.sel);
@@ -528,7 +575,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         } else every |= m;
       }
     }
-    return { rules, bm, cand, every, idx: {} };
+    return { rules, bm, cand, every, host, idx: {} };
   };
   /** styleRules: what was read, per document (the page's, each same-origin frame's) and per shadow root */
   const styleScopes = new Map<any, any>();
@@ -543,24 +590,109 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     'header hgroup html li main menu nav ol p pre search section summary ul button input select textarea img video canvas object embed audio meter progress').split(' ')) UA_SIZED[k] = 1;
   /** selector tests left for this extraction: a page that needs more is read on without the declared style */
   let tests = 1000000;
-  const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
-    if (tests <= 0) return 0;
+  /** the rules a scope has for one property (k), by the key each selector is filed under; built when first asked for */
+  const indexOf = (scope: any, k: string): Map<string, any[]> => {
+    let ix = scope.idx[k];
+    if (!ix) {
+      // Of two that say it with the same selector, in the same layer and with the same weight, only the later one counts.
+      ix = scope.idx[k] = new Map();
+      const at = new Map<string, number>();
+      for (const r of scope.rules) {
+        const v = r.d[k];
+        if (v === undefined) continue;
+        const pre = (v.charCodeAt(0) === 33 ? '!' : '') + r.lay.rank + ' ';
+        for (const p of partsOf(r)) {
+          let l = ix.get(p.key);
+          if (!l) ix.set(p.key, (l = []));
+          const i = at.get(pre + p.sel);
+          if (i === undefined) {
+            at.set(pre + p.sel, l.length);
+            l.push(p);
+          } else l[i] = p;
+        }
+      }
+    }
+    return ix;
+  };
+  /** the declaration of k that wins among a scope's rules filed under ks that select the element ('!' in front when !important), '' when none */
+  const winner = (scope: any, ks: string[], k: string, hit: (sel: string) => boolean): string => {
+    const ix = indexOf(scope, k);
+    let best = '';
+    let bi = false; // !important
+    let bl = 0; // layer
+    let bs = -1; // specificity, -1 while nothing matched
+    let bo = -1; // order
+    for (const key of ks) {
+      const parts = ix.get(key);
+      for (let i = 0; parts && i < parts.length; i++) {
+        const p = parts[i];
+        const r = p.r;
+        const v = r.d[k];
+        const imp = v.charCodeAt(0) === 33;
+        if (bi && !imp) continue;
+        if (!hit(p.sel)) continue;
+        if (p.spec < 0) p.spec = specificity(p.sel);
+        // among !important declarations the earlier layer wins, and any layer wins over none
+        const l = imp ? -r.lay.rank : r.lay.rank;
+        if (bs < 0 || imp !== bi || (l !== bl ? l > bl : p.spec !== bs ? p.spec > bs : r.ord > bo)) {
+          best = v;
+          bi = imp;
+          bl = l;
+          bs = p.spec;
+          bo = r.ord;
+        }
+      }
+    }
+    return best;
+  };
+  const scopeOf = (root: any): any => {
+    let scope = styleScopes.get(root);
+    if (!scope) styleScopes.set(root, (scope = readStyles(root)));
+    return scope;
+  };
+  /** the element whose style an element inherits: its parent, or the host at the top of a shadow tree */
+  const parentOf = (el: any): any => {
+    try {
+      const p = el.parentNode;
+      return !p ? null : p.nodeType === 1 ? p : p.nodeType === 11 && p.host ? p.host : null;
+    } catch {
+      return null;
+    }
+  };
+  const HOST_KEYS = [':host'];
+  /**
+   * The declared style of one element (once per extraction): `mask`, what of it could hide text (T_ bits), and `val`,
+   * the declared value of a property that wins the cascade, '' when nothing declares it. The rules are its scope's
+   * (its document or shadow root) and, for a shadow host, its shadow root's :host rules; var() is resolved.
+   */
+  const declMemo = new WeakMap<any, any>();
+  const declared = (el: any): any => {
+    const known = declMemo.get(el);
+    if (known) return known;
+    const tag = String(el.localName || '').toLowerCase();
     let root: any = null;
     let css: any = null;
+    let shadow: any = null;
     try {
       root = el.getRootNode ? el.getRootNode() : null;
     } catch {}
     try {
       css = el.getAttribute('style');
     } catch {}
+    try {
+      shadow = el.shadowRoot;
+    } catch {}
     if (!root || (root.nodeType !== 9 && root.nodeType !== 11)) root = el.ownerDocument || doc;
-    let scope = styleScopes.get(root);
-    if (!scope) styleScopes.set(root, (scope = readStyles(root)));
+    const scope = scopeOf(root);
+    let host: any = shadow && shadow.nodeType === 11 ? scopeOf(shadow) : null;
+    if (host && !host.host) host = null;
     const own = css ? declsOf(String(css)) : null;
-    let mask = (own ? hiders(own) : 0) | scope.every | (scope.cand.size ? scope.cand.get(el) || 0 : 0);
+    let mask = (own ? hiders(own) : 0) | scope.every | (scope.cand.size ? scope.cand.get(el) || 0 : 0) | (host && host.host > 0 ? host.host : 0);
+    let ks: string[] | null = null;
     /** where the element's rules are filed: its tag, its id and classes, and the rules filed under nothing */
-    const filed = (): string[] => {
-      const ks = [tag, '*'];
+    const keys = (): string[] => {
+      if (ks) return ks;
+      ks = [tag, '*'];
       try {
         const id = el.getAttribute('id');
         if (id) ks.push('#' + String(id).toLowerCase());
@@ -569,88 +701,107 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       } catch {}
       return ks;
     };
-    let keys: string[] | null = null;
-    if (scope.bm.size) {
-      keys = filed();
-      for (const k of keys) mask |= scope.bm.get(k) || 0;
-    }
-    const frame = tag === 'iframe' || tag === 'frame';
-    const boxed = !!(mask & T_SIZE && mask & T_OVER); // a size alone hides nothing, clipping alone neither
-    if (!(mask & ~(T_SIZE | T_OVER)) && !boxed && !frame) return 0;
-    const ks = keys || filed();
+    if (scope.bm.size) for (const k of keys()) mask |= scope.bm.get(k) || 0;
     const matched = new Map<string, boolean>();
-    const memo: Record<string, string> = {};
-    /** the declared value that wins the cascade for this element, '' when nothing declares it */
-    const val = (k: string): string => {
-      const known = memo[k];
-      if (known !== undefined) return known;
-      let ix = scope.idx[k];
-      if (!ix) {
-        // the rules that declare it, by the key each selector is filed under (built when first asked for). Of two
-        // that say it with the same selector, in the same layer and with the same weight, only the later one counts.
-        ix = scope.idx[k] = new Map();
-        const at = new Map<string, number>();
-        for (const r of scope.rules) {
-          const v = r.d[k];
-          if (v === undefined) continue;
-          const pre = (v.charCodeAt(0) === 33 ? '!' : '') + r.lay.rank + ' ';
-          for (const p of partsOf(r)) {
-            let l = ix.get(p.key);
-            if (!l) ix.set(p.key, (l = []));
-            const i = at.get(pre + p.sel);
-            if (i === undefined) {
-              at.set(pre + p.sel, l.length);
-              l.push(p);
-            } else l[i] = p;
-          }
-        }
+    const hitEl = (sel: string): boolean => {
+      let hit = matched.get(sel);
+      if (hit === undefined) {
+        hit = false;
+        tests--;
+        try {
+          hit = !!el.matches(sel);
+        } catch {}
+        matched.set(sel, hit);
       }
-      let best = '';
-      let bi = false; // !important
-      let bl = 0; // layer
-      let bs = -1; // specificity, -1 while nothing matched
-      let bo = -1; // order
-      for (const key of ks) {
-        const parts = ix.get(key);
-        for (let i = 0; parts && i < parts.length; i++) {
-          const p = parts[i];
-          const r = p.r;
-          const v = r.d[k];
-          const imp = v.charCodeAt(0) === 33;
-          if (bi && !imp) continue;
-          let hit = matched.get(p.sel);
-          if (hit === undefined) {
-            hit = false;
-            tests--;
-            try {
-              hit = !!el.matches(p.sel);
-            } catch {}
-            matched.set(p.sel, hit);
-          }
-          if (!hit) continue;
-          if (p.spec < 0) p.spec = specificity(p.sel);
-          // among !important declarations the earlier layer wins, and any layer wins over none
-          const l = imp ? -r.lay.rank : r.lay.rank;
-          if (bs < 0 || imp !== bi || (l !== bl ? l > bl : p.spec !== bs ? p.spec > bs : r.ord > bo)) {
-            best = v;
-            bi = imp;
-            bl = l;
-            bs = p.spec;
-            bo = r.ord;
-          }
-        }
+      return hit;
+    };
+    /** a :host selector of its shadow root: :host, :host(compound), :host-context(compound) (asked of its own ancestors) */
+    const hitHost = (sel: string): boolean => {
+      const m = HOST_ONLY.exec(sel);
+      if (!m) return false;
+      if (!m[2]) return !m[1];
+      tests--;
+      try {
+        return m[1] ? !!el.closest(m[2]) : !!el.matches(m[2]);
+      } catch {
+        return false;
+      }
+    };
+    const memo: Record<string, string> = {};
+    /** the winning declaration, var() not resolved */
+    const raw = (k: string): string => {
+      const had = memo[k];
+      if (had !== undefined) return had;
+      let v = winner(scope, keys(), k, hitEl);
+      if (host) {
+        // the page's rules for the host win over its shadow root's, except an !important there
+        const hv = winner(host, HOST_KEYS, k, hitHost);
+        if (hv && (hv.charCodeAt(0) === 33 || !v)) v = hv;
       }
       const mine = own ? own[k] : undefined;
       // inline wins over every rule, except a rule's !important over a plain inline value
-      return (memo[k] = mine && (mine.charCodeAt(0) === 33 || !bi) ? bare(mine) : bare(best));
+      return (memo[k] = mine && (mine.charCodeAt(0) === 33 || v.charCodeAt(0) !== 33) ? bare(mine) : bare(v));
     };
+    const val = (k: string): string => {
+      let v = raw(k);
+      // var(--x, fallback): the custom property is inherited, so it is looked for on the element and then up the tree
+      for (let i = 0; i < 8 && v.indexOf('var(') >= 0; i++) {
+        const next = v.replace(VAR_REF, (all: string, name: string, fb: string | undefined) => {
+          for (let e = el, n = 0; e && n < 200; e = parentOf(e), n++) {
+            const c = e === el ? raw(name) : declared(e).raw(name);
+            if (c !== '' && c !== 'inherit' && c !== 'unset') return c === 'initial' ? (fb !== undefined ? fb.trim() : all) : c;
+          }
+          return fb !== undefined ? fb.trim() : all;
+        });
+        if (next === v) break;
+        v = next;
+      }
+      return v;
+    };
+    const d = { tag, mask, val, raw };
+    declMemo.set(el, d);
+    return d;
+  };
+  /** a declared value that sets something: not left out, none or a keyword that undoes it */
+  const given = (v: string): boolean => v !== '' && v !== 'none' && v !== 'initial' && v !== 'unset' && v !== 'inherit' && v !== 'revert';
+
+  /** the declared font size is zero, on the element or inherited (em and % are of the parent's, rem of the root's) */
+  const fsMemo = new WeakMap<any, boolean>();
+  const fsZero = (el: any): boolean => {
+    const known = fsMemo.get(el);
+    if (known !== undefined) return known;
+    let zero = false;
+    if (tests > 0) {
+      const up = parentOf(el);
+      const inherited = up ? fsZero(up) : false;
+      const d = declared(el);
+      zero = inherited;
+      if (inherited || d.mask & T_FS) {
+        const v = d.val('fs');
+        if (v !== '' && v !== 'inherit' && v !== 'unset') {
+          if (px(v) === 0) zero = true;
+          else if (/\drem\b/.test(v)) zero = !!el.ownerDocument && el.ownerDocument.documentElement !== el && fsZero(el.ownerDocument.documentElement);
+          else zero = /\d(?:em|ex|ch|%)|^(?:smaller|larger)$/.test(v) ? inherited : false;
+        }
+      }
+    }
+    fsMemo.set(el, zero);
+    return zero;
+  };
+
+  const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
+    if (tests <= 0) return 0;
+    const { mask, val } = declared(el);
+    const frame = tag === 'iframe' || tag === 'frame';
+    const boxed = !!(mask & T_SIZE && mask & T_OVER); // a size alone hides nothing, clipping alone neither
+    // font-size is inherited and hides text, not the element: see fsZero
+    if (!(mask & ~(T_SIZE | T_OVER | T_FS)) && !boxed && !frame) return 0;
     /** no animation runs on it: one may end anywhere (a fade-in starts at opacity 0), so where it starts says nothing */
     const still = (): boolean => {
       const an = val('an');
       return an === '' || an === 'none';
     };
     if (mask & T_OP && noOpacity(val('op')) && still()) return 1;
-    if (mask & T_FS && px(val('fs')) === 0) return 1;
     if ((mask & T_CLIP && noClip(val('clip'))) || (mask & T_CP && noClipPath(val('cp')))) return 2;
     if (mask & T_TI && far(val('ti'))) return 2; // image-replacement text
     if (frame) {
@@ -668,6 +819,12 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (boxed && (positioned || el.firstChild)) {
       let disp = String((cs && cs.display) || '');
       if (disp === 'block' && !UA_SIZED[tag] && val('disp') === '') disp = 'inline';
+      if (disp !== 'contents' && disp !== 'none') {
+        // a flex or grid item is a block whatever it is (a span takes a width there)
+        const up = parentOf(el);
+        const ps = up ? styleOf(up) : null;
+        if (ps && /^(?:inline-)?(?:flex|grid)$/.test(String(ps.display || ''))) disp = 'block';
+      }
       // an inline box and a table's parts take no width or height (out of the flow, everything is a block)
       if (disp !== 'contents' && (lifted || !(disp === 'inline' || disp.slice(0, 5) === 'table'))) {
         // a flex item that grows is as large as its share, one with a basis as large as that, whatever its width says
@@ -681,15 +838,25 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         if ((flat(T_W, T_MW, 'w', 'pl', 'pr', 'ox', ua || !!UA_INDENT[tag]) || flat(T_H, T_MH, 'h', 'pt', 'pb', 'oy', ua)) && still()) return lifted ? 2 : 4;
       }
     }
+    if (!positioned) return 0;
+    /**
+     * how far the box is moved along one axis: its offset, its margin and its transform add up. An offset or margin
+     * that cannot be told (left:50% beside margin-left:-1000px, a centred box) leaves it unknown; a translation by a
+     * percentage counts as none.
+     */
+    const offset = (side: string, margin: string, y: number): number => {
+      const part = (v: string): number => (v === '' || v === 'auto' ? 0 : px(v));
+      return part(val(side)) + part(val(margin)) + shift(val('tf'), y);
+    };
     // parked off the top or left edge of the document, where no amount of scrolling reaches it
-    if (positioned && ((mask & T_L && parked(el, val('l'), val('w'))) || (mask & T_T && parked(el, val('t'), val('h')))) && still()) return 2;
+    if (((mask & T_L && parked(el, offset('l', 'ml', 0), val('w'))) || (mask & T_T && parked(el, offset('t', 'mt', 1), val('h')))) && still()) return 2;
     return 0;
   };
 
   /** what shows as a picture, whatever the font size (an <img> is drawn, its alt is what it says) */
   const PICTURE: Record<string, 1> = { img: 1, svg: 1, video: 1, canvas: 1, iframe: 1, object: 1, embed: 1 };
-  /** font-size:0 hides the text of an element, not a picture */
-  const noFont = (cs: any, tag: string): boolean => cs.fontSize === '0px' && !PICTURE[tag];
+  /** font-size:0 hides the text of an element, not a picture (read from the declared style where the engine's computed one does not know it) */
+  const noFont = (el: any, cs: any, tag: string): boolean => !PICTURE[tag] && (styleRules ? fsZero(el) : cs.fontSize === '0px');
 
   /** under visibility:hidden or font-size:0, does a descendant set them back? (the first 400 are asked) */
   const shows = (el: any): boolean => {
@@ -697,7 +864,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const all = el.getElementsByTagName('*');
       for (let i = 0; i < all.length && i < 400; i++) {
         const s = styleOf(all[i]);
-        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(s, (all[i].localName || '').toLowerCase())) return true;
+        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(all[i], s, (all[i].localName || '').toLowerCase())) return true;
       }
     } catch {}
     return false;
@@ -713,7 +880,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (!cs) return 0;
     if (cs.display === 'none') return 1;
     // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
-    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(cs, tag)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(el, cs, tag)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
     return boxHides(el, cs, tag);
   };
 
@@ -778,6 +945,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       if (!s) return false;
       const t = s.transform;
       if ((t && t !== 'none') || (s.filter && s.filter !== 'none') || (s.perspective && s.perspective !== 'none') || /paint|layout|strict|content/.test(s.contain || '')) return true;
+      if (styleRules && tests > 0) {
+        // the engine's computed style does not know them: the declared ones
+        const v = declared(a).val;
+        if (given(v('tf')) || given(v('fi')) || given(v('pe')) || /paint|layout|strict|content/.test(v('ct')) || /transform|perspective|filter/.test(v('wc'))) return true;
+      }
       return pos === 'absolute' && !!s.position && s.position !== 'static';
     };
     let found = false;
