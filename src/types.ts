@@ -434,6 +434,8 @@ export interface StepInfo {
   label?: string;
   /** agent-supplied text (fill values, urls) */
   text?: string;
+  /** names and labels of the fields the step sends (a form's, or a live page's filled inputs): card details make it a payment */
+  fields?: string[];
 }
 
 /**

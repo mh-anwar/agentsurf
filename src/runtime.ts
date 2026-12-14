@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { detectBotWall } from './net/botwall.ts';
+import { liveStep } from './guard/actions.ts';
 import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
@@ -34,6 +35,7 @@ import {
   AwError,
   type Act,
   type Action,
+  type StepInfo,
   type Atlas,
   type Block,
   type CookieData,
@@ -283,6 +285,8 @@ export class RunCtx {
   stepOwn?: string;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
+  liveOk?: string;
 
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
@@ -686,6 +690,7 @@ export class RunCtx {
     const p = this.page;
     const eng = this.engine(p.tier);
     if (!eng.act) throw new AwError('unsupported', `the ${p.tier} engine cannot act on pages`);
+    await this.checkLive(action);
     lazy = lazy && p.tier === 'chrome';
     // this step acts now: what the page logs from here on is this step's, not the lazy action's before it
     if (action.do !== 'probe' && this.stepOwn !== undefined) this.ctx.step = this.stepOwn;
@@ -701,6 +706,18 @@ export class RunCtx {
     }
     if (loaded.doc || loaded.body) this.setPage(await this.toPage(loaded, p.tier));
     return loaded;
+  }
+
+  /** A click, Enter or choice in a script engine goes to the guard as a wire submit does: a purchase waits for confirm(). */
+  async checkLive(action: Action | StepInfo): Promise<void> {
+    const info = 'do' in action ? liveStep(this.page, action, this.rec.lastField) : action;
+    if (!info) return;
+    const key = JSON.stringify(info);
+    if (this.liveOk === key) return;
+    const v = await this.guard.checkStep(info);
+    if (!v.ok) throw new AwError('policy', v.reason);
+    if (v.warn) this.note(v.warn);
+    this.liveOk = key;
   }
 
   /**
@@ -963,7 +980,7 @@ export class RunCtx {
     const fields = form.fields.map((f) => (f.value.includes('{{secret:') ? { ...f, value: this.guard.reveal(f.value, dest) } : f));
     const sub = submitter && submitter.fi !== undefined ? fields[submitter.fi] : fields.find((f) => f.type === 'submit');
     const req = this.rt.deps.encodeForm({ ...form, action, method, fields }, sub);
-    const v = await this.guard.checkStep({ verb: 'submit', origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit' });
+    const v = await this.guard.checkStep({ verb: 'submit', origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.warn) this.note(v.warn);
     const beforeUrl = page.url;
@@ -2548,9 +2565,13 @@ async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number
   }
   const value = keyedTarget(step.opts) && step.args.length === 1 ? step.args[0] : step.args[1];
   switch (step.verb) {
-    case 'click':
+    case 'click': {
+      // a control the page view does not list: the guard judges it by the name it was found by
+      const label = [step.opts.label, step.opts.name, step.args[0]].find((x) => typeof x === 'string' && x.trim());
+      if (label !== undefined) await rc.checkLive({ verb: 'click', origin: originOf(rc.page.url), label: String(label) });
       await rc.live({ do: 'click', n });
       return;
+    }
     case 'hover':
       await rc.live({ do: 'hover', n });
       return;
@@ -2755,6 +2776,7 @@ export class RuntimeImpl implements Runtime {
     // that action's (it set it off), until this step acts or catches up
     const own = (rc.label ? `${rc.label}: ` : '') + (step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src);
     rc.stepOwn = own;
+    rc.liveOk = undefined;
     rc.ctx.step = rc.rec.lazy?.step ?? own;
     // submit(confirm='token') is how agents naturally write it: approve, then run the step
     if (step.verb !== 'confirm') {

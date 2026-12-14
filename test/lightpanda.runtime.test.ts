@@ -244,7 +244,13 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
 
   it('press Enter in a field submits its form', async () => {
     const before = farm.state().submissions.length;
-    const r = await rt.run(fresh('enter'), `engine('lightpanda'); open('${farm.url}/forms/contact'); fill('Your name', 'Priya Nair'); fill('Email address', 'priya.nair@example.com'); fill('How can we help?', 'Do you ship the standing desk to Canada?'); fill('Subject (optional)', 'Shipping'); press('Enter'); expect('Thanks, Priya Nair')`);
+    const s = fresh('enter');
+    // "Send message" is a sending step: refused until confirmed, as the same submit is without a browser
+    const refused = await rt.run(s, `engine('lightpanda'); open('${farm.url}/forms/contact'); fill('Your name', 'Priya Nair'); fill('Email address', 'priya.nair@example.com'); fill('How can we help?', 'Do you ship the standing desk to Canada?'); fill('Subject (optional)', 'Shipping'); press('Enter')`);
+    const token = /confirm\('([0-9a-f]{8})'\)/.exec(refused.text)?.[1];
+    assert.ok(!refused.ok && token, refused.text);
+    assert.equal(farm.state().submissions.length, before);
+    const r = await rt.run(s, `confirm('${token}'); press('Enter'); expect('Thanks, Priya Nair')`);
     assert.equal(r.ok, true, r.text);
     assert.equal(r.stats.tier, 'lightpanda');
     const sub = farm.state().submissions.slice(before);
