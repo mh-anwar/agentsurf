@@ -1,7 +1,7 @@
 // Process-wide changes to jsdom and node:vm, applied once in the page process before any page
 // exists. jsdom stops at "navigation to another Document", form submission, modules and
 // cross-document history; these hooks hand each of those to the page that owns the document.
-// Everything here touches jsdom internals (lib/jsdom/living/**): pinned to jsdom 31.
+// Everything here touches jsdom internals (lib/jsdom/living/**, lib/generated/idl/**): pinned to jsdom ^31.3.
 
 import vm from 'node:vm';
 import path from 'node:path';
@@ -15,7 +15,7 @@ const fromJsdom = createRequire(jsdomMain);
 const lib = (p: string) => req(path.join(jsdomDir, 'lib', p));
 
 export const jsdom = req('jsdom');
-export const idl = lib('generated/idl/utils.js');
+export const idl = lib('generated/idl/webidl2js-api.js'); // jsdom >= 31.1 moved wrapperForImpl/implForWrapper here (was generated/idl/utils.js)
 export const reportException: (win: any, e: unknown, filename?: string) => void = lib('jsdom/living/helpers/runtime-script-errors.js');
 const whatwgURL = fromJsdom('whatwg-url');
 const { fireAnEvent } = lib('jsdom/living/helpers/events.js');
