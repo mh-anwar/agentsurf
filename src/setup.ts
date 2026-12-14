@@ -8,7 +8,6 @@
 // Config files belong to the user: a file is only touched when it parses, every other key is kept,
 // a backup is written before the first change, and running setup twice changes nothing.
 
-import { LEGACY_NAME } from './legacy.ts';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -71,8 +70,6 @@ interface Target {
 }
 
 const SERVER = 'agentsurf';
-/** the entry setup wrote before the rename (agentweb): replaced, and removed by uninstall */
-const OLD_SERVER = LEGACY_NAME;
 
 function targets(home: string, platform: NodeJS.Platform, env: Record<string, string | undefined>): Target[] {
   const appData = platform === 'darwin' ? join(home, 'Library', 'Application Support') : platform === 'win32' ? env.APPDATA ?? join(home, 'AppData', 'Roaming') : env.XDG_CONFIG_HOME ?? join(home, '.config');
@@ -210,14 +207,12 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   }
   const want = t.entry!(cmd, o.serverEnv);
   const have = holder[SERVER];
-  const hadOld = holder[OLD_SERVER] !== undefined;
-  if (hadOld) delete holder[OLD_SERVER];
   let action: SetupChange['action'];
   if (o.remove) {
-    if (have === undefined && !hadOld) return { ...base, action: 'absent' };
+    if (have === undefined) return { ...base, action: 'absent' };
     delete holder[SERVER];
     action = 'removed';
-  } else if (have !== undefined && same(have, want) && !hadOld) return { ...base, action: 'unchanged' };
+  } else if (have !== undefined && same(have, want)) return { ...base, action: 'unchanged' };
   else {
     action = have === undefined ? 'added' : 'updated';
     holder[SERVER] = want;
@@ -232,23 +227,10 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
 
 const tomlStr = (s: string) => JSON.stringify(s);
 
-/** The text without the [mcp_servers.<name>] table and its sub-tables. */
-function dropTomlTable(raw: string, name: string): string {
-  const lines = raw.split('\n');
-  const start = lines.findIndex((l) => l.trim() === `[mcp_servers.${name}]`);
-  if (start < 0) return raw;
-  let end = start + 1;
-  while (end < lines.length && !(/^\s*\[/.test(lines[end]) && !lines[end].trim().startsWith(`[mcp_servers.${name}.`))) end++;
-  while (end < lines.length && lines[end].trim() === '') end++;
-  return [...lines.slice(0, start), ...lines.slice(end)].join('\n');
-}
-
 /** Codex keeps servers as [mcp_servers.<name>] tables. Only our own table is written or replaced. */
 function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   const base = { agent: t.id, name: t.name, file: t.file };
-  const raw0 = existsSync(t.file) ? readFileSync(t.file, 'utf8') : '';
-  const raw = dropTomlTable(raw0, OLD_SERVER);
-  const hadOld = raw !== raw0;
+  const raw = existsSync(t.file) ? readFileSync(t.file, 'utf8') : '';
   const lines = raw.split('\n');
   const head = `[mcp_servers.${SERVER}]`;
   const start = lines.findIndex((l) => l.trim() === head);
@@ -264,12 +246,12 @@ function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   let action: SetupChange['action'];
   let next: string[];
   if (o.remove) {
-    if (start < 0 && !hadOld) return { ...base, action: 'absent' };
+    if (start < 0) return { ...base, action: 'absent' };
     next = [...lines.slice(0, start), ...lines.slice(end)];
     action = 'removed';
   } else if (start >= 0) {
     const cur = lines.slice(start, end).map((l) => l.trim()).filter(Boolean);
-    if (same(cur, block) && !hadOld) return { ...base, action: 'unchanged' };
+    if (same(cur, block)) return { ...base, action: 'unchanged' };
     next = [...lines.slice(0, start), ...block, '', ...lines.slice(end)];
     action = 'updated';
   } else {
@@ -414,7 +396,6 @@ export function setup(o: SetupOptions = {}): SetupResult {
     if (viaCli) {
       // the agent's own command knows where its config lives and does not race with a running copy
       if (!o.remove) spawnSync(viaCli[0], ['mcp', 'remove', '--scope', 'user', SERVER], { stdio: 'ignore', timeout: 20_000 });
-      spawnSync(viaCli[0], ['mcp', 'remove', '--scope', 'user', OLD_SERVER], { stdio: 'ignore', timeout: 20_000 });
       const r = spawnSync(viaCli[0], viaCli.slice(1), { stdio: 'ignore', timeout: 20_000 });
       if (!r.error && r.status === 0) change = { agent: t.id, name: t.name, file: `${viaCli[0]} mcp`, action: o.remove ? 'removed' : 'added' };
     }
