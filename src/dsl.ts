@@ -389,6 +389,25 @@ export function canonical(name: string): string {
   return ALIAS[n] ?? n;
 }
 
+/** `click(5)  # filled by hand` / `open('a') // then`: a comment after a finished call is not part of the step. */
+function withoutTrailingComment(s: string): string {
+  if (JS_HEAD.test(s)) return s;
+  let quote = '';
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'" || c === '`') {
+      if (!(c === "'" && i > 0 && /\w/.test(s[i - 1]) && /[A-Za-z]/.test(s[i + 1] ?? ''))) quote = c;
+    } else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && /\s/.test(c) && /^\s+(#|\/\/)/.test(s.slice(i)) && /\)\s*$/.test(s.slice(0, i))) return s.slice(0, i).trimEnd();
+  }
+  return s;
+}
+
 /** the verbs whose argument is code, not a value: their quotes are the code's own */
 const JS_HEAD = /^(?:[\w$]+\.)*(?:js|eval|evaluate|evaluatescript|runjs|executescript|runcode|javascript|script|peek|init|addinitscript|initscript|evaluateonnewdocument)\b/i;
 
@@ -396,6 +415,7 @@ function parseStatement(src: string): Step | undefined {
   let s = src.trim().replace(/^(await|return|const \w+ =|let \w+ =|var \w+ =)\s+/i, '').replace(/^\d+[.)]\s+/, '');
   if (!s || s.startsWith('//') || s.startsWith('#')) return undefined;
   // expect(page.getByText('x')).toBeVisible() -> expect('x')
+  s = withoutTrailingComment(s);
   const problems: string[] = [];
   const toks = tokenize(s, problems);
   if (!toks.length) return undefined;
@@ -418,7 +438,14 @@ function parseStatement(src: string): Step | undefined {
     return shape(verb, joinShell(verb, args), opts, src, raw);
   }
 
-  const chain = p.chain().filter((c) => !(NOISE_PREFIX.has(c.name.toLowerCase()) && !c.args.length));
+  const whole = p.chain();
+  // whatever the step does not read is an error, not something dropped: open('a') click('b') would run only open
+  const left = p.peek();
+  if (left && !JS_HEAD.test(s)) {
+    const shown = left.t === 'str' ? JSON.stringify(left.v) : String(left.v);
+    throw new AwError('bad_request', `cannot read ${shown} after ${whole.length ? whole[whole.length - 1].name + '(…)' : 'the step'} in: ${src.length > 100 ? src.slice(0, 100) + '…' : src}`, "one step per statement: separate steps with ';' or a new line (open('a'); click('Buy')), and quote a text that holds spaces or brackets: click('Buy (now)')");
+  }
+  const chain = whole.filter((c) => !(NOISE_PREFIX.has(c.name.toLowerCase()) && !c.args.length));
   if (!chain.length) throw new AwError('bad_request', `cannot read step: ${src}`, hintFor());
   // the last call that is a known verb is the action; locator calls before it carry the target
   let actionIx = -1;

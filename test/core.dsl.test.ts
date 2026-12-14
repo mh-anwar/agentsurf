@@ -130,3 +130,15 @@ test('a quote that does not close, or closes early, is an error that points at t
   assert.deepEqual(p(`js(document.title.replace(/'/g, ''))`).map((x) => x[0]), ['js']);
   assert.deepEqual(p(`js document.querySelector("a[title='x']").click()`).map((x) => x[0]), ['js']);
 });
+
+test('tokens left over after a step are an error, not dropped', () => {
+  const left = (what: RegExp) => (e: any) => e.name === 'AwError' && e.code === 'bad_request' && what.test(e.message) && /one step per statement/.test(e.hint);
+  assert.throws(() => parseProgram("open('a.test') click('Buy')"), left(/cannot read click after open/));
+  assert.throws(() => parseProgram('click Buy (now)'), left(/cannot read Buy after click/));
+  assert.throws(() => parseProgram("click('Buy'))"), left(/cannot read \) after click/));
+  assert.throws(() => parseProgram("click('Buy') 'now'"), left(/cannot read "now" after click/));
+  // a comment after a finished call is a comment; a chain is still one step; js keeps the rest of its line
+  assert.deepEqual(p("click(5)  # filled by hand\nfill('a #1', 'b') // not a comment inside the quotes\nread() # it's done"), [['click', 5], ['fill', 'a #1', 'b'], ['read']]);
+  assert.deepEqual(p("page.getByRole('button', { name: 'Save' }).first().click()"), [['click', 'Save']]);
+  assert.deepEqual(p('js document.querySelector("a").click()').map((x) => x[0]), ['js']);
+});
