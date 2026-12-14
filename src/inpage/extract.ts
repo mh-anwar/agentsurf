@@ -29,7 +29,7 @@ export interface ExtractOptions {
    * negative text-indent, a positioned element moved off-screen (left, top, inset, margin, a translation), a clipped
    * box of no width or height, a frame of no size, and which ancestor is the containing block (a transform makes
    * one). Rules in @media, @supports and @layer blocks, nested rules, shadow roots, their :host rules and adopted
-   * sheets are read, and var() and @import (fetched once per page, at most 16 a read); @container is not. Off for every other engine.
+   * sheets are read, and var() and @import (fetched once per page, at most 16 a read); a sheet whose rules hold an invalid value is read again from its source text, so the last valid declaration wins; @container is not. Off for every other engine.
    */
   styleRules?: boolean;
   /** stop after this many emitted nodes (default 25000) */
@@ -151,6 +151,38 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const m = /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]*)\s*\//.exec(v) || /(?:^|\s)([+-]?(?:\d+\.?\d*|\.\d+)[a-z%]+)(?=\s)/.exec(v) || /(?:^|\s)(0)(?=\s)/.exec(v);
     return m ? m[1] : '';
   };
+  // A value a browser drops as invalid for its property, for the properties whose values Lightpanda does not check
+  // (it keeps `opacity:wrong`, and only the last declaration of a property in a block, so the valid `opacity:0`
+  // before it is lost). Lenient: a function (var, calc), a global keyword or a vendor word is never invalid; a
+  // property not listed here is never checked.
+  const LEN = /^(?:[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?(?:%|px|r?em|r?ex|r?ch|r?ic|r?cap|r?lh|[sld]?v(?:[whib]|min|max)|cq(?:[whib]|min|max)|cm|mm|q|in|pt|pc)?|auto|none|normal|(?:min|max|fit)-content|stretch|contain|content)$/;
+  const VALID: Record<string, RegExp> = {
+    opacity: /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/,
+    position: /^(?:static|relative|absolute|fixed|sticky)$/,
+    overflow: /^(?:visible|hidden|clip|scroll|auto|overlay)$/,
+    'flex-grow': /^[+]?(?:\d+\.?\d*|\.\d+)$/,
+    'font-size': /^(?:x{0,3}-?(?:small|large)|medium|larger|smaller|math)$/,
+    'text-indent': /^(?:each-line|hanging)$/,
+  };
+  const invalid = (name: string, v: string): boolean => {
+    const base = /^overflow(?:-[xy])?$/.test(name) ? 'overflow' : /^(?:left|top|inset(?:-(?:inline|block)(?:-start)?)?|margin(?:-(?:top|left|inline-start|block-start))?|padding(?:-(?:top|right|bottom|left))?|(?:m(?:ax|in)-)?(?:width|height)|flex-basis|font-size|text-indent)$/.test(name) ? 'len' : name;
+    const re = base === 'len' ? null : VALID[base];
+    if (base !== 'len' && !re) return false;
+    if (!v) return true;
+    if (/[(\\]|^(?:inherit|initial|unset|revert(?:-layer)?)$/.test(v)) return false;
+    for (const t of v.split(/\s+/)) {
+      if (t.charAt(0) === '-' && /^-[a-z]/.test(t)) continue; // -webkit-fill-available
+      if (base === 'len' ? !LEN.test(t) && !(VALID[name] && VALID[name].test(t)) : !re!.test(t)) return true;
+    }
+    return false;
+  };
+  /** CSS source without the watched declarations that are invalid (and without comments) */
+  const cleanCss = (css: string): string =>
+    css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/([{;]\s*)([a-z-]+)\s*:([^;{}]*)/gi, (all: string, pre: string, name: string, val: string) =>
+      invalid(name.toLowerCase(), val.trim().toLowerCase().replace(/\s*!\s*important$/, '')) ? pre : all,
+    );
+  /** how many watched declarations declsOf dropped as invalid (a sheet with one may have lost a valid one before it) */
+  let dropped = 0;
   /** the watched declarations in a block of CSS text: key -> value, with '!' in front when it is !important */
   const declsOf = (css: string): Record<string, string> | null => {
     let out: Record<string, string> | null = null;
@@ -179,6 +211,10 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       let v = m[2].trim().toLowerCase();
       const imp = /!\s*important$/.test(v);
       if (imp) v = v.replace(/\s*!\s*important$/, '');
+      if (invalid(name, v)) {
+        dropped++;
+        continue;
+      }
       const t = v.split(/\s+/);
       if (KEYS[name]) put(KEYS[name], v, imp);
       else if (name === 'text-indent') put('ti', t[0], imp);
@@ -505,6 +541,31 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       cache.set(url, got);
       return got;
     };
+    /**
+     * A sheet's rules, from its source text instead when the engine's rules hold a watched value that is invalid:
+     * Lightpanda keeps only the last declaration of a property in a block, valid or not, so `opacity:0;opacity:wrong`
+     * reads `opacity: wrong`. The source (a <style>'s text, a linked or imported sheet's, fetched as an @import is)
+     * is read again without the invalid declarations, so the last valid one wins as in a browser.
+     */
+    const sheet = (list: any, source: () => string | null, parent: string, depth: number, lay: any) => {
+      const start = rules.length;
+      const anonAt = anon;
+      const outer = dropped;
+      dropped = 0;
+      walk(list, parent, depth, lay);
+      if (dropped) {
+        dropped = 0;
+        const src = source();
+        const clean = src ? cleanCss(src) : null;
+        const again = clean !== null && clean !== src ? parse(clean) : null;
+        if (again) {
+          rules.length = start;
+          anon = anonAt; // an anonymous layer read again is the same layer
+          walk(again, parent, depth, lay);
+        }
+      }
+      dropped = outer;
+    };
     const walk = (list: any, parent: string, depth: number, lay: any) => {
       for (let i = 0; list && i < list.length && seen < 100000; i++, seen++) {
         const r = list[i];
@@ -553,7 +614,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
             const cond = imp[3].trim();
             if (/\b(layer|supports)\s*\(/i.test(cond) || !mediaOk(view, cond)) continue;
             const got = imported(String(r.href || imp[2]), base);
-            if (got) walk(parse(got.css), parent, depth + 1, lay);
+            if (got) sheet(parse(got.css), () => got.css, parent, depth + 1, lay);
             continue;
           }
           const m = chars < 8000000 ? /^\s*@(media|supports|layer)\b([^{;]*)(?:;?\s*$|\{([\s\S]*)\}\s*$)/i.exec(text) : null;
@@ -587,7 +648,16 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         const own = sh.ownerNode;
         const media = sh.media && typeof sh.media.mediaText === 'string' ? sh.media.mediaText : own && own.getAttribute ? own.getAttribute('media') : '';
         base = String(sh.href || (d && d.baseURI) || '');
-        if (mediaOk(view, media)) walk(sh.cssRules, '', 0, top);
+        if (!mediaOk(view, media)) continue;
+        const at = base;
+        sheet(sh.cssRules, () => {
+          if (sh.href) {
+            const got = imported(String(sh.href), at);
+            return got ? got.css : null;
+          }
+          const text = own && String(own.localName || '').toLowerCase() === 'style' ? String(own.textContent || '') : '';
+          return text && text.length < 2000000 ? text : null;
+        }, '', 0, top);
       } catch {}
     }
     // layers rank in the order they were first named, a layer's own rules after its sub-layers, unlayered rules last

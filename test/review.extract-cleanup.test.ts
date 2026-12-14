@@ -453,12 +453,18 @@ const AGREE: Record<string, [string, string, Verdict]> = {
   g4: ['.g4{position:absolute;transform:translateX(-9999px)}', '<p id=g4 class=g4>transform far left</p>', 'sr'],
   g5: ['.g5{position:absolute;inset-inline-start:-9999px}', '<p id=g5 class=g5>inset far left</p>', 'sr'],
   g6: ['', '<div style="display:flex"><span id=g6 style="width:0;overflow:hidden">flex child span</span></div>', 'hidden'],
+  // the last valid declaration wins (Lightpanda keeps only the last, valid or not: the source text is read again)
+  g7: ['.g7{opacity:0;opacity:wrong}', '<p id=g7 class=g7>invalid value after a valid one</p>', 'hidden'],
+  g8: ['@media (min-width:1px){.g8{opacity:0;opacity:wrong}}', '<p id=g8 class=g8>invalid value after a valid one in @media</p>', 'hidden'],
+  g9: ['.g9{opacity:0;opacity:1;opacity:wrong}', '<p id=g9 class=g9>the last valid value shows it</p>', 'visible'],
+  g10: ['', '<link rel=stylesheet href="/linked.css"><p id=g10 class=g10>invalid value after a valid one in a linked sheet</p>', 'hidden'],
+  g11: ['@import url("/dup.css");', '<p id=g11 class=g11>invalid value after a valid one in an imported sheet</p>', 'hidden'],
+  g12: ['', '<p id=g12 style="opacity:0;opacity:wrong">invalid value after a valid one in a style attribute</p>', 'hidden'],
+  g13: ['.g13{position:absolute;left:-9999px;left:far}', '<p id=g13 class=g13>invalid offset after a valid one</p>', 'sr'],
 };
 
 /** id -> [css, html, what Chrome reads it as, what is wrong]: Lightpanda still reads these as visible */
-const GAPS: Record<string, [string, string, Verdict, string]> = {
-  g7: ['.g7{opacity:0;opacity:wrong}', '<p id=g7 class=g7>invalid value after a valid one</p>', 'hidden', 'bug: lightpanda keeps only the invalid declaration, so the valid opacity:0 before it is lost'],
-};
+const GAPS: Record<string, [string, string, Verdict, string]> = {};
 
 describe('review: styleRules on the real engines (Chrome is the reference)', { skip }, () => {
   let server: Server;
@@ -471,6 +477,8 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     server = createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://x');
       if (url.pathname === '/imported.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('.g1{opacity:0}');
+      if (url.pathname === '/linked.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('.g10{opacity:0;opacity:wrong}');
+      if (url.pathname === '/dup.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('.g11{opacity:0;opacity:wrong}');
       if (url.pathname === '/heavy') return void res.writeHead(200, { 'content-type': 'text/html' }).end(heavyPage(5000, 20000));
       if (url.pathname === '/inherit') {
         return void res.writeHead(200, { 'content-type': 'text/html' }).end(
