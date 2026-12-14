@@ -195,11 +195,11 @@ class FakeBrowser extends EventEmitter {
   }
 }
 
-function fakeEngine(o: { delay?: number; prewarm?: boolean } = {}): { engine: PlaywrightEngine; browser: FakeBrowser; pages: () => FakePage[] } {
+function fakeEngine(o: { delay?: number; prewarm?: boolean; maxContexts?: number } = {}): { engine: PlaywrightEngine; browser: FakeBrowser; pages: () => FakePage[] } {
   const browser = new FakeBrowser();
   browser.delay = o.delay ?? 0;
   const pw = { firefox: { executablePath: () => process.execPath, launch: async () => browser } };
-  const engine = createPlaywrightEngine({ browser: 'firefox', loader: async () => pw, netQuietMs: 0, domQuietMs: 0, prewarm: o.prewarm, blockHosts: false });
+  const engine = createPlaywrightEngine({ browser: 'firefox', loader: async () => pw, netQuietMs: 0, domQuietMs: 0, prewarm: o.prewarm, maxContexts: o.maxContexts, blockHosts: false });
   return { engine, browser, pages: () => browser.contexts.flatMap((c) => c.pages) };
 }
 
@@ -219,6 +219,20 @@ describe('playwright engine: the prewarmed spare page', () => {
       assert.equal(three.length, 1);
       assert.notEqual(two[0], three[0], 'two sessions were given the same page (and context)');
       assert.equal(engine.stats().contexts, 3);
+    } finally {
+      await engine.close();
+    }
+  });
+});
+
+describe('playwright engine: maxContexts', () => {
+  it('holds when two sessions start at the same moment and an idle context could make room', async () => {
+    const { engine } = fakeEngine({ delay: 30, prewarm: false, maxContexts: 2 });
+    try {
+      await engine.open(makeCtx('old'), { url: 'https://old.test/' });
+      await Promise.all([engine.open(makeCtx('n1'), { url: 'https://n1.test/' }), engine.open(makeCtx('n2'), { url: 'https://n2.test/' })]);
+      assert.equal(engine.stats().contexts, 2, 'the idle context was kept and a third one made');
+      assert.equal(engine.stats().evictions, 1);
     } finally {
       await engine.close();
     }
