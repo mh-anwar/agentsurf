@@ -601,7 +601,8 @@ export class RunCtx {
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
-      const failed = !!page.shell || !!loaded.escalate || hollow;
+      // a 429 that is not a wall is the site rate limiting us: another engine would only add to its load and be refused too
+      const failed = !!loaded.escalate || (loaded.status !== 429 && (!!page.shell || hollow));
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(loaded.url), url: loaded.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
       // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours

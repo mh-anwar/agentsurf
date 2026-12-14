@@ -47,7 +47,8 @@ export function detectBotWall(r: WallInput): string | undefined {
   if (h['x-amzn-waf-action'] === 'captcha' || h['x-amzn-waf-action'] === 'challenge') return 'aws waf';
 
   // one cheap pass first: almost every page has none of the body markers below
-  if (!SUSPECT.test(t)) return status === 429 ? 'rate limited 429' : undefined;
+  // a 429 with none of them is the site rate limiting us, not a wall: the caller reports it as such
+  if (!SUSPECT.test(t)) return undefined;
 
   if (server.includes('cloudflare') && challengeStatus && CF_BODY.test(t)) return 'cloudflare';
   if (CF_BODY.test(t) && (challengeStatus || /<title>\s*just a moment/i.test(t))) return 'cloudflare';
@@ -68,6 +69,5 @@ export function detectBotWall(r: WallInput): string | undefined {
     if ((CAPTCHA_WIDGET.test(t) || HUMAN_CHECK.test(t)) && (challengeStatus || isSmall())) return 'captcha';
     if (status === 403 && JS_REQUIRED.test(t) && isSmall()) return '403 challenge';
   }
-  if (status === 429) return 'rate limited 429';
   return undefined;
 }
