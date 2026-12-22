@@ -10,6 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
@@ -26,7 +27,8 @@ import { describeProfile, loadProfile, parseProfile, saveProfile } from './profi
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
-import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { localPage } from './localfiles.ts';
+import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -234,7 +236,10 @@ const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 export function normalizeUrl(input: string, base?: string): string {
   const s = input.trim().replace(/^<|>$/g, '');
   if (!s) throw new AwError('bad_request', 'open needs a URL');
+  // open(280) with a number this session never gave out: as a host it would be the address 0.0.1.24
+  if (/^\d+$/.test(s)) throw new AwError('bad_request', `there is no link ${s} on this page`, "numbers come from the page view: view() shows the current ones, links('words') lists links with their addresses");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (!base || !/^https?:/.test(base))) return pathToFileURL(s).href;
   if (s.startsWith('//')) return 'https:' + s;
   if (/^[/?#.]/.test(s) && !/^\.\w/.test(s)) {
     if (!base || !/^https?:/.test(base)) throw new AwError('bad_request', `'${s}' is a relative URL and no page is open`);
@@ -585,6 +590,13 @@ export class RunCtx {
           this.note(`${new URL(loaded.url).pathname} redirects to ${to} (in the page); followed`);
           req = { url: to, referer: loaded.url };
           continue;
+        }
+      }
+      // a check that runs by itself in any browser (a proof of work, "Just a moment..."): give the page's script its time
+      if (isBrowser(tier) && method === 'GET' && this.engine(tier).snapshot && SELF_CHECK.test(loaded.doc?.meta.title ?? '')) {
+        for (let i = 0; i < 5 && !this.ctx.signal?.aborted && SELF_CHECK.test(loaded.doc?.meta.title ?? ''); i++) {
+          await sleep(1000);
+          loaded = await this.engine(tier).snapshot!(this.ctx).catch(() => loaded);
         }
       }
       page = await this.toPage(loaded, tier);
@@ -1584,7 +1596,8 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
-    const url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
+    let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
+    if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
     rc.outflow(u.pathname + u.search + u.hash, u.origin);
     if (keepOpenPage(rc, step, url)) {
@@ -3172,6 +3185,8 @@ const pathOf = (url: string): string => {
   }
 };
 
+const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;
+
 const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNECTED)\b/;
 
 /** actions that can bring up new content */
@@ -3317,7 +3332,7 @@ export function browserWall(l: Loaded): string | undefined {
   const doc = l.doc;
   if (!doc) return undefined;
   const title = (doc.meta.title ?? '').toLowerCase();
-  if (/^(just a moment|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
+  if (/^(just a moment|making sure you(?:'|’)re not a bot|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
   if (l.status === 403 || l.status === 429 || l.status === 503) {
     let words = 0;
     let hit = '';

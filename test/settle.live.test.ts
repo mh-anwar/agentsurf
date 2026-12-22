@@ -36,6 +36,15 @@ describe('tables, lines and labels', () => {
     assert.match(t, /starters \| MIN \| PTS/);
   });
 
+  it("a shop's long cards are one line each, with the price and the button kept", () => {
+    const card = (n: number) => `<div class="item"><a href="/p${n}">Fast SSD ${n}</a><ul><li>${'Reads very fast in most machines of the last ten years. '.repeat(9)}</li><li>Model X${n}</li></ul><b>$${n}9.99</b><button>Add to cart</button></div>`;
+    const t = find(`<main><div>${[1, 2, 3, 4].map(card).join('')}</div></main>`, 'Fast SSD 3');
+    assert.match(t, /Fast SSD 3\]\d* \| .*… \| Model X3 \| \$39\.99(?: \| )?\[Add to cart\]/);
+    // long siblings without prices are sections of text, and stay so
+    const sec = (n: number) => `<div class="s"><h3>Part ${n}</h3><p>${'Some words of an essay here. '.repeat(25)}</p><a href="/x">more</a></div>`;
+    assert.doesNotMatch(find(`<main><div>${[1, 2, 3].map(sec).join('')}</div></main>`, 'Part 2'), /Part 2 \|/);
+  });
+
   it('two tables that do not line up stay two tables', () => {
     assert.doesNotMatch(find(two(['Powell', 'Giddey'], [['36', '40'], ['35', '14'], ['1', '2']]), 'Powell'), /Powell \| /);
     // two real tables beside each other: the left one has columns of its own

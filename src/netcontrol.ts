@@ -785,7 +785,7 @@ const init: VerbHandler = async (rc, step) => {
 const MAX_DROP = 8 * 1024 * 1024;
 
 /** Folders a file may be dropped from: downloads, AGENTSURF_FILES, and the working directory. */
-function fileRoots(rc: RunCtx): string[] {
+export function fileRoots(rc: RunCtx): string[] {
   const extra = rc.rt.opts.fileRoots ?? [];
   const roots = [...extra, process.cwd()];
   const out: string[] = [];

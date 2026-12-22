@@ -25,6 +25,9 @@ export interface CompileOptions {
   ms?: number;
 }
 
+/** an amount of money */
+const PRICED = /[$€£¥₹₩]\s?\d|\d[\d.,]*\s?(?:€|£|₽|zł|kr|Kč|USD|EUR|CAD|GBP)(?!\w)/;
+
 // white space, and an icon font's private-use glyphs (see squash)
 const WS = /[\s\uE000-\uF8FF]+/g;
 
@@ -845,17 +848,25 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     const out = new Set<LNode>();
     let wordy = 0;
     let slight = 0;
+    let big = 0;
+    let priced = 0;
     for (const c of kids) {
       if (c.t === '#text' || c.h || !FOLD_TAGS.has(c.t)) continue;
       const cls = c.a?.class ? c.a.class.trim().split(/\s+/)[0] : '';
       if (c.t + '.' + cls !== best) continue;
       const w = wc(c);
-      if (w > 90 || hasTag(c, NESTED)) return null;
+      if (w > 90 || hasTag(c, NESTED)) {
+        // a shop's cards run longer (a feature list, shipping terms): still one line each when they are priced items
+        if (w > 320 || hasTag(c, TR)) return null;
+        big++;
+      }
+      if (PRICED.test(plainText(c)) && hasTag(c, CARD_LINKS)) priced++;
       if (c.t === 'a' && !isBlockish(c)) return null; // plain inline links are a menu, not cards
       if (w > 0) wordy++;
       if (w <= 4) slight++;
       out.add(c);
     }
+    if (big && priced < out.size * 0.7) return null;
     // children of a few words each are a menu or a tag list: let them flow and merge instead
     if (slight >= out.size * 0.8) return null;
     return wordy >= 3 ? out : null;

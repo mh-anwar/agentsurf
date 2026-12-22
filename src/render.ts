@@ -131,6 +131,15 @@ export function fenceFor(code: string): string {
   return '`'.repeat(n);
 }
 
+/** A long record (a shop's card with its feature list): each run of prose is cut short, so the price and buttons after it stay. */
+function shortCells(b: Block): Block {
+  const cut = (cell: string) => {
+    const w = cell.split(' ');
+    return w.length > 16 ? w.slice(0, 12).join(' ') + '…' : cell;
+  };
+  return { ...b, i: b.i.map((x) => (typeof x === 'string' ? x.split(' | ').map(cut).join(' | ') : x)) };
+}
+
 export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
   if (b.k === 'pre') {
     let t = b.i[0] as string;
@@ -141,7 +150,7 @@ export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
     }
     return fence + '\n' + t + '\n' + fence;
   }
-  let s = inlineStr(b, refs, o);
+  let s = inlineStr(o?.maxWords && b.k === 'row' && words(blockText(b)) > o.maxWords + 30 ? shortCells(b) : b, refs, o);
   // text is squashed when the page is read, but a block built elsewhere must not break the line either
   if (/[\n\r\u0085\u2028\u2029]/.test(s)) s = s.replace(/[\n\r\u0085\u2028\u2029]+/g, ' ');
   if (!b.sus && b.r !== 'dialog' && b.k !== 'h' && b.k !== 'li' && b.k !== 'q' && OWN_LINE.test(s)) s = '\\' + s;
