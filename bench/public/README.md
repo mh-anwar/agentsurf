@@ -22,7 +22,7 @@ but is our own text.
 | `sample.ts` | Builds the frozen sample (run once; refuses to overwrite) |
 | `sample-v1.json` | The frozen sample: 136 tasks, 95 `dev`, 41 `sealed`, plus the dropped ids and reasons |
 | `run.ts` | Runner CLI |
-| `judge.ts` | Blind LLM judge (`claude -p --model sonnet`, no tools) |
+| `judge.ts` | Blind LLM judge (`claude -p --model opus`, no tools; `AW_JUDGE_MODEL` changes it) |
 | `summary.ts` | `summary.md` generation (Wilson CIs, per-site, matched cells) |
 
 ## Running
@@ -62,7 +62,7 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
 3. **Order.** Task-major: all tools run on a task back to back, tool order rotated per task (and per
    repeat), tasks interleaved across sites so `--limit` still covers many sites. Strictly sequential,
    one browser at a time.
-4. **Judge.** A separate Sonnet call with no tools sees: task, site, reference answer and its type
+4. **Judge.** A separate Opus call with no tools (Sonnet until 2026-12-22) sees: task, site, reference answer and its type
    (`golden` = must match; `possible` = an example, live data may differ), the agent's answer, and everything the
    agent's tool returned during the run (oldest first, up to 70k characters; pictures are only marked). It does not see
    the tool's name, its calls or its cost. It returns `{"verdict","reason"}`. Runs with no answer are failed without

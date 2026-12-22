@@ -1374,7 +1374,8 @@ export class PageDriver {
     if (!root || this.downloadPath || this.opts.shared || this.opts.caps?.download === false) return;
     const dir = join(root, session.replace(/[^\w.-]+/g, '_').slice(0, 64) || 'session');
     try {
-      mkdirSync(dir, { recursive: true });
+      // Chrome makes the session's folder when a file arrives; made here, every session that saves nothing left an empty one
+      mkdirSync(this.opts.lightpanda ? dir : root, { recursive: true });
     } catch {
       return;
     }
