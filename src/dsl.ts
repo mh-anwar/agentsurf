@@ -53,6 +53,7 @@ const ALIAS: Record<string, string> = {
   pdf: 'shot', savepdf: 'shot', screencast: 'shot',
   takeover: 'handoff', askuser: 'handoff', askhuman: 'handoff', human: 'handoff', handover: 'handoff',
   reportbug: 'bug', bugreport: 'bug',
+  performance: 'perf', vitals: 'perf', webvitals: 'perf', web_vitals: 'perf', metrics: 'perf',
   a11y: 'audit', accessibility: 'audit', axe: 'audit', horizontaloverflow: 'overflow', startrecording: 'record', screenrecord: 'record', man: 'help', docs: 'help', usage: 'help', verbs: 'help', commands: 'help',
   listtabs: 'tabs', tablist: 'tabs', pages: 'tabs', listpages: 'tabs', switchtab: 'tab', selecttab: 'tab', selectpage: 'tab', switchto: 'tab', newpage: 'newtab', opentab: 'newtab', createtab: 'newtab',
   mock: 'route', mockroute: 'route', unroute: 'route', intercept: 'route', mockrequest: 'route', blockrequest: 'route', listroutes: 'routes',

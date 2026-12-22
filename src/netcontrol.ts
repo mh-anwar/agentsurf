@@ -10,6 +10,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { blockText } from './blocks.ts';
+import { parseLatency } from './conditions.ts';
 import type { Arg, Step } from './dsl.ts';
 import type { RunCtx, VerbHandler } from './runtime.ts';
 import { AwError, type NetControl, type NetRoute, type Page, type SessionCtx } from './types.ts';
@@ -71,16 +72,62 @@ export function globToRegExp(glob: string): RegExp {
   return rx;
 }
 
-/** The route that answers this request: the newest one that matches wins. */
-export function matchRoute(routes: NetRoute[] | undefined, url: string, method: string): NetRoute | undefined {
+/** The route that answers this request: the newest one that matches wins. `takes` may pass one by (times=, rate=). */
+export function matchRoute(routes: NetRoute[] | undefined, url: string, method: string, takes?: (r: NetRoute) => boolean): NetRoute | undefined {
   if (!routes) return undefined;
   const bare = url.split('#')[0];
   for (let i = routes.length - 1; i >= 0; i--) {
     const r = routes[i];
     if (r.method && r.method !== method.toUpperCase()) continue;
-    if (globToRegExp(normalizePattern(r.pattern)).test(bare)) return r;
+    if (globToRegExp(normalizePattern(r.pattern)).test(bare) && (!takes || takes(r))) return r;
   }
   return undefined;
+}
+
+/**
+ * Hits by route id, in this process. A session's record is loaded and saved around each call, but its page goes on
+ * making requests between calls: counted only on the record, a page that retries on a timer would get more than its
+ * times=2 failures. syncRoute() brings the two together (the higher count wins).
+ */
+const routeCounts = new Map<string, { hits: number; seen: number }>();
+let routeIds = 0;
+
+export function syncRoute(r: NetRoute): { hits: number; seen: number } {
+  let c = r.id ? routeCounts.get(r.id) : undefined;
+  if (!c) {
+    c = { hits: 0, seen: 0 };
+    if (r.id) {
+      if (routeCounts.size >= 2000) routeCounts.delete(routeCounts.keys().next().value!);
+      routeCounts.set(r.id, c);
+    }
+  }
+  r.hits = c.hits = Math.max(c.hits, r.hits);
+  r.seen = c.seen = Math.max(c.seen, r.seen ?? 0);
+  return c;
+}
+
+/** The n-th number (0 to 1) of the sequence `seed` names: the same on every run and machine (splitmix32). */
+export function chance(seed: number, n: number): number {
+  let t = (Math.imul(seed, 0x9e3779b1) + Math.imul(n, 0x6d2b79f5)) | 0;
+  t = Math.imul(t ^ (t >>> 16), 0x21f0aaad);
+  t = Math.imul(t ^ (t >>> 15), 0x735a2d97);
+  return ((t ^ (t >>> 15)) >>> 0) / 2 ** 32;
+}
+
+/** Count a matching request and say whether the route applies to it (times= not used up, rate= picked it). */
+export function takeRoute(r: NetRoute): boolean {
+  const c = syncRoute(r);
+  r.seen = ++c.seen;
+  if (r.times !== undefined && c.hits >= r.times) return false;
+  if (r.rate !== undefined && chance(r.seed ?? 1, c.seen) >= r.rate) return false;
+  r.hits = ++c.hits;
+  return true;
+}
+
+/** A request the route was picked for did not happen after all (the guard refused it). */
+export function untakeRoute(r: NetRoute): void {
+  const c = syncRoute(r);
+  r.hits = c.hits = Math.max(0, c.hits - 1);
 }
 
 /** CDP error names a route can fail a request with. */
@@ -129,8 +176,10 @@ export function mockResponse(r: NetRoute, reqHeaders: Record<string, string>, me
 }
 
 function describeRoute(r: NetRoute): string {
-  const what = r.abort ? `abort (${r.abort})` : `${r.status ?? 200}${r.body ? ` ${clip(JSON.stringify(r.body), 50)}` : ''}${r.ctype && r.ctype !== 'text/plain' ? ` ${r.ctype}` : ''}`;
-  return `${r.method ? r.method + ' ' : ''}${r.pattern} → ${what}${r.delay ? ` after ${r.delay} ms` : ''} · ${r.hits} hit${r.hits === 1 ? '' : 's'}`;
+  syncRoute(r);
+  const what = r.pass ? 'the real answer' : r.abort ? `abort (${r.abort})` : `${r.status ?? 200}${r.body ? ` ${clip(JSON.stringify(r.body), 50)}` : ''}${r.ctype && r.ctype !== 'text/plain' ? ` ${r.ctype}` : ''}`;
+  const chaos = `${r.times !== undefined ? `, the first ${r.times === 1 ? 'request' : `${r.times} requests`} only` : ''}${r.rate !== undefined ? `, ${+(r.rate * 100).toFixed(1)}% of requests (seed ${r.seed ?? 1})` : ''}`;
+  return `${r.method ? r.method + ' ' : ''}${r.pattern} → ${what}${r.delay ? ` after ${r.delay} ms` : ''}${chaos} · ${r.hits} hit${r.hits === 1 ? '' : 's'}${chaos ? ` of ${r.seen ?? 0} matching` : ''}`;
 }
 
 // ───────────────────────────── headers and credentials ─────────────────────────────
@@ -203,20 +252,6 @@ export function preemptiveBasic(ctx: Pick<SessionCtx, 'net' | 'guard'>, origin: 
 }
 
 // ───────────────────────────── emulation tables ─────────────────────────────
-
-/** Network.emulateNetworkConditions presets (the values Chrome DevTools and Puppeteer use). */
-export const THROTTLE: Record<'slow3g' | 'fast4g', { latency: number; down: number; up: number }> = {
-  slow3g: { latency: 2000, down: 50_000, up: 50_000 },
-  fast4g: { latency: 165, down: 1_012_500, up: 1_012_500 },
-};
-
-export function parseThrottle(v: Arg): 'slow3g' | 'fast4g' | undefined {
-  const s = str(v).toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (!s || /^(off|none|no|false|0|reset|full|normal)$/.test(s)) return undefined;
-  if (/^(slow3g|3g|slow|slow4g|fast3g)$/.test(s)) return 'slow3g';
-  if (/^(fast4g|4g|fast|lte)$/.test(s)) return 'fast4g';
-  throw new AwError('bad_request', `unknown network speed '${str(v)}'`, "throttle='slow3g' | 'fast4g' | 'off'");
-}
 
 /** Playwright-style permission names to CDP's. */
 const PERMS: Record<string, string[]> = {
@@ -425,7 +460,7 @@ export function glance(page: Page): string {
  */
 async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
   const spec = parseWait(step);
-  const limit = spec.timeoutMs ?? rc.rt.opts.timeoutMs;
+  const limit = spec.timeoutMs ?? rc.ctx.timeoutMs;
   const t0 = Date.now();
   let target: number | undefined;
 
@@ -554,6 +589,8 @@ const MAX_BODY = 256 * 1024;
 
 // route('*/api/cart*', status=500, body='boom') · route('*/api/user', json='{"name":"x"}') · route('*.png', abort=1)
 // route('*/api/*', off=1) removes one · route(off=1) removes all. Options: status, body, json, type (content type), method, delay (ms).
+// Failures that come and go: times=2 (the first two matches, then the next route or the network), rate=0.3 (that share,
+// the same picks every run; seed=7 for others), delay='800ms' alone (the real answer, late).
 const route: VerbHandler = async (rc, step) => {
   const o = step.opts;
   const pattern = step.args.length ? str(step.args[0]).trim() : '';
@@ -577,9 +614,24 @@ const route: VerbHandler = async (rc, step) => {
   const r: NetRoute = { pattern, hits: 0 };
   if (o.method !== undefined) r.method = str(o.method).toUpperCase();
   if (o.delay !== undefined) {
-    const d = Number(o.delay);
+    const unit = /^[\d.]+\s*m?s$/i.test(str(o.delay));
+    const d = unit ? parseLatency(o.delay) : Number(o.delay);
     if (!Number.isFinite(d) || d < 0) throw new AwError('bad_request', 'delay is a number of milliseconds');
-    r.delay = Math.min(d < 100 && d !== 0 ? d * 1000 : d, 30_000);
+    r.delay = Math.min(!unit && d < 100 && d !== 0 ? d * 1000 : d, 30_000);
+  }
+  if (o.times !== undefined) {
+    r.times = Number(o.times);
+    if (!Number.isInteger(r.times) || r.times < 1) throw new AwError('bad_request', `times is how many requests the route applies to, a whole number from 1, not '${str(o.times)}'`, "route('*/api/*', status=503, times=2) fails the first two");
+  }
+  if (o.rate !== undefined) {
+    const pct = /^([\d.]+)\s*%$/.exec(str(o.rate));
+    r.rate = pct ? Number(pct[1]) / 100 : Number(o.rate);
+    if (!(r.rate > 0 && r.rate <= 1)) throw new AwError('bad_request', `rate is a share of the requests, more than 0 and at most 1, not '${str(o.rate)}'`, "route('*/api/*', status=503, rate=0.3) fails about three in ten");
+  }
+  if (o.seed !== undefined) {
+    r.seed = Number(o.seed);
+    if (!Number.isInteger(r.seed)) throw new AwError('bad_request', `seed is a whole number, not '${str(o.seed)}'`);
+    if (r.rate === undefined) throw new AwError('bad_request', 'seed picks the sequence of rate=, which is missing', "route('*/api/*', status=503, rate=0.3, seed=7)");
   }
   if (truthy(o.abort)) {
     const named = typeof o.abort === 'string' && !/^(1|true|yes|on)$/i.test(o.abort) ? abortReason(o.abort) : undefined;
@@ -604,8 +656,11 @@ const route: VerbHandler = async (rc, step) => {
     const ctype = o.type ?? o.ctype ?? o.contenttype ?? o.content_type;
     if (ctype !== undefined) r.ctype = str(ctype);
     else if (!r.ctype && r.body) r.ctype = /^\s*[<]/.test(r.body) ? 'text/html' : /^\s*[[{]/.test(r.body) ? 'application/json' : 'text/plain';
-    if (r.status === undefined && r.body === undefined) throw new AwError('bad_request', `route '${clip(pattern, 60)}' does nothing: give it status=, body=, json= or abort=1`, "route('*/api/*', status=500, body='boom')");
-    if (r.status === undefined) r.status = 200;
+    if (r.status === undefined && r.body === undefined && r.delay) {
+      if (r.ctype !== undefined) throw new AwError('bad_request', 'type= needs a body= or status=', 'delay= alone lets the real answer through');
+      r.pass = true;
+    } else if (r.status === undefined && r.body === undefined) throw new AwError('bad_request', `route '${clip(pattern, 60)}' does nothing: give it status=, body=, json= or abort=1 (or delay= alone, to slow the real answer)`, "route('*/api/*', status=500, body='boom')");
+    else if (r.status === undefined) r.status = 200;
     if ((r.body?.length ?? 0) > MAX_BODY) throw new AwError('too_large', `a mocked body is limited to ${MAX_BODY / 1024} KB`);
   }
   if (!/[*?{]/.test(pattern) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(pattern) && !pattern.startsWith('/') && !/[./]/.test(pattern)) {
@@ -614,11 +669,12 @@ const route: VerbHandler = async (rc, step) => {
   const note = await pinChrome(rc, 'routes', true);
   const net = netOf(rc);
   const list = (net.routes ??= []);
+  r.id = `${process.pid}.${Date.now().toString(36)}.${++routeIds}`;
   const same = list.findIndex((x) => normalizePattern(x.pattern) === normalizePattern(r.pattern) && x.method === r.method);
   if (same >= 0) list.splice(same, 1);
   if (list.length >= MAX_ROUTES) throw new AwError('too_large', `at most ${MAX_ROUTES} routes per session`, 'route(off=1) removes them all');
   list.push(r);
-  rc.note(`route: ${describeRoute(r).replace(/ · 0 hits$/, '')}${note ? `; ${note}` : ''}`);
+  rc.note(`route: ${describeRoute(r).replace(/ · 0 hits(?: of 0 matching)?$/, '')}${note ? `; ${note}` : ''}`);
 };
 
 /** routes(): what is routed, newest first (the first match wins), with hit counts */

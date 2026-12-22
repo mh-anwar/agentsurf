@@ -7,7 +7,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf } from '../src/index.ts';
 import { parseProgram } from '../src/dsl.ts';
-import { buildHar, globToRegExp, matchRoute, normalizePattern, parseHeaderLine, parsePermissions, parseThrottle, urlMatcher } from '../src/netcontrol.ts';
+import { buildHar, globToRegExp, matchRoute, normalizePattern, parseHeaderLine, parsePermissions, urlMatcher } from '../src/netcontrol.ts';
+import { parseThrottle } from '../src/conditions.ts';
 
 const USER = 'alice';
 const PASS = 'correct horse';
