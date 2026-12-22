@@ -193,6 +193,8 @@ export interface Loaded {
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
   value?: string;
+  /** plain HTTP: the pictures the HTML names, worked out when images() or download() asks */
+  pictures?: () => import('./pictures/find.ts').RawPictures;
   /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
   lazy?: boolean;
 }
@@ -330,7 +332,7 @@ export type Action =
       labels?: { n: number; num: number }[];
     }
   /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf'; args?: Record<string, unknown> }
+  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }

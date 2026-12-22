@@ -63,10 +63,12 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `find('words')` | only the lines of this page that match |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
+| `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
 | `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
+| `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page; what the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
@@ -759,6 +761,62 @@ and markup changes. Incomplete results never advance the baseline or report remo
 starting-URL changes reset it. Duplicate keys withhold comparisons. Each session retains at most
 four baselines, each bounded to 256 records / 64KB, with the session's normal expiry. There are no
 background watchers or extra browser processes.
+
+## Paging by address
+
+```
+records('watercolour', urls='https://gallery.example/list?offset={0..4160..40}', delay=2)
+collect(name='link', href='url', urls='/list?page={1..30}', max=20)
+```
+
+For lists whose "Next" is a script or missing but whose pages have addresses. `{0..4160..40}` counts from, to and step (both
+ends included; it may count down), `{01..12}` keeps the zeros, `{cats,dogs}` is a list; several braces and several addresses
+(separated by spaces) work. A relative address is taken from the open page.
+
+The pages are visited one after another, `delay=` seconds apart (1 by default), at most `max=` per call (10 by default, up to 50) and
+for about a minute. Rows are merged and repeats dropped. The walk ends at a page without items, a 404 after pages with items, or a page that only
+repeats earlier ones; it stops, and says so, at a sign-in page, a bot wall, a 403, a 429, a redirect elsewhere, or when the output is
+full. The last line names the page and the call that goes on from there:
+
+```
+stopped at page 11 of 105, https://gallery.example/list?offset=400: 10 pages per call. Go on: records('watercolour', urls='…', delay=2, from=11)
+```
+
+`collect` puts the same in `coverage.stop`, `coverage.why` and `coverage.next.run`; `complete` is true only when one call read the whole
+range (or up to its empty end) and no page builds its list with scripts. Repeats are dropped within a call, not between calls.
+`diff=` works only with Next links. A page whose rows do not fit the budget is left whole for the next call.
+
+## Pictures and files
+
+```
+open('https://gallery.example/album/7'); images()
+31 pictures (12 small left out: icons, sprites, trackers; all=1 shows them):
+[Harbour at dusk]14 1920x1280 https://cdn.gallery.example/7/a_1920.jpg → /photo/991
+...
+download(images=1, to='harbour')
+saved 30 files, 1 already there, in /home/me/work/harbour:
+a_1920.jpg 1920x1280 image/jpeg 412 KB
+```
+
+`images()` gives each picture the largest file the page names for it: `srcset` and `<picture>` sources, lazy-load attributes
+(`data-src`, `data-original`, `data-srcset`, ...), a link to the full-size file, CSS background pictures (albums made of `div`s) and
+`og:image`. It never makes up an address the page does not have (VK's
+addresses list the sizes a photo is kept in: there it asks for the largest of that list). A size like `1920x1280` or `1920w` is the file's as far as the
+page or the address states it; `shown 300x200` is only the size on the page. In a page read without a browser, backgrounds are found in
+`style=` attributes and `data-` attributes, not in stylesheets; `engine('chrome')` sees both. The number works with `click` (follows
+the link), `download`, and `shot` (shows the picture itself, up to 5 MB).
+
+`download()` takes numbers, addresses (also ranges, `scan{01..40}.jpg`), words, or `images=1` for all of them. Requests carry the session's
+cookies and user agent, and the page as referer; every redirect is checked by the guard like any page. Files go to
+the session's folder in the downloads folder (`AGENTSURF_DOWNLOADS`, `off` refuses), or to `to=`: a folder inside the working
+directory or the downloads folder, never a hidden one.
+
+* One request at a time, `delay=0.25` seconds apart, `max=30` files a call (up to 200), 250 MB a file. When it stops early it prints the call that goes on.
+* A file fetched earlier into the same folder is skipped without a request; the same bytes under the same name count as already there; a different
+  file of the same name is saved as `name (1).jpg`. Nothing is overwritten.
+* Names come from the server or the address and are cleaned (no folders, control characters or leading dots); pictures get the extension of what they are.
+* A web page, an error or an empty answer is reported as failed and not saved. After five refusals in a row, or a 429, it stops.
+* With `engine('mine')` the user's browser keeps its cookies, so files are fetched without its sign-in. SOCKS proxies are not supported here.
 
 ## Saved programs
 

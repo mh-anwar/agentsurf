@@ -18,6 +18,7 @@ import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import { Agent, ProxyAgent, buildConnector } from 'undici';
 import { parseDom, parseHtml } from '../parse.ts';
+import { domHost, walkPictures } from '../pictures/find.ts';
 import { importsOf, parseSheet, styleSources, type Sheet } from '../style.ts';
 import { hash } from '../tree.ts';
 import type { Engine, Loaded, NavRequest, SessionCtx, Store } from '../types.ts';
@@ -550,6 +551,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       for (const v of sheets.values()) if (!v) unread++;
       if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
       out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
+      out.pictures = () => walkPictures(domHost(dom, hop.url));
     } else if (isTextual(mime)) {
       text = decodeBody(hop.body, ct.charset, mime.includes('xml')).text;
       out.body = { text };
@@ -605,7 +607,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
 
 // ───────────────────────────── body reading ─────────────────────────────
 
-function decoder(enc: string): Transform {
+export function decoder(enc: string): Transform {
   const lenient = { finishFlush: zlib.constants.Z_SYNC_FLUSH };
   switch (enc) {
     case 'gzip':

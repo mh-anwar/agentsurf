@@ -37,7 +37,7 @@ interface CollectionResult {
   };
   changes?: CollectionChanges;
 }
-const SELECTORS = new Set(['text', 'link', 'url', 'money', 'number']);
+export const SELECTORS = new Set(['text', 'link', 'url', 'money', 'number']);
 
 // Compare decimal digits, not a rounded floating-point approximation. Exponents are needed
 // only for Number.toString(), since input selectors accept ordinary decimal notation.

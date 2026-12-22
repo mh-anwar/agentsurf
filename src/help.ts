@@ -65,7 +65,17 @@ cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a sto
 collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; rules: text, link, url, money, number. Check coverage.complete.
 collect(..., diff='catalog', key='href') - what was added, removed or changed since the last complete collection with that name
 each('link words', find='words', n=8) - open matching links at once and show the matching lines of each
+A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.
 extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read(url, outline=1)`,
+  },
+  pictures: {
+    about: 'the pictures of a page with their largest files, saving files',
+    text: `images() · images('words') - one line per picture: [caption]number size largest-file-URL → the page its link opens. The largest of srcset, <picture>, lazy-load attributes, a link to the full size, CSS backgrounds, og:image. Icons, sprites and trackers are counted, not listed; all=1 lists them.
+"1400w" is the file's width as the page states it, "shown 300x200" the size on the page. click(12) follows its link; shot(12) shows the picture itself.
+download(12) · download(12, 15) · download('https://site/file.pdf') · download('words') (matching file links, else pictures) · download(images=1) or download('words', images=1) (all that images() lists) · download('https://site/scan{01..40}.jpg')
+to='pics' is a folder in the working directory or the downloads folder (default: this session's downloads folder). Sent with this session's cookies and user agent and the page as referer.
+Files already there are skipped, nothing is overwritten. max=30 files per call (up to 200), delay=0.25 seconds between them; when it stops early it prints the call that goes on (from=31). A web page or error in place of a file is reported as failed and not saved.
+Pictures that load as you scroll: scroll('bottom') first.`,
   },
   site: {
     about: 'all the URLs of a site, crawling them, llms.txt',
@@ -126,6 +136,7 @@ const ALIASES: Record<string, string> = {
   tab: 'tabs', mine: 'tabs', browser: 'tabs', extension: 'tabs',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', data: 'extract', read: 'extract', outline: 'extract',
+  images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
   shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',

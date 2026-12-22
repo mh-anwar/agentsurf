@@ -702,6 +702,7 @@ export class GhostEngine implements Engine {
       events: events.length ? events : undefined,
       escalate: typeof res.escalate === 'string' ? res.escalate.slice(0, 200) : undefined,
       headers: live.headers,
+      ...(typeof res.value === 'string' ? { value: res.value } : {}),
     };
   }
 

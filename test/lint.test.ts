@@ -95,7 +95,7 @@ const src = (f: string) => readFileSync(join(import.meta.dirname, '..', 'src', f
 
 test('every verb a runtime registers is known to the check', () => {
   const internal = new Set(['expect_loc', 'expect_checks', 'shot_more']);
-  const files = ['checks/index.ts', 'checks/expectloc.ts', 'sitemap/index.ts', 'docs/index.ts', 'programs/index.ts', 'schedule/index.ts', 'extract/index.ts'];
+  const files = ['checks/index.ts', 'checks/expectloc.ts', 'sitemap/index.ts', 'docs/index.ts', 'programs/index.ts', 'schedule/index.ts', 'extract/index.ts', 'extract/pages.ts', 'pictures/index.ts'];
   for (const f of files) for (const m of src(f).matchAll(/rt\.register\('(\w+)'/g)) if (!internal.has(m[1])) assert.ok(VERBS.has(m[1]) || EXTRA_VERBS.has(m[1]), `${m[1]} (${f}) is not in VERBS or EXTRA_VERBS of src/test/lint.ts`);
 });
 

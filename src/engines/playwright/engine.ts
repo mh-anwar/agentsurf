@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Action, Engine, Loaded, NavRequest, SessionCtx, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
+import { picturesExpr } from '../../pictures/find.ts';
 import { hostMatcher, TRACKER_HOSTS } from '../chrome/blocklist.ts';
 import { parseChord, type Chord } from '../chrome/keys.ts';
 import { isClosed, PwDriver, type DriverOptions } from './driver.ts';
@@ -727,6 +728,10 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         const d = slot.d;
         const bytes0 = d.bytes;
         await resume(slot, ctx, fresh, deadline, true);
+        if (action.do === 'probe' && action.what === 'pictures') {
+          const value = JSON.stringify(await d.run(action.args?.ua ? 'navigator.userAgent' : picturesExpr('self', true), { timeoutMs: 15_000 }));
+          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
+        }
         d.setActing(true);
         const since = Date.now();
         const image = await perform(slot, action, deadline);

@@ -29,6 +29,7 @@ import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { keepPictures } from './pictures/page.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -375,6 +376,7 @@ export class RunCtx {
     }
     if (loaded.events) for (const e of loaded.events.slice(0, 6)) page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
+    if (loaded.pictures) keepPictures(page, loaded.pictures);
     if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
     return page;
   }

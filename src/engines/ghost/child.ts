@@ -11,6 +11,7 @@ import type { SettleHooks } from './clock.ts';
 import { installSurface } from './surface.ts';
 import type { SurfaceHooks } from './surface.ts';
 import { extractPage, nodeById } from '../../inpage/extract.ts';
+import { picturesExpr } from '../../pictures/find.ts';
 import { jsdom, idl, reportException, installPatches, register } from './patches.ts';
 import { ModuleLoader } from './modules.ts';
 import { ActError, click, fill, select, check, press, hover } from './actions.ts';
@@ -601,14 +602,19 @@ class Page {
       nav,
       local: this.storage('localStorage'),
       session: this.storage('sessionStorage'),
+      value: typeof this.value === 'string' ? this.value : undefined,
       idNext: this.win.__aw ? +this.win.__aw.next || this.idBase : this.idBase,
       stats: { ...st, requests: this.requests, nodes, truncated, rssMb: Math.round(process.memoryUsage().rss / 1048576) },
     };
     this.events = [];
     this.errors = [];
     this.requests = 0;
+    this.value = undefined;
     return res;
   }
+
+  /** the answer of an action that reads (the page's pictures) */
+  private value: unknown;
 
   /** when the current operation's budget runs out (performance.now() ms) */
   opEnd = 0;
@@ -675,6 +681,11 @@ class Page {
         }
         return { minMs: ms || 1000 };
       }
+      case 'probe':
+        if (a.what !== 'pictures') break;
+        // our own code over the page's DOM; no layout here, so no sizes and only inline backgrounds
+        run(() => (this.value = win.eval(`JSON.stringify(${picturesExpr('window', false)})`)));
+        return {};
       case 'back': {
         const sh = win._sessionHistory;
         if (sh && sh._currentIndex > 0) {
@@ -685,8 +696,8 @@ class Page {
         return { noHistory: true };
       }
       default:
-        throw new ActError('unsupported', `the ghost engine cannot ${(a as any).do}`, "use engine('chrome')");
     }
+    throw new ActError('unsupported', `the ghost engine cannot ${(a as any).do}`, "use engine('chrome')");
   }
 
   destroy(): void {
