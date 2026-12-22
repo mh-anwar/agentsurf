@@ -1,6 +1,7 @@
 // Tables with a frozen first column are often two tables side by side: the names in one, the numbers in the other,
 // lined up only by eye (box scores, standings, spreadsheets-like grids). Read one after the other, a row's numbers
 // have lost their name. joinFrozenTables() puts the second table's cells back on the rows of the first.
+// gridsToTables() does the same service for tables built of <div role=row>: they are read as the tables they are.
 
 import { text, type LNode } from './tree.ts';
 
@@ -69,3 +70,55 @@ export function joinFrozenTables(n: LNode): void {
   }
   for (const c of kids) if (c.c) joinFrozenTables(c);
 }
+
+const CELL: Record<string, string> = { gridcell: 'td', cell: 'td', columnheader: 'th', rowheader: 'td' };
+
+/** Turns role=table/grid/treegrid elements into table, tr and td nodes in place (native tables stay as they are). */
+export function gridsToTables(n: LNode): void {
+  if (!n.c || n.h) return;
+  const role = n.a?.role;
+  if ((role === 'table' || role === 'grid' || role === 'treegrid') && n.t !== 'table') {
+    const rows: LNode[] = [];
+    const rest: LNode[] = [];
+    /** rows of a grid drawn in panes (pinned columns) share their index */
+    const byIndex = new Map<string, LNode>();
+    const cellsIn = (x: LNode, out: LNode[]): void => {
+      for (const c of x.c ?? []) {
+        if (c.t === '#text' ? !c.x?.trim() : c.h || c.sr) continue;
+        const t = CELL[c.a?.role ?? ''];
+        if (t) out.push({ ...c, t: 'td', ...(t === 'th' ? { t } : {}), a: { ...c.a, role: '' } });
+        else if (hasCell(c)) cellsIn(c, out);
+        else if (shows(c)) out.push({ t: 'td', c: [c] });
+      }
+    };
+    const visit = (x: LNode): void => {
+      for (const c of x.c ?? []) {
+        if (c.h) continue;
+        if (c.t !== '#text' && c.a?.role === 'row') {
+          const cs: LNode[] = [];
+          cellsIn(c, cs);
+          const ix = c.a['aria-rowindex'];
+          const same = ix ? byIndex.get(ix) : undefined;
+          if (same) same.c!.push(...cs);
+          else {
+            const tr: LNode = { ...c, t: 'tr', c: cs };
+            if (ix) byIndex.set(ix, tr);
+            rows.push(tr);
+          }
+        } else if (c.t !== '#text' && hasRow(c)) visit(c);
+        else if (shows(c)) (rows.length ? rest : rows).push(c);
+      }
+    };
+    visit(n);
+    const wide = rows.filter((r) => r.t === 'tr' && r.c!.length > 1).length;
+    if (wide) {
+      n.t = 'table';
+      n.c = [...rows, ...rest];
+    }
+  }
+  for (const c of n.c) if (c.c) gridsToTables(c);
+}
+
+const hasRole = (n: LNode, test: (role: string) => boolean): boolean => !!n.c?.some((c) => !c.h && ((!!c.a?.role && test(c.a.role)) || hasRole(c, test)));
+const hasRow = (n: LNode): boolean => hasRole(n, (r) => r === 'row');
+const hasCell = (n: LNode): boolean => hasRole(n, (r) => r in CELL);
