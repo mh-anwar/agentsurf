@@ -3,11 +3,12 @@
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { browserPath, createPlaywrightEngine, pwKey, RESTORED, type BrowserName, type PlaywrightEngine } from '../src/engines/playwright/index.ts';
+import { createPlaywrightEngine, pwKey, RESTORED, type BrowserName, type PlaywrightEngine } from '../src/engines/playwright/index.ts';
 import { parseChord } from '../src/engines/chrome/keys.ts';
 import { AwError, type Loaded } from '../src/types.ts';
 import type { LNode } from '../src/tree.ts';
 import { byId, byText, makeCtx, nodes, startSite, textOf, type Site } from './chrome.helpers.ts';
+import { cannotRun } from './xbrowser.helpers.ts';
 
 const root = (r: Loaded): LNode => r.doc!.root;
 const idOf = (r: Loaded, id: string): number => {
@@ -28,8 +29,7 @@ describe('playwright key names', () => {
 });
 
 for (const name of ['firefox', 'webkit'] as BrowserName[]) {
-  const installed = await browserPath(name);
-  const skip = installed ? false : `${name} is not installed (npx playwright-core install ${name})`;
+  const skip = await cannotRun(name);
 
   describe(`${name} engine`, { skip }, () => {
     let site: Site;

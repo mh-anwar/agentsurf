@@ -34,12 +34,12 @@ export const CHROME = process.env.AW_BASELINE_CHROME ?? defaultChrome();
 
 /**
  * Lightpanda's own MCP server (`lightpanda mcp`, stdio): a single Zig binary with its own headless
- * engine (V8 + libcurl, no Chromium). Release 1.0.7 from github.com/lightpanda-io/browser, sha256
- * 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16 (x86_64-linux). It is not
+ * engine (V8 + libcurl, no Chromium). Release 1.0.10 from github.com/lightpanda-io/browser, sha256
+ * 72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82 (x86_64-linux). It is not
  * pointed at CHROME: it does not use Chromium, so this arm differs in the browser as well as the tool.
  */
 export const LIGHTPANDA_BIN =
-  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
+  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentsurf-lightpanda/1.0.10/lightpanda-x86_64-linux');
 
 function lightpandaVersion(): string {
   try {
