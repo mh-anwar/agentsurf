@@ -5,8 +5,9 @@
 //   →  the next session that opens the shop is told so, in one line, once
 //
 // "Worked" is judged here, never taken from the agent: the call ended without an error, a step in it proved something
-// (an expect() that held, a find(), records() or data() that had rows), the page was a plain GET, and its address says
-// where it is (nothing was clicked since that the address does not show). A way that is offered and then leads nowhere is
+// (an expect() that held; a find(), records() or data() that had rows; or it ended on the rows of a list whose settings the
+// site itself put into the address), the page was a plain GET, and its address says where it is (nothing was clicked since
+// that the address does not show). A way that is offered and then leads nowhere is
 // dropped (routes.ts: failed). What may be kept of an address, and why a page cannot talk through it, is in routes.ts.
 //
 // Kept in the store per tenant and site, at most 8 ways a site and 300 sites a tenant, 30 days after the last use. Never
@@ -16,6 +17,7 @@ import { normOrigin } from '../atlas/index.ts';
 import { allActs } from '../session.ts';
 import { normalizeUrl, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import type { Step } from '../dsl.ts';
+import { recordBlocks } from '../extract/index.ts';
 import { casUpdate } from '../store/index.ts';
 import { AwError } from '../types.ts';
 import { addHelpTopic } from '../help.ts';
@@ -159,6 +161,9 @@ async function afterRun(rc: RunCtx, ok: boolean): Promise<void> {
     return forget(rc, on.origin, on.to);
   }
   const p = rc.rec.page;
+  // a filter form, a sort control, a "newest" link led to a list with parameters, and its rows were shown. Not for an
+  // address the agent wrote itself: a site answers ?anything=1 with its usual list too
+  if (ok && !seen.proof && !seen.miss && p && /\?./.test(p.url) && rc.rec.opened?.url !== p.url && rc.rec.opened?.final !== p.url && recordBlocks(p).length >= 3) seen.proof = { url: p.url };
   if (!ok || !seen.proof || !p || seen.proof.url !== p.url || p.method !== 'GET' || p.status >= 400 || p.kind !== 'html' || mem.acted) return;
   const origin = normOrigin(p.url);
   if (!origin || isPrivate(rc, origin)) return;

@@ -875,7 +875,8 @@ note: worked here before: open('/shop/category/{category}?sort=price_asc&min_rat
 ```
 
 Fill in the `{…}`, leave out what you don't need. A run counts only when it ended without an error, a step in it proved
-something (an `expect()` that held; a `find()`, `records()` or `data()` with rows) and the address says where it is. An address
+something (an `expect()` that held; a `find()`, `records()` or `data()` with rows; a filter form that led to a list) and the
+address says where it is. An address
 without parameters is offered after two sessions. One that answers 404 or redirects elsewhere, or where the next run finds
 nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
 

@@ -87,7 +87,7 @@ export function routeOf(url: string, ev: Evidence): string | undefined {
   let holes = 0;
   for (const [i, s] of segs.entries()) {
     // an id nobody can guess: a way to one thing, not a way to find things
-    if (/^\d+$|^[0-9a-f]{8,}$|^[0-9a-f-]{32,36}$/i.test(s) || /\d{5,}/.test(s)) return undefined;
+    if (/^\d+(?:[-_.]|$)|^[0-9a-f]{8,}$|^[0-9a-f-]{32,36}$/i.test(s) || /[-_]\d+$|\d{5,}/.test(s)) return undefined;
     if (i > 0 && PERSONAL.test(segs[i - 1])) return undefined;
     if (PERSONAL.test(s) && !STATIC.has(s.toLowerCase())) return undefined;
     const known = STATIC.has(s.toLowerCase());
