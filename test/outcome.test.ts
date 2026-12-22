@@ -17,7 +17,10 @@ const REDRAW = `const l=document.getElementById('l');const by=()=>[...l.children
 const PAGES: Record<string, string> = {
   '/dead': page('<button>Save</button><button id="copy">Copy link</button>'),
   '/refused': page('<form action="/dead"><label>Email <input name="e" type="email" required></label><label>Note <input name="n"></label><button>Continue</button></form>'),
-  '/wiped': page('<label>City <input id="c"></label><button>Go</button>', `document.getElementById('c').addEventListener('input',e=>setTimeout(()=>{e.target.value=''},20),{once:true})`),
+  '/wiped': page('<label>City <input id="c"></label><button>Go</button>', `document.getElementById('c').addEventListener('input',e=>setTimeout(()=>{e.target.value=''},20),{once:true});document.querySelector('button').onclick=()=>{document.querySelector('h1').textContent='sent '+document.getElementById('c').value}`),
+  '/stubborn': page('<label>City <input id="c"></label><button>Go</button><p id="o"></p>', `document.getElementById('c').addEventListener('input',e=>setTimeout(()=>{e.target.value=''},20));document.querySelector('button').onclick=()=>{document.getElementById('o').textContent='sent'}`),
+  // what was typed before the script woke up is gone, also in a field filled earlier
+  '/hydrates': page('<label>Name <input id="a"></label><label>City <input id="c"></label><button>Go</button><p id="o"></p>', `const $=i=>document.getElementById(i);$('c').addEventListener('input',()=>setTimeout(()=>{$('a').value=''},20),{once:true});document.querySelector('button').onclick=()=>{$('o').textContent='sent '+$('a').value+' '+$('c').value}`),
   '/capped': page('<label>Code <input maxlength="4"></label><p>Words</p>'),
   '/sort-dead': page(SORT + list()),
   '/sort-works': page(SORT + list(), `${REDRAW}document.getElementById('s').onchange=by`),
@@ -39,7 +42,7 @@ const PAGES: Record<string, string> = {
   '/phone': page('<label>Phone <input id="t"></label>', `document.getElementById('t').addEventListener('input',e=>{const v=e.target.value.replace(/\\D/g,'');e.target.value='('+v.slice(0,3)+') '+v.slice(3)})`),
 };
 
-const SAYS = /nothing happened after|did not keep|is set, but the list|was not sent/;
+const SAYS = /nothing happened after|does not keep|typed again|is set, but the list|was not sent/;
 
 describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () => {
   let srv: Server;
@@ -74,13 +77,28 @@ describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () 
     assert.doesNotMatch((await run('/refused', `fill('Email', 'a@b.co'); click('Continue'); find('T')`)).text, SAYS);
   });
 
-  it('a field the page emptied again, and one that keeps only a part', async () => {
-    assert.match((await run('/wiped', `fill('City', 'Lisbon'); click('Go')`)).text, /note: \{City\} did not keep "Lisbon": it is empty again/);
+  it('what the page empties is typed again before the form is sent', async () => {
+    const r = await run('/wiped', `fill('City', 'Lisbon'); click('Go'); view()`);
+    assert.match(r.text, /note: the page emptied \{City\} after it was filled; it was typed again/);
+    assert.match(r.text, /# sent Lisbon/);
+    assert.match((await run('/hydrates', `fill('Name', 'Ada'); fill('City', 'Rome'); click('Go'); view()`)).text, /sent Ada Rome/);
+  });
+
+  it('a field that will not keep its value stops the program before the form is sent', async () => {
+    const r = await run('/stubborn', `fill('City', 'Lisbon'); click('Go'); find('sent')`);
+    assert.equal(r.ok, false);
+    assert.match(r.text, /✗ click\('Go'\) — not run: \{City\} does not keep "Lisbon": the page empties it again/);
+    assert.match(r.text, /not run: find\('sent'\)/);
+    // the agent may still press it: the check is about fields filled in the same program
+    assert.match((await rt.run(`o${n}`, `click('Go'); find('sent')`, { interactive: true })).text, /1 match for 'sent'/);
+  });
+
+  it('a field that keeps only a part', async () => {
     assert.match((await run('/capped', `fill('Code', '123456'); find('Words')`)).text, /note: the field holds at most 4 characters; it now reads "1234"/);
   });
 
   it('a sort order that is set while the list stays as it was', async () => {
-    assert.match((await run('/sort-dead', `select('Sort by', 'Name'); find('Pear')`)).text, /\{Sort by\} is set, but the list on the page is still the one from before: same lines, same order(?!;)/);
+    assert.match((await run('/sort-dead', `select('Sort by', 'Name'); find('Pear')`)).text, /\{Sort by\} is set, but the list on the page is still the one from before: same lines, same order; the page did not apply it/);
     assert.match((await run('/sort-form', `select('Sort by', 'Name'); find('Pear')`)).text, /is set, but the list.*; \[Apply\]\d+ sends the choice/);
     // the same form without a browser
     assert.match((await rt.run('wire', `open('${base}/sort-form'); select('Sort by', 'Name'); find('Pear')`, { interactive: true })).text, /is set, but the list.*\[Apply\]\d+ sends the choice/);

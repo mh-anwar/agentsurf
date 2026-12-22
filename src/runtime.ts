@@ -3153,7 +3153,7 @@ export class RuntimeImpl implements Runtime {
       try {
         rc.lastStep = step === steps[steps.length - 1];
         rc.verbNow = step.verb;
-        const was = beforeStep(rc, step);
+        const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
         done++;
         if (was) await sayOutcome(rc, step, was, steps[done]);

@@ -2,10 +2,14 @@
 // word and does nothing with it: the button waits for a box to be ticked, the field empties itself, the sort order is
 // chosen but not sent. The program goes on, its last find() answers about the page, and the agent reports success.
 //
+// What a page takes back is typed again, once: a framework that wakes up after the page is drawn empties what was typed
+// before it (hydration), and programs fill and send in one call, so a note after the fact comes after the form is gone.
+// A field that will not keep its value stops the program before the step that would send the form without it.
+//
 // A false alarm costs more than silence (an agent told that a step failed repeats it), so each note here states only
 // what was observed, and anything short of certain says nothing:
 //   - a click or Enter that set nothing off (src/engines/chrome/pulse.ts decides; real Chrome only)
-//   - a field that is empty again, or back to what it held, right after fill()
+//   - a field that is empty again after fill(), while nothing else on the page changed
 //   - what the engine saw while acting ("the control did not change state"), when more steps follow and the page view
 //     that would have carried it is not shown
 //   - a sort order or filter that is set while the list on the page is line for line the one from before
@@ -15,7 +19,7 @@ import type { Step } from './dsl.ts';
 import { waitForChange } from './eventwait.ts';
 import type { RunCtx } from './runtime.ts';
 import { allActs, type Resolved } from './session.ts';
-import type { Act, Block, FormDef, Page } from './types.ts';
+import { AwError, type Act, type Block, type FormDef, type Page } from './types.ts';
 
 const WATCHED = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press']);
 /** steps that go on filling in the same form: what it does is not decided yet */
@@ -43,10 +47,18 @@ function named(page: Page, rc: RunCtx, target: unknown): Resolved | undefined {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
-export function beforeStep(rc: RunCtx, step: Step): Before | undefined {
+/** steps that send what was filled in before them */
+const SENDS = new Set(['click', 'submit', 'press']);
+/** the fields the program has filled since its last step of another kind, and the steps that filled them */
+const filled = new WeakMap<RunCtx, Map<string, Step>>();
+
+export async function beforeStep(rc: RunCtx, step: Step): Promise<Before | undefined> {
   rc.idle = false;
-  if (!rc.interactive || !rc.rec.page || !WATCHED.has(step.verb)) return undefined;
-  return { page: { ...rc.rec.page, blocks: [...rc.rec.page.blocks] }, act: { ...(named(rc.rec.page, rc, step.args[0])?.act as Act) } };
+  if (!rc.interactive || !rc.rec.page) return undefined;
+  if (SENDS.has(step.verb)) for (const [f, by] of filled.get(rc) ?? []) if (!(await keeps(rc, f, by))) throw new AwError('bad_request', `not run: ${lost(rc, f, by)}`, "fill(target, 'text', keys=1) types key by key; view() shows what the page asks for");
+  if (!/^(?:fill|select|check|uncheck)$/.test(step.verb)) filled.delete(rc);
+  if (!WATCHED.has(step.verb)) return undefined;
+  return { page: { ...rc.page, blocks: [...rc.page.blocks] }, act: { ...(named(rc.page, rc, step.args[0])?.act as Act) } };
 }
 
 const content = (b: Block) => b.r === 'main' || b.r === 'other';
@@ -87,20 +99,42 @@ async function listOutcome(rc: RunCtx, step: Step, was: Before): Promise<void> {
   }
   const button = sendButton(rc.page, now.form);
   if (!button && !rc.isLive()) return;
-  rc.note(`{${now.l}} is set, but the list on the page is still the one from before: same lines, same order` + (button ? `; [${button.l}]${rc.refs.of(button)} sends the choice` : ''));
+  rc.note(`{${now.l}} is set, but the list on the page is still the one from before: same lines, same order` + (button ? `; [${button.l}]${rc.refs.of(button)} sends the choice` : '; the page did not apply it, so go by the rows themselves'));
 }
 
-function fillOutcome(rc: RunCtx, step: Step, was: Before): void {
-  const typed = String(step.args[1] ?? '').trim();
-  if (!typed || typed.includes('{{secret:') || !was.act?.f || rc.page.url !== was.page.url) return;
-  const now = allActs(rc.page).find((x) => x.act.f === was.act!.f)?.act;
-  if (!now || (now.k !== 'input' && now.k !== 'textarea') || /^(?:password|file|hidden|range|color)$/.test(now.type ?? '')) return;
-  const shown = (now.val ?? '').trim();
-  if (shown && (shown !== (was.act.val ?? '').trim() || shown.toLowerCase() === typed.toLowerCase())) return;
-  // a tag field turns what was typed into a chip beside it; an editor shows it as text
-  const start = typed.toLowerCase().replace(/\s+/g, ' ').slice(0, 30);
-  if (rc.page.blocks.some((b) => blockText(b).toLowerCase().includes(start))) return;
-  rc.note(`{${now.l}} did not keep "${typed.length > 40 ? typed.slice(0, 39) + '…' : typed}": it ${shown ? `still holds "${shown}"` : 'is empty again'}`);
+const typedBy = (by: Step) => String(by.args[1] ?? '').trim();
+const fieldNow = (rc: RunCtx, f: string) => allActs(rc.page).find((x) => x.act.f === f)?.act;
+
+/** The field stands empty although it was filled. A tag field that made a chip of the text, or an editor that shows it as text, has it. */
+function emptied(rc: RunCtx, f: string, by: Step): boolean {
+  const now = fieldNow(rc, f);
+  if (!now || now.val || (now.k !== 'input' && now.k !== 'textarea') || /^(?:password|file|hidden|range|color)$/.test(now.type ?? '')) return false;
+  const start = typedBy(by).toLowerCase().replace(/\s+/g, ' ').slice(0, 30);
+  return !rc.page.blocks.some((b) => blockText(b).toLowerCase().includes(start));
+}
+
+const lost = (rc: RunCtx, f: string, by: Step) => `{${fieldNow(rc, f)?.l}} does not keep "${typedBy(by).length > 40 ? typedBy(by).slice(0, 39) + '…' : typedBy(by)}": the page empties it again`;
+
+/** Is the value still there? What the page took back is typed once more. */
+async function keeps(rc: RunCtx, f: string, by: Step): Promise<boolean> {
+  if (!emptied(rc, f, by)) return true;
+  await rc.verb('fill', [rc.refs.of(fieldNow(rc, f)!), ...by.args.slice(1)], by.opts);
+  if (emptied(rc, f, by)) return false;
+  rc.note(`the page emptied {${fieldNow(rc, f)?.l}} after it was filled; it was typed again`);
+  return true;
+}
+
+async function fillOutcome(rc: RunCtx, step: Step, was: Before): Promise<void> {
+  const f = was.act?.f;
+  const typed = typedBy(step);
+  if (!typed || typed.includes('{{secret:') || !f || rc.page.url !== was.page.url) return;
+  // something else came of it (a list filtered, a line added): the field may be empty on purpose
+  const rest = (p: Page) => p.blocks.filter((b) => content(b) && !holds(b)).map((b) => b.hx);
+  if (!same(rest(was.page), rest(rc.page))) return;
+  let mine = filled.get(rc);
+  if (!mine) filled.set(rc, (mine = new Map()));
+  mine.set(f, step);
+  if (!(await keeps(rc, f, step))) rc.note(lost(rc, f, step));
 }
 
 /** After a step of an agent's program: say what did not happen. Never fails the step. */
@@ -110,14 +144,14 @@ export async function sayOutcome(rc: RunCtx, step: Step, was: Before, next?: Ste
     if (!page || rc.rec.lazy) return;
     // the view printed after the last step carries these itself
     if (next) for (const n of page.notes) if (OF_ACTION.test(n)) rc.note(n);
-    if (step.verb === 'fill') return fillOutcome(rc, step, was);
+    if (step.verb === 'fill') return await fillOutcome(rc, step, was);
     if (step.verb === 'select' || step.verb === 'check' || step.verb === 'uncheck') {
       if (!next || !STILL_FILLING.has(next.verb)) await listOutcome(rc, step, was);
       return;
     }
     const target = step.verb === 'press' ? step.args[1] : step.args[0];
     if (rc.idle && !OUTSIDE.test(`${was.act?.l ?? ''} ${target ?? ''}`) && same(was.page.blocks.map((b) => b.hx), page.blocks.map((b) => b.hx))) {
-      rc.note(`nothing happened after ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src}: no request, no change on the page`);
+      rc.note(`nothing happened after ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src}: no request, no change on the page; it may need something else set first`);
     }
   } catch {
     // an outcome that cannot be read is not reported
