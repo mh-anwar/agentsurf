@@ -75,6 +75,8 @@ export interface Act {
   dis?: boolean;
   /** other names the control answers to: placeholder, aria-label, title (when not the label) */
   al?: string[];
+  /** opens a list to choose from although it is no <select>: select() works on it */
+  pop?: boolean;
   /** a few words telling apart controls that share a name (the row they sit in, an icon's name); live pages only */
   h?: string;
   /** test id (data-testid, data-test, data-cy, data-qa) */

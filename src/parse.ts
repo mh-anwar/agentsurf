@@ -208,7 +208,9 @@ export function parseHtml(html: string, o: ParseOptions = {}): Doc {
       let ownText = true;
       if (up) {
         const v = css.visit(n, up);
-        if (attrHidden(at, css) || v.hide === 1) node.h = 1;
+        // a row's name that only assistive technology reads ("Chance of rain"): without it the row is bare figures
+        if ((tag === 'th' || n.parent?.name === 'th') && v.hide === 1 && at.class && SR_CLASS.test(at.class)) node.sr = 1;
+        else if (attrHidden(at, css) || v.hide === 1) node.h = 1;
         else if (v.hide === 2 || (at.class && guessed(at.class, SR_CLASS, css))) node.sr = 1;
         else {
           down = v.st;

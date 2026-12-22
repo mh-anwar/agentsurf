@@ -91,10 +91,12 @@ export interface LineOpts {
 
 function inlineStr(b: Block, refs: Refs | null, o?: LineOpts): string {
   let s = '';
+  let numbered = false;
   for (const x of b.i) {
-    if (typeof x === 'string') s += x;
+    if (typeof x === 'string') s += numbered && /^[\p{L}\d]/u.test(x) ? ' ' + x : x; // "[Previous]19" + "1 / 5" is not number 191
     else if (o?.plainLinks && x.k === 'link') s += x.l;
     else s += renderAct(x, refs);
+    numbered = typeof x !== 'string' && !(o?.plainLinks && x.k === 'link');
   }
   return s;
 }
@@ -863,6 +865,9 @@ export function rank(page: Page, query: string): Hit[] {
 
 const RANKED = /^\s*\d{1,4}\.(?:\s|$)/;
 
+/** a table row of more than one cell */
+const cellular = (b: Block): boolean => b.i.some((x) => typeof x === 'string' && x.includes(' | '));
+
 /** Columns of a table row of three or more: positive when half or more are figures, negative when none is, else 0. */
 function figures(b: Block): number {
   const cells = blockText(b).split(' | ');
@@ -929,7 +934,16 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     if (b.g !== undefined && h.index > 0 && blocks[h.index - 1].g === b.g && !RANKED.test(blockText(b)) && RANKED.test(blockText(blocks[h.index - 1])) && !chosen.has(h.index - 1) && !context.has(h.index - 1)) ctx.push(h.index - 1);
     if (b.g !== undefined && !b.hd) {
       const columns = b.k === 'row' ? figures(b) : 0;
+      let group = b.k !== 'row' || !cellular(b);
       for (let j = h.index - 1; j >= 0 && blocks[j].g === b.g; j--) {
+        // the name of the group of rows it is in ("Men, 20 years and over" across the table): the same row name comes back in each
+        if (!cellular(blocks[j])) {
+          if (!group && terms(blockText(blocks[j])).length <= 12) {
+            if (!chosen.has(j) && !context.has(j)) ctx.push(j);
+            group = true;
+          }
+          continue;
+        }
         // a header row, or in a table that marks none: the last row of words above a row of figures ("bench | MIN | PTS")
         if (blocks[j].hd || (columns && figures(blocks[j]) === -columns)) {
           if (!chosen.has(j) && !context.has(j)) ctx.push(j);
