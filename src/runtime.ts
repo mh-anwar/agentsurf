@@ -26,6 +26,7 @@ import { describeProfile, loadProfile, parseProfile, saveProfile } from './profi
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
+import { afterJs, jsString, rawText } from './jsvalue.ts';
 import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
@@ -278,6 +279,8 @@ export class RunCtx {
   program = '';
   /** where it came from (RunOptions.label) */
   label = '';
+  /** the last js() value whole (RunOptions.value) */
+  value?: string;
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -2196,7 +2199,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!inline) rc.note(`uploaded ${file.name} (${Buffer.from(file.data, 'base64').length} bytes)`);
   },
 
-  /** js('code'): run JavaScript in the page and show the result as JSON (an expression, statements, or an arrow function) */
+  /** js('code'): run JavaScript in the page and show its value, a string as it is, anything else as JSON (an expression, statements, or an arrow function) */
   async js(rc, step) {
     const code = str(step.args[0]);
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
@@ -2205,8 +2208,12 @@ const VERBS: Record<string, VerbHandler> = {
     if (!v.ok) throw new AwError('policy', v.reason);
     await scriptHere(rc, code, 'js() runs in a real browser page');
     const res = await rc.live({ do: 'js', code });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
-    rc.stale = true; // the script may have changed the page: show what changed
+    const text = jsString(res.value);
+    const before = rc.page;
+    const due = rc.stale;
+    rc.value = rc.guard.redact(text);
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
+    afterJs(rc, before, due, res);
   },
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
@@ -2219,7 +2226,7 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'peek() runs in a real browser page');
     await rc.ensureLive();
     const res = await rc.live({ do: 'js', code, ro: true });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
+    rc.emit(rawText(clipTokens(jsString(res.value), rc.remaining)));
   },
 
   /** tools(): the tools this page published for agents (WebMCP), with their parameters */
@@ -2259,7 +2266,7 @@ const VERBS: Record<string, VerbHandler> = {
       const parsed = JSON.parse(text);
       if (typeof parsed === 'string') text = parsed;
     } catch {}
-    rc.emit(clipTokens(text, rc.remaining));
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
     rc.stale = true; // the tool may have changed the page: show what changed
   },
 
@@ -3139,6 +3146,7 @@ export class RuntimeImpl implements Runtime {
           fn(ev);
         } catch {}
       }
+    if (opts.value && rc.value !== undefined) result.value = rc.value;
     }
     return result;
   }

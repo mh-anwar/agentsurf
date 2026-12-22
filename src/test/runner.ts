@@ -792,7 +792,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // AGENTSURF_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
       if (acting) lazyAct = lazy ? lastAct : undefined;
-      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy });
+      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js' });
       // AGENTSURF_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {
@@ -805,7 +805,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       } else r = await runStep();
       if (step.verb === 'js' && r.ok) {
         // js('document.cookie', as='c'): the value is kept as ${c}, and shown with --verbose or the trace
-        const val = jsValue(r.text);
+        const val = r.value ?? '';
         // js() keeps its arguments as code, so as= is read the way exec()'s is
         let as: unknown;
         try {
@@ -1056,20 +1056,6 @@ function settleSame(results: TestResult[]): void {
       } else if (x.r.failure) x.r.failure.message += `\nalso line ${x.line}: ${x.step} — ${message}`;
     }
   }
-}
-
-/** What a js() step returned: the run's text without its status line and the page lines after it. */
-function jsValue(text: string): string {
-  const lines = text.split('\n');
-  if (/^[✓✗] /.test(lines[0] ?? '')) lines.shift();
-  // the page's header line ("Title — https://… [chrome]") starts what the run says about the page
-  const at = lines.findIndex((l) => / — \S+:\/\/\S* \[\w+\]$/.test(l));
-  const v = (at >= 0 ? lines.slice(0, at) : lines).join('\n').trim();
-  try {
-    const j = JSON.parse(v);
-    if (typeof j === 'string') return j;
-  } catch {}
-  return v;
 }
 
 /** "✗ <src> — message" is the first line of a failed run. */

@@ -122,7 +122,7 @@ export function titleText(s: string): string {
  * failure, a … trailer, removed:/form:/note:/nav: lines, a tab or page header) is printed with a leading backslash.
  * agentsurf never starts a line with one, so page text cannot pass for agentsurf's notes.
  */
-const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
+export const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
 
 /** A code fence longer than any run of backticks in the code, so the code cannot close it and print lines of its own. */
 export function fenceFor(code: string): string {

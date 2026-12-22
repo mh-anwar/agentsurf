@@ -604,6 +604,8 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /** the result also carries what the program's last js() gave (the test runner's as=) */
+  value?: boolean;
 }
 
 export interface RunStats {
@@ -621,6 +623,8 @@ export interface RunResult {
   ok: boolean;
   text: string;
   images?: { mime: string; data: string }[];
+  /** RunOptions.value: the last js() value whole (secrets masked), a string as it is */
+  value?: string;
   stats: RunStats;
 }
 
