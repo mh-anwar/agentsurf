@@ -267,7 +267,6 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./extract/pages.ts')).register(rt); // after sitemap: both wrap collect
   (await import('./pictures/index.ts')).register(rt, env);
   (await import('./docs/index.ts')).register(rt);
-  (await import('./evidence.ts')).register(rt);
   return rt;
 }
 

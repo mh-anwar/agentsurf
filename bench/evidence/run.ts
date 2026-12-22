@@ -22,7 +22,7 @@ const { values: o } = parseArgs({
     out: { type: 'string', default: join(import.meta.dirname, '..', 'out', 'evidence') },
   },
 });
-interface Row { tool: string; task: string; repeat: number; pass: boolean; answer: string; toolCalls: number; totalInputTokens: number; costUsd: number; durationMs: number; claims: number; notes: string[]; error?: string }
+interface Row { tool: string; task: string; repeat: number; pass: boolean; answer: string; toolCalls: number; totalInputTokens: number; costUsd: number; durationMs: number; notes: string[]; error?: string }
 
 const tools = o.tools!.split(',') as ToolId[];
 const pick = TASKS.filter((t) => !o.tasks || o.tasks.split(',').includes(t.id));
@@ -44,12 +44,11 @@ for (let repeat = 1; repeat <= Number(o.repeats); repeat++) {
         const answer = r.answer.match(/ANSWER:\**\s*([\s\S]*)$/)?.[1]?.trim() ?? r.answer.trim();
         const row: Row = {
           tool, task: task.id, repeat, pass: !!answer && task.check(answer, site.truth, site.saved), answer: answer.slice(0, 500), toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens, costUsd: r.costUsd, durationMs: r.durationMs,
-          claims: r.calls.filter((c) => /\bclaim\(/.test(JSON.stringify(c.input))).length,
           notes: [...new Set([...readFileSync(r.transcriptPath, 'utf8').matchAll(/note: ([^\\"]{0,160})/g)].map((m) => m[1]!))], error: r.error,
         };
         rows.push(row);
         appendFileSync(path, JSON.stringify(row) + '\n');
-        console.error(`${row.pass ? 'PASS' : 'FAIL'} ${tool.padEnd(15)} ${task.id.padEnd(22)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} claims=${row.claims}${row.pass ? '' : ' | ' + answer.slice(0, 130).replace(/\n/g, ' ')}`);
+        console.error(`${row.pass ? 'PASS' : 'FAIL'} ${tool.padEnd(15)} ${task.id.padEnd(22)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens}${row.pass ? '' : ' | ' + answer.slice(0, 130).replace(/\n/g, ' ')}`);
       } finally {
         await site.close();
       }
@@ -67,7 +66,6 @@ const md = [
   line(['**passed**', ...tools.map((x) => `${of(x).filter((r) => r.pass).length}/${of(x).length}`)]),
   line(['mean calls', ...tools.map((x) => mean(of(x).map((r) => r.toolCalls)).toFixed(2))]),
   line(['mean input tokens', ...tools.map((x) => Math.round(mean(of(x).map((r) => r.totalInputTokens))).toLocaleString('en'))]),
-  line(['runs that used claim()', ...tools.map((x) => of(x).filter((r) => r.claims).length)]),
 ].join('\n');
 writeFileSync(join(o.out!, 'summary.md'), md + '\n');
 console.log(md);

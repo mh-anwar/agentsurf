@@ -76,12 +76,6 @@ each('link words', find='words', n=8) - open matching links at once and show the
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.
 extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read(url, outline=1)`,
   },
-  claim: {
-    about: 'check an answer against what this session was shown: said where, really the highest, how many',
-    text: `claim('Austin Reaves 36') - the line and page that hold every name and figure of it, or "not seen". Only lines printed in this session count, not what you typed. Several at once: claim('126-105', 'Austin Reaves 36')
-claim('Austin Reaves', max='Points') - is that row the highest? Also min=, newest=, oldest=, with a column heading or the word beside the figure (max='stars', min='price'). It reads the rows of the list the claim is from: all of the open page, the lines shown of its other pages.
-claim('Overdue', count=12, with='Jonas') - how many rows read have it; with='words' keeps the rows that have them all, for max and min too.`,
-  },
   pictures: {
     about: 'the pictures of a page with their largest files, saving files',
     text: `images() · images('words') - one line per picture: [caption]number size largest-file-URL → the page its link opens. The largest of srcset, <picture>, lazy-load attributes, a link to the full size, CSS backgrounds, og:image. Icons, sprites and trackers are counted, not listed; all=1 lists them.
