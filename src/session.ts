@@ -15,6 +15,8 @@ export interface RefEntry {
   href?: string;
   /** buttons keep the page they were on (an index into the session's refPages), so their number can be used from another page */
   p?: number;
+  /** a picture images() listed under this number: its largest file, the next best one, and the page it is on (an index into refPages) */
+  pic?: { u: string; s?: string; p?: number };
 }
 
 export interface SessionRecord {

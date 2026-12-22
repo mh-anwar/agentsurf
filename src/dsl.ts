@@ -38,6 +38,7 @@ const ALIAS: Record<string, string> = {
   refresh: 'reload',
   google: 'search', websearch: 'search', web_search: 'search',
   urls: 'links', hrefs: 'links',
+  pictures: 'images', photos: 'images', listimages: 'images', getimages: 'images', imgs: 'images', savefile: 'download', downloadfile: 'download', downloads: 'download', saveimages: 'download',
   headings: 'outline', toc: 'outline',
   scrollto: 'scroll', scrollintoview: 'scroll',
   use: 'engine', tier: 'engine',

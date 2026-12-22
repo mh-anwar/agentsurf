@@ -146,6 +146,8 @@ export interface PageResult {
   noHistory?: boolean;
   local: Record<string, string>;
   session: Record<string, string>;
+  /** the answer of a probe, JSON text */
+  value?: string;
   /** next free node id */
   idNext: number;
   stats: PageStats;

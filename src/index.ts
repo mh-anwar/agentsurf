@@ -264,6 +264,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./programs/index.ts')).register(rt, env);
   (await import('./schedule/index.ts')).register(rt, env);
   (await import('./sitemap/index.ts')).register(rt);
+  (await import('./pictures/index.ts')).register(rt, env);
   (await import('./docs/index.ts')).register(rt);
   return rt;
 }
