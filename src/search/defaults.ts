@@ -16,3 +16,8 @@ export function defaultProviders(): Provider[] {
     wikipedia(), github(), stackExchange(), hackerNews(),
   ];
 }
+
+/** Asked through a real browser when plain requests get nothing useful (see SearchOptions.browse). */
+export function browserProviders(): Provider[] {
+  return [bingHtml(), brave()];
+}

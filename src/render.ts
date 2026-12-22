@@ -891,7 +891,9 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     // a miss should not waste the call: show where the page's content starts
     const start: string[] = [];
     let room = Math.min(350, Math.max(100, budget) - estimateTokens(text) - 20);
-    for (const b of blocks) {
+    // from its title on: what stands above it (a score ticker, a banner) is on every page of the site
+    const h1 = blocks.findIndex((b) => b.k === 'h' && (b.lv ?? 1) === 1 && isContent(b.r) && b.r !== 'dialog');
+    for (const b of h1 > 0 ? blocks.slice(h1) : blocks) {
       if (!isContent(b.r) || b.r === 'dialog') continue;
       const line = renderLine(b, refs, { maxWords: 40, maxPreLines: 6 });
       const est = estimateTokens(line) + 1;

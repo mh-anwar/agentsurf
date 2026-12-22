@@ -6,12 +6,17 @@ import { AwError } from '../types.ts';
 import type { Provider, Vertical } from './provider.ts';
 import { hostOf, underDomain, urlKey } from './url.ts';
 import { why } from './util.ts';
-import { defaultProviders } from './defaults.ts';
+import { browserProviders, defaultProviders } from './defaults.ts';
+import { dropStrays, offTopic } from './relevance.ts';
 
 export interface SearchOptions {
   /** results wanted (default 10, max 50) */
   n?: number;
   fetch: Fetcher;
+  /** opens a page in a real browser; used only when no web engine answers a plain request with something about the query */
+  browse?: Fetcher;
+  /** engines asked through `browse`, in order (default: Bing, Brave) */
+  browseProviders?: SearchProvider[];
   /** override the provider set (default `defaultProviders()`) */
   providers?: SearchProvider[];
   /** per-provider timeout (default 3500 ms) */
@@ -130,6 +135,9 @@ function timeout<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
   return Promise.race([p, to]).finally(() => clearTimeout(t));
 }
 
+/** small or regional indexes: better than nothing, but not an answer to stop at when a browser can ask a big one */
+const SECOND_RATE = new Set(['seznam', 'mwmbl']);
+
 export async function search(q: string, opts: SearchOptions): Promise<SearchOutput> {
   const n = Math.min(Math.max(1, Math.floor(opts.n ?? 10)), 50);
   const pq = parseQuery(q);
@@ -222,7 +230,11 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
           if (done) return;
           pending.delete(p.name);
           state.ok(p.family!);
-          if (Array.isArray(res) && res.length) {
+          if (isWeb && Array.isArray(res) && offTopic(res, pq.text)) {
+            failed.push({ name: p.name, why: `answered with ${res.length} results about something else` });
+            state.strike(p.family!);
+            fallback();
+          } else if (Array.isArray(res) && res.length) {
             runs.push({ p, weight, results: res, ms: Date.now() - at });
             if (isWeb && ++webOk === 1 && graceMs >= 0) graceTimer = setTimeout(finish, graceMs);
           } else {
@@ -253,7 +265,24 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
     if (!pending.size) finish();
   });
 
-  let results = fuse(runs);
+  // no engine answered a plain request properly: ask one or two of them in a real browser, as a person would
+  if (opts.browse && !runs.some((r) => r.p.kind === 'web' && !SECOND_RATE.has(r.p.family!))) {
+    for (const p of opts.browseProviders ?? browserProviders()) {
+      try {
+        const res = await timeout(p.search(pq.raw, { n: perN, fetch: opts.browse }), 12_000, p.name);
+        if (!res.length || offTopic(res, pq.text)) {
+          failed.push({ name: `${p.name} (browser)`, why: res.length ? 'answered with results about something else' : 'no results' });
+          continue;
+        }
+        runs.push({ p: Object.assign(Object.create(p), p, { name: `${p.name} (browser)` }) as Provider, weight: 1.5, results: res, ms: 0 });
+        break;
+      } catch (e) {
+        failed.push({ name: `${p.name} (browser)`, why: why(e) });
+      }
+    }
+  }
+
+  let results = dropStrays(fuse(runs), pq.text);
   if (pq.sites.length || pq.notSites.length) {
     const before = results.length;
     results = results.filter((r) => {
@@ -262,7 +291,7 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
     });
     if (before && !results.length) failed.push({ name: 'search', why: `all ${before} results were outside ${pq.sites.map((s) => 'site:' + s).join(' ')}` });
   }
-  const used = providers.filter((p) => runs.some((r) => r.p.name === p.name)).map((p) => p.name);
+  const used = [...providers.filter((p) => runs.some((r) => r.p.name === p.name)).map((p) => p.name), ...runs.filter((r) => r.p.name.endsWith(' (browser)')).map((r) => r.p.name)];
   return { results: results.slice(0, n), used, failed };
 }
 

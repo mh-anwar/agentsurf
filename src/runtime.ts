@@ -77,7 +77,7 @@ export interface RuntimeDeps {
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
-  search?(q: string, o: { n: number; fetch: Fetcher }): Promise<{ results: SearchResult[]; used: string[]; failed: { name: string; why: string }[] }>;
+  search?(q: string, o: { n: number; fetch: Fetcher; browse?: Fetcher }): Promise<{ results: SearchResult[]; used: string[]; failed: { name: string; why: string }[] }>;
   searchBlocks?(results: SearchResult[], q: string): Block[];
   atlas?: Atlas;
   /** 0..1 likelihood that page text is a prompt injection; lines at or above 0.5 are flagged */
@@ -291,6 +291,8 @@ export class RunCtx {
   lazyPass = false;
   /** this step's own name for problems ("line 12: click('Pay')"); ctx.step names the pending lazy action until this one acts */
   stepOwn?: string;
+  /** the page whose beginning a find() that missed has shown in this run */
+  startShown?: Page;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
@@ -1063,7 +1065,7 @@ export class RunCtx {
     if (v.warn) this.note(v.warn);
     const beforeUrl = page.url;
     const beforeHashes = page.blocks.map((b) => b.hx).join(',');
-    await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { tier: 'wire', checked: true });
+    await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { from: 'wire', checked: true });
     const now = this.page;
     if (now.url === beforeUrl && now.blocks.map((b) => b.hx).join(',') === beforeHashes) {
       this.note("the page did not change after submitting: the form may be handled by JavaScript (engine('ghost') re-opens the page with scripts)");
@@ -1287,6 +1289,18 @@ async function readLog(rc: RunCtx, step: Step, kind: 'console' | 'network'): Pro
 }
 
 /** Run the web search and build the results page (not yet shown). */
+/** One page read in Chrome beside the session: no cookies of its own, its tab closed again. */
+async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
+  const eng = rc.engine('chrome');
+  const id = `${rc.ctx.id}~search`;
+  rc.fetches++;
+  try {
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+  } finally {
+    await eng.release(id).catch(() => {});
+  }
+}
+
 async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): Promise<Page> {
   const { search, searchBlocks } = rc.rt.deps;
   if (!search || !searchBlocks) throw new AwError('unsupported', 'web search is not configured');
@@ -1294,7 +1308,7 @@ async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): P
     rc.fetches++;
     return rc.rt.deps.engines.wire.open(rc.ctx, req);
   };
-  const res = await search(query, { n, fetch });
+  const res = await search(query, { n, fetch, browse: (await rc.rt.available('chrome').catch(() => false)) ? (req) => browseOnce(rc, req) : undefined });
   const page: Page = {
     url: 'search:' + query,
     status: 200,
@@ -1607,7 +1621,9 @@ const VERBS: Record<string, VerbHandler> = {
       rc.stale = true;
       return;
     }
-    await rc.navigate({ url });
+    // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
+    const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
+    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -1767,6 +1783,11 @@ const VERBS: Record<string, VerbHandler> = {
       }
     }
     const r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    if (r.miss) {
+      // find('a'); find('b'); find('c') that all miss: where the page starts is worth saying once
+      if (rc.startShown === p) r.text = r.text.split('\nThe page starts:\n')[0];
+      rc.startShown = p;
+    }
     // The words are not on this page and nothing follows in the program: when the site's own search has a line with
     // all of them, that page is what the agent would ask for next, so it is shown now instead of costing a call.
     if (r.partial && rc.lastStep && p.method === 'GET' && (p.stats.scripts || rc.isLive())) {
