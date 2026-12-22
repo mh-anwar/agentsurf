@@ -12,6 +12,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
+import { NO_EVIDENCE, remember } from './evidence.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
@@ -283,6 +284,8 @@ export class RunCtx {
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
   lastBytes = 0;
+  /** the verb of the step now running */
+  verbNow = '';
   /** the last live action set nothing off (Loaded.idle) */
   idle = false;
   /** the program this run is executing, as written */
@@ -353,6 +356,7 @@ export class RunCtx {
     this.used += estimateTokens(safe) + 1;
     const p = this.rec.page;
     if (p && /^https?:/.test(p.url)) this.guard.observe(originOf(p.url), safe, this.jar.has(p.url));
+    if (this.interactive && !NO_EVIDENCE.has(this.verbNow)) remember(this.rec, safe, this.verbNow === 'js');
     this.stale = false;
   }
 
@@ -3148,6 +3152,7 @@ export class RuntimeImpl implements Runtime {
       }
       try {
         rc.lastStep = step === steps[steps.length - 1];
+        rc.verbNow = step.verb;
         const was = beforeStep(rc, step);
         await this.execStep(rc, step);
         done++;
@@ -3204,6 +3209,7 @@ export class RuntimeImpl implements Runtime {
       parts.push(safe);
       const p = rec.page!;
       if (/^https?:/.test(p.url)) rc.guard.observe(originOf(p.url), safe, rc.jar.has(p.url));
+      if (rc.interactive) remember(rec, safe);
     }
     const text = parts.join('\n');
 

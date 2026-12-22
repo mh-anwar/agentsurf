@@ -66,6 +66,8 @@ export interface SessionRecord {
   tabs?: ParkedTab[];
   /** the previous call, for bug(): the program with secrets masked, and the status lines it produced (never the page) */
   last?: { p: string; ok: boolean; tier?: string; head?: string };
+  /** the lines this session was shown, redacted as printed and bounded: what claim() looks things up in (src/evidence.ts) */
+  shown?: import('./evidence.ts').Shown;
   /** At most four bounded semantic collection baselines, private to this session. */
   collections?: [string, import('./extract/compare.ts').CollectionSnapshot][];
   /**

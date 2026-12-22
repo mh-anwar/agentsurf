@@ -32,7 +32,7 @@ export interface LintOptions {
  */
 export const EXTRA_VERBS: ReadonlySet<string> = new Set([
   'overflow', 'audit', 'perf', 'record', 'imgdiff', 'records', 'collect', 'map', 'program', 'programs', 'schedule', 'viewport',
-  'images', 'download',
+  'images', 'download', 'claim',
   'exec', 'request', 'as', 'mail', 'screenshot', 'snapshot',
 ]);
 
