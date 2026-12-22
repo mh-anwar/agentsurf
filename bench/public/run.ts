@@ -1,7 +1,7 @@
 // Public-benchmark runner: a frozen WebVoyager sample on the live web, every tool, one agent model.
 //
 //   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all] [--limit N]
-//        [--sites Allrecipes,ArXiv] [--model haiku] [--turns 25] [--repeats 1] [--timeout 300] [--out dir]
+//        [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25] [--repeats 1] [--timeout 300] [--out dir]
 //        [--rejudge] [--summary-only]
 //
 // Order is task-major: for each task, every tool runs back to back (tool order rotated per task), so
@@ -28,6 +28,7 @@ const { values } = parseArgs({
     split: { type: 'string', default: 'dev' },
     limit: { type: 'string' },
     sites: { type: 'string' },
+    tasks: { type: 'string' },
     model: { type: 'string', default: 'haiku' },
     turns: { type: 'string', default: '25' },
     repeats: { type: 'string', default: '1' },
@@ -71,6 +72,11 @@ if (values.sites) {
   const want = values.sites.split(',').map((s) => s.trim().toLowerCase());
   pick = pick.filter((t) => want.includes(t.site.toLowerCase()));
 }
+// named tasks come from the chosen split only: naming a sealed task does not run it
+if (values.tasks) {
+  const want = values.tasks.split(',').map((s) => s.trim());
+  pick = pick.filter((t) => want.includes(t.id));
+}
 {
   const bySite = new Map<string, PublicTask[]>();
   for (const t of pick) bySite.set(t.site, [...(bySite.get(t.site) ?? []), t]);
@@ -91,7 +97,7 @@ const invocation = {
   node: process.version, versions: { ...VERSIONS, ...(tools.includes('browser-use') ? { 'browser-use': BROWSER_USE.version } : {}) }, browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
   // exact launch command of every MCP arm in this run (agentsurf's env has no secrets)
   launch: Object.fromEntries(MCP_VARIANTS.filter((v) => tools.includes(v.id as ToolId)).map((v) => [v.id, v.spec])),
-  tools, split: values.split, sites: values.sites, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
+  tools, split: values.split, sites: values.sites, named: values.tasks, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
 };
 if (existsSync(manifestPath)) {
   const m = JSON.parse(readFileSync(manifestPath, 'utf8'));

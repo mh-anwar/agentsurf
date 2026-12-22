@@ -199,12 +199,16 @@ export interface Loaded {
   pictures?: () => import('./pictures/find.ts').RawPictures;
   /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
   lazy?: boolean;
+  /** act(…, { outcome: true }): the click or Enter set nothing off (src/engines/chrome/pulse.ts) */
+  idle?: boolean;
 }
 
 /** How an action is carried out (see docs/research/LAZY-ACTIONS.md). */
 export interface ActOptions {
   /** return once the action's events are dispatched (and a navigation it started has committed): no settling, no page read */
   lazy?: boolean;
+  /** say when a click or Enter set nothing off (`Loaded.idle`), or the browser refused to send the form (an event) */
+  outcome?: boolean;
 }
 
 /** How a live page is re-read. */

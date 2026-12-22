@@ -41,6 +41,9 @@ export type ToolId =
   | 'lightpanda-mcp'
   | 'agentsurf'
   | 'agentsurf-lightpanda'
+  | 'agentsurf-ref'
+  | 'agentsurf-ref2'
+  | 'agentsurf-ref3'
   | 'browser-use'
   | 'agent-browser'
   | 'playwright-cli';

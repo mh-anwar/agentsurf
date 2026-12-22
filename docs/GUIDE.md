@@ -117,6 +117,24 @@ what changed.
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
+What an action did not do. In an agent's call (never in `agentsurf test`), a step that passed but had no effect says so,
+because the rest of the program, and then the answer, would go on as if it had worked:
+
+* `note: nothing happened after click('Save'): no request, no change on the page; …`. Chrome engine only, and only when
+  there was no request, navigation, popup, dialog, download or DOM change, nothing scrolled, played, was stored or took the
+  focus, and the page has no canvas or player. Never for controls named copy, share, print, play, zoom or
+  download, a choice made already, or a click into a field.
+* `note: the form was not sent, the browser asks for: {Email} "Please fill out this field."` The browser's own refusal is a
+  bubble no text view shows. (Chrome engine; `ghost` names the fields in a note of its own.)
+* A field the page empties right after `fill()` (scripts that wake up late do this) is typed again, once, before the program
+  goes on, and a note says so. If it is emptied again, the program stops before the `click`, `submit` or `press` that would
+  send the form without it: `✗ click('Go') — not run: {City} does not keep "Lisbon": the page empties it again`.
+* `note: {Sort by} is set, but the list on the page is still the one from before: same lines, same order; [Apply]7 sends the
+  choice`. After `select` or `check` beside a list of five lines or more, once a late list has had 1.5 s to arrive. Not for
+  sign-up and checkout forms, nor when the program goes on filling in or sends the form.
+* What the engine noticed about the action (`the field holds at most 4 characters; it now reads "1234"`) is told also when
+  more steps follow; before, it was lost unless the page view was shown.
+
 What saves calls, without being asked:
 
 * `find()` that misses says so ("no line on this page has all of …", never "1 match" for a near miss). When it is

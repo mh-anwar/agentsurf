@@ -15,6 +15,7 @@ import { recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
 import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
+import { beginPulse, readPulse } from './pulse.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
 import type { PageData } from '../../pagedata/source.ts';
@@ -320,6 +321,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       });
       return;
     }
+    if (outcome.has(d)) await beginPulse(d, d.eventCount());
     if (a.ok) {
       await mouseClick(d, a.x, a.y, o);
       return;
@@ -329,6 +331,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     });
     d.note(`the target was covered by ${a.by || 'another element'}; used a scripted click`);
   }
+
+  /** pages whose current action is an agent's: say what it set off (ActOptions.outcome) */
+  const outcome = new WeakSet<PageDriver>();
 
   async function pressKeys(d: PageDriver, spec: string): Promise<void> {
     for (const ev of chordEvents(parseChord(spec))) await d.s.send('Input.dispatchKeyEvent', ev);
@@ -791,6 +796,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (action.n !== undefined) await d.call('focus', action.n);
         parseChord(action.key); // reject a bad key before anything is sent
         slot.committed = true;
+        if (outcome.has(d)) await beginPulse(d, d.eventCount());
         await pressKeys(d, action.key);
         return;
       case 'hover':
@@ -943,7 +949,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         }
         d.pending = undefined;
         const before = d.mark();
-        const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out));
+        const watched = !!o?.outcome && (action.do === 'click' || (action.do === 'press' && action.key === 'Enter'));
+        if (watched) outcome.add(d);
+        const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out)).finally(() => outcome.delete(d));
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
@@ -953,7 +961,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
         d.setActing(false);
-        return finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        const p = watched ? await readPulse(d, d.eventCount()) : {};
+        if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        return p.idle ? { ...done, idle: true } : done;
       });
     },
 
