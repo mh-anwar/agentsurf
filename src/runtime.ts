@@ -208,6 +208,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** store namespace of the per-session run leases (RuntimeImpl.leased) */
 const LEASE_NS = 'lease';
 
+/** An agent's plain pause in Chrome ends once nothing has been loading or changing for this long. */
+const PAUSE_QUIET_MS = 1000;
+
 /** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
 export function pauseMs(step: Step): number | undefined {
   const a = step.args[0];
@@ -634,7 +637,7 @@ export class RunCtx {
       // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop,
       // and the site is a misfit for that engine (it would be shown the wall again)
       const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate?.startsWith('bot wall') ? browserWall(loaded) ?? renderedWall(loaded) : undefined;
-      // a 402 is the site refusing this client. A heavier engine is refused the same way, so it is not worth the launch.
+      // a 402 is the site refusing this visitor: starting a heavier browser to be refused again is not worth it
       if (ghostWall && ghostWall !== '402 blocked') {
         loaded.escalate = `bot wall (${ghostWall})`;
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
@@ -686,7 +689,7 @@ export class RunCtx {
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
-      if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page. Another browser gets the same refusal');
+      if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page, and opening it again gives the same answer. search() may find the information elsewhere');
       else {
         this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
         page.notes.push(
@@ -2225,16 +2228,17 @@ const VERBS: Record<string, VerbHandler> = {
     const text = typeof a === 'string' ? a : undefined;
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
     const ms = text ? undefined : pauseMs(step);
-    // a page that already has its content does not change because we waited, and opening it in a browser just to pause costs seconds
-    if (ms !== undefined && !rc.isLive() && rc.interactive && pageAlreadyLoaded(rc.page)) {
-      await pause(ms, rc.ctx.signal);
-      return;
-    }
     if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
       await rc.escalate("only the page's scripts change it while it is open");
     }
     if (ms !== undefined && rc.isLive()) {
       await rc.ensureLive();
+      // an agent's wait(3) is a guess at how long the page needs: in Chrome it ends once the page has gone quiet.
+      // wait(timeout=3), a long pause and a test step are waited out.
+      if (rc.interactive && typeof a === 'number' && ms > PAUSE_QUIET_MS && ms <= 10_000 && rc.page.tier === 'chrome') {
+        await rc.live({ do: 'wait', ms, idleMs: PAUSE_QUIET_MS });
+        return;
+      }
       await pause(ms, rc.ctx.signal);
       await rc.live({ do: 'wait', ms: 0 }); // read the page as it is now
       return;
@@ -3278,15 +3282,6 @@ const showsKeys = (page: Page): boolean => {
   return keys >= 8 && keys >= page.blocks.length * 0.15;
 };
 
-/**
- * A bare wait(n) has nothing to start a browser for. A page with scripts does not qualify: they have not run on the
- * plain-HTTP tier, and the wait is what lets them fill in (a departures board under a paragraph of text).
- */
-function pageAlreadyLoaded(page: Page): boolean {
-  if (page.stats.scripts) return false;
-  return page.method === 'GET' && /^https?:/.test(page.url) && !page.shell && !pendingMain(page) && !hollowMain(page);
-}
-
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
 export function hollowMain(page: Page): boolean {
   if (!page.stats.scripts) return false;
@@ -3467,14 +3462,10 @@ export function browserWall(l: Loaded): string | undefined {
   const title = (doc.meta.title ?? '').toLowerCase();
   if (/^(just a moment|making sure you(?:'|’)re not a bot|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
   if (l.status === 402) {
-    let words = 0;
-    let blocked = false;
-    for (const x of walkText(doc.root)) {
-      words += x.split(/\s+/).length;
-      if (/blocked|denied|subscription|payment required|automated|not available/i.test(x)) blocked = true;
-      if (words > 800) break;
-    }
-    if (words <= 400 || (blocked && words <= 800)) return '402 blocked';
+    // a long page that came with a 402 is a paywall with the article on it: read as a page
+    let chars = 0;
+    for (const x of walkText(doc.root)) if ((chars += x.trim().length) >= 1200) break;
+    if (chars < 1200) return '402 blocked';
   }
   if (l.status === 403 || l.status === 429 || l.status === 503) {
     let words = 0;

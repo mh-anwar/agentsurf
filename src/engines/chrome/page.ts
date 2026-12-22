@@ -1831,6 +1831,17 @@ export class PageDriver {
     return this.loading ? 0 : this.netIdle(Date.now(), 0);
   }
 
+  /**
+   * Something the page asked for is still to come: a request without its answer, however old (netIdle stops counting one
+   * after 2 s), or a socket that spoke in the last few seconds (answers streamed in pieces have gaps).
+   */
+  awaitsAnswer(): boolean {
+    const now = Date.now();
+    if (this.wsLast && now - this.wsLast < 3000) return true;
+    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && now - r.t <= 30_000) return true;
+    return false;
+  }
+
   /** The page's count of DOM mutations so far (-1 when it cannot be read). */
   async domCount(): Promise<number> {
     try {

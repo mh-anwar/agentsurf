@@ -585,7 +585,13 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
     }
     if (!a.text) {
-      if (a.ms) await sleep(Math.max(0, end - Date.now()));
+      if (!a.ms) return;
+      const quiet = idleWatch(d, a.idleMs);
+      for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
+        if (d.crashed) throw new AwError('gone', d.crashed);
+        if (a.idleMs && !d.awaitsAnswer() && (await quiet())) return;
+        await sleep(Math.min(a.idleMs ? 100 : left, left));
+      }
       return;
     }
     const idle = idleWatch(d, a.idleMs);

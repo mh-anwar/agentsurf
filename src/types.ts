@@ -332,7 +332,7 @@ export type Action =
   | { do: 'press'; key: string; n?: number }
   | { do: 'hover'; n: number }
   | { do: 'scroll'; to: 'bottom' | 'top' | number }
-  /** idleMs: give up on text that has not appeared (or gone) once the page's network and DOM have been quiet this long */
+  /** idleMs: give up on text that has not appeared (or gone), or end a plain pause, once the page's network and DOM have been quiet this long */
   | { do: 'wait'; ms?: number; text?: string; any?: string[]; gone?: string; url?: string; n?: number; state?: 'visible' | 'hidden' | 'enabled'; idleMs?: number }
   | { do: 'back' }
   | { do: 'forward' }
