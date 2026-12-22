@@ -368,9 +368,14 @@ const NOT_A_LOOK = new Set(['find', 'expect', 'data', 'back', 'shot', 'download'
 async function sayPart(rc: RunCtx, ok: boolean): Promise<void> {
   const p = rc.rec.page;
   if (!ok || !rc.interactive || NOT_A_LOOK.has(lastVerb.get(rc) ?? '') || rc.rec.lazy || !p || !rc.isLive() || p.status >= 400) return;
+  // reading a megabyte of JSON takes 30 ms: once per state of the page, not on every call
+  const state = `${p.url} ${p.blocks.length}`;
+  const mem = (rc.rec.data ??= {});
+  if (mem.looked === state) return;
+  mem.looked = state;
   const s = (await sources(rc)).find((x) => x.rows && x.rows.length >= 8 && partShown(x));
-  if (!s || rc.rec.dataSaid === s.url) return;
-  rc.rec.dataSaid = s.url;
+  if (!s || mem.said === s.url) return;
+  mem.said = s.url;
   rc.note(partShown(s)!);
 }
 

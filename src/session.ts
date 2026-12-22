@@ -76,8 +76,8 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
-  /** the list a view was last said to show a part of (src/pagedata) */
-  dataSaid?: string;
+  /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */
+  data?: { said?: string; looked?: string };
   /** what site memory needs to know of this session (src/sitemem) */
   mem?: import('./sitemem/index.ts').MemState;
 }

@@ -961,8 +961,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (!pool.live(ctx.id)) return [];
       return serve(ctx, async (slot, fresh) => {
         if (fresh) return [];
+        if (!again) return slot.data.pageData();
         await slot.data.begin(ctx);
-        return again ? [await slot.data.askAgain(again.id, again.url)] : slot.data.pageData();
+        return [await slot.data.askAgain(again.id, again.url)];
       });
     },
 
