@@ -3169,6 +3169,7 @@ export class RuntimeImpl implements Runtime {
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
+    rc.ctx.agent = rc.interactive;
     rc.tenant = opts.tenant;
 
     let failed: { step: Step; err: AwError } | undefined;

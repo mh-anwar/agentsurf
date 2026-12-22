@@ -283,10 +283,11 @@ export function installHelpers(win: any): void {
   };
 
   // ── DOM quiet: a MutationObserver that also reaches into open shadow roots and same-origin frames
-  const q = (win.__awq ||= { last: win.performance.now(), n: 0, seen: new win.WeakSet(), mo: null as any });
+  const q = (win.__awq ||= { last: win.performance.now(), n: 0, seen: new win.WeakSet(), roots: [] as any[], mo: null as any });
   const watch = (root: any): void => {
     if (!root || q.seen.has(root)) return;
     q.seen.add(root);
+    if (root !== doc) q.roots.push(root);
     try {
       q.mo.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
     } catch {}
@@ -331,6 +332,27 @@ export function installHelpers(win: any): void {
   win.__awh = {
     /** observe shadow roots and same-origin frames that appeared since the last look */
     watchDeep,
+
+    /**
+     * What there is to read, in short: the length of the visible text and the number of controls, shadow roots and frames
+     * included. '' while there is next to nothing: a page like that is not done because it stands still.
+     */
+    textSig(): string {
+      watchDeep();
+      let n = 0;
+      let c = 0;
+      const add = (root: any): void => {
+        for (const e of root.body ? [root.body] : root.children || []) if (e.localName !== 'style' && e.localName !== 'script') n += (e.innerText || '').length;
+        c += root.querySelectorAll('a,button,input,select,textarea').length;
+      };
+      add(doc);
+      for (const r of q.roots) {
+        try {
+          if (r.host ? r.host.isConnected : r.defaultView) add(r);
+        } catch {}
+      }
+      return n < 200 ? '' : n + ':' + c;
+    },
 
     /** resolves when the DOM has not changed for `quietMs` (true) or `maxMs` has passed (false) */
     quiet(quietMs: number, maxMs: number): Promise<boolean> {

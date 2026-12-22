@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { release as osRelease } from 'node:os';
 import { join } from 'node:path';
 import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
+import { registrable } from '../../net/psl.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { VERSION } from '../../version.ts';
@@ -92,6 +93,11 @@ export interface SettleOptions {
   capMs?: number;
   /** request and navigation counters before the action (PageDriver.mark): lets an action that started neither end early */
   mark?: { req: number; nav: number };
+  /**
+   * > 0: a loaded page is done once its visible text has not changed for this long and the site itself has nothing under
+   * way, though other hosts (ad exchanges, trackers) keep asking and the DOM keeps changing where nothing is to be read
+   */
+  textMs?: number;
 }
 
 interface NavOverride {
@@ -142,6 +148,8 @@ const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 const BLOCKED_TYPES = new Set(['Font', 'Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch']);
 /** request kinds that never stop on their own and so cannot hold up "network quiet" */
 const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
+/** requests whose answer adds nothing to read (PageDriver.textDue) */
+const TEXTLESS = new Set(['Ping', 'Media', 'Font', 'CSPViolationReport', 'Prefetch', 'FedCM']);
 const MAX_EVENTS = 20;
 
 function originOf(url: string): string {
@@ -242,10 +250,12 @@ export class PageDriver {
   doc: DocInfo = { status: 0, mime: '', headers: {}, method: 'GET', requestId: '' };
 
   // network
-  private inflight = new Map<string, { t: number; type: string; loader: string }>();
+  private inflight = new Map<string, { t: number; type: string; loader: string; url: string }>();
   private lastNet = 0;
   /** last WebSocket activity (created, frame in or out) */
   private wsLast = 0;
+  /** the same for sockets to the page's own site */
+  private wsOwn = 0;
   bytes = 0;
   private responses = new Map<string, { status: number; mime: string; headers: Record<string, string> }>();
   private docMethods = new Map<string, 'GET' | 'POST'>();
@@ -582,10 +592,13 @@ export class PageDriver {
     // A dev server's hot-reload socket (Next.js, Vite, webpack) chatters for as long as the page is open
     // and says nothing about the page being ready: it must not hold a test back for seconds per page.
     const devSockets = new Set<string>();
+    const ownSockets = new Set<string>();
     const sock = (p: any) => {
       if (p && typeof p.url === 'string' && isDevSocket(p.url)) devSockets.add(String(p.requestId));
       if (p && devSockets.has(String(p.requestId))) return;
       this.wsLast = Date.now();
+      if (p && typeof p.url === 'string' && this.ownSite(p.url)) ownSockets.add(String(p.requestId));
+      if (p && ownSockets.has(String(p.requestId))) this.wsOwn = this.wsLast;
     };
     s.on('Network.webSocketCreated', sock);
     s.on('Network.webSocketFrameSent', sock);
@@ -603,10 +616,10 @@ export class PageDriver {
         return;
       }
       const now = Date.now();
-      this.lastNet = now;
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
-      this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? '') });
+      this.lastNet = now;
+      this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? ''), url: String(p.request?.url ?? '') });
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
       if (this.netLog.size < 400 && !p.redirectResponse) {
         this.netLog.set(p.requestId, {
@@ -1877,6 +1890,27 @@ export class PageDriver {
     return this.dclAt > 0 && now - this.dclAt > 3000 * this.slow;
   }
 
+  private ownSite(url: string): boolean {
+    try {
+      return registrable(new URL(url).hostname) === registrable(new URL(this.url).hostname);
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * SettleOptions.textMs: is something under way that may still bring text? The site's own requests and sockets are; so is
+   * another host's request made before the text last changed (an API on another domain, a script the page is built by).
+   */
+  private textDue(now: number, changed: number): boolean {
+    if (this.wsOwn && now - this.wsOwn < 3000) return true;
+    for (const r of this.inflight.values()) {
+      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || now - r.t > 5000 * this.slow) continue;
+      if (r.t <= changed || this.ownSite(r.url)) return true;
+    }
+    return false;
+  }
+
   private netIdle(now: number, since: number): number {
     if (this.wsLast && now - this.wsLast < 1200) return 0;
     for (const [id, r] of this.inflight) {
@@ -1921,6 +1955,22 @@ export class PageDriver {
     let domBusyFrom = 0;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
+    // the visible text: what it was at the last look, when that was, and since when it has been so
+    let text = '';
+    let looked = 0;
+    let textAt = 0;
+    const textStill = async (now: number): Promise<boolean> => {
+      if (!o.textMs || now - looked < 200) return false;
+      looked = now;
+      const t = await this.run<string>('__awh.textSig()', { timeoutMs: 1000 }).catch(() => '');
+      const at = Date.now();
+      if (!t || t !== text) {
+        text = t;
+        textAt = at;
+        return false;
+      }
+      return at - Math.max(textAt, loadedAt, since) >= o.textMs * this.slow && !this.loading && !this.popupUrl && loadedSeq === this.navSeq && !this.textDue(at, textAt);
+    };
     for (;;) {
       const now = Date.now();
       if (this.crashed) throw new AwError('gone', this.crashed);
@@ -1955,6 +2005,10 @@ export class PageDriver {
         ended('cap');
         return;
       }
+      if (await textStill(now)) {
+        ended('text');
+        return;
+      }
       const gated = gateMs > 0 && now - since >= gateMs && untouched();
       const idle = this.netIdle(now, since);
       if (idle < netQuiet && !gated) {
@@ -1968,7 +2022,8 @@ export class PageDriver {
       const domWin = gated ? Math.min(domQuiet, 100) : domQuiet;
       // a never-quiet DOM is found out within noisyMs, not at the cap
       if (noisyMs > 0 && !domBusyFrom) domBusyFrom = now;
-      const probeEnd = noisyMs > 0 ? Math.min(end, domBusyFrom + noisyMs) : end;
+      let probeEnd = noisyMs > 0 ? Math.min(end, domBusyFrom + noisyMs) : end;
+      if (o.textMs) probeEnd = Math.min(probeEnd, now + 250); // look at the text in between
       try {
         quiet = await this.run<boolean>(`__awh.quiet(${domWin},${Math.max(10, probeEnd - now)})`, { awaitPromise: true, timeoutMs: probeEnd - now + 2000 });
         if (tr) waitDom += Date.now() - now;

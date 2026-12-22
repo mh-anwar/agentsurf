@@ -407,6 +407,8 @@ export interface SessionCtx {
   own?: boolean;
   /** route(), headers(), auth(), init(): the session's request control */
   net?: NetControl;
+  /** an agent's call, not a test step: a page whose text is there is read while its ads and trackers go on loading */
+  agent?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
 }

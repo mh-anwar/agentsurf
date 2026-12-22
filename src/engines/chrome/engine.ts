@@ -74,6 +74,9 @@ export interface ChromeEngine extends Engine {
 }
 
 export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENTSURF_CDP_SHARED): their logins are live here, so act only on what was asked";
+/** an agent's page is read once its visible text has not changed for this long, whatever third parties still load (SettleOptions.textMs) */
+const TEXT_STILL_MS = 800;
+
 export const RESTORED = 'browser state restored from cookies; in-page state was reset';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -903,7 +906,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (method === 'POST') slot.committed = true;
         d.expect(req.url, reshape);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
-        await d.settle({ deadline: settleBy(deadline) });
+        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
         return finish(d, ctx, t0, bytes0, deadline);
       });
     },
@@ -963,6 +966,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           deadline: settleBy(deadline),
           since,
           mark: { req: before.req, nav: before.nav },
+          textMs: ctx.agent ? TEXT_STILL_MS : undefined,
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
