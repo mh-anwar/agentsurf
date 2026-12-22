@@ -17,7 +17,9 @@ import { Emitter } from '../readers/util.ts';
 import { flagInjections, type RunCtx, type RuntimeImpl, type VerbHandler } from '../runtime.ts';
 import type { Step } from '../dsl.ts';
 import { estimateTokens } from '../tokens.ts';
-import { AwError, type Block, type Page } from '../types.ts';
+import { blockText } from '../blocks.ts';
+import { registrable } from '../net/psl.ts';
+import { AwError, type Page } from '../types.ts';
 import { actsNotReads, type PageData } from './source.ts';
 
 /** options of the step itself; any other name is a query parameter */
@@ -32,6 +34,7 @@ const MASK = '***';
 
 const str = (a: unknown) => (a === undefined || a === null ? '' : String(a));
 const quote = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const siteOf = (url: string) => registrable(new URL(url).hostname);
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 export function register(rt: RuntimeImpl): void {
@@ -54,6 +57,10 @@ export interface Source {
   rows?: JObj[];
   /** what the answer says there are in all, when that is more than `rows` */
   total?: number;
+  /** the page shows what is in it, as far as text can tell */
+  shown?: boolean;
+  /** from the page's own site */
+  own?: boolean;
   /** short values beside the list: page, next, total */
   beside: [string, string][];
   raw: string;
@@ -152,7 +159,17 @@ function nameAll(list: Source[]): Source[] {
   return list;
 }
 
-/** What the live page has loaded, lists first; empty for a page read without scripts. */
+/** Does the page show this answer? Half of its first rows (or two values of an object) are words of the page. */
+export function isShown(s: Source, text: string): boolean {
+  const said = (o: JObj) => Object.values(o).filter((v) => typeof v === 'string' && v.length > 3 && v.length < 200 && !/^https?:/.test(v) && text.includes(v.trim().toLowerCase())).length;
+  if (!s.rows) return isObj(s.value) && said(s.value) >= 2;
+  const some = s.rows.slice(0, 40);
+  return some.filter((r) => said(r) > 0).length * 2 >= Math.min(some.length, 6);
+}
+
+export const pageText = (page: Pick<Page, 'blocks' | 'title'>) => [page.title, ...page.blocks.map(blockText)].join('\n').toLowerCase();
+
+/** What the live page has loaded: what it shows first, then its own site's, lists before objects. Empty without scripts. */
 export async function sources(rc: RunCtx): Promise<Source[]> {
   const p = rc.rec.page;
   if (!p || !rc.isLive()) return [];
@@ -160,7 +177,14 @@ export async function sources(rc: RunCtx): Promise<Source[]> {
   if (!eng.pageData || !eng.live?.(rc.ctx.id)) return [];
   const got = await eng.pageData(rc.ctx);
   const out = got.filter((d): d is PageData & { text: string } => d.text !== undefined).map((d) => toSource({ ...d, text: rc.guard.redact(d.text) })).filter((s): s is Source => !!s);
-  return nameAll(out).sort((a, b) => (b.rows?.length ?? 0) - (a.rows?.length ?? 0));
+  const text = pageText(p);
+  const site = siteOf(p.url);
+  for (const s of out) {
+    s.shown = isShown(s, text);
+    s.own = siteOf(s.url) === site;
+  }
+  const w = (s: Source) => (s.shown ? 4 : 0) + (s.own ? 2 : 0) + (s.rows ? 1 : 0);
+  return nameAll(out).sort((a, b) => w(b) - w(a) || (b.rows?.length ?? 0) - (a.rows?.length ?? 0));
 }
 
 // ───────────────────────────── data() ─────────────────────────────
@@ -170,8 +194,11 @@ function about(s: Source): string {
   return `${s.name}${shownQuery(s.url)} - ${what}`;
 }
 
+/** The page's own answers with what is in them; settings, trackers and widgets of other sites by name only. */
 function listing(srcs: Source[]): string {
-  return srcs.map(about).join('\n');
+  const own = srcs.filter((s) => s.shown || s.own).slice(0, 8);
+  const rest = srcs.filter((s) => !own.includes(s));
+  return [...own.map((s) => about(s) + (s.shown ? '' : ' (not on the page)')), ...(rest.length ? [`${own.length ? 'also' : 'only from other sites, and not on the page'}: ${clip(rest.map((s) => s.name).join(', '), 200)}`] : [])].join('\n');
 }
 
 const textOf = (v: J): string => (v === null ? '' : typeof v !== 'object' ? String(v) : Object.values(v).map(textOf).join(' '));
@@ -232,7 +259,7 @@ async function data(rc: RunCtx, step: Step): Promise<void> {
     await rc.escalate("data() is what the page's scripts load");
   } else await rc.ensureLive();
   const srcs = await sources(rc);
-  if (!srcs.length) throw new AwError('bad_request', 'this page has loaded no JSON with GET', 'read it with find(), records() or view()');
+  if (!srcs.length) throw new AwError('bad_request', 'this page has loaded no JSON with GET that can be read here (POST answers and those over 2 MB are left out)', 'read it with find(), records() or view()');
   const arg = step.args.length ? str(step.args[0]).trim() : '';
   const find = str(step.opts.find);
   const change = params(step);
@@ -245,7 +272,10 @@ async function data(rc: RunCtx, step: Step): Promise<void> {
   if (!hits.length) hits = srcs.filter((s) => s.url.toLowerCase().includes(lc));
   if (!hits.length && /^\d+$/.test(arg) && srcs[Number(arg) - 1]) hits = [srcs[Number(arg) - 1]];
   if (!hits.length) throw new AwError('bad_request', `the page loaded nothing called '${clip(arg, 40)}'`, `it has: ${srcs.map((s) => s.name).join(', ')}`);
-  let src = find && hits.length > 1 ? [...hits].sort((a, b) => rowsWith(b.rows ?? [], find).length - rowsWith(a.rows ?? [], find).length)[0] : hits[0];
+  let src = hits[0];
+  if (find && !change.length && hits.length > 1) src = hits.find((s) => s.rows && rowsWith(s.rows, find).length) ?? src;
+  // page=2 is for the list that is asked by page
+  else if (change.length && hits.length > 1) src = hits.find((s) => change.every(([k]) => new RegExp(`[?&]${k.replace(/[^\w-]/g, '.')}=`, 'i').test(s.url))) ?? src;
   if (change.length) src = await again(rc, src, change);
   show(rc, src, find, str(step.opts.fields));
 }
@@ -297,21 +327,18 @@ const MISS = /^(?:no match for |no line on this page has all |(?:.*\. )?0 record
 const CUT = /\n… (?:\+\d+ more|page \d+ not read)[^\n]*$/;
 
 /** The words asked for are not on the page, or the list was cut: say so when the page's own data has it. */
-export function hintFor(srcs: Source[], page: Pick<Page, 'blocks'>, q: string): string | undefined {
+export function hintFor(srcs: Source[], q: string): string | undefined {
   if (q && terms(q).length) {
     for (const s of srcs) {
-      const n = s.rows ? rowsWith(s.rows, q).length : 0;
+      const n = s.rows && (s.shown || s.own) ? rowsWith(s.rows, q).length : 0;
       if (n && s.rows!.length > 1) return `${n} row${n === 1 ? '' : 's'} of the data this page loaded ${n === 1 ? 'has' : 'have'} it: data(${quote(s.name)}, find=${quote(q)})`;
     }
   }
   // the list on the page is this data, and there is more of it on the server
-  const seen = new Set(page.blocks.flatMap((b: Block) => b.i.map((x) => (typeof x === 'string' ? x : x.l).trim().toLowerCase())));
   for (const s of srcs) {
-    if (!s.rows || s.rows.length < 3) continue;
+    if (!s.rows || s.rows.length < 3 || !s.shown) continue;
     const pager = [...new URL(s.url).searchParams.keys()].find((k) => PAGING.test(k));
     if (!s.total && !pager) continue;
-    const shown = s.rows.filter((r) => Object.values(r).some((v) => typeof v === 'string' && v.length > 3 && seen.has(v.trim().toLowerCase()))).length;
-    if (shown * 2 < Math.min(s.rows.length, 6)) continue;
     return `this list is data(${quote(s.name)}): ${s.rows.length}${s.total ? ` of ${s.total}` : ''} rows, asked with ${shownQuery(s.url) || 'no parameters'}; data(${quote(s.name)}, ${pager ?? 'page'}=…) reads on`;
   }
   return undefined;
@@ -325,7 +352,7 @@ function withHint(own: VerbHandler): VerbHandler {
     if (said === undefined || !rc.interactive || !rc.lastStep || !rc.isLive() || !(MISS.test(said) || CUT.test(said))) return;
     try {
       const srcs = await sources(rc);
-      const hint = srcs.length ? hintFor(srcs, rc.page, MISS.test(said) ? str(step.args[0]) : '') : undefined;
+      const hint = srcs.length ? hintFor(srcs, MISS.test(said) ? str(step.args[0]) : '') : undefined;
       if (hint) rc.emit(hint);
     } catch {
       // the answer stands without it

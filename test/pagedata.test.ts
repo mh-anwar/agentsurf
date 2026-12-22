@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
 import { actsNotReads, headersAgain, isPageData, sameEndpoint } from '../src/pagedata/source.ts';
-import { hintFor, maskValue, rowsWith, shownQuery, toSource } from '../src/pagedata/index.ts';
+import { hintFor, isShown, maskValue, rowsWith, shownQuery, toSource } from '../src/pagedata/index.ts';
 
 const ALL = Array.from({ length: 45 }, (_, i) => ({ id: i + 1, name: `Lamp ${String.fromCharCode(65 + (i % 26))}${i + 1}`, price: 10 + i, colour: i % 2 ? 'red' : 'blue' }));
 const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl';
@@ -219,6 +219,8 @@ describe('what counts as the page\'s data', () => {
   it('says nothing of a list the page does not show', () => {
     const s = toSource({ id: '1', url: 'https://ads.example/x?page=1', status: 200, text: JSON.stringify([{ n: 'aaaa' }, { n: 'bbbb' }, { n: 'cccc' }]) })!;
     s.name = 'x';
-    assert.equal(hintFor([s], { blocks: [] }, 'zebra'), undefined);
+    assert.equal(hintFor([s], 'zebra'), undefined);
+    assert.equal(isShown(s, 'the page says aaaa, bbbb'), true);
+    assert.equal(isShown(s, 'something else'), false);
   });
 });
