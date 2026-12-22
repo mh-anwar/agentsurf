@@ -120,8 +120,15 @@ for (const eng of ['ghost', 'chrome']) {
     it('find() that misses names the data that has it, once and only then', async () => {
       const go = await open('/list');
       assert.match((await go("find('Lamp R18')")).text, /1 row of the data this page loaded has it: data\('lamps', find='Lamp R18'\)$/);
-      assert.match((await go("find('zebra')")).text, /this list is data\('lamps'\): 20 of 45 rows, asked with \?page=1&pageSize=20; data\('lamps', page=…\) reads on$/);
+      assert.match((await go("find('zebra')")).text, /this list is data\('lamps'\): 20 of 45 rows; data\('lamps', page=…\) reads on$/);
       assert.doesNotMatch((await go("find('Lamp A1')")).text, /data\(/);
+    });
+
+    it('a view of a part of the list says so once', async () => {
+      const s = `part-${eng}`;
+      const r = await run(`engine('${eng}'); open('${base}/list')`, s);
+      assert.match(r.text, /^note: this list is data\('lamps'\): 20 of 45 rows; data\('lamps', page=…\) reads on$/m);
+      assert.doesNotMatch((await run('reload()', s)).text, /this list is/);
     });
 
     it('never asks an address that acts, or with a parameter that does', async () => {

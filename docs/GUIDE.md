@@ -72,6 +72,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
+| `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
@@ -863,6 +864,25 @@ that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is
 page would make it (its headers and cookies, CORS, `route()` mocks) and passes the same URL policy; a redirect is refused.
 Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
 heuristic: a site whose plain-looking GET changes something is not recognised.
+
+## What is remembered of a site
+
+When a run found something, the address it ended on is kept for the site with its values taken out, and the next session that
+opens the site is told once, in one line:
+
+```
+note: worked here before: open('/shop/category/{category}?sort=price_asc&min_rating={min_rating}')
+```
+
+Fill in the `{…}`, leave out what you don't need. A run counts only when it ended without an error, a step in it proved
+something (an `expect()` that held; a `find()`, `records()` or `data()` with rows) and the address says where it is. An address
+without parameters is offered after two sessions. One that answers 404 or redirects elsewhere, or where the next run finds
+nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
+
+`memory()` shows what is kept for this site (with no page open: for every site), `memory(clear=1)` forgets the site,
+`memory(clear='all')` everything. `AGENTSURF_MEMORY=0` turns it off. Kept are parameter names, short path words the site
+links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
+from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
 
 ## Pictures and files
 

@@ -43,6 +43,7 @@ export function register(rt: RuntimeImpl): void {
     const own = rt.verbHandler(verb);
     if (own) rt.register(verb, withHint(own));
   }
+  rt.hooks.push({ end: sayPart });
 }
 
 // ───────────────────────────── one answer ─────────────────────────────
@@ -59,6 +60,8 @@ export interface Source {
   total?: number;
   /** the page shows what is in it, as far as text can tell */
   shown?: boolean;
+  /** how many of the rows are in the page's text */
+  onPage?: number;
   /** from the page's own site */
   own?: boolean;
   /** short values beside the list: page, next, total */
@@ -161,11 +164,19 @@ function nameAll(list: Source[]): Source[] {
 
 /** Does the page show this answer? Half of its first rows (or two values of an object) are words of the page. */
 export function isShown(s: Source, text: string): boolean {
-  const said = (o: JObj) => Object.values(o).filter((v) => typeof v === 'string' && v.length > 3 && v.length < 200 && !/^https?:/.test(v) && text.includes(v.trim().toLowerCase())).length;
-  if (!s.rows) return isObj(s.value) && said(s.value) >= 2;
-  const some = s.rows.slice(0, 40);
-  return some.filter((r) => said(r) > 0).length * 2 >= Math.min(some.length, 6);
+  if (!s.rows) return isObj(s.value) && Object.values(s.value).filter((v) => typeof v === 'string' && names(v) && text.includes(v.trim().toLowerCase())).length >= 2;
+  // by the field that tells the rows apart (a name, a title): "keyboards" on every row says nothing about one of them
+  const some = s.rows.slice(0, 500);
+  let best = 0;
+  for (const k of Object.keys(s.rows[0])) {
+    const vs = some.map((r) => r[k]).filter((v): v is string => typeof v === 'string' && names(v));
+    if (vs.length < some.length * 0.8 || new Set(vs).size < vs.length * 0.8) continue;
+    best = Math.max(best, vs.filter((v) => text.includes(v.trim().toLowerCase())).length);
+  }
+  s.onPage = best;
+  return best * 2 >= Math.min(some.length, 6);
 }
+const names = (v: string) => v.length > 3 && v.length < 200 && !/^https?:|^[0-9a-f-]{16,}$/i.test(v);
 
 export const pageText = (page: Pick<Page, 'blocks' | 'title'>) => [page.title, ...page.blocks.map(blockText)].join('\n').toLowerCase();
 
@@ -334,14 +345,29 @@ export function hintFor(srcs: Source[], q: string): string | undefined {
       if (n && s.rows!.length > 1) return `${n} row${n === 1 ? '' : 's'} of the data this page loaded ${n === 1 ? 'has' : 'have'} it: data(${quote(s.name)}, find=${quote(q)})`;
     }
   }
-  // the list on the page is this data, and there is more of it on the server
-  for (const s of srcs) {
-    if (!s.rows || s.rows.length < 3 || !s.shown) continue;
-    const pager = [...new URL(s.url).searchParams.keys()].find((k) => PAGING.test(k));
-    if (!s.total && !pager) continue;
-    return `this list is data(${quote(s.name)}): ${s.rows.length}${s.total ? ` of ${s.total}` : ''} rows, asked with ${shownQuery(s.url) || 'no parameters'}; data(${quote(s.name)}, ${pager ?? 'page'}=…) reads on`;
-  }
-  return undefined;
+  const s = srcs.find((x) => partShown(x));
+  return s && partShown(s);
+}
+
+/** The list on the page is this data and there is more of it: loaded and not shown, or still on the server. */
+export function partShown(s: Source): string | undefined {
+  if (!s.rows || s.rows.length < 3 || !s.shown) return undefined;
+  const name = quote(s.name);
+  const pager = [...new URL(s.url).searchParams.keys()].find((k) => PAGING.test(k));
+  if (s.total) return `this list is data(${name}): ${s.rows.length} of ${s.total} rows; data(${name}, ${pager ?? 'page'}=…) reads on`;
+  const on = s.onPage ?? 0;
+  if (s.rows.length <= 500 && s.rows.length - on >= 3 && on < s.rows.length * 0.9) return `this page shows ${on} of the ${s.rows.length} rows it loaded: data(${name}) has them all`;
+  return pager ? `this list is data(${name}), asked with ${shownQuery(s.url)}; data(${name}, ${pager}=…) reads on` : undefined;
+}
+
+/** A run that ends on the view of a page which shows a part of its list: said once for each list. */
+async function sayPart(rc: RunCtx, ok: boolean): Promise<void> {
+  const p = rc.rec.page;
+  if (!ok || !rc.interactive || !rc.stale || rc.rec.lazy || !p || !rc.isLive() || p.status >= 400) return;
+  const s = (await sources(rc)).find((x) => x.rows && x.rows.length >= 8 && partShown(x));
+  if (!s || rc.rec.dataSaid === s.url) return;
+  rc.rec.dataSaid = s.url;
+  rc.note(partShown(s)!);
 }
 
 function withHint(own: VerbHandler): VerbHandler {
