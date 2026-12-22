@@ -43,7 +43,7 @@ export function register(rt: RuntimeImpl): void {
     const own = rt.verbHandler(verb);
     if (own) rt.register(verb, withHint(own));
   }
-  rt.hooks.push({ end: sayPart });
+  rt.hooks.push({ step: (rc, step) => void lastVerb.set(rc, step.verb), end: sayPart });
 }
 
 // ───────────────────────────── one answer ─────────────────────────────
@@ -360,10 +360,14 @@ export function partShown(s: Source): string | undefined {
   return pager ? `this list is data(${name}), asked with ${shownQuery(s.url)}; data(${name}, ${pager}=…) reads on` : undefined;
 }
 
-/** A run that ends on the view of a page which shows a part of its list: said once for each list. */
+const lastVerb = new WeakMap<RunCtx, string>();
+/** after these the agent has what it asked for, or has its own hint */
+const NOT_A_LOOK = new Set(['find', 'expect', 'data', 'back', 'shot', 'download', 'perf', 'console', 'network', 'help', 'bug']);
+
+/** A run that ends on a page (its view, read(), collect(), …) which shows a part of its list: said once for each list. */
 async function sayPart(rc: RunCtx, ok: boolean): Promise<void> {
   const p = rc.rec.page;
-  if (!ok || !rc.interactive || !rc.stale || rc.rec.lazy || !p || !rc.isLive() || p.status >= 400) return;
+  if (!ok || !rc.interactive || NOT_A_LOOK.has(lastVerb.get(rc) ?? '') || rc.rec.lazy || !p || !rc.isLive() || p.status >= 400) return;
   const s = (await sources(rc)).find((x) => x.rows && x.rows.length >= 8 && partShown(x));
   if (!s || rc.rec.dataSaid === s.url) return;
   rc.rec.dataSaid = s.url;
