@@ -708,8 +708,9 @@ export function renderRead(page: Page, st: ViewState, refs: Refs, o: ReadOpts): 
     const line = lead + full.slice(at);
     const est = estimateTokens(line) + 1;
     if (est > left) {
-      if (shown === 0) {
-        // one enormous block: give as much of it as fits, and let the next read() continue inside it
+      if (shown === 0 || left > Math.max(150, o.budget * 0.25)) {
+        // one enormous block, first or behind a short line: give as much of it as fits, and let the next read()
+        // continue inside it
         let cut = clipToTokens(line, left - 4);
         if (b.k === 'pre') {
           // end a code part at a line end

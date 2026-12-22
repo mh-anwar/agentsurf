@@ -50,6 +50,7 @@ before(async () => {
     const url = q.url ?? '/';
     const path = url.split('?')[0];
     if (path === '/sspa/click') return void s.writeHead(302, { location: new URL(url, 'http://x').searchParams.get('url')! }).end();
+    if (path === '/gone') return void s.writeHead(302, { location: '/' }).end();
     s.writeHead(200, { 'content-type': 'text/html' });
     if (path === '/count') return void s.end(page('Counter', `<p>hit ${++hits}</p><form method="get" action="/count"><input name="note" aria-label="Note"></form>`));
     if (path.startsWith('/s/')) return void s.end(page('Shop results', `<p>results for ${new URL(url, 'http://x').searchParams.get('field-keywords')} in ${new URL(url, 'http://x').searchParams.get('url')}</p>`));
@@ -108,6 +109,20 @@ describe('search() on the site', () => {
     // asked for: no note
     const w = await agent('s' + ++n, "open('$U/about'); search('widgets', site='web')");
     assert.doesNotMatch(w.text, /no search box/);
+  });
+});
+
+describe('what an agent is told about where it landed', () => {
+  it('a page that sends the visitor to the front page says so, also when it is opened again', async () => {
+    const s = 's' + ++n;
+    assert.match((await agent(s, "open('$U/gone')")).text, /note: http:\S+\/gone redirects to http:\S+\/: that page is not there/);
+    assert.match((await agent(s, "open('$U/gone')")).text, /already on http:\S+\/, where http:\S+\/gone redirects/);
+    assert.doesNotMatch((await agent(s, "open('$U/about')")).text, /redirects/);
+  });
+
+  it('a quoted phrase no result shows is said to be missing', async () => {
+    assert.match((await agent('s' + ++n, `search('"Fjord_kettle_v2.swf" OR "larch_toaster.swf"')`)).text, /no result shows "Fjord_kettle_v2\.swf" or "larch_toaster\.swf"/);
+    assert.doesNotMatch((await agent('s' + ++n, `search('"widgets elsewhere"')`)).text, /no result shows/);
   });
 });
 

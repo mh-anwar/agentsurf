@@ -5,7 +5,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { compile, createAgentsurf, parseHtml, renderFind, type Runtime } from '../src/index.ts';
+import { compile, createAgentsurf, parseHtml, renderFind, renderRead, type Runtime } from '../src/index.ts';
 import { pendingMain } from '../src/runtime.ts';
 import { SessionRefs } from '../src/session.ts';
 
@@ -51,6 +51,14 @@ describe('tables, lines and labels', () => {
 
   it('a bar of a chart made as a table reads as its name', () => {
     assert.match(find('<main><table><tr aria-label="1 stars, 113 reviews"><td>1</td><td><div></div></td></tr><tr aria-label="2 stars, 60 reviews"><td>2</td><td></td></tr></table></main>', '1 stars'), /1 stars, 113 reviews/);
+  });
+
+  it('read() spends its budget on a long paragraph behind a short title', () => {
+    const page = compile(parseHtml(html('T', `<main><h1>A short title</h1><p>${'A sentence of the long article. '.repeat(400)}</p></main>`)), at, { tier: 'chrome' });
+    const st = { seq: 1, seen: {} };
+    const first = renderRead(page, st, new SessionRefs([]), { budget: 1500 });
+    assert.ok(first.tokens > 1000, `${first.tokens} tokens`);
+    assert.match(renderRead(page, st, new SessionRefs([]), { budget: 1500 }).text, /^… /);
   });
 
   it("an icon font's glyph is not a name", () => {

@@ -524,6 +524,7 @@ export class RunCtx {
     let page: Page;
     const tried = new Set<Tier>();
     let hops = 0;
+    let blipped = false;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -549,6 +550,12 @@ export class RunCtx {
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
         // So does the built-in one when its page process will not start (jsdom not readable where it was installed).
         const engineFault = e instanceof AwError && e.code === 'internal' && isLight(tier) || tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
+        // the machine's own network came or went (Wi-Fi, a VPN): nothing to do with the site, and over in a moment
+        if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {
+          blipped = true;
+          await sleep(500);
+          continue;
+        }
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
         this.rt.lightMisfit(tier, originOf(req.url));
@@ -649,6 +656,7 @@ export class RunCtx {
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
+      this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
       page.notes.push(
         `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
           "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
@@ -1341,6 +1349,15 @@ function sayComplaint(rc: RunCtx): void {
   }
 }
 
+/** The quoted phrases of a query, when none of them is in any result (address, title or snippet). */
+export function unmatchedPhrases(query: string, page: Page): string[] {
+  const phrases = [...query.matchAll(/(?<![-\w:])"([^"]{2,})"/g)].map((m) => m[1].trim()).filter(Boolean);
+  if (!phrases.length || !page.blocks.length) return [];
+  const plain = (s: string) => s.toLowerCase().replace(/%20|[\s_+-]+/g, ' ');
+  const hay = plain(page.blocks.map((b) => blockText(b) + ' ' + b.i.map((x) => (typeof x === 'string' ? '' : x.href ?? '')).join(' ')).join('\n'));
+  return phrases.some((x) => hay.includes(plain(x))) ? [] : phrases;
+}
+
 /** The link that a ranked row's own number stands before ("10 [Hibernian]"), when it is not the control `label`. */
 function rowNumbered(page: Page, n: number, label: string): Act | undefined {
   for (const b of page.blocks) {
@@ -1572,12 +1589,15 @@ const VERBS: Record<string, VerbHandler> = {
     rc.outflow(u.pathname + u.search + u.hash, u.origin);
     if (keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
-      rc.note('already on this page; reload() fetches it again');
+      const o = rc.rec.opened;
+      rc.note(o && o.url === url && pathOf(o.final) !== pathOf(url) ? `already on ${clipUrl(o.final)}, where ${clipUrl(url)} redirects; reload() fetches it again` : 'already on this page; reload() fetches it again');
       rc.stale = true;
       return;
     }
     await rc.navigate({ url });
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
+    // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
+    if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
     const pc = rc.rec.profileCheck;
     if (pc) {
       rc.rec.profileCheck = undefined;
@@ -1618,7 +1638,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!url) throw new AwError('bad_request', 'there is no earlier page in this session');
     if (rc.rec.page && rc.rec.page.method === 'GET' && /^https?:/.test(rc.rec.page.url)) (rc.rec.forward ??= []).push(rc.rec.page.url);
     const keep = rc.rec.forward;
-    if (url.startsWith('search:')) return VERBS.search(rc, { verb: 'search', args: [url.slice(7)], opts: {}, src: 'back()' });
+    if (url.startsWith('search:')) return VERBS.search(rc, { verb: 'search', args: [url.slice(7)], opts: { site: 'web' }, src: 'back()' });
     await rc.navigate({ url }, { push: false });
     rc.rec.forward = keep;
   },
@@ -1686,6 +1706,8 @@ const VERBS: Record<string, VerbHandler> = {
     let page = await webSearchPage(rc, query, q, n);
     if (!page.blocks.length && query !== q && siteArg === undefined) page = await webSearchPage(rc, (query = q), q, n);
     rc.setPage(page);
+    const missing = unmatchedPhrases(query, page);
+    if (missing.length) rc.note(`no result shows ${missing.slice(0, 3).map((x) => `"${x}"`).join(' or ')}: the search engines treat quotes as a hint, so these are looser matches`);
     // never let web results pass for the site's own: the agent would go on shopping on the wrong site
     if (noBox) rc.note(`no search box found on ${noBox}; these are web results${query !== q ? ` for that site only (site:${noBox}); search('${q.replace(/'/g, "\\'")}', site='web') searches everywhere` : ''}`);
   },
@@ -3140,6 +3162,8 @@ export function hollowMain(page: Page): boolean {
   return words < 15 && acts < 3;
 }
 
+const clipUrl = (url: string): string => (url.length > 100 ? url.slice(0, 99) + '…' : url);
+
 const pathOf = (url: string): string => {
   try {
     return new URL(url).pathname;
@@ -3147,6 +3171,8 @@ const pathOf = (url: string): string => {
     return url;
   }
 };
+
+const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNECTED)\b/;
 
 /** actions that can bring up new content */
 const LOADS = new Set<Action['do']>(['click', 'press', 'select', 'submit'] as Action['do'][]);
