@@ -1212,12 +1212,15 @@ function asksForScripts(blocks: Block[], scripts: number, wordCount: number): bo
 const GENERIC_CLASS = /^(?:btn|button|icon|icons?-?btn|btn-?icon|icon-?button|small|sm|lg|xs|primary|secondary|tertiary|ghost|outline|flat|round(?:ed)?|circle|active|inline|block|flex|grid|d-\w+|p[xy]?-\d|m[xy]?-\d|text-\w+|bg-\w+|svg|fa|fas|far|fab|material-icons|js-.*|is-.*|has-.*|[a-z]{1,2}\d*|.*[A-Z0-9]{4,}.*)$/;
 
 /** A name for an icon-only control from what its markup says: <title>, sprite id, data-icon, meaningful classes. */
+/** A class a CSS-in-JS build made up ("kJhfsn", "ccoxQn"): mixed case with next to no vowels, and no word in it. */
+const hashed = (c: string): boolean => /^[A-Za-z]{5,8}$/.test(c) && /[a-z][A-Z]|[A-Z]{2}/.test(c) && (c.match(/[aeiouy]/gi)?.length ?? 0) <= 1 && !/btn|nav|prev|next|txt|img|svg|menu|plus|star/i.test(c);
+
 function iconHint(n: LNode, a: Record<string, string>): string {
   const pick: string[] = [];
   const fromClasses = (c: string | undefined) => {
     for (const t of (c ?? '').split(/\s+/)) {
       const w = t.replace(/^(?:fa|icon|ico|bi|mdi|glyphicon|ti|ri|lucide|feather)-/, '').replace(/[-_]+/g, ' ').trim();
-      if (w && !(/\d/.test(t) && t.length > 4) && !GENERIC_CLASS.test(t) && !GENERIC_CLASS.test(w) && w.length <= 24 && !pick.includes(w)) pick.push(w);
+      if (w && !hashed(t) && !(/\d/.test(t) && t.length > 4) && !GENERIC_CLASS.test(t) && !GENERIC_CLASS.test(w) && w.length <= 24 && !pick.includes(w)) pick.push(w);
     }
   };
   for (const k of ['data-icon', 'data-action', 'data-testid', 'data-test', 'name', 'id']) {

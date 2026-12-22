@@ -935,7 +935,8 @@ export class RunCtx {
       const r = actByFp(this.page, step.opts._fp);
       if (r) return r;
     }
-    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid };
+    const filled = this.interactive && step.verb === 'click' && this.rec.lastField ? actByFp(this.page, this.rec.lastField)?.act.form : undefined;
+    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled };
     if (step.opts._quoted && typeof step.args[0] === 'number') {
       // quoted digits: a control that reads exactly that ("2" in a row of page links) is what was written
       const label = String(step.args[0]);
@@ -1312,6 +1313,30 @@ export function searchBox(page: Page): Act | undefined {
 }
 
 /** search() on a site whose search box gives no URL template: fill it and press Enter. False when there is none or it failed. */
+const COMPLAINT = /\b(?:errors?|invalid|went wrong|incorrect|failed|failure|sorry|unavailable|try again|denied|expired|(?:is|are) required|must (?:be|have|enter|select)|please (?:enter|select|choose|correct|provide)|not (?:found|allowed|valid|available|a valid))\b/i;
+
+/**
+ * An alert on the page that says something went wrong (a form refused, a date not taken): find() and records() answer
+ * about their words only, and an agent that is not told goes on as if the step had worked. Said once per alert.
+ */
+function sayComplaint(rc: RunCtx): void {
+  if (!rc.interactive) return;
+  for (const b of rc.page.blocks) {
+    if (b.r !== 'dialog' || rc.rec.view.seen[b.hx] !== undefined) continue;
+    const text = blockText(b);
+    if (text.length < 4 || text.length > 200 || !COMPLAINT.test(text)) continue;
+    rc.rec.view.seen[b.hx] = rc.rec.view.seq;
+    return rc.note(`the page says: ${text}`);
+  }
+}
+
+/** The page a search form led to is the page it was on: same path, and nearly every line of it. */
+function samePageAgain(was: Page, now: Page): boolean {
+  if (pathOf(was.url) !== pathOf(now.url) || was.blocks.length < 8) return false;
+  const old = new Set(was.blocks.map((b) => b.hx));
+  return now.blocks.filter((b) => !old.has(b.hx)).length <= Math.max(2, now.blocks.length * 0.1);
+}
+
 async function typeSearch(rc: RunCtx, q: string): Promise<boolean> {
   const box = searchBox(rc.page);
   if (!box) return false;
@@ -1594,13 +1619,17 @@ const VERBS: Record<string, VerbHandler> = {
     if (siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
       const here = originOf(rc.rec.page.url);
       const tpl = searchTemplate(rc.rec.page.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
-      if (tpl) {
-        await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
+      const from = rc.rec.page;
+      if (tpl) await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
+      // a form that only looks like one (its script does the search) brings the same page back: type into the box then
+      if (tpl && !samePageAgain(from, rc.page)) {
         rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
         return;
       }
       // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
-      if (await typeSearch(rc, q)) {
+      if (tpl) await rc.escalate("this site's search needs its scripts");
+      const shown = pageSig(rc.page);
+      if ((await typeSearch(rc, q)) && (!tpl || pageSig(rc.page) !== shown)) {
         rc.note(`typed into this site's search box; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
         return;
       }
@@ -1666,6 +1695,7 @@ const VERBS: Record<string, VerbHandler> = {
     const q = str(step.args[0]);
     if (!q) throw new AwError('bad_request', "find needs words: find('refund policy')");
     const p = rc.page;
+    sayComplaint(rc);
     if (p.notes.includes(TRUNCATED) && p.tier === 'wire' && p.method === 'GET') {
       // the stored page is capped; search the whole document once (shared cache), without keeping it
       const loaded = await rc.engine('wire').open(rc.ctx, { url: p.url });

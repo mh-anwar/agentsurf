@@ -281,6 +281,8 @@ export interface ResolveOpts {
   role?: string;
   /** select only: undefined = try native selects, then (false/true) the buttons that open a custom list */
   wide?: boolean;
+  /** the form the agent filled in last: among several matches, its submit button is meant */
+  form?: number;
 }
 
 /** query parameters that only track how a link was reached, never which page it opens */
@@ -443,9 +445,18 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     }
     throw new AwError('bad_request', `'${target}' matches ${top.length} things and none is near '${o.near}'`, listCandidates(top, refs));
   }
+  // a form's submit shown twice (above and below its fields) is one target; so is, of several, the one in the form
+  // the agent has just filled in
+  const inForm = top.filter((r) => r.act.form !== undefined && r.act.k === 'button' && (o.form === undefined || r.act.form === o.form));
+  if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === top.length ? sameSubmit(page, inForm) : o.form !== undefined)) return inForm[0];
   const main = primaryControl(page, top);
   if (main) return main;
   throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs));
+}
+
+/** Submit buttons of one form that send the same thing: none carries a name and value of its own. */
+function sameSubmit(page: Page, rs: Resolved[]): boolean {
+  return rs.every((r) => r.act.js === undefined && r.act.href === undefined && !fieldName(page, r.act));
 }
 
 /**
