@@ -428,6 +428,11 @@ export interface Engine {
   targets?(ctx: SessionCtx): Promise<{ id: string; title: string; url: string }[]>;
   /** take over one of those tabs as this session's page, as it is, without loading anything */
   adopt?(ctx: SessionCtx, targetId: string): Promise<Loaded>;
+  /**
+   * JSON the live page itself fetched with GET (src/pagedata), newest first. With `again`: that one address asked once
+   * more by the page, with another query (same origin and path), its own headers and cookies, under the same guard.
+   */
+  pageData?(ctx: SessionCtx, again?: { id: string; url: string }): Promise<import('./pagedata/source.ts').PageData[]>;
   /** drop live resources for the session; the session record is unaffected */
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;

@@ -14,6 +14,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { AwError } from '../../types.ts';
 import { span } from '../../trace.ts';
+import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, MAX_TOTAL, sameEndpoint, type PageData } from '../../pagedata/source.ts';
 import type { Action, Doc, Engine, ErrCode, Loaded, NavRequest, SessionCtx } from '../../types.ts';
 import type { DocMeta, LNode } from '../../tree.ts';
 import { DEFAULT_LIMITS } from './protocol.ts';
@@ -256,9 +257,22 @@ interface Live {
   netBytes: number;
   net: Map<number, AbortController>;
   notes: string[];
+  /** JSON the document's scripts got with GET, oldest first, one per path (pageData) */
+  data: (PageData & { headers: Record<string, string>; creds: boolean })[];
   hasPage: boolean;
   /** operations queued or running: a busy page is never evicted */
   busy: number;
+}
+
+/** Remember a JSON answer: the newest per path, bounded in number and weight. */
+function keepData(list: Live['data'], d: Live['data'][number]): void {
+  const path = (u: string) => u.replace(/[?#].*$/, '');
+  const at = list.findIndex((x) => path(x.url) === path(d.url));
+  if (at >= 0) list.splice(at, 1);
+  list.push(d);
+  while (list.length > MAX_ANSWERS * 2) list.shift();
+  let total = 0;
+  for (let i = list.length - 1; i >= 0; i--) if ((total += list[i].text?.length ?? 0) > MAX_TOTAL) list[i].text = undefined;
 }
 
 interface OpState {
@@ -377,6 +391,26 @@ export class GhostEngine implements Engine {
     });
   }
 
+  async pageData(ctx: SessionCtx, again?: { id: string; url: string }): Promise<PageData[]> {
+    const live = this.sessions.get(ctx.id);
+    if (!live || live.proc.dead || !live.hasPage) return [];
+    const show = ({ id, url, status, text }: PageData): PageData => ({ id, url, status, text });
+    if (!again) return live.data.slice(-MAX_ANSWERS).reverse().map(show);
+    const from = live.data.find((d) => d.id === again.id);
+    if (!from) throw new AwError('stale', 'the page has moved on since', 'data() lists what it has loaded now');
+    if (!sameEndpoint(from.url, again.url) || actsNotReads(again.url)) throw new AwError('policy', 'only the query of an address the page has read may change');
+    // as the page asked for it: its headers, cookies by the same rules, CORS; no redirect (it could lead anywhere)
+    const origin = originOf(live.docUrl);
+    const same = new URL(again.url).origin === origin;
+    const r = await this.fetchFn(
+      { ...ctx, timeoutMs: Math.min(ctx.timeoutMs || ASK_MS, ASK_MS) },
+      { url: again.url, method: 'GET', kind: 'xhr', credentials: from.creds, site: sameSite(live.docUrl, again.url) ? 'same' : 'none', referer: stripHash(live.url), headers: { ...headersAgain(from.headers), ...(same ? {} : { origin }) }, follow: false, maxBytes: MAX_BODY },
+    );
+    if (r.status >= 300 && r.status < 400) throw new AwError('net', 'it answered with a redirect, which is not followed');
+    if (!same && !corsAllows(r.headers, origin, from.creds)) throw new AwError('net', 'the page may not read that answer (CORS)');
+    return [{ id: from.id, url: again.url, status: r.status, text: Buffer.from(r.bytes).toString('utf8') }];
+  }
+
   async snapshot(ctx: SessionCtx): Promise<Loaded> {
     this.counters.snapshots++;
     const live = this.sessions.get(ctx.id);
@@ -487,7 +521,7 @@ export class GhostEngine implements Engine {
     const proc = await span('ghost-spawn', () => this.takeProc());
     const live: Live = {
       id: ctx.id, proc, ctx, docUrl: '', url: '', status: 0, method: 'GET', headers: {}, history: [], index: -1, session: {},
-      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], hasPage: false, busy: 1,
+      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], data: [], hasPage: false, busy: 1,
     };
     this.wire(live);
     const raced = this.sessions.get(ctx.id);
@@ -626,6 +660,7 @@ export class GhostEngine implements Engine {
     }
     const origin = originOf(doc.url);
     live.docUrl = doc.url;
+    live.data = [];
     live.url = doc.url;
     live.status = doc.status;
     live.method = loadedMethod;
@@ -733,6 +768,7 @@ export class GhostEngine implements Engine {
       live.proc.send({ t: 'netr', rid, cookie: live.docUrl ? documentCookie(live.ctx.jar, live.docUrl) : '', ...r });
     };
     this.counters.requests++;
+    const data = live.data;
     const kind = m.kind === 'script' || m.kind === 'style' ? m.kind : 'xhr';
     let url: URL;
     try {
@@ -783,6 +819,7 @@ export class GhostEngine implements Engine {
         this.pageNote(live, `blocked by CORS: ${short(url.href)} does not allow ${pageOrigin}`);
         return reply({ error: 'blocked by CORS policy' });
       }
+      if (isPageData({ method, status: r.status, mime: r.headers['content-type'], url: r.url, reqHeaders: headers })) keepData(data, { id: `g${rid}`, url: r.url, status: r.status, text: r.bytes.byteLength <= MAX_BODY ? Buffer.from(r.bytes).toString('utf8') : undefined, headers, creds });
       return reply({ url: r.url, status: r.status, headers: Object.entries(same ? r.headers : exposed(r.headers)), body: r.bytes, redirected: r.redirected });
     } catch (e: any) {
       if (e instanceof AwError && e.code === 'policy') {

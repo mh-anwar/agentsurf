@@ -47,6 +47,13 @@ Routes and init scripts need the real browser; headers and auth work everywhere.
 A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
 links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
   },
+  data: {
+    about: 'the JSON rows behind a script-built page: filter them, ask for another page or category without clicking',
+    text: `data() lists the JSON this page's own scripts loaded with GET: name, query, rows, fields.
+data('products') shows its rows, each field name once · data('products', find='usb hub') only rows with all the words · fields='name,price' only these fields
+data('products', page=2, limit=100): the page asks the same address again with these query parameters changed or added ('' takes one out); set='filter[a]=1&find=x' for names that are not plain words or are options here. The names it knows are in the listing; one it does not know usually changes nothing, and that is said.
+Use it when a list shows fewer rows than there are, or cuts them. Amounts are as the site stores them (priceCents 1299 is 12.99). Only GET, only addresses this page has read; what changes something is done with the page's controls.`,
+  },
   tabs: {
     about: 'several pages open at once; the user\'s own browser',
     text: `tabs() lists · tab('new', 'url') · tab(2) · tab('close') · tab('close', 2). Tabs of one session share its cookies; each keeps its page, history and live state.

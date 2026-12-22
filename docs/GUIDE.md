@@ -71,6 +71,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
+| `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
@@ -840,6 +841,28 @@ stopped at page 11 of 105, https://gallery.example/list?offset=400: 10 pages per
 `collect` puts the same in `coverage.stop`, `coverage.why` and `coverage.next.run`; `complete` is true only when one call read the whole
 range (or up to its empty end) and no page builds its list with scripts. Repeats are dropped within a call, not between calls.
 `diff=` works only with Next links. A page whose rows do not fit the budget is left whole for the next call.
+
+## The data behind a page
+
+A page built by scripts gets its lists as JSON and often shows a part: 20 of 45 rows, a name without its details. `data()`
+reads what the page read. It works on pages opened in the light script engine and in Chrome; a page without scripts has none.
+
+```
+open('shop.example/lamps'); data()                  lamps?page=1&pageSize=20 - 20 of 45 rows: id, name, price, colour
+data('lamps')                                       its rows, each field name once
+data('lamps', find='red desk', fields='name,price') rows with all the words, two fields of each
+data('lamps', page=2, pageSize=100)                 the page asks the same address again with another query
+data('lamps', set='filter[colour]=red')             parameter names that are not plain words (or are find, fields, set)
+```
+
+A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
+when the list on the page has more rows on the server.
+
+What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
+that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
+page would make it (its headers and cookies, CORS, `route()` mocks) and passes the same URL policy; a redirect is refused.
+Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
+heuristic: a site whose plain-looking GET changes something is not recognised.
 
 ## Pictures and files
 

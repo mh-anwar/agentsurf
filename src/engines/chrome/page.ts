@@ -15,6 +15,7 @@ import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatt
 import { wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
 import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
+import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, MAX_TOTAL, sameEndpoint, type PageData } from '../../pagedata/source.ts';
 import { typeWord, watchInteractions, type Traffic } from '../../perf.ts';
 import { isOffline, netProfile, slowFactor } from '../../conditions.ts';
 import { addProblem, type Problem } from './problems.ts';
@@ -278,6 +279,8 @@ export class PageDriver {
   private workers = new Map<string, CdpSession>();
   /** the gate's requests, kept out of the network log */
   private gateIds = new Set<string>();
+  /** addresses askAgain() is asking right now */
+  private asked = new Set<string>();
   /** steps waiting for the page to change (waitChange): woken by navigations the page itself cannot report */
   private changeWaiters = new Set<() => void>();
 
@@ -593,7 +596,8 @@ export class PageDriver {
       s.on('Target.detachedFromTarget', (p) => this.dropWorker(String(p.sessionId ?? '')));
     }
     s.on('Network.requestWillBeSent', (p) => {
-      if (this.isGate(String(p.request?.url ?? ''))) {
+      // (nor is what askAgain() asks part of what the page did)
+      if (this.isGate(String(p.request?.url ?? '')) || (p.type === 'Fetch' && this.asked.has(String(p.request?.url ?? '')))) {
         if (this.gateIds.size > 500) this.gateIds.clear();
         this.gateIds.add(String(p.requestId));
         return;
@@ -1578,6 +1582,56 @@ export class PageDriver {
   private problem(kind: Problem['kind'], level: Problem['level'], text: string, nextDoc = false): void {
     if (OUR_BLOCK.test(text)) return;
     addProblem(this.problems, { doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400), at: Date.now(), ...(this.step ? { step: this.step } : {}) });
+  }
+
+  /** JSON answers the open document's scripts got with GET, newest first, one per address path */
+  async pageData(): Promise<PageData[]> {
+    const out: PageData[] = [];
+    const seen = new Set<string>();
+    let total = 0;
+    for (const [id, r] of [...this.netLog].reverse()) {
+      if (out.length >= MAX_ANSWERS) break;
+      const url = r.final ?? r.url;
+      if ((r.type !== 'XHR' && r.type !== 'Fetch') || r.failed || r.ours || !isPageData({ ...r, url })) continue;
+      const path = url.replace(/[?#].*$/, '');
+      if (seen.has(path)) continue;
+      seen.add(path);
+      let text: string | undefined;
+      if ((r.size ?? 0) <= MAX_BODY && total < MAX_TOTAL) {
+        const b = await this.s.send<{ body: string; base64Encoded: boolean }>('Network.getResponseBody', { requestId: id }, 5000).catch(() => undefined);
+        text = b && (b.base64Encoded ? Buffer.from(b.body, 'base64').toString('utf8') : b.body);
+        if (text && text.length > MAX_BODY) text = undefined;
+        total += text?.length ?? 0;
+      }
+      out.push({ id, url, status: r.status, text });
+    }
+    return out;
+  }
+
+  /**
+   * Ask one of those addresses again with another query. The request is made in the page's document, from the isolated
+   * world (the page cannot have replaced fetch there), so cookies, CORS, the guard's check of every request and route()
+   * apply as to the page's own. Redirects are refused: they could lead anywhere, with the page's headers.
+   */
+  async askAgain(id: string, url: string): Promise<PageData> {
+    const r = this.netLog.get(id);
+    const from = r?.final ?? r?.url;
+    if (!r || !from || !isPageData({ ...r, url: from })) throw new AwError('stale', 'the page has moved on since', 'data() lists what it has loaded now');
+    if (!sameEndpoint(from, url) || actsNotReads(url)) throw new AwError('policy', 'only the query of an address the page has read may change');
+    const cors = Object.entries(r.resHeaders ?? {}).find(([k]) => k.toLowerCase() === 'access-control-allow-credentials')?.[1];
+    const init = { method: 'GET', headers: headersAgain(r.reqHeaders), credentials: String(cors).trim() === 'true' ? 'include' : 'same-origin', redirect: 'error' };
+    this.asked.add(url);
+    try {
+      const got = await this.run<{ status: number; text?: string; big?: boolean; error?: string }>(
+        `fetch(${JSON.stringify(url)},{...${JSON.stringify(init)},signal:AbortSignal.timeout(${ASK_MS})}).then(async r=>{const text=await r.text();return text.length>${MAX_BODY}?{status:r.status,big:true}:{status:r.status,text}}).catch(e=>({status:0,error:String(e&&e.message||e)}))`,
+        { awaitPromise: true, timeoutMs: ASK_MS + 2000 },
+      );
+      if (got.error) throw new AwError('net', `the page could not load it: ${clip(oneLine(got.error), 120)}`);
+      if (got.big) throw new AwError('too_large', `the answer is over ${MAX_BODY / 1e6} MB`, 'ask for fewer rows (a limit= or page size parameter)');
+      return { id, url, status: got.status, text: got.text };
+    } finally {
+      this.asked.delete(url);
+    }
   }
 
   /** console() and network() */
