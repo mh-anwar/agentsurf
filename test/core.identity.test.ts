@@ -57,3 +57,12 @@ test('a number follows a field the page drew again, never a button that may be a
   assert.equal(sameControl(after, refs.get(cart)!), undefined);
   assert.throws(() => resolveTarget(after, refs, cart, { verb: 'click' }), /not on this page any more/);
 });
+
+test('near= with an item that is not on the page does not press the one button that is', () => {
+  const page = compile(parseHtml('<main><h3>Larch Toaster</h3><p>Keeps warm</p><button onclick="b()">Add to basket</button></main>'), 'https://x.example/?page=2', { tier: 'chrome' });
+  const at = (near: string) => (resolveTarget(page, new SessionRefs([]), 'Add to basket', { verb: 'click', near }) as any).act.l;
+  assert.throws(() => at('Fjord Kettle'), /'Fjord Kettle' is not on this page/);
+  assert.equal(at('Larch Toaster'), 'Add to basket');
+  // other wording for what is there
+  assert.equal(at('toaster, larch'), 'Add to basket');
+});

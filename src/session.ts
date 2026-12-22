@@ -448,7 +448,11 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     seen.add(key);
     top.push(x.r);
   }
-  if (top.length === 1) return top[0];
+  if (top.length === 1) {
+    // near='Fjord Kettle' with the kettle on another page: the one "Add to cart" here belongs to something else
+    if (o.near && !mentions(page, o.near)) throw new AwError('bad_request', `'${o.near}' is not on this page, so the one '${target}' here may belong to something else`, listCandidates(top, refs, page) + "\nleave out near= if that is the one you mean");
+    return top[0];
+  }
   if (o.nth && o.nth >= 1 && o.nth <= top.length) return top[o.nth - 1];
   if (o.near) {
     const near = o.near.toLowerCase();
@@ -487,6 +491,13 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   const main = primaryControl(page, top);
   if (main) return main;
   throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs, page));
+}
+
+/** Every word of `near` is somewhere on the page (its title counts): loose on wording, not on what is there. */
+function mentions(page: Page, near: string): boolean {
+  const words = (x: string) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const here = new Set(words(page.title + ' ' + page.blocks.map((b) => blockText(b)).join(' ')));
+  return words(near).every((w) => here.has(w));
 }
 
 /** Submit buttons of one form that send the same thing: none carries a name and value of its own. */
