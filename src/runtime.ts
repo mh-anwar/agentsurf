@@ -547,7 +547,8 @@ export class RunCtx {
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
-        const engineFault = tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
+        // So does the built-in one when its page process will not start (jsdom not readable where it was installed).
+        const engineFault = e instanceof AwError && e.code === 'internal' && isLight(tier) || tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
         this.rt.lightMisfit(tier, originOf(req.url));
@@ -1020,6 +1021,15 @@ export class RunCtx {
     const page = this.page;
     const form = page.forms[formIx];
     if (!form) throw new AwError('bad_request', 'that form is gone from the page');
+    // what the agent typed has no field name, so the request would leave it out: the page's script sends it, not the form
+    if (page.stats.scripts && page.method === 'GET' && form.fields.some((f) => !f.name && f.value && !/^(?:submit|button|reset|image|hidden|checkbox|radio)$/.test(f.type)) && (await this.nextTier('wire'))) {
+      const typed = this.rec.lastField;
+      await this.escalate('this form is sent by its script');
+      const button = submitter && actByFp(this.page, submitter.f)?.act;
+      const field = typed ? actByFp(this.page, typed)?.act : undefined;
+      if (button?.n !== undefined) return void (await this.live({ do: 'click', n: button.n }));
+      return void (await this.live({ do: 'press', key: 'Enter', n: field?.n }));
+    }
     let action = form.action;
     let method = form.method;
     if (submitter?.href) action = submitter.href;
@@ -1751,7 +1761,8 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
     }
-    if ((r.miss || r.partial) && rc.lastStep && p.method === 'GET' && /^https?:/.test(p.url)) {
+    // (one common word, "Abstract" on a paper's page, is a question about this page, not a search for it)
+    if ((r.miss || r.partial) && rc.lastStep && p.method === 'GET' && /^https?:/.test(p.url) && terms(q).length > 1) {
       const here = originOf(p.url);
       const tpl = searchTemplate(p.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
       const url = tpl?.replace('{q}', encodeURIComponent(q));

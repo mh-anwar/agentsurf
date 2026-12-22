@@ -1058,6 +1058,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return b;
   };
   const inkless = (el: any, cs: any): boolean => {
+    // a field is seen by its box: editors set its own text in no colour and draw a highlighted copy behind it
+    if (el.localName === 'textarea' || el.localName === 'input' || el.localName === 'select' || el.isContentEditable) return false;
     if (!layout || !cs) return false;
     const ink = rgba(String(cs.webkitTextFillColor || cs.color || ''));
     if (!ink) return false;

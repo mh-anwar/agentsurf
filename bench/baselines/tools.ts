@@ -67,7 +67,7 @@ export const VERSIONS = {
 
 export const BIN = {
   playwrightMcp: join(NM, '@playwright/mcp/cli.js'),
-  chromeDevtoolsMcp: join(NM, 'chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'),
+  chromeDevtoolsMcp: join(NM, 'chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js'),
   // The npm package ships native binaries; bin/agent-browser.js only picks one and execs it.
   agentBrowser: join(NM, 'agent-browser/bin/agent-browser-linux-x64'),
   playwrightCli: join(NM, '@playwright/cli/playwright-cli.js'),

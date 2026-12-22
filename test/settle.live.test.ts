@@ -19,6 +19,8 @@ const PAGES: Record<string, string> = {
   '/late': html('Contributors', `<main><h1>Contributors</h1><p id=o>Crunching the latest data, just for you. Hang tight…</p></main><script>setTimeout(()=>{o.textContent='yeasy made 874 commits'},1500)</script>`),
   '/catalog': html('Catalog', `<main><h1>Catalog</h1><form action="/catalog" id=f role=search><input name=query aria-label="Search catalog"></form>${'One Two Three Four Five Six Seven Eight Nine Ten'.split(' ').map((x) => `<p>Topic ${x}</p>`).join('')}<div id=o></div></main><script>
     f.onsubmit=(e)=>{e.preventDefault();history.pushState(0,'','/results?q='+f.query.value);o.innerHTML='<h2>Results for '+f.query.value+'</h2><p>Course A</p><p>Course B</p><p>Course C</p>'}</script>`),
+  '/ask': html('Ask', `<main><h1>Ask</h1><form id=f><textarea aria-label="Question" style="color:transparent;background:transparent"></textarea></form><div id=o></div></main><script>
+    document.querySelector('textarea').onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();o.textContent='Answer to '+e.target.value}}</script>`),
   '/fade': html('Phones', `<style>body{opacity:0}</style><main><h1>Phones</h1><p>From $999</p></main><script>setTimeout(()=>{document.body.style.opacity=1},2500)</script>`),
   '/route': html('List', `<main><h1>Places</h1><p>One</p><p>Two</p><button id=b>Open Two</button><div id=o></div></main><script>
     b.onclick=()=>{document.title='Two';setTimeout(()=>{o.innerHTML='<h2>Two</h2><p>Closes at nine</p><p>12 reviews</p>'},1800)}</script>`),
@@ -45,6 +47,10 @@ describe('tables, lines and labels', () => {
     const t = find('<main><p>PHI 96 CHA 107</p><p>Final</p><p>NY 100 CLE 107</p><p>Final</p></main>', 'Final');
     assert.match(t, /PHI 96 CHA 107\nFinal\nNY 100 CLE 107\nFinal/);
     assert.match(find('<main><h2>Duration</h2><p>Three weeks</p><h2>Cost</h2><p>Free</p></main>', 'Duration'), /Duration\nThree weeks$/);
+  });
+
+  it('a bar of a chart made as a table reads as its name', () => {
+    assert.match(find('<main><table><tr aria-label="1 stars, 113 reviews"><td>1</td><td><div></div></td></tr><tr aria-label="2 stars, 60 reviews"><td>2</td><td></td></tr></table></main>', '1 stars'), /1 stars, 113 reviews/);
   });
 
   it("an icon font's glyph is not a name", () => {
@@ -104,6 +110,11 @@ describe('a page in Chrome, as an agent reads it', () => {
     const r = await agent('c', `open('${base}/catalog'); search('python'); find('Course')`);
     assert.match(r.text, /typed into this site's search box/);
     assert.match(r.text, /Course B/);
+  });
+
+  it('a field without a name, in transparent ink over a highlighted copy, is filled and sent by the page', async () => {
+    const r = await agent('q', `open('${base}/ask'); fill('Question', 'primes to 20'); press('Enter'); find('Answer')`);
+    assert.match(r.text, /Answer to primes to 20/);
   });
 
   it('a click that changed the title waits for the view that goes with it', async () => {

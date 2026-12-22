@@ -704,7 +704,19 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return l ? withTid(mkClick(n, a, l, 'click'), a) : undefined;
   };
 
+  /** a row that shows "1" and is named "1 stars, 112 reviews" (a bar chart as a table): the name says it, the bar cannot be read */
+  const rowName = (n: LNode): string => {
+    const l = squash(n.a?.['aria-label'] ?? '');
+    return l && l.length <= 80 && wc(n) <= 2 && words(l) > wc(n) && !n.p && !containsInteractive(n) ? l : '';
+  };
+
   const doRow = (n: LNode) => {
+    const named = rowName(n);
+    if (named) {
+      boundary();
+      pushText(named);
+      return boundary();
+    }
     if (flat || !tableG) {
       boundary();
       const ra = rowAct(n);
