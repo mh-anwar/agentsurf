@@ -80,7 +80,7 @@ export const BIN = {
  */
 export const BROWSER_USE = {
   version: '1.0.2',
-  command: join(homedir(), '.local/bin/uvx'),
+  command: existsSync(join(homedir(), '.local/bin/uvx')) ? join(homedir(), '.local/bin/uvx') : 'uvx',
   args: ['--from', 'browser-use[cli]==1.0.2', 'browser-use', '--cli-mcp'],
 };
 
