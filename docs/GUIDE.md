@@ -857,7 +857,7 @@ data('lamps', set='filter[colour]=red')             parameter names that are not
 ```
 
 A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
-when the list on the page has more rows on the server.
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
 
 What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
 that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
@@ -866,6 +866,8 @@ Credentials are masked by field name and JWT shape, and lines that talk to the a
 heuristic: a site whose plain-looking GET changes something is not recognised.
 
 ## What is remembered of a site
+
+Off by default; `AGENTSURF_MEMORY=1` turns it on. In our benchmark it saved nothing, so it is an experiment for sites you visit often.
 
 When a run found something, the address it ended on is kept for the site with its values taken out, and the next session that
 opens the site is told once, in one line:
@@ -876,12 +878,11 @@ note: worked here before: open('/shop/category/{category}?sort=price_asc&min_rat
 
 Fill in the `{…}`, leave out what you don't need. A run counts only when it ended without an error, a step in it proved
 something (an `expect()` that held; a `find()`, `records()` or `data()` with rows; a filter form that led to a list) and the
-address says where it is. An address
-without parameters is offered after two sessions. One that answers 404 or redirects elsewhere, or where the next run finds
-nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
+address says where it is. An address without parameters is offered after two sessions. One that answers 404 or redirects
+elsewhere, or where the next run finds nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
 
 `memory()` shows what is kept for this site (with no page open: for every site), `memory(clear=1)` forgets the site,
-`memory(clear='all')` everything. `AGENTSURF_MEMORY=0` turns it off. Kept are parameter names, short path words the site
+`memory(clear='all')` everything. Kept are parameter names, short path words the site
 links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
 from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
 
@@ -1037,6 +1038,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
+| `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 

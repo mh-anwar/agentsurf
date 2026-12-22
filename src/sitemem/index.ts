@@ -11,7 +11,7 @@
 // dropped (routes.ts: failed). What may be kept of an address, and why a page cannot talk through it, is in routes.ts.
 //
 // Kept in the store per tenant and site, at most 8 ways a site and 300 sites a tenant, 30 days after the last use. Never
-// from a session that signed in. memory() shows it, memory(clear=1) forgets a site, AGENTSURF_MEMORY=0 turns it off.
+// from a session that signed in. memory() shows it, memory(clear=1) forgets a site. Off by default: AGENTSURF_MEMORY=1 turns it on.
 
 import { normOrigin } from '../atlas/index.ts';
 import { allActs } from '../session.ts';
@@ -65,10 +65,11 @@ export function register(rt: RuntimeImpl, env: Record<string, string | undefined
     'memory',
     'what is remembered of a site: the addresses that led somewhere, to see or forget',
     `memory() shows the ways remembered for this site (without a page: every site), memory('shop.example') for that one · memory(clear=1) forgets this site, memory(clear='all') every site.
-"worked here before: open('/search?q={q}&sort=price_asc')" is such a way: fill in the {…} and leave out what you don't need. They come from runs that found something, hold no typed values or page text, and go away when they stop working. It is off when AGENTSURF_MEMORY=0.`,
+"worked here before: open('/search?q={q}&sort=price_asc')" is such a way: fill in the {…} and leave out what you don't need. They come from runs that found something, hold no typed values or page text, and go away when they stop working. Nothing is kept or said unless agentsurf runs with AGENTSURF_MEMORY=1.`,
     ['remember', 'forget', 'routes_learned'],
   );
-  if (/^(?:0|off|false|no)$/i.test(env.AGENTSURF_MEMORY ?? '')) return;
+  // off unless asked for: on our benchmark it neither saved calls nor cost any (docs/research/SITE-DATA-AND-MEMORY.md)
+  if (!/^(?:1|on|true|yes)$/i.test(env.AGENTSURF_MEMORY ?? '')) return;
   rt.hooks.push({ step: afterStep, end: afterRun });
 }
 

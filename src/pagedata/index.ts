@@ -362,7 +362,7 @@ export function partShown(s: Source): string | undefined {
 
 const lastVerb = new WeakMap<RunCtx, string>();
 /** after these the agent has what it asked for, or has its own hint */
-const NOT_A_LOOK = new Set(['find', 'expect', 'data', 'back', 'shot', 'download', 'perf', 'console', 'network', 'help', 'bug']);
+const NOT_A_LOOK = new Set(['find', 'records', 'expect', 'data', 'back', 'shot', 'download', 'perf', 'console', 'network', 'help', 'bug']);
 
 /** A run that ends on a page (its view, read(), collect(), …) which shows a part of its list: said once for each list. */
 async function sayPart(rc: RunCtx, ok: boolean): Promise<void> {

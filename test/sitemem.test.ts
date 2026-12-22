@@ -101,7 +101,7 @@ describe('site memory in runs', () => {
     await rt?.close();
     gone = false;
     store = await openStore('memory:');
-    rt = await createAgentsurf({ store, chrome: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
+    rt = await createAgentsurf({ store, chrome: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_MEMORY: '1' } });
   });
   after(async () => {
     await rt?.close();
@@ -188,10 +188,10 @@ describe('site memory in runs', () => {
     assert.doesNotMatch((await run('c', `open('${base}/')`)).text, /worked here|password/);
   });
 
-  it('tests and AGENTSURF_MEMORY=0 leave it alone', async () => {
+  it('test runs leave it alone, and it is off unless asked for', async () => {
     await rt.run('t', `open('${base}/c/lamps?sort=price&max=30'); find('Oak lamps')`);
     assert.deepEqual(await kept(), []);
-    const off = await createAgentsurf({ store, chrome: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_MEMORY: '0' } });
+    const off = await createAgentsurf({ store, chrome: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_MEMORY: undefined } });
     await off.run('o', `open('${base}/c/lamps?sort=price&max=30'); find('Oak lamps')`, { interactive: true });
     assert.deepEqual(await kept(), []);
   });
