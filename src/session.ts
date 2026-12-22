@@ -320,12 +320,14 @@ export function destKey(href: string, depth = 0): string {
 const ROLE_KINDS: Record<string, ActKind[]> = {
   button: ['button', 'click'],
   link: ['link'],
+  slider: ['input'],
+  spinbutton: ['input'],
   textbox: ['input', 'textarea'],
   searchbox: ['input'],
   checkbox: ['check'],
   switch: ['check'],
   radio: ['radio'],
-  combobox: ['select', 'input'],
+  combobox: ['select', 'input', 'click', 'button'],
   listbox: ['select'],
   tab: ['click', 'button', 'link'],
   menuitem: ['click', 'button', 'link'],
@@ -367,13 +369,13 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   }
   const want = norm(String(target));
   if (!want) throw new AwError('bad_request', `${o.verb} needs a target: a number from the page or the visible text`);
-  const pool = allActs(page).filter((r) => !kinds || kinds.has(r.act.k) || (!o.role && o.verb === 'fill' && FILLABLE.has(r.act.k)));
+  const pool = allActs(page).filter((r) => !kinds || kinds.has(r.act.k) || (o.verb === 'select' && r.act.pop) || (!o.role && o.verb === 'fill' && FILLABLE.has(r.act.k)));
   if (o.role && want === '*') {
     // role alone: fine when the page has one such control (or nth= picks one)
     const distinct = [...new Map(pool.map((r) => [r.act.f, r])).values()];
     if (distinct.length === 1) return distinct[0];
     if (o.nth && o.nth >= 1 && o.nth <= distinct.length) return distinct[o.nth - 1];
-    throw new AwError('bad_request', distinct.length ? `${distinct.length} controls have role='${o.role}'; add name='its text' or nth=N` : `nothing on this page has role='${o.role}'`, distinct.length ? listCandidates(distinct, refs) : 'view() shows the page');
+    throw new AwError('bad_request', distinct.length ? `${distinct.length} controls have role='${o.role}'; add name='its text' or nth=N` : `nothing on this page has role='${o.role}'`, distinct.length ? listCandidates(distinct, refs, page) : 'view() shows the page');
   }
   let best = 0;
   const scored: { r: Resolved; s: number }[] = [];
@@ -397,6 +399,17 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     const by = pool.filter((r) => captionOf(r) === want);
     const near = by.length ? by : pool.filter((r) => captionOf(r).includes(want));
     if (near.length === 1) return near[0];
+    // or the line of its own just above it (a placeholder or a label that no markup ties to the field)
+    const under = pool.filter((r) => r.block.i[0] === r.act && r.index > 0 && norm(blockText(page.blocks[r.index - 1]).replace(/[:*]+\s*$/, '')) === want);
+    if (under.length === 1) return under[0];
+  }
+  if (!scored.length && o.verb === 'click' && !o.role && !o.testid) {
+    // click('Date') on a field: to put the cursor in it, or to open what it opens
+    try {
+      return resolveTarget(page, refs, target, { ...o, verb: 'fill' });
+    } catch (e) {
+      if (e instanceof AwError && !/^nothing /.test(e.message)) throw e;
+    }
   }
   if (!scored.length) {
     const sugg = suggestions(pool, want, refs);
@@ -443,7 +456,7 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
       const ranked = top.map((r) => ({ r, d: cost(r) })).sort((a, b) => a.d - b.d);
       if (ranked[0].d <= 8 * 100000 + 250000 && (ranked.length === 1 || ranked[1].d > ranked[0].d)) return ranked[0].r;
     }
-    throw new AwError('bad_request', `'${target}' matches ${top.length} things and none is near '${o.near}'`, listCandidates(top, refs));
+    throw new AwError('bad_request', `'${target}' matches ${top.length} things and none is near '${o.near}'`, listCandidates(top, refs, page));
   }
   // a form's submit shown twice (above and below its fields) is one target; so is, of several, the one in the form
   // the agent has just filled in
@@ -451,7 +464,7 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === top.length ? sameSubmit(page, inForm) : o.form !== undefined)) return inForm[0];
   const main = primaryControl(page, top);
   if (main) return main;
-  throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs));
+  throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs, page));
 }
 
 /** Submit buttons of one form that send the same thing: none carries a name and value of its own. */
@@ -484,8 +497,15 @@ function primaryControl(page: Page, top: Resolved[]): Resolved | undefined {
   return inside[0];
 }
 
-function listCandidates(top: Resolved[], refs: SessionRefs): string {
-  const lines = top.slice(0, 8).map((r) => `[${r.act.l}]${refs.of(r.act)}` + (context(r, r.act) ? ` in "${context(r, r.act)}"` : ''));
+function listCandidates(top: Resolved[], refs: SessionRefs, page: Page): string {
+  const said = top.slice(0, 8).map((r) => context(r, r.act));
+  // lines that say the same of each tell nothing apart: the heading each stands under does
+  const same = new Set(said).size < said.length;
+  const under = (r: Resolved): string => {
+    for (let i = r.index; i >= 0; i--) if (page.blocks[i].k === 'h') return blockText({ i: page.blocks[i].i.filter((x) => typeof x === 'string') }) || blockText(page.blocks[i]);
+    return '';
+  };
+  const lines = top.slice(0, 8).map((r, i) => `[${r.act.l}]${refs.of(r.act)}` + (same && under(r) ? ` under "${under(r).slice(0, 60)}"` : said[i] ? ` in "${said[i]}"` : ''));
   if (top.length > 8) lines.push(`… +${top.length - 8} more`);
   return lines.join('\n');
 }

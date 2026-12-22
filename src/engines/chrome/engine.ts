@@ -342,6 +342,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   async function selectCustom(d: PageDriver, id: number, wanted: string, tag: string): Promise<void> {
     const c = await d.call<any>('comboInfo', id);
     if (c.disabled) throw new AwError('bad_request', 'that dropdown is disabled');
+    if (c.leaves) throw new AwError('bad_request', 'that is a link to another page, not a drop-down', 'click it to follow it');
     if (!c.open) await click(d, id);
     const t0 = Date.now();
     let typed = false;
@@ -374,6 +375,44 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     else d.note(`chose option "${clip(f.label, 80)}"`);
   }
 
+  /** A slider or stepper made of divs (ARIA): moved with the arrow keys, the one way in they all share, until it stands at the value. */
+  async function slide(d: PageDriver, id: number, wanted: string): Promise<void> {
+    const to = parseFloat(wanted.replace(/[^\d.+-]/g, ''));
+    let v = await d.call<any>('slideAt', id);
+    if (to < v.min || to > v.max) throw new AwError('bad_request', `${clip(wanted, 40)} is outside what it takes`, `from ${v.min} to ${v.max}; it is at ${v.text}`);
+    let keys = ['ArrowUp', 'ArrowDown'];
+    let presses = 0;
+    /** one key press or several towards the value; how far that moved it */
+    const move = async (n: number): Promise<number> => {
+      const was = v.now;
+      for (let i = 0; i < n; i++) await pressKeys(d, keys[to > was ? 0 : 1]);
+      presses += n;
+      await sleep(25);
+      v = await d.call<any>('slideAt', id);
+      return (v.now - was) * Math.sign(to - was);
+    };
+    while (Number.isFinite(to) && Number.isFinite(v.now) && v.now !== to && presses < 2000) {
+      const left = Math.abs(to - v.now);
+      const step = await move(1);
+      if (step <= 0) {
+        // these keys do nothing to it, or it runs the other way
+        if (keys[0] === 'ArrowRight') break;
+        keys = step ? keys.reverse() : ['ArrowRight', 'ArrowLeft'];
+        continue;
+      }
+      if (step >= left) break; // there, or as near as its steps let it
+      await move(Math.min(1000, Math.floor((left - step) / step + 1e-6)));
+      if (Math.abs(to - v.now) < step - 1e-6) break;
+    }
+    if (!presses && v.now !== to) {
+      // it stands at no number yet (a part of a date field): the keys as a person types them
+      await typeKeys(d, wanted.trim());
+      await sleep(25);
+      v = await d.call<any>('slideAt', id);
+    }
+    if (v.now !== to) d.note(`it now stands at ${clip(v.text, 60) || 'no value'}`);
+  }
+
   async function fill(d: PageDriver, id: number, value: string, keys = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
@@ -385,7 +424,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (p.value !== text && p.type !== 'range' && p.type !== 'color') d.note(`the ${p.type} field did not accept "${clip(text, 60)}"; it now reads "${clip(String(p.value), 60)}"`);
       return;
     }
+    if (p.kind === 'slide') return slide(d, id, text);
     const want = p.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, '');
+    if (p.sink) {
+      // an editor (Monaco, CodeMirror, a terminal) with a text of its own: all of it is selected, then written over
+      await pressKeys(d, process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+      await (want ? d.s.send('Input.insertText', { text: want }) : pressKeys(d, 'Backspace'));
+      return;
+    }
     // Typing replaces the selection made by prepFill, and fires the same events a keyboard would.
     // keys=1, or an autocomplete box (role=combobox / aria-autocomplete): one key event per character
     if (want && (keys || (p.combo && !p.secret && want.length <= 80))) await typeKeys(d, want);
