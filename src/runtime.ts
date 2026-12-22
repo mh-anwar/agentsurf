@@ -1641,6 +1641,8 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
       noBox = new URL(here).host.replace(/^www\./, '');
+      // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
+      if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
     }
     if (siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
@@ -1660,9 +1662,12 @@ const VERBS: Record<string, VerbHandler> = {
       query = `${q} site:${new URL(origin).host}`;
       noBox = new URL(origin).host.replace(/^www\./, '');
     }
-    rc.setPage(await webSearchPage(rc, query, q, typeof step.opts.n === 'number' ? step.opts.n : 8));
+    const n = typeof step.opts.n === 'number' ? step.opts.n : 8;
+    let page = await webSearchPage(rc, query, q, n);
+    if (!page.blocks.length && query !== q && siteArg === undefined) page = await webSearchPage(rc, (query = q), q, n);
+    rc.setPage(page);
     // never let web results pass for the site's own: the agent would go on shopping on the wrong site
-    if (noBox) rc.note(`no search box found on ${noBox}; these are web results${siteArg !== undefined ? ` (site:${noBox})` : ''}`);
+    if (noBox) rc.note(`no search box found on ${noBox}; these are web results${query !== q ? ` for that site only (site:${noBox}); search('${q.replace(/'/g, "\\'")}', site='web') searches everywhere` : ''}`);
   },
 
   async view(rc, step) {
@@ -3121,6 +3126,8 @@ const LOADING = /^(?:loading|please wait|just a moment|crunching|fetching|hang t
 /** The main area is a "Loading…" line and little else: what it is waiting for comes from the page's scripts. */
 export function pendingMain(page: Page): boolean {
   if (!page.stats.scripts) return false;
+  // nothing shows at all, yet there is text: the page is faded in by its scripts and is not in yet
+  if (!page.blocks.length && page.stats.hidden > 0 && page.tier !== 'wire') return true;
   let waiting = false;
   let words = 0;
   for (const b of page.blocks) {

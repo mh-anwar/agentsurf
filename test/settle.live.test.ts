@@ -17,6 +17,9 @@ const PAGES: Record<string, string> = {
   '/picture': html('Place', `<main><h1>Results</h1><button id=b>Boston Sail Loft</button><div id=o></div></main><script>
     b.onclick=()=>{document.title='Boston Sail Loft';const i=new Image();i.onload=()=>{o.innerHTML='<h2>Boston Sail Loft</h2><p>Seafood on the waterfront</p><p>4.6 stars</p>'};i.src='/photo.jpg'}</script>`),
   '/late': html('Contributors', `<main><h1>Contributors</h1><p id=o>Crunching the latest data, just for you. Hang tight…</p></main><script>setTimeout(()=>{o.textContent='yeasy made 874 commits'},1500)</script>`),
+  '/catalog': html('Catalog', `<main><h1>Catalog</h1><form action="/catalog" id=f role=search><input name=query aria-label="Search catalog"></form>${'One Two Three Four Five Six Seven Eight Nine Ten'.split(' ').map((x) => `<p>Topic ${x}</p>`).join('')}<div id=o></div></main><script>
+    f.onsubmit=(e)=>{e.preventDefault();history.pushState(0,'','/results?q='+f.query.value);o.innerHTML='<h2>Results for '+f.query.value+'</h2><p>Course A</p><p>Course B</p><p>Course C</p>'}</script>`),
+  '/fade': html('Phones', `<style>body{opacity:0}</style><main><h1>Phones</h1><p>From $999</p></main><script>setTimeout(()=>{document.body.style.opacity=1},2500)</script>`),
   '/route': html('List', `<main><h1>Places</h1><p>One</p><p>Two</p><button id=b>Open Two</button><div id=o></div></main><script>
     b.onclick=()=>{document.title='Two';setTimeout(()=>{o.innerHTML='<h2>Two</h2><p>Closes at nine</p><p>12 reviews</p>'},1800)}</script>`),
 };
@@ -66,7 +69,7 @@ describe('a page in Chrome, as an agent reads it', () => {
   let photos = 0;
   before(async () => {
     server = createServer((req, res) => {
-      const body = PAGES[req.url ?? ''];
+      const body = PAGES[(req.url ?? '').split('?')[0]];
       if (req.url === '/photo.jpg') photos++;
       if (!body) return void res.writeHead(404).end('no');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body);
@@ -90,6 +93,17 @@ describe('a page in Chrome, as an agent reads it', () => {
   it('a page still loading is read once it has loaded (from the HTTP tier too)', async () => {
     const r = await agent('l', `open('${base}/late'); read()`);
     assert.match(r.text, /874 commits/);
+  });
+
+  it('a page faded in by its scripts is read once it can be seen', async () => {
+    const r = await agent('f', `engine('chrome'); open('${base}/fade'); find('$999')`);
+    assert.match(r.text, /From \$999/);
+  });
+
+  it("a search form whose URL only brings the page back is typed into instead", async () => {
+    const r = await agent('c', `open('${base}/catalog'); search('python'); find('Course')`);
+    assert.match(r.text, /typed into this site's search box/);
+    assert.match(r.text, /Course B/);
   });
 
   it('a click that changed the title waits for the view that goes with it', async () => {

@@ -25,6 +25,8 @@ const PAGES: Record<string, string> = {
   '/shop': page('Shop', `<form method="get" action="/s/ref=nb"><select name="url"><option value="search-alias=all" selected>All</option><option value="search-alias=books">Books</option></select><input type="text" name="field-keywords" aria-label="Search Shop"><input type="submit" value="Go"></form><p>Welcome</p>`),
   // a search box whose form posts: no URL can be made from it
   '/post': page('Catalog', `<form method="post" action="/find"><input name="term" aria-label="Search the catalog"><button>Go</button></form><p>Browse the catalog</p>`),
+  // an advanced search as arXiv has it: submit above and below the fields, a "Search" link in the header, dates refused
+  '/advanced': page('Advanced Search', `<div role="alert">Whoops! Something went wrong. Please correct errors in the form below.</div><a href="/search">Search</a><form method="get" action="/count"><input name="term" aria-label="Term"><button>Search</button><input name="from" aria-label="From"><button>Search</button></form>`),
   '/about': page('About', `<p>We make widgets.</p><a href="/count">Counter</a>`),
   '/dupes': page(
     'Results',
@@ -183,6 +185,18 @@ describe('click targets', () => {
     assert.equal(destKey('https://a.example/x/dp/B1/ref=sr_1?qid=3&utm_source=z'), 'https://a.example/x/dp/B1');
     assert.equal(destKey('https://a.example/click?spc=1&url=%2Fx%2Fdp%2FB1%3Fsr%3D2'), 'https://a.example/x/dp/B1');
     assert.notEqual(destKey('https://a.example/item?id=1'), destKey('https://a.example/item?id=2'));
+  });
+
+  it("a form's submit shown twice is one target once the form is being filled in; the header's link is not it", async () => {
+    const r = await agent('s' + ++n, "open('$U/advanced'); fill('Term', 'autonomous vehicles'); click('Search')");
+    assert.equal(r.ok, true, r.text);
+    assert.match(r.text, /count\?term=autonomous/);
+  });
+
+  it('find() passes on what the page complains about, once', async () => {
+    const s = 's' + ++n;
+    assert.match((await agent(s, "open('$U/advanced'); find('Term')")).text, /note: the page says: Whoops! Something went wrong/);
+    assert.doesNotMatch((await agent(s, "find('From')")).text, /the page says/);
   });
 
   it("click('1') whose number is gone from the page means the text 1", async () => {
