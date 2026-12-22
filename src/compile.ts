@@ -226,7 +226,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     } else if (gap && bufHas) {
       // "GitHub" + "Repository hosting" in sibling elements laid out by CSS: no whitespace in the HTML
       const last = buf[buf.length - 1];
-      if (typeof last === 'string' && /[a-z]$/.test(last) && /^[A-Z]/.test(s)) buf.push(' ');
+      // ("Platform" + "10", "05:31" + "On time" as well; "H2O" and "5th" are one word)
+      if (typeof last === 'string' && ((/[a-z]$/.test(last) && /^[A-Z]/.test(s)) || (/[\d)%]$/.test(last) && /^[A-Z][a-z]/.test(s)) || (/[a-z]{3}$/.test(last) && /^\d/.test(s)))) buf.push(' ');
     }
     gap = false;
     buf.push(s);
@@ -362,6 +363,28 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return clip(l);
   };
 
+  /**
+   * A link or clickable box around a whole card (a house with its price and rooms, a train with its times) is too much
+   * for a name: its heading, or its first words, name it and the rest is read as the text it is.
+   */
+  const cardOf = (n: LNode): { l: string; rest: string } | undefined => {
+    if (inLabel || mute || wc(n) < 8) return undefined;
+    inLabel++;
+    const sAlt = labelAlt;
+    const all = capture(() => walkChildren(n), ' | ');
+    const h = findDesc(n, (x) => CARD_HEADINGS.has(x.t) && wc(x) > 0);
+    const head = h ? inlineToText(capture(() => walkChildren(h), ' ')) : '';
+    labelAlt = sAlt;
+    inLabel--;
+    for (const x of all) if (typeof x !== 'string') actCount--;
+    const full = inlineToText(all);
+    if (full.length <= MAX_LABEL) return undefined;
+    const parts = full.split(' | ');
+    const at = head && head.length <= MAX_LABEL ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
+    if (at < 0 || parts.length < 3) return undefined;
+    return { l: clip(parts[at]), rest: parts.filter((p, i) => i !== at && p !== parts[at]).join(' | ') };
+  };
+
   const findDesc = (n: LNode, pred: (n: LNode) => boolean, depth = 0): LNode | undefined => {
     if (!n.c || depth > 6) return undefined;
     for (const c of n.c) {
@@ -468,7 +491,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       return walkChildren(n);
     }
-    if (raw.startsWith('#')) {
+    if (raw.startsWith('#') && !/^#!?\//.test(raw)) {
       // same-page anchor: text only, and not even that for skip links and footnote markers
       const t = squash(plainText(n));
       if (SKIP_LINK.test(t) || FOOTNOTE.test(t) || PERMALINK.test(t)) return;
@@ -482,13 +505,16 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     }
     const href = resolveUrl(raw, base);
     if (!href || !/^https?:/i.test(href)) return walkChildren(n);
-    if (href.split('#')[0] === pageNoHash && href.includes('#')) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
-    let l = labelOf(n, a);
+    // "#/active" is an address of an app that keeps its routes in the fragment, not a place on this page
+    if (href.split('#')[0] === pageNoHash && href.includes('#') && !/#!?\//.test(href)) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
+    const card = cardOf(n);
+    let l = card?.l ?? labelOf(n, a);
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
     if (n.n !== undefined) act.n = n.n;
     if (a['aria-current'] && a['aria-current'] !== 'false') act.on = true;
     pushAct(withTid(act, a));
+    if (card) pushText(' | ' + card.rest);
   };
 
   const mkClick = (n: LNode, a: Record<string, string>, l: string, k: Act['k']): Act => {
@@ -510,6 +536,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const named = (n: LNode, a: Record<string, string>, l: string): string => {
     const own = [a['aria-labelledby'] ? squash(a['aria-labelledby'].split(/\s+/).map((id) => (byId.has(id) && id !== a.id ? plainText(byId.get(id)!) : '')).join(' ')) : '', (a.id && labelFor.get(a.id)) || labelFor.get(twinOf.get(n) ?? '') || '', wrapLabel ?? '', opensList(a) ? squash(a['aria-label'] ?? '') : ''].find(Boolean);
     const name = cleanLabel(own ?? '');
+    l = l.replace(/[\u200b\ufeff]/g, '').trim(); // what an empty one holds to keep its height
     return !name || l.toLowerCase().includes(name.toLowerCase()) ? l : !l || name.toLowerCase().includes(l.toLowerCase()) ? name : name + ': ' + l;
   };
 
@@ -678,13 +705,32 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   };
 
   const NESTED = new Set(['ul', 'ol', 'table', 'pre', 'dl']);
+  const TABLED = new Set(['table', 'pre', 'dl', 'nav']);
+
+  /** a list of a few plain words inside a record ("1972 · 2h 55m · R" under a film's title) is part of its line */
+  const factsOnly = (n: LNode): boolean => {
+    if (hasTag(n, TABLED)) return false;
+    let ok = true;
+    const visit = (x: LNode) => {
+      for (const c of x.c ?? []) {
+        if (c.t === '#text' || c.h || !ok) continue;
+        if (c.t === 'ul' || c.t === 'ol') ok = wc(c) <= 20 && !containsInteractive(c);
+        else visit(c);
+      }
+    };
+    visit(n);
+    return ok;
+  };
 
   const doItem = (n: LNode, g: number, ord: number | undefined) => {
     flush();
     const extra: Partial<Block> = { g, lv: listDepth };
     if (ord !== undefined) extra.ord = ord;
-    if (wc(n) <= 70 && !hasTag(n, NESTED)) {
-      const i = capture(() => walkChildren(n), ' | ');
+    if (wc(n) <= 70 && (!hasTag(n, NESTED) || (containsInteractive(n) && factsOnly(n)))) {
+      // the item may be the control itself: an option, a suggestion under a search box
+      const a = n.a ?? EMPTY;
+      const own = n.p || a.onclick !== undefined || (a.role && CLICK_ROLES.has(a.role));
+      const i = capture(() => (own ? handle({ ...n, t: 'div' }, 'div', a) : walkChildren(n)), ' | ');
       if (i.length) emit('li', i, extra);
       return;
     }
@@ -812,6 +858,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     for (const r of rows) put(r);
   };
 
+  /** a row of data whose cell is a little table of its own (a player's picture, name and position): still one row */
+  const namePlate = (n: LNode): boolean => {
+    if (!tableG?.data || wc(n) > 60 || (n.c ?? []).filter((c) => c.t === 'td' && !c.h).length < 3) return false;
+    return !findDesc(n, (x) => x.t === 'table' && (hasTag(x, TH) || wc(x) > 25));
+  };
+
   /** a table row that is itself the control (Google's `tr[aria-label][jsaction]`): its name stands in front of its cells */
   const rowAct = (n: LNode): Act | undefined => {
     const a = n.a;
@@ -832,6 +884,11 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return clip(squash(plainText(n)) || squash(d?.a?.['aria-label'] ?? d?.a?.alt ?? d?.a?.title ?? ''), 60);
   };
 
+  const pictured = (n: LNode): string => {
+    const a = findDesc(n, (x) => (x.t === 'img' ? (x.a?.alt ?? '').length >= 4 : x.a?.role === 'img' && !!x.a['aria-label']))?.a;
+    return squash(a?.alt ?? a?.['aria-label'] ?? '');
+  };
+
   const doRow = (n: LNode) => {
     const named = rowName(n);
     if (named) {
@@ -848,7 +905,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return;
     }
     flush();
-    if (hasTag(n, TR) || (!tableG.data && wc(n) > 160)) {
+    if ((hasTag(n, TR) && !namePlate(n)) || (!tableG.data && wc(n) > 160)) {
       flushHead();
       return walkChildren(n); // layout row
     }
@@ -872,14 +929,16 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         collectHiddenFields(c);
         continue;
       }
-      if (c.t === 'td') allTh = false;
+      if (c.t === 'td' && c.a?.role !== 'columnheader') allTh = false;
       nth++;
-      let ci = capture(() => walkChildren(c), ' ');
+      let ci = c.sr ? [] : capture(() => walkChildren(c), ' ');
       // a cell to press: a day of a calendar, a column's name that sorts by it
       if (c.p && c.n !== undefined && !n.p && ci.length && wc(c) <= 12 && !ci.some((x) => typeof x !== 'string')) ci = [mkClick(c, c.a ?? EMPTY, clip(inlineToText(ci)), 'click')];
-      if (!ci.length && t.data) {
-        const said = saysOnly(c);
-        if (said) ci = [said];
+      if (t.data) {
+        // "6°" under a picture of the sun: the picture says "Sunny"
+        const bare = ci.length === 1 && typeof ci[0] === 'string' && !/\p{L}{2}/u.test(ci[0]);
+        const said = !ci.length ? saysOnly(c) : bare ? pictured(c) : '';
+        if (said) ci = [clip(said, 60) + (ci.length ? ' ' + ci[0] : '')];
       }
       if (!ci.length && !t.data) continue;
       if (t.data) carried();
@@ -1108,7 +1167,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return;
     }
     walkEl(n);
-    gap = true;
+    gap = n.t !== 'sub' && n.t !== 'sup';
   }
 
   function walkEl(n: LNode) {
@@ -1558,7 +1617,13 @@ function postProcess(blocks: Block[]): Block[] {
     return acts >= 1 && acts <= 3 && w <= 2;
   };
   let run = 0; // number of blocks merged into the last output block
+  const alone = new Set<string>();
   for (const b of joinCode(blocks)) {
+    // the copies a carousel makes of its slides, to go round: a line that is only a link it already gave says nothing new
+    if (b.k === 'p' && b.g === undefined && b.i.length === 1 && typeof b.i[0] !== 'string' && b.i[0].k === 'link' && b.i[0].l.length >= 20) {
+      if (alone.has(b.r + b.i[0].f)) continue;
+      alone.add(b.r + b.i[0].f);
+    }
     // drop lines that are only separators
     if (b.i.every((x) => typeof x === 'string' && PUNCT_ONLY.test(x))) continue;
     dedupeLinks(b);

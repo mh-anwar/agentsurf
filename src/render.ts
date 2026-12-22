@@ -93,7 +93,7 @@ function inlineStr(b: Block, refs: Refs | null, o?: LineOpts): string {
   let s = '';
   let numbered = false;
   for (const x of b.i) {
-    if (typeof x === 'string') s += numbered && /^\d/.test(x) ? ' ' + x : x; // "[Previous]19" + "1 / 5" is not number 191
+    if (typeof x === 'string') s += numbered && /^[\p{L}\d]/u.test(x) ? ' ' + x : x; // "[Previous]19" + "1 / 5" is not number 191
     else if (o?.plainLinks && x.k === 'link') s += x.l;
     else s += renderAct(x, refs);
     numbered = typeof x !== 'string' && !(o?.plainLinks && x.k === 'link');

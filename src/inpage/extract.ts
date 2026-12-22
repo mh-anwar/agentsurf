@@ -1224,6 +1224,15 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     }
   };
 
+  /** a see-through check box of some size, over the box the page draws in its place: it takes the click */
+  const laidOver = (el: any, cs: any): boolean => {
+    if (!cs || cs.opacity !== '0' || cs.display === 'none' || cs.visibility !== 'visible' || cs.pointerEvents === 'none' || drawnTwin(el)) return false;
+    const up = el.parentElement && styleOf(el.parentElement);
+    if (!layout) return !(parseFloat(cs.width) <= 1 || parseFloat(cs.height) <= 1 || parseFloat(cs.left) < 0 || parseFloat(cs.top) < 0 || (up && up.opacity === '0'));
+    const r = rectOf(el);
+    return !!r && r.width >= 8 && r.height >= 8 && r.right > 0 && r.bottom + (viewOf(el).scrollY || 0) > 0 && !(up && up.opacity === '0');
+  };
+
   /** a hidden check box whose visible stand-in is beside or around it and is a control of its own (Base UI, Radix) */
   const drawnTwin = (el: any): boolean => {
     try {
@@ -1362,7 +1371,9 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const cs = styleOf(el);
     const type = tag === 'input' ? String(el.type || '').toLowerCase() : '';
     let hid = hiddenness(el, cs, tag);
-    if (hid && keySink(el, cs)) hid = 0;
+    // a row's name that only assistive technology reads ("Chance of rain"): without it the row is bare figures
+    if (hid === 1 && (tag === 'th' || (el.parentElement && el.parentElement.localName === 'th')) && cs && cs.display !== 'none' && cs.visibility === 'visible' && cs.position === 'absolute' && !el.hidden) hid = 2;
+    if (hid && (keySink(el, cs) || ((type === 'checkbox' || type === 'radio') && laidOver(el, cs)))) hid = 0;
     let ownText = hid !== 3;
     if (hid === 3) hid = 0;
     let down = flags;
@@ -1419,7 +1430,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       node.n = idOf(el);
     }
     // <a href="#panel"> goes to a part of the page, unless a script listens: then it is a tab, a menu, a button
-    if (tag === 'a' && a && a.href && a.href.indexOf('#') > 0 && el.getAttribute('href').charAt(0) === '#' && probe && listens(el)) node.p = 1;
+    // (or nothing of the page has that id)
+    if (tag === 'a' && a && a.href && a.href.indexOf('#') > 0) {
+      const own = String(el.getAttribute('href'));
+      if (own.charAt(0) === '#' && ((probe && listens(el)) || (/^#[\w-]+$/.test(own) && own !== '#top' && !el.ownerDocument.getElementById(own.slice(1)) && !el.ownerDocument.getElementsByName(own.slice(1)).length))) node.p = 1;
+    }
     if (!node.p && !node.n && !root && !(flags & F_NATIVE) && probe && listens(el)) {
       // A listener on a big container is delegation ("clicks anywhere in here"), not a button.
       let size = 0;
