@@ -54,7 +54,8 @@ describe('routeOf: what is kept of an address', () => {
 });
 
 describe('offering and dropping', () => {
-  it('a fixed page needs two sessions, a way with a hole one', () => {
+  it('a mere place needs two sessions, a way with parameters one', () => {
+    assert.equal(offered(route({ to: '/c/{c}' })), false);
     assert.ok(offered(route({})));
     assert.equal(offered(route({ to: '/about/stores' })), false);
     assert.ok(offered(route({ to: '/about/stores', ok: 2 })));

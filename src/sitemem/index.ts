@@ -185,7 +185,9 @@ async function afterRun(rc: RunCtx, ok: boolean): Promise<void> {
 async function searchDoes(rc: RunCtx, origin: string, to: string): Promise<boolean> {
   const tpl = (await rc.rt.deps.atlas?.site(origin).catch(() => undefined))?.search;
   if (!tpl || !onRoute(tpl, to)) return false;
-  return (to.match(/\{/g) ?? []).length <= 1 && !new URL(to, origin).pathname.includes('{') && !/[?&](?:sort|order)/i.test(to);
+  // a setting of its own (sort=price_asc) that the form does not send is worth keeping
+  const form = new URL(tpl).searchParams;
+  return [...new URL(to, origin).searchParams].every(([k, v]) => v.startsWith('{') || form.get(k) === v);
 }
 
 function forget(rc: RunCtx, origin: string, to: string): Promise<void> {

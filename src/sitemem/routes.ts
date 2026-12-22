@@ -137,11 +137,9 @@ export function onRoute(url: string, to: string): boolean {
   return [...r.searchParams.keys()].every((k) => u.searchParams.has(k));
 }
 
-const holesIn = (to: string) => (to.match(/\{/g) ?? []).length;
-
-/** May it be offered? It worked, has not failed since, and is more than a fixed page unless that page helped twice. */
+/** May it be offered? It worked and has not failed since; a mere place (/about/stores, /c/{c}) must have helped two sessions. */
 export function offered(r: Route): boolean {
-  return r.ok > 0 && r.bad === 0 && r.passed < MAX_PASSED && (holesIn(r.to) > 0 || r.ok >= 2);
+  return r.ok > 0 && r.bad === 0 && r.passed < MAX_PASSED && (r.to.includes('?') || !!r.data || r.ok >= 2);
 }
 
 /** A failure: gone at once unless it had worked often, and then after the second. */
