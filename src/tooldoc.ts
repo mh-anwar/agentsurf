@@ -14,7 +14,7 @@ each('link words', find='words', n=8) - open matching links at once; shows the m
 read() - full text from where the view stopped; read('Section name'); read(url)
 click(target) or click(x=,y=) · fill(target, 'text', keys=1 to type key by key) · select(target, 'option'; custom dropdowns too) · check(target) · uncheck(target) · submit() · press('Enter')
 expect('text') - stop here unless the page contains it
-wait('text') - wait until the page shows it (content that appears late); also wait('a', or='b') (says which), wait(url='/x'), wait(gone='text'); wait(3) pauses 3 s
+wait('text') - until the page shows it; also wait('a', or='b') (says which), wait(url='/x'), wait(gone='text'). open() and click() already wait
 view() - the whole page again · links('words') - URLs · images() · download(12 or images=1, to='dir') - pictures, files · shot() - screenshot (full=1, pdf=1)
 js('code') - run JavaScript in the page, show its value · console() · network('words', failed=1) - page log · data('words', page=2) - JSON the page loaded · perf() - load speed
 tabs() · tab('new', url) · tab(2) - several pages in this session · profile('name') - a saved sign-in · engine('mine') - the user's own signed-in browser

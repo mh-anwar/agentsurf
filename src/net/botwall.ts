@@ -46,6 +46,10 @@ export function detectBotWall(r: WallInput): string | undefined {
   if ((h['x-iinfo'] || /imperva|incapsula/i.test(h['x-cdn'] ?? '')) && challengeStatus) return 'imperva';
   if (h['x-amzn-waf-action'] === 'captcha' || h['x-amzn-waf-action'] === 'challenge') return 'aws waf';
 
+  // a short 402 is the site refusing the request (Allrecipes answers Chromium this way). A long page
+  // that merely came back 402 is a paywall with the article still on it, and is read as a page.
+  if (status === 402 && (visibleLength(t) < 1200 || /blocked|denied|subscription|payment required|automated (?:access|requests?)|not available/i.test(t))) return '402 blocked';
+
   // one cheap pass first: almost every page has none of the body markers below
   // a 429 with none of them is the site rate limiting us, not a wall: the caller reports it as such
   if (!SUSPECT.test(t)) return undefined;

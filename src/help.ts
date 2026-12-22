@@ -17,7 +17,7 @@ select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Rad
   },
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
-    text: `wait('text') · wait(2) pauses 2 s (also timeout=2) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
+    text: `wait('text') · wait(2) pauses 2 s (also timeout=2; open and click already wait) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
 wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)
 A negative assertion is expect(not='text'), or expect(css='#total', hidden=1) for an element. Playwright's expect(page.getByText('x')).not.toBeVisible() is read as that; a matcher with no form here is refused. Steps are separated by ';', a new line, or a comma between two calls; one step takes one call (quote a text with spaces, brackets or an apostrophe: fill('Name', "O'Brien")).`,

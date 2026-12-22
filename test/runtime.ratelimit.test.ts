@@ -40,6 +40,7 @@ before(async () => {
     const p = new URL(req.url!, 'http://x').pathname;
     if (p === '/api') return void res.writeHead(429, { 'content-type': 'application/json', 'retry-after': '120' }).end('{"error":"slow down"}');
     if (p === '/page') return void res.writeHead(429, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>429 Too Many Requests</title></head><body><h1>Too Many Requests</h1></body></html>');
+    if (p === '/denied') return void res.writeHead(402, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>Access blocked</title></head><body><h1>Access blocked</h1><p>HTTP 402</p></body></html>');
     res.writeHead(404).end();
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -81,6 +82,17 @@ for (const [path, wait] of [['/api', /wait 120 s|2 min/], ['/page', undefined]] 
     if (wait) assert.match(r.text, wait);
   });
 }
+
+test('a short 402 is a block, told as such, and not opened in a browser', async () => {
+  assert.equal(detectBotWall({ status: 402, headers: {}, text: '<html><title>Access blocked</title><h1>Access blocked</h1></html>', mime: 'text/html' }), '402 blocked');
+  assert.equal(detectBotWall({ status: 402, headers: {}, text: '<html><body><p>' + 'recipe '.repeat(400) + '</p></body></html>', mime: 'text/html' }), undefined);
+  const at = opened.length;
+  const r = await rt.run('denied', `open('${base}/denied')`);
+  assert.deepEqual(opened.slice(at), [], 'a 402 was not escalated to a browser');
+  assert.match(r.text, /HTTP 402/);
+  assert.match(r.text, /refused the page/);
+  assert.doesNotMatch(r.text, /check for humans/);
+});
 
 test('429 with nowhere to escalate: still rate limiting, never "refuses automated visitors"', async () => {
   const r = await bare.run('rl-bare', `open('${base}/api')`);

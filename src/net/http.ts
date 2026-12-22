@@ -564,10 +564,11 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       out.body = { bytes: hop.body };
     }
     const wall = detectBotWall({ status: hop.status, headers: hop.setCookie.length ? { ...hop.headers, 'set-cookie': hop.setCookie.join('\n') } : hop.headers, text: text ?? '', mime });
-    if (wall) {
+    // a 402 is reported from the status: escalating would launch a browser the site refuses the same way
+    if (wall && wall !== '402 blocked') {
       st.botWalls++;
       out.escalate = `bot wall (${wall})`;
-    } else if (hop.status === 429) {
+    } else if (!wall && hop.status === 429) {
       // rate limiting, not a wall: a browser would only be refused the same way, so it is reported, not escalated
       // (a short Retry-After was already waited for once, in originRequest)
       st.rateLimited++;

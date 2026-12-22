@@ -620,7 +620,7 @@ export class RunCtx {
       // a real browser that is shown a bot wall: another browser engine may be let through
       // one retry only: a wall that two browser engines both get is not going to open for a third
       const wall = isBrowser(tier) && method === 'GET' && !this.rec.engine && ![...tried].some((t) => t !== tier && isBrowser(t)) ? browserWall(loaded) : undefined;
-      if (wall) {
+      if (wall && wall !== '402 blocked') {
         const alt = await this.otherBrowser(tried);
         this.rt.count('browser_walls');
         if (alt) {
@@ -634,7 +634,8 @@ export class RunCtx {
       // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop,
       // and the site is a misfit for that engine (it would be shown the wall again)
       const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate?.startsWith('bot wall') ? browserWall(loaded) ?? renderedWall(loaded) : undefined;
-      if (ghostWall) {
+      // a 402 is the site refusing this client. A heavier engine is refused the same way, so it is not worth the launch.
+      if (ghostWall && ghostWall !== '402 blocked') {
         loaded.escalate = `bot wall (${ghostWall})`;
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
@@ -648,7 +649,8 @@ export class RunCtx {
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       // a 429 that is not a wall is the site rate limiting us: another engine would only add to its load and be refused too
-      const failed = !!loaded.escalate || (loaded.status !== 429 && (!!page.shell || hollow));
+      // 402 and 429 are the site's answer, not a page that failed to render: another engine would be refused too
+      const failed = !!loaded.escalate || (loaded.status !== 429 && loaded.status !== 402 && (!!page.shell || hollow));
       // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
@@ -684,11 +686,14 @@ export class RunCtx {
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
-      this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
-      page.notes.push(
-        `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-          "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
-      );
+      if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page. Another browser gets the same refusal');
+      else {
+        this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
+        page.notes.push(
+          `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
+            "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
+        );
+      }
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
     // an engine the agent pinned says nothing about what the site needs: after engine('auto') the choice is made afresh
@@ -1443,6 +1448,12 @@ async function linkedSearchTemplate(rc: RunCtx, origin: string): Promise<string 
   }
 }
 
+/** A major web search engine. search() on one of these is a web search, not "search this site" (which would add site:google.com and type into the box). */
+export function webSearchHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/\.$/, '').replace(/^(www|html|lite)\./, '');
+  return /^google\.[a-z.]+$/.test(h) || h === 'bing.com' || h === 'duckduckgo.com' || h === 'search.brave.com' || h === 'search.yahoo.com';
+}
+
 /** The query of a web-search results URL on a major engine (google, bing, duckduckgo), if this is one. */
 export function searchEngineQuery(u: URL): { engine: string; q: string } | undefined {
   const h = u.hostname.replace(/^(www|html|lite)\./, '');
@@ -1700,7 +1711,17 @@ const VERBS: Record<string, VerbHandler> = {
     let noBox = '';
     // on a site with a search box, search() means that box unless site='web' says otherwise
     const siteArg = step.opts.site !== undefined ? str(step.opts.site) : undefined;
-    if (siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
+    const hostName = (s: string): string => {
+      try {
+        return new URL(normalizeUrl(s, rc.rec.page?.url)).hostname;
+      } catch {
+        return '';
+      }
+    };
+    // google.com's own box is a web search. Typing into it is slow, and falling through adds site:google.com, which drops the web.
+    const enginePage = siteArg === undefined && !!rc.rec.page && webSearchHost(hostName(rc.rec.page.url));
+    const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
+    if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
       const here = originOf(rc.rec.page.url);
       const tpl = searchTemplate(rc.rec.page.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
       const from = rc.rec.page;
@@ -1728,7 +1749,7 @@ const VERBS: Record<string, VerbHandler> = {
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
       if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
     }
-    if (siteArg !== undefined && lc(siteArg) !== 'web') {
+    if (!enginePage && !engineAsk && siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
       const origin = originOf(normalizeUrl(str(step.opts.site)));
       let tpl = (await rc.rt.deps.atlas?.site(origin).catch(() => undefined))?.search;
@@ -2204,6 +2225,11 @@ const VERBS: Record<string, VerbHandler> = {
     const text = typeof a === 'string' ? a : undefined;
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
     const ms = text ? undefined : pauseMs(step);
+    // a page that already has its content does not change because we waited, and opening it in a browser just to pause costs seconds
+    if (ms !== undefined && !rc.isLive() && rc.interactive && pageAlreadyLoaded(rc.page)) {
+      await pause(ms, rc.ctx.signal);
+      return;
+    }
     if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
       await rc.escalate("only the page's scripts change it while it is open");
     }
@@ -3252,6 +3278,11 @@ const showsKeys = (page: Page): boolean => {
   return keys >= 8 && keys >= page.blocks.length * 0.15;
 };
 
+/** The page already shows its content, so a bare wait(n) has nothing to start a browser for. */
+function pageAlreadyLoaded(page: Page): boolean {
+  return page.method === 'GET' && /^https?:/.test(page.url) && !page.shell && !pendingMain(page) && !hollowMain(page);
+}
+
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
 export function hollowMain(page: Page): boolean {
   if (!page.stats.scripts) return false;
@@ -3431,6 +3462,16 @@ export function browserWall(l: Loaded): string | undefined {
   if (!doc) return undefined;
   const title = (doc.meta.title ?? '').toLowerCase();
   if (/^(just a moment|making sure you(?:'|’)re not a bot|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
+  if (l.status === 402) {
+    let words = 0;
+    let blocked = false;
+    for (const x of walkText(doc.root)) {
+      words += x.split(/\s+/).length;
+      if (/blocked|denied|subscription|payment required|automated|not available/i.test(x)) blocked = true;
+      if (words > 800) break;
+    }
+    if (words <= 400 || (blocked && words <= 800)) return '402 blocked';
+  }
   if (l.status === 403 || l.status === 429 || l.status === 503) {
     let words = 0;
     let hit = '';

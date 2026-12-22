@@ -110,6 +110,11 @@ describe('search() on the site', () => {
     // asked for: no note
     const w = await agent('s' + ++n, "open('$U/about'); search('widgets', site='web')");
     assert.doesNotMatch(w.text, /no search box/);
+    // a search engine is the web, not a site to scope: site:google.com would drop every other result
+    const g = await agent('s' + ++n, "open('$U/about'); search('widgets', site='https://www.google.com')");
+    assert.equal(g.ok, true, g.text);
+    assert.match(g.text, /Widgets elsewhere/);
+    assert.doesNotMatch(g.text, /site:google/);
   });
 });
 
