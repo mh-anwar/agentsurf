@@ -99,6 +99,8 @@ what changed.
   generic one), the view adds a few words in brackets: `[Remove (USB hub $12)]7`. The words come from a `data-testid` / `name` / `id`,
   an inner image's alt text or file name, an svg title or `<use>` id, or the text of the row or card around it, whichever tells
   them all apart. The name itself is unchanged: `click('Remove', near='USB hub')` still works.
+* **Sliders and code editors.** `fill('Volume', '72')` moves an ARIA slider or stepper with the arrow keys to the value (or as near
+  as its steps allow, which it says), and `fill('Editor content', code)` replaces the text of Monaco, CodeMirror 5 and similar editors.
 * **Typing key by key.** `fill(t, 'text', keys=1)` (alias `slowly=1`) sends one real key event per character instead of inserting
   the text at once. Fields with `role=combobox` or `aria-autocomplete` are typed this way without being asked (up to 80 characters;
   never passwords).

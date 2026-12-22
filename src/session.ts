@@ -271,6 +271,17 @@ function captionOf(r: Resolved): string {
   return norm(text.replace(/[|:*]+/g, ' '));
 }
 
+/** The words just after a control on its line, up to the next control: how a check box without a label is named. */
+function trailerOf(r: Resolved): string {
+  let text = '';
+  let i = r.block.i.indexOf(r.act) + 1;
+  for (; i < r.block.i.length && typeof r.block.i[i] === 'string'; i++) text += r.block.i[i];
+  // words in front of a field are the field's
+  const next = r.block.i[i];
+  if (next && typeof next !== 'string' && FILLABLE.has(next.k)) return '';
+  return norm(text.replace(/[|:*]+/g, ' '));
+}
+
 export interface ResolveOpts {
   verb: string;
   near?: string;
@@ -402,6 +413,11 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     // or the line of its own just above it (a placeholder or a label that no markup ties to the field)
     const under = pool.filter((r) => r.block.i[0] === r.act && r.index > 0 && norm(blockText(page.blocks[r.index - 1]).replace(/[:*]+\s*$/, '')) === want);
     if (under.length === 1) return under[0];
+  }
+  if (!scored.length && !o.testid && !o.role && (o.verb === 'click' || o.verb === 'check' || o.verb === 'uncheck')) {
+    // a check box named only by the words after it
+    const after = pool.filter((r) => TOGGLE.has(r.act.k) && trailerOf(r) === want);
+    if (after.length === 1) return after[0];
   }
   if (!scored.length && o.verb === 'click' && !o.role && !o.testid) {
     // click('Date') on a field: to put the cursor in it, or to open what it opens

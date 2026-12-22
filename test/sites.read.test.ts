@@ -46,9 +46,31 @@ describe('tables', () => {
   it('a tick that only assistive technology reads is said', () => {
     assert.match(view('<main><table><tr><th>Plan</th><th>Backups</th><th>Seats</th></tr><tr><td>Free</td><td><img alt="No"></td><td>1</td></tr><tr><td>Pro</td><td><svg><title>Yes</title></svg></td><td>5</td></tr></table></main>'), /Free \| No \| 1\nPro \| Yes \| 5/);
   });
+
+  it('a row name that only assistive technology reads names its figures; a picture says the weather', () => {
+    const t = view('<main><table><tr><th class="sr-only">Time</th><td role=columnheader>5am</td><td role=columnheader>6am</td></tr><tr><th><span class="sr-only">Weather</span></th><td><img alt="Clear night"> 6°</td><td><img alt="Sunny"> 5°</td></tr><tr><th><span class="sr-only">Chance of rain</span></th><td>10%</td><td>20%</td></tr></table></main>');
+    assert.match(t, /Time \| 5am \| 6am\nWeather \| Clear night 6° \| Sunny 5°\nChance of rain \| 10% \| 20%/);
+  });
+
+  it('a cell that is a little table of its own does not take its row apart', () => {
+    const row = (n: string, name: string, v: string) => `<tr><td>${n}</td><td><table><tr><td rowspan=2><img alt=""></td><td>${name}</td></tr><tr><td>Forward</td></tr></table></td><td>26</td><td>${v}</td></tr>`;
+    assert.match(view(`<main><table><tr><th>#</th><th>Player</th><th>Age</th><th>Value</th></tr>${row('1', 'Haaland', '€220m')}${row('2', 'Saka', '€150m')}</table></main>`), /1 \| Haaland Forward \| 26 \| €220m/);
+  });
 });
 
 describe('what a line says', () => {
+  it('a link around a whole card is named by its first words, and the rest of the card is read whole', () => {
+    const t = view(`<main><div><a href="/h/1"><div>14 Shrewsbury Road, Cambridge</div><div>Detached</div><div>4 bedrooms</div><div>${'A long line about the garden. '.repeat(4)}</div><div>£567,000</div></a></div></main>`);
+    assert.match(t, /\[14 Shrewsbury Road, Cambridge\]1 \| Detached \| 4 bedrooms \| .* \| £567,000/);
+  });
+  it('items of a list that are pressed themselves are controls; an address in the fragment is a link', () => {
+    assert.match(view('<main><ul role=listbox><li role=option>Curium</li><li role=option aria-selected=true>Fermium</li></ul><a href="#/active">Active</a> <a href="#notes">Notes</a></main>'), /\[Curium\]1.*\[Fermium ✓\]2/);
+    assert.match(view('<main><p><a href="#/active">Active</a> or <a href="#notes">Notes</a></p></main>'), /\[Active\]1 or Notes/);
+  });
+  it('the copies a carousel makes of its slides are not read again', () => {
+    const slide = '<div><a href="/n">Capacity limit for power banks from January</a></div>';
+    assert.equal(view(`<main>${slide}<p>Between</p>${slide}</main>`).match(/Capacity limit/g)?.length, 1);
+  });
   it('a figure after a control is not part of its number', () => {
     assert.match(view('<main><p><button>Previous</button>1 / 5</p></main>'), /\[Previous\]1 1 \/ 5/);
   });
@@ -71,6 +93,9 @@ const PAGES: Record<string, string> = {
   '/link': html('Link', `<main><h1>Docs</h1><p>${'Words about it. '.repeat(20)}</p><a href="/widgets" role=button>Select a plan</a></main>`),
   '/board': html('Board', `<main><h1>Departures</h1><p>${'All about our trains and how to take them. '.repeat(12)}</p><div id=o></div></main><script>setTimeout(()=>{o.textContent='Edinburgh 05:45 platform 5'},300)</script>`),
   '/hollow': html('Table', `<nav>${Array.from({ length: 20 }, (_, i) => `<a href="/n${i}">Section number ${i}</a> `).join('')}</nav><main><div id=o></div></main><script>setTimeout(()=>{o.innerHTML='<h1>Table</h1><p>Arsenal 37 points</p><p>City 31 points</p>'+'<p>and the rest of the league</p>'.repeat(4)},200)</script>`),
+  '/todo': html('Todo', `<main><h1>Todos</h1><ul><li><div style="position:relative"><input type=checkbox aria-label="Toggle Todo" style="opacity:0;width:40px;height:40px"><label>Buy milk</label></div></li><li><div style="position:relative"><input type=checkbox aria-label="Toggle Todo" style="opacity:0;width:40px;height:40px"><label>Walk dog</label></div></li></ul><p id=o></p></main><script>
+    document.querySelectorAll('input').forEach((x)=>{x.onchange=()=>{o.textContent='done: '+x.nextSibling.textContent}})</script>`),
+  '/part': html('Part', `<main><h1>Population</h1><p>${'What this table counts, and how. '.repeat(20)}</p><div id=o>Loading data ...</div></main><script>setTimeout(()=>{o.textContent='Germany 83 467 117'},2500)</script>`),
   '/editor': html('Editor', `<main><h1>Editor</h1><div id=v>old text</div><div style="position:relative"><textarea autocorrect=off autocapitalize=off spellcheck=false aria-label="Editor content" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"></textarea></div></main><script>
     let all=false,text='old text';const t=document.querySelector('textarea');t.onkeydown=(e)=>{if(e.key==='a'&&e.ctrlKey){all=true;e.preventDefault()}};t.oninput=()=>{text=all?t.value:text+t.value;all=false;t.value='';v.textContent=text}</script>`),
 };
@@ -130,6 +155,15 @@ describe('widgets and scripts, as an agent meets them', () => {
 
   it('a page whose menus are in the HTML and whose content is not is opened in a script engine', async () => {
     assert.match((await agent('i', `open('${base}/hollow')`)).text, /Arsenal 37 points/);
+  });
+
+  it('a see-through check box over the box the page draws is ticked by the words after it', async () => {
+    const r = await agent('k', `engine('chrome'); open('${base}/todo'); check('Walk dog'); view()`);
+    assert.match(r.text, /done: Walk dog/);
+  });
+
+  it('find() waits for the part of the page that says it is loading', async () => {
+    assert.match((await agent('l', `engine('chrome'); open('${base}/part'); find('Germany')`)).text, /Germany 83 467 117/);
   });
 
   it('an editor that draws its own text is a field: fill() writes over what it holds', async () => {

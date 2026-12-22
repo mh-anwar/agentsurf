@@ -616,6 +616,7 @@ export class RunCtx {
       // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
+      if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
       // its menus are in the HTML and next to nothing between them
       if (tier === 'wire' && method === 'GET' && loaded.status === 200 && !loaded.escalate && !page.shell && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) loaded.escalate = "the page's main content is drawn by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
@@ -754,10 +755,10 @@ export class RunCtx {
    * An agent's page that settled on "Loading…" and little else: its content is on the way, and an agent shown the
    * placeholder reads it as the answer. Hold on until it comes, at most 6 s. (Tests wait in their own expects.)
    */
-  async outlastLoading(): Promise<void> {
-    if (!this.interactive || !this.rec.page || !this.isLive() || !pendingMain(this.page)) return;
+  async outlastLoading(pending: (p: Page) => boolean = pendingMain): Promise<void> {
+    if (!this.interactive || !this.rec.page || !this.isLive() || !pending(this.page)) return;
     const end = Date.now() + 6000;
-    for (let i = 0; pendingMain(this.page); i++) {
+    for (let i = 0; pending(this.page); i++) {
       if (Date.now() >= end || this.ctx.signal?.aborted) return this.note('the page still says it is loading after 6 s; wait(5) gives it longer');
       await waitForChange(this, { intervalMs: 300, attempt: i, end });
       await this.reread();
@@ -1755,7 +1756,13 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
     }
-    const r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    let r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    if (r.miss && rc.lastStep && rc.isLive() && someLoading(p)) {
+      // a part of the page still says "Loading data …", and what was asked for is not in the rest of it
+      const there = (x: Page) => rank(x, q).length > 0;
+      await rc.outlastLoading((x) => someLoading(x) && !there(x));
+      if (there(rc.page)) r = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
+    }
     // Not one of the words is in the HTML, and the page has scripts: they may draw what was asked for (departures,
     // standings). "No match" is only true once they have run.
     if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
@@ -1818,7 +1825,8 @@ const VERBS: Record<string, VerbHandler> = {
         }
       }
     }
-    rc.emit(r.text);
+    const more = r.partial && p === rc.rec.page && p.tier === 'wire' && p.stats.scripts && p.stats.hidden && rc.interactive && (await rc.nextTier('wire'));
+    rc.emit(r.text + (more ? "\n(read without the page's scripts, which may show more: engine('chrome') and open it again)" : ''));
   },
 
   async links(rc, step) {
@@ -3164,6 +3172,13 @@ export class RuntimeImpl implements Runtime {
   }
 }
 
+/** The page says "flight-search.trip-type.one-way" where its words should be: the request for them failed here. */
+const showsKeys = (page: Page): boolean => {
+  let keys = 0;
+  for (const b of page.blocks) for (const x of b.i) if (/^[a-z][\w-]*(?:\.[a-z][\w-]*){1,}$/.test((typeof x === 'string' ? x : x.l).trim()) && !/\.(?:com|org|net|io|js|ts|css|json|md|py|html?|txt|dev|app|co|uk|de)$/.test(typeof x === 'string' ? x.trim() : x.l)) keys++;
+  return keys >= 8 && keys >= page.blocks.length * 0.15;
+};
+
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
 export function hollowMain(page: Page): boolean {
   if (!page.stats.scripts) return false;
@@ -3198,6 +3213,9 @@ const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNEC
 const LOADS = new Set<Action['do']>(['click', 'press', 'select', 'submit'] as Action['do'][]);
 
 const LOADING = /^(?:loading|downloading|initiali[sz]ing|please wait|just a moment|crunching|fetching|hang tight|one moment|getting (?:the|your|things))\b[^.!?…]{0,60}(?:(?:\.\.\.|…|[.!?])(?:\s*(?:hang tight|please wait|one moment)\W*)?)?$/i;
+
+/** Some line of the content is a "Loading data …" */
+const someLoading = (p: Page): boolean => p.blocks.some((b) => (b.r === 'main' || b.r === 'other' || b.r === 'dialog') && /\.\.\.|…/.test(blockText(b)) && LOADING.test(blockText(b).trim()));
 
 /** The main area is a "Loading…" line and little else: what it is waiting for comes from the page's scripts. */
 export function pendingMain(page: Page): boolean {
