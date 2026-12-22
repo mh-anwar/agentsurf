@@ -1330,6 +1330,15 @@ function sayComplaint(rc: RunCtx): void {
   }
 }
 
+/** The link that a ranked row's own number stands before ("10 [Hibernian]"), when it is not the control `label`. */
+function rowNumbered(page: Page, n: number, label: string): Act | undefined {
+  for (const b of page.blocks) {
+    const [first, second] = b.i;
+    if (typeof first === 'string' && first.trim().replace(/[.):]$/, '') === String(n) && second && typeof second !== 'string') return second.l === label ? undefined : second;
+  }
+  return undefined;
+}
+
 /** The page a search form led to is the page it was on: same path, and nearly every line of it. */
 function samePageAgain(was: Page, now: Page): boolean {
   if (pathOf(was.url) !== pathOf(now.url) || was.blocks.length < 8) return false;
@@ -1878,6 +1887,9 @@ const VERBS: Record<string, VerbHandler> = {
         if (!actByFp(rc.page, e.f)) throw new AwError('bad_request', `${step.args[0]} ([${e.l}]) was on ${was} and is not there any more`, 'that page is open now: use the visible text');
         rc.note(`${step.args[0]} ([${e.l}]) is on ${was}: went back to that page for it`);
       }
+      // "10 [Hibernian]1" in a league table: click(10) is number 10, not the tenth row; say which control it was
+      const row = e && rc.interactive ? rowNumbered(rc.page, step.args[0], e.l) : undefined;
+      if (row) rc.note(`number ${step.args[0]} is [${e!.l}]; for the row "${step.args[0]} ${row.l}" click(${rc.refs.of(row)})`);
     }
     if (rc.isLive()) return liveClick(rc, step);
     const r = rc.resolve(step);

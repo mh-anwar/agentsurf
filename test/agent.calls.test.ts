@@ -27,6 +27,7 @@ const PAGES: Record<string, string> = {
   '/post': page('Catalog', `<form method="post" action="/find"><input name="term" aria-label="Search the catalog"><button>Go</button></form><p>Browse the catalog</p>`),
   // an advanced search as arXiv has it: submit above and below the fields, a "Search" link in the header, dates refused
   '/advanced': page('Advanced Search', `<div role="alert">Whoops! Something went wrong. Please correct errors in the form below.</div><a href="/search">Search</a><form method="get" action="/count"><input name="term" aria-label="Term"><button>Search</button><input name="from" aria-label="From"><button>Search</button></form>`),
+  '/table': page('Table', `<nav>${Array.from({ length: 4 }, (_, i) => `<a href="/n${i}">Section ${i}</a>`).join(' ')}</nav><table><tr><td>3 <a href="/hibs">Hibernian</a></td><td>18</td></tr></table>`),
   '/about': page('About', `<p>We make widgets.</p><a href="/count">Counter</a>`),
   '/dupes': page(
     'Results',
@@ -191,6 +192,13 @@ describe('click targets', () => {
     const r = await agent('s' + ++n, "open('$U/advanced'); fill('Term', 'autonomous vehicles'); click('Search')");
     assert.equal(r.ok, true, r.text);
     assert.match(r.text, /count\?term=autonomous/);
+  });
+
+  it('a bare number that is also a row number says which control it was', async () => {
+    const s = 's' + ++n;
+    await agent(s, "open('$U/table'); view()");
+    const r = await agent(s, 'click(3)');
+    assert.match(r.text, /number 3 is \[Section 2\]; for the row "3 Hibernian" click\(\d+\)/);
   });
 
   it('find() passes on what the page complains about, once', async () => {
