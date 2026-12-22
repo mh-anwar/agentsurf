@@ -41,7 +41,7 @@ const KEYS: Record<string, ReadonlySet<string>> = {
   exec: new Set(['as', 'retry', 'timeout', 'expect', 'not']),
   request: new Set(['url', 'method', 'body', 'redirects', 'status', 'has', 'not']),
   as: new Set(['name', 'profile']),
-  route: new Set(['status', 'body', 'json', 'abort', 'type', 'ctype', 'contenttype', 'content_type', 'method', 'delay', 'times', 'rate', 'seed', 'off']),
+  route: new Set(['status', 'body', 'json', 'abort', 'type', 'ctype', 'contenttype', 'content_type', 'method', 'delay', 'times', 'rate', 'seed', 'nth', 'har', 'update', 'missing', 'match', 'scope', 'off']),
   mail: new Set(['to', 'subject', 'wait', 'api', 'as']),
 };
 

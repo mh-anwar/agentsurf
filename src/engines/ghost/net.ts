@@ -4,6 +4,7 @@
 
 import { AwError } from '../../types.ts';
 import type { CookieData, CookieJar, NavRequest, SessionCtx } from '../../types.ts';
+import { replayFetch } from '../../har.ts';
 import { basicChallenge, basicFor, mayAnswer, preemptiveBasic, rememberChallenge, sessionHeaders } from '../../netcontrol.ts';
 
 export type FetchKind = 'document' | 'script' | 'xhr' | 'style';
@@ -239,8 +240,11 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
       let res: Response;
       try {
         const init = { method, headers: h, body: method === 'GET' || method === 'HEAD' ? undefined : (body as any), redirect: 'manual' as const, signal };
-        res = o.dispatcher ? ((await (await import('undici')).fetch(url, { ...init, dispatcher: o.dispatcher as any })) as unknown as Response) : await fetch(url, init);
+        const to = url;
+        const real = async () => (o.dispatcher ? ((await (await import('undici')).fetch(to, { ...init, dispatcher: o.dispatcher as any })) as unknown as Response) : await fetch(to, init));
+        res = await replayFetch(ctx, { url: to, method, headers: h, body: init.body }, req.kind, real);
       } catch (e: any) {
+        if (e instanceof AwError) throw e;
         if (signal.aborted) throw new AwError('timeout', `${target.host} did not answer in time`);
         const cause = e?.cause?.code || e?.cause?.message || e?.message || String(e);
         throw new AwError('net', `could not reach ${target.host}: ${cause}`);

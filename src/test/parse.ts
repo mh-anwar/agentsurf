@@ -1,6 +1,6 @@
 // Test files. Plain text, one file may hold several tests:
 //
-//     # base: http://localhost:3000        file headers (also: profile, viewport, timeout, expect-timeout, soft, each,
+//     # base: http://localhost:3000        file headers (also: profile, har, viewport, timeout, expect-timeout, soft, each,
 //                                          engine, console, emulate, conditions, setup, teardown, after-open)
 //     # profile: parent
 //
@@ -53,6 +53,8 @@ export interface TestCase {
   console?: ConsoleRule;
   /** `# emulate: slow3g cpu=4`: emulate()'s options for the whole test (with --throttle, --cpu, --device and the condition it runs under) */
   emulate?: ConditionOpts;
+  /** `# har: trace.har[, missing=pass][, match=url]`: requests are answered from that file (relative to the test file) */
+  har?: string;
   /** `# conditions: fast; slow3g cpu=4; offline`: the test runs once under each (expandConditions) */
   conditions?: string;
   steps: TestStep[];
@@ -79,7 +81,7 @@ export function parseConsoleRule(value: string): ConsoleRule | undefined {
   return rule;
 }
 
-export const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|emulate|conditions|setup|teardown)\s*:\s*(.*?)\s*$/i;
+export const HEADER = /^#\s*(name|base|profile|har|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|emulate|conditions|setup|teardown)\s*:\s*(.*?)\s*$/i;
 const OPENS = /^\s*(?:await\s+)?(?:open|reload)\s*\(/;
 export const COMMENT = /^(#|\/\/)/;
 
@@ -87,6 +89,7 @@ interface Meta {
   name?: string;
   base?: string;
   profile?: string;
+  har?: string;
   viewport?: string;
   timeoutMs?: number;
   expectTimeoutMs?: number;
@@ -109,6 +112,10 @@ function applyHeader(m: Meta, key: string, value: string) {
     case 'name': m.name = value; break;
     case 'base': m.base = value; break;
     case 'profile': m.profile = value; break;
+    case 'har':
+      if (!/^[^,]*(?:,\s*(?:missing\s*=\s*(?:pass|refuse)|match\s*=\s*(?:url|path))\s*)*$/i.test(value)) throw new Error(`"# har: ${value}": after the file come missing=pass and match=url or match=path`);
+      m.har = value;
+      break;
     case 'viewport': m.viewport = value; break;
     case 'timeout': m.timeoutMs = (/ms$/i.test(value) ? parseFloat(value) : parseFloat(value) * 1000) || undefined; break;
     case 'expect-timeout': m.expectTimeoutMs = (/ms$/i.test(value) ? parseFloat(value) : parseFloat(value) * 1000) || undefined; break;
@@ -169,7 +176,7 @@ export function parseTestFile(text: string, file: string): TestCase[] {
       }
       // a file without sections is one test: its headers are the file's, and its hooks run once either way
       const own = sections ? cur.meta : {};
-      const one: TestCase = { file, title: cur.name ?? m.name ?? baseName(file), name: cur.name ?? m.name ?? baseName(file), base: m.base, profile: m.profile, viewport: m.viewport, timeoutMs: m.timeoutMs, expectTimeoutMs: m.expectTimeoutMs, soft: m.soft, skip: m.skip, engine: m.engine, console: m.console ?? undefined, setup: own.setup, teardown: own.teardown, fileSetup: fileMeta.setup, fileTeardown: fileMeta.teardown, steps: body, line: cur.line };
+      const one: TestCase = { file, title: cur.name ?? m.name ?? baseName(file), name: cur.name ?? m.name ?? baseName(file), base: m.base, profile: m.profile, har: m.har, viewport: m.viewport, timeoutMs: m.timeoutMs, expectTimeoutMs: m.expectTimeoutMs, soft: m.soft, skip: m.skip, engine: m.engine, console: m.console ?? undefined, setup: own.setup, teardown: own.teardown, fileSetup: fileMeta.setup, fileTeardown: fileMeta.teardown, steps: body, line: cur.line };
       const emulate = (text: string | undefined) => (text ? parseConditionSpec(text) : undefined);
       if (!m.each?.length) cases.push({ ...one, emulate: emulate(m.emulate), conditions: m.conditions || undefined });
       else {
@@ -179,7 +186,7 @@ export function parseTestFile(text: string, file: string): TestCase[] {
         for (const combo of combos) {
           const put = (text: string | undefined) => (text === undefined ? undefined : combo.reduce((t, [n, v]) => t.split('${' + n + '}').join(v), text));
           const unnamed = combo.filter(([n]) => !one.name.includes('${' + n + '}')).map(([, v]) => v);
-          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), viewport: put(one.viewport), engine: put(one.engine), emulate: emulate(put(m.emulate)), conditions: put(m.conditions) || undefined, setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
+          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), har: put(one.har), viewport: put(one.viewport), engine: put(one.engine), emulate: emulate(put(m.emulate)), conditions: put(m.conditions) || undefined, setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
         }
       }
     }

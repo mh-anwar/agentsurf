@@ -6,6 +6,7 @@ import { createAgentsurf } from '../index.ts';
 import { parseConditions, parseConditionSpec, planConditions, type ConditionOpts } from '../conditions.ts';
 import { loadTierMemory, saveTierMemory } from './memory.ts';
 import { AwError } from '../types.ts';
+import { flushHars } from '../har.ts';
 import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
 import { expandConditions, parseTestFile, type TestCase } from './parse.ts';
@@ -49,6 +50,9 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
         --matrix 'A; B; C'          run every test once per condition, e.g. 'fast; slow3g cpu=4; offline' (fast = no throttling; the condition
                                     is in the test's name). offline: the first open() loads, then the network is gone. These run in chrome;
                                     limits nobody set (5 s per expect, 60 s per test) grow with the throttling
+        --har FILE                  answer every test's requests from a recorded HAR file, so the run does not need the site; a request
+                                    that is not in it fails, saying so (--har-missing pass lets it through)
+        --har-update                record instead: the real site answers and the file (--har, or each test's "# har:") is written
         --images                    load page images (on by itself when a test takes screenshots or checks layout, accessibility, requests or performance)
         --check                     only check the files (unknown verbs and expect() options, \${names} nothing sets, bad "#" headers):
                                     no browser starts; a normal run does this check first and stops on a problem
@@ -76,6 +80,8 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
   Test file:   # base: http://localhost:3000  (also # profile: parent, # timeout: 30, # engine: chrome)
                # expect-timeout: 5                 how long one assertion waits (then "# timeout:" is only the whole test's limit)
                # soft: on                          a failing expect does not end the test; all failures are reported together
+               # har: shop.har                   requests are answered from this recording, next to the test file
+                                                 (also: # har: shop.har, missing=pass, match=url); --har-update records it
                # emulate: slow3g cpu=4 device='iPhone 15'    emulate()'s options for the whole test
                # conditions: fast; slow3g cpu=4; offline     run it once per condition (what --matrix does for all)
                # each: path in /home, /help        the test runs once per value, \${path} standing for it (also in its name)
@@ -103,8 +109,8 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
-const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix']);
+const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
+const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
 
 function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -201,6 +207,10 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       if (!/^\d+$/.test(v) || Number(v) < min) throw new Error(`--${name} takes a whole number${min ? ` of at least ${min}` : ''}, not '${v}'`);
       return Number(v);
     };
+    if (f.bool.has('har') || f.str.har === '') throw new Error('--har needs a file');
+    const missing = f.str['har-missing'];
+    if (f.bool.has('har-missing') || (missing !== undefined && !/^(pass|refuse)$/.test(missing))) throw new Error('--har-missing takes pass or refuse');
+    if (f.str.har || missing || f.bool.has('har-update')) opts.har = { file: f.str.har && resolve(process.cwd(), f.str.har), update: f.bool.has('har-update'), missing };
     opts.retries = count('retries', 0);
     repeat = count('repeat', 1) ?? 1;
     reporters = parseReporters(f.str.reporter, f.str['output-dir']);
@@ -302,6 +312,10 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       return 1;
     }
   }
+  if (opts.har?.update && !opts.har.file && cases.length && !cases.some((c) => c.har)) {
+    io.err('agentsurf test: --har-update has no file to write: add --har FILE, or "# har: FILE" to a test file');
+    return 2;
+  }
   const failedStore = lastFailedPath(cwd);
   if (f.bool.has('last-failed')) {
     const prev = new Set(failedStore ? readLastFailed(failedStore) : []);
@@ -398,6 +412,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (memory && tierMemory) saveTierMemory(memory, rt, tierMemory);
     unwatchSignals();
     await rt.close();
+    if (opts.har?.update) for (const line of await flushHars()) io.err(`har: wrote ${rel(line)}`);
     await server?.stop();
   }
   if (repeat > 1) results = mergeRepeats(results);

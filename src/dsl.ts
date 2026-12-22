@@ -56,7 +56,7 @@ const ALIAS: Record<string, string> = {
   performance: 'perf', vitals: 'perf', webvitals: 'perf', web_vitals: 'perf', metrics: 'perf',
   a11y: 'audit', accessibility: 'audit', axe: 'audit', horizontaloverflow: 'overflow', startrecording: 'record', screenrecord: 'record', man: 'help', docs: 'help', usage: 'help', verbs: 'help', commands: 'help',
   listtabs: 'tabs', tablist: 'tabs', pages: 'tabs', listpages: 'tabs', switchtab: 'tab', selecttab: 'tab', selectpage: 'tab', switchto: 'tab', newpage: 'newtab', opentab: 'newtab', createtab: 'newtab',
-  mock: 'route', mockroute: 'route', unroute: 'route', intercept: 'route', mockrequest: 'route', blockrequest: 'route', listroutes: 'routes',
+  mock: 'route', mockroute: 'route', unroute: 'route', intercept: 'route', routefromhar: 'route', mockrequest: 'route', blockrequest: 'route', listroutes: 'routes',
   setextrahttpheaders: 'headers', sethttpheaders: 'headers', extraheaders: 'headers', setheaders: 'headers', requestheaders: 'headers',
   sethttpcredentials: 'auth', httpcredentials: 'auth', basicauth: 'auth', setcredentials: 'auth', httpauth: 'auth',
   addinitscript: 'init', initscript: 'init', evaluateonnewdocument: 'init',
@@ -675,6 +675,7 @@ function shape(verb: string, args: Arg[], opts: Record<string, Arg>, src: string
     else if (r === 'rightclick' || r === 'contextclick' || r === 'contextmenu') opts.button = 'right';
   } else if (verb === 'shot' && (r === 'pdf' || r === 'savepdf')) opts.pdf = 1;
   else if (verb === 'route' && r === 'unroute') opts.off = 1;
+  else if (verb === 'route' && r === 'routefromhar' && typeof args[0] === 'string') opts.har = args.shift()!;
   else if (verb === 'wait' && r === 'waitforurl' && typeof args[0] === 'string') opts.url = args.shift()!;
   else if (verb === 'network' && r === 'har' && typeof args[0] === 'string') opts.har = args.shift()!;
   else if (verb === 'emulate') {

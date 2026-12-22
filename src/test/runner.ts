@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describeThrottle, planConditions, slowFactor, withConditions } from '../conditions.ts';
+import { replayFetch } from '../har.ts';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
@@ -60,6 +61,8 @@ export interface RunOptions {
    * then off with two or more workers (see lookaheadOn).
    */
   order?: 'longest' | 'file';
+  /** --har FILE: every test's requests are answered from it (over `# har:`); update: recorded instead, to it or to the test's own */
+  har?: { file?: string; update?: boolean; missing?: string };
   /** --retries N: a failed test runs again in a fresh session (with its own setup), up to N more times */
   retries?: number;
 }
@@ -386,6 +389,19 @@ export function prepareSetup(tc: TestCase, o: RunOptions, shared: Record<string,
   return runCaseHooks(tc.setup, 'setup', tc, o, base, startVars(shared, base), undefined, 'setup-ahead').catch((e) => ({ ok: false, vars: {}, failure: { src: `# setup: ${tc.setup?.[0] ?? ''}`, message: `setup failed: ${(e as Error).message}` } }));
 }
 
+/** route(har=…) as this test's first step (`# har:`, --har), or undefined. Each test, and each of its users, has its own part of the file. */
+export function harStep(tc: Pick<TestCase, 'file' | 'name' | 'har'>, o: Pick<RunOptions, 'har'>, user = ''): string | undefined {
+  const [own = '', ...opts] = (tc.har ?? '').split(/\s*,\s*/);
+  if (!o.har?.file && (!own || /^(?:off|none|no)$/i.test(own))) return undefined;
+  const given: Record<string, string> = Object.fromEntries(opts.map((x) => x.split(/\s*=\s*/, 2) as [string, string]));
+  if (o.har?.missing) given.missing = o.har.missing;
+  if (o.har?.update) given.update = '1';
+  const har = o.har?.file ? resolvePath(o.har.file) : resolvePath(dirname(tc.file), own);
+  // (a scope is a name, not a place for values)
+  const scope = `${baseName(tc.file)}: ${tc.name}${user ? ` (${user})` : ''}`.replace(/\$\{/g, '{');
+  return stepToSource({ verb: 'route', args: [], opts: { har, ...given, scope }, src: '' });
+}
+
 let sessionCounter = 0;
 
 // ───────────────────────────── steps ─────────────────────────────
@@ -506,7 +522,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // The engine a page needed is remembered for the tests after this one (and, on disk, for the next run), so the climb
   // wire -> ghost -> browser is paid once per page. A test that compares a stored view keeps the plain climb, so its
   // view never depends on which test ran before it.
-  const hinted = followsHints(tc, engine);
+  // (a test on a HAR file always climbs the same way too: what it asks for must be what was recorded)
+  const harSrc = harStep(tc, o);
+  const hinted = !harSrc && followsHints(tc, engine);
   if (hinted) rt.hinted.add(sid);
   // `# console: clean` needs the browser's own console from the first page on; so does a test whose steps can only
   // run in a real browser: starting there saves re-opening the page halfway through the test
@@ -533,6 +551,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
   const emulateSrc = cond.start && stepToSource({ verb: 'emulate', args: [], opts: cond.start, src: '' });
   if (emulateSrc) steps.push({ line: tc.line, src: emulateSrc });
+  if (harSrc) steps.push({ line: tc.line, src: harSrc });
   steps.push(...tc.steps);
   /** sessions (this test's users) whose network has gone away */
   const cutOff = new Set<string>();
@@ -644,7 +663,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           const headers: Record<string, string> = {};
           if (cookie) headers.cookie = cookie;
           if (body !== undefined) headers['content-type'] = /^\s*[{[]/.test(body) ? 'application/json' : 'application/x-www-form-urlencoded';
-          const resp = await fetch(url, { method, headers, body, redirect: String(q.opts.redirects ?? '') === '0' ? 'manual' : 'follow', signal: deadline });
+          const real = () => fetch(url, { method, headers, body, redirect: String(q.opts.redirects ?? '') === '0' ? 'manual' : 'follow', signal: deadline });
+          const resp = rec?.net?.har ? await replayFetch({ net: rec.net, guard: rt.deps.createGuard(rec.guard, rec.id), signal: deadline }, { url, method, headers, body }, 'other', real) : await real();
           const text = await resp.text();
           vars['response.status'] = String(resp.status);
           vars['response.text'] = text.slice(0, 65536);
@@ -698,6 +718,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
             if (pin) init.push(pin.src);
             if (a.opts.profile !== undefined) init.push(`profile(file=${JSON.stringify(String(a.opts.profile))})`);
             if (emulateSrc) init.push(emulateSrc);
+            if (harSrc) init.push(harStep(tc, o, who)!);
             for (const src of init) {
               const r = await rt.run(next, src, { budget: o.excerptTokens, signal: deadline });
               if (!r.ok) throw new Error(r.text.split('\n')[0].replace(/^✗\s*/, ''));

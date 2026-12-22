@@ -26,6 +26,7 @@ import { describeProfile, loadProfile, parseProfile, saveProfile } from './profi
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
+import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, rawText } from './jsvalue.ts';
 import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -369,7 +370,7 @@ export class RunCtx {
       else read = { title: '', kind: 'text', blocks: [], notes: [`${loaded.contentType || 'unknown type'}, ${loaded.bytes} bytes: no reader configured`] };
       page = pageFromRead(read, loaded, tier);
     }
-    if (loaded.events) for (const e of loaded.events.slice(0, 6)) page.notes.push(e);
+    if (loaded.events) for (const e of loaded.events.slice(0, 6)) HAR_MISS.test(e) ? this.note(e) : page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
     if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
     return page;
@@ -441,12 +442,13 @@ export class RunCtx {
 
   /**
    * This session must not be moved into lightpanda automatically: it holds a sign-in (profile(), login(), a typed
-   * secret, the user's own browser) or emulates something. Lightpanda's user agent is fixed, and a sign-in whose
-   * cookies were issued to one browser identity may be dropped when another shows up with them.
+   * secret, the user's own browser), emulates something or has a HAR file (lightpanda replays none). Lightpanda's user
+   * agent is fixed, and a sign-in whose cookies were issued to one browser identity may be dropped when another shows up
+   * with them.
    */
   keepsIdentity(): boolean {
     const r = this.rec;
-    return !!(r.own || r.signedIn || r.emulate || this.rt.opts.emulate);
+    return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
   }
 
   /** Remember that this session now holds a sign-in. */
@@ -546,6 +548,7 @@ export class RunCtx {
         this.ctx.signal = outer ? AbortSignal.any([outer, cut.signal]) : cut.signal;
       }
       try {
+        needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
         loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
@@ -1263,12 +1266,12 @@ async function refill(rc: RunCtx, st: FormState, why: string): Promise<void> {
 async function readLog(rc: RunCtx, step: Step, kind: 'console' | 'network'): Promise<void> {
   const p = rc.rec.page;
   if (!p || p.tier !== 'chrome' || !rc.isLive()) {
-    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there)`);
+    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there${step.opts.har !== undefined ? "; route(har='name.har', update=1) before open() records pages on every engine" : ''})`);
     return;
   }
   await rc.ensureLive();
   if (kind === 'network' && step.opts.har !== undefined) {
-    const res = await rc.live({ do: 'har', name: str(step.opts.har) });
+    const res = await rc.live({ do: 'har', name: str(step.opts.har), bodies: truthy(step.opts.body) });
     return rc.note(res.value ?? 'HAR saved');
   }
   const match = step.args.length ? str(step.args[0]) : undefined;
@@ -2207,10 +2210,10 @@ const VERBS: Record<string, VerbHandler> = {
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
     if (!v.ok) throw new AwError('policy', v.reason);
     await scriptHere(rc, code, 'js() runs in a real browser page');
-    const res = await rc.live({ do: 'js', code });
-    const text = jsString(res.value);
     const before = rc.page;
     const due = rc.stale;
+    const res = await rc.live({ do: 'js', code });
+    const text = jsString(res.value);
     rc.value = rc.guard.redact(text);
     rc.emit(rawText(clipTokens(text, rc.remaining)));
     afterJs(rc, before, due, res);
@@ -2888,6 +2891,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   async close(): Promise<void> {
+    await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
     await this.deps.store.close();
@@ -3092,7 +3096,9 @@ export class RuntimeImpl implements Runtime {
     if (rec.page && rc.stale && !rec.lazy) {
       try {
         const pg = rec.page;
-        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text);
+        // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
+        const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
+        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
       }
@@ -3139,6 +3145,7 @@ export class RuntimeImpl implements Runtime {
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
     if (rc.images.length) result.images = rc.images;
+    if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
       const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
       for (const fn of this.subs) {
@@ -3146,7 +3153,6 @@ export class RuntimeImpl implements Runtime {
           fn(ev);
         } catch {}
       }
-    if (opts.value && rc.value !== undefined) result.value = rc.value;
     }
     return result;
   }

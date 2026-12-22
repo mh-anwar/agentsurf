@@ -26,6 +26,7 @@ import { detectBotWall } from './botwall.ts';
 import { createPageCache, type CacheOptions, type PageCache, type RawHop } from './cache.ts';
 import { decodeBody, isHtml, isTextual, parseContentType, sniff } from './decode.ts';
 import { createLimiter, type Limiter, type LimiterOptions } from './polite.ts';
+import { replayHop } from '../har.ts';
 import { basicChallenge, basicFor, mayAnswer, preemptiveBasic, rememberChallenge, sessionHeaders } from '../netcontrol.ts';
 
 export type Resolver = (host: string) => Promise<{ address: string; family: 4 | 6 }[]>;
@@ -327,7 +328,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
         if (cookie) headers.cookie = extra.cookie ? `${cookie}; ${extra.cookie}` : cookie;
 
         let hop: RawHop;
-        const cacheable = cache && method === 'GET' && !headers.cookie && !headers.authorization && body === undefined;
+        // (a recording needs the site's own answers, and a replayed one is not the site's: neither goes through the cache)
+        const cacheable = cache && !ctx.net?.har && method === 'GET' && !headers.cookie && !headers.authorization && body === undefined;
         if (cacheable) {
           const variant = variantOf(headers.accept, headers['accept-language'], extra);
           // Navigation always checks the origin: GET links may perform actions, or reflect a
@@ -337,7 +339,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           cached = r.via !== 'miss';
           if (r.via === 'revalidated') events.push('304 Not Modified'); // cached is set: the page notes add 'from shared cache'
         } else {
-          hop = await originRequest(ctx, url, method, headers, body, signal, extra.cookie);
+          const to = url;
+          hop = await replayHop(ctx, { url: to.href, method, headers, body }, () => originRequest(ctx, to, method, headers, body, signal, extra.cookie));
           cached = false;
         }
         if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
@@ -443,6 +446,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return NO_SHEET;
     const v = await ctx.guard.checkUrl(url.href, 'sub');
     if (!v.ok) return NO_SHEET;
+    if (ctx.net?.har) return fetchSheet(ctx, url, referer, signal);
     const hit = sheetCache.get(url.href);
     if (hit && Date.now() - hit.at < hit.ttl) {
       st.sheetHits++;
@@ -461,6 +465,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
   async function fetchSheet(ctx: SessionCtx, url: URL, referer: string, signal: AbortSignal): Promise<Sheet | null> {
     const key = url.href;
     const keep = (sheet: Sheet | null, ttl: number) => {
+      if (ctx.net?.har) return sheet; // this session's own: not for the others
       sheetCache.set(key, { at: Date.now(), ttl, sheet });
       let bytes = 0;
       for (const e of sheetCache.values()) bytes += e.sheet?.bytes ?? 0;
@@ -490,9 +495,9 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
         st.sheets++;
         // the shared cache keeps a sheet across processes (sheets are long-lived and their URLs fingerprinted)
         const u = url;
-        const hop = cache && !cookie
+        const hop = cache && !cookie && !ctx.net?.har
           ? (await cache.fetch(cache.key(u.href, 'text/css'), (cond) => originRequest(ctx, u, 'GET', { ...headers, ...cond }, undefined, signal), signal, false)).hop
-          : await originRequest(ctx, url, 'GET', headers, undefined, signal);
+          : await replayHop(ctx, { url: u.href, method: 'GET', headers }, () => originRequest(ctx, u, 'GET', headers, undefined, signal));
         if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
         const loc = utf8Header(hop.headers.location);
         if (REDIRECTS.has(hop.status) && loc) {
