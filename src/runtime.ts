@@ -616,6 +616,8 @@ export class RunCtx {
       // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
+      // its menus are in the HTML and next to nothing between them
+      if (tier === 'wire' && method === 'GET' && loaded.status === 200 && !loaded.escalate && !page.shell && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) loaded.escalate = "the page's main content is drawn by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
@@ -1754,6 +1756,13 @@ const VERBS: Record<string, VerbHandler> = {
       }
     }
     const r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    // Not one of the words is in the HTML, and the page has scripts: they may draw what was asked for (departures,
+    // standings). "No match" is only true once they have run.
+    if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
+      await rc.escalate(`'${q}' is not in the page without its scripts`);
+      if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
+      return void rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
+    }
     // The words are not on this page and nothing follows in the program: when the site's own search has a line with
     // all of them, that page is what the agent would ask for next, so it is shown now instead of costing a call.
     if (r.partial && rc.lastStep && p.method === 'GET' && (p.stats.scripts || rc.isLive())) {
@@ -2002,6 +2011,14 @@ const VERBS: Record<string, VerbHandler> = {
       return;
     }
     const want = str(step.args[1]);
+    if (rc.isLive() && isLight(rc.page.tier) && !rc.rec.engine && rc.page.method === 'GET') {
+      // the light script engine sets native selects only; a drop-down made of divs is opened and pressed in a browser
+      const r = rc.resolve(step);
+      if (!('portable' in r) && r.act.k !== 'select' && r.act.k !== 'radio' && (await rc.nextTier(rc.page.tier))) {
+        await needChrome(rc, 'drop-downs that are no <select>', true);
+        step = retarget(step, r.act);
+      }
+    }
     if (rc.isLive()) return rc.liveOn(step, (n) => ({ do: 'select', n, value: want }));
     const r = rc.resolve(step);
     if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page`);
@@ -2133,6 +2150,9 @@ const VERBS: Record<string, VerbHandler> = {
     const text = typeof a === 'string' ? a : undefined;
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
     const ms = text ? undefined : pauseMs(step);
+    if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
+      await rc.escalate("only the page's scripts change it while it is open");
+    }
     if (ms !== undefined && rc.isLive()) {
       await rc.ensureLive();
       await pause(ms, rc.ctx.signal);
@@ -3177,7 +3197,7 @@ const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNEC
 /** actions that can bring up new content */
 const LOADS = new Set<Action['do']>(['click', 'press', 'select', 'submit'] as Action['do'][]);
 
-const LOADING = /^(?:loading|please wait|just a moment|crunching|fetching|hang tight|one moment|getting (?:the|your|things))\b[^.!?…]{0,60}(?:(?:\.\.\.|…|[.!?])(?:\s*(?:hang tight|please wait|one moment)\W*)?)?$/i;
+const LOADING = /^(?:loading|downloading|initiali[sz]ing|please wait|just a moment|crunching|fetching|hang tight|one moment|getting (?:the|your|things))\b[^.!?…]{0,60}(?:(?:\.\.\.|…|[.!?])(?:\s*(?:hang tight|please wait|one moment)\W*)?)?$/i;
 
 /** The main area is a "Loading…" line and little else: what it is waiting for comes from the page's scripts. */
 export function pendingMain(page: Page): boolean {
