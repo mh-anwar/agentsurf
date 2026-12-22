@@ -31,7 +31,7 @@ const PAGES: Record<string, string> = {
   '/quiet': page(
     `<button id="cls">Colour</button><button id="req">Ping</button><button id="foc">Search</button><input id="q" aria-label="Query">
      <button id="scr">Next slide</button><div id="car" style="overflow:auto;width:100px;height:40px"><div style="width:900px;height:20px">slides</div></div>
-     <button id="mem">Remember me</button><button id="late">Later</button><p id="o"></p><label><input type="checkbox" id="box"> Box</label><a href="#end">Jump</a>
+     <button id="mem">Remember me</button><button id="late">Later</button><p id="o"></p><label><input type="checkbox" id="box"> Box</label><label><input type="radio" name="r" checked> Standard</label><button aria-pressed="true">Metric</button><a href="#end">Jump</a>
      <button id="al">Warn</button><details><summary>More</summary><p>Inside</p></details><button id="val">Example</button><h2 id="end">End</h2>`,
     `const $=i=>document.getElementById(i);$('cls').onclick=()=>document.body.classList.toggle('x');$('req').onclick=()=>fetch('/dead');$('foc').onclick=()=>$('q').focus();
      $('scr').onclick=()=>$('car').scrollBy(100,0);$('mem').onclick=()=>localStorage.setItem('r',String(Date.now()));$('late').onclick=()=>setTimeout(()=>{$('o').textContent='done'},150);
@@ -124,6 +124,9 @@ describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () 
     ['something stored', '/quiet', `click('Remember me')`],
     ['a change a moment later', '/quiet', `click('Later')`],
     ['a checkbox', '/quiet', `click('Box'); check('Box'); uncheck('Box')`],
+    ['a radio button that is chosen already', '/quiet', `click('Standard')`],
+    ['a toggle that is on already', '/quiet', `click('Metric')`],
+    ['a click into a text field', '/quiet', `click('Query')`],
     ['a link within the page', '/quiet', `click('Jump')`],
     ['an alert', '/quiet', `click('Warn')`],
     ['a disclosure', '/quiet', `click('More')`],

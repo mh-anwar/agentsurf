@@ -150,7 +150,9 @@ export async function sayOutcome(rc: RunCtx, step: Step, was: Before, next?: Ste
       return;
     }
     const target = step.verb === 'press' ? step.args[1] : step.args[0];
-    if (rc.idle && !OUTSIDE.test(`${was.act?.l ?? ''} ${target ?? ''}`) && same(was.page.blocks.map((b) => b.hx), page.blocks.map((b) => b.hx))) {
+    // a choice made already, a field clicked to type in it: no effect is what was asked for
+    const settled = step.verb !== 'press' && (was.act?.on || /^(?:input|textarea|select|check|radio|file)$/.test(was.act?.k ?? ''));
+    if (rc.idle && !settled && !OUTSIDE.test(`${was.act?.l ?? ''} ${target ?? ''}`) && same(was.page.blocks.map((b) => b.hx), page.blocks.map((b) => b.hx))) {
       rc.note(`nothing happened after ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src}: no request, no change on the page; it may need something else set first`);
     }
   } catch {
