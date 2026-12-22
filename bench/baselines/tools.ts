@@ -79,9 +79,9 @@ export const BIN = {
  * No LLM runs inside it. Needs no cloud login for a local browser; run-agent.ts attaches it to CHROME by CDP.
  */
 export const BROWSER_USE = {
-  version: '1.0.2',
+  version: '1.0.12',
   command: existsSync(join(homedir(), '.local/bin/uvx')) ? join(homedir(), '.local/bin/uvx') : 'uvx',
-  args: ['--from', 'browser-use[cli]==1.0.2', 'browser-use', '--cli-mcp'],
+  args: ['--from', 'browser-use[cli]==1.0.12', 'browser-use', '--cli-mcp'],
 };
 
 /** Directory holding `agent-browser` and `playwright-cli` shims, put first on PATH for CLI runs. */

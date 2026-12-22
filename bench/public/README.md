@@ -81,7 +81,7 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
 
 ## Tools added or changed for this harness
 
-- **browser-use** (`browser-use` 1.0.2, PyPI, run with `uvx`, cached in `~/.cache/uv`, no system
+- **browser-use** (`browser-use` 1.0.12, PyPI, run with `uvx`, cached in `~/.cache/uv`, no system
   install). 1.x replaced the old agent MCP server. `browser-use --cli-mcp` exposes `browser_exec`
   (Python over the browser-harness CDP helpers: `new_tab`, `js`, `click_at_xy`, `page_info`, ...),
   `browser_screenshot`, `browser_login`, `browser_feedback`. None of them runs an LLM, so the same
