@@ -197,8 +197,9 @@ export const MCP_VARIANTS: McpVariant[] = [
     id: 'agentsurf',
     server: 'agentsurf',
     label: 'agentsurf',
-    // fresh in-memory store per run (no carry-over between runs); the local farm is on 127.0.0.1
-    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+    // fresh in-memory store per run (no carry-over between runs) unless AW_BASELINE_STORE=sqlite:<file> asks for a warm
+    // one (bench/run.ts then keeps only what was learned about sites); the local farm is on 127.0.0.1
+    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: process.env.AW_BASELINE_STORE ?? 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
   },
   {
     id: 'agentsurf-lightpanda',
