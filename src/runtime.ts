@@ -3278,8 +3278,12 @@ const showsKeys = (page: Page): boolean => {
   return keys >= 8 && keys >= page.blocks.length * 0.15;
 };
 
-/** The page already shows its content, so a bare wait(n) has nothing to start a browser for. */
+/**
+ * A bare wait(n) has nothing to start a browser for. A page with scripts does not qualify: they have not run on the
+ * plain-HTTP tier, and the wait is what lets them fill in (a departures board under a paragraph of text).
+ */
 function pageAlreadyLoaded(page: Page): boolean {
+  if (page.stats.scripts) return false;
   return page.method === 'GET' && /^https?:/.test(page.url) && !page.shell && !pendingMain(page) && !hollowMain(page);
 }
 
