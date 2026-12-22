@@ -9,7 +9,7 @@ export async function cannotRun(name: BrowserName): Promise<string | false> {
   try {
     await (await playwright[name].launch()).close();
   } catch (e) {
-    if (/missing dependencies to run browsers/i.test(String((e as Error).message))) return `${name} is installed, but this system lacks the libraries it needs`;
+    if (/missing dependencies to run browsers/i.test(String((e as Error).message))) return `${name} is installed, but this system lacks the libraries it needs (scripts/with-webkit.sh npm test runs it with them)`;
   }
   return false;
 }

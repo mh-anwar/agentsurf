@@ -23,6 +23,7 @@
     "prepare": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=2 test/*.test.ts",
+    "test:webkit": "scripts/with-webkit.sh node --test test/xbrowser.*.test.ts",
     "bench": "node bench/run.ts",
     "test:live": "AGENTSURF_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts",
     "prepublishOnly": "npm run typecheck && npm test"
