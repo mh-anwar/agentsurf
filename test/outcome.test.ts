@@ -15,8 +15,8 @@ const SORT = '<select id="s" aria-label="Sort by"><option>Featured</option><opti
 const REDRAW = `const l=document.getElementById('l');const by=()=>[...l.children].sort((a,b)=>a.textContent<b.textContent?-1:1).forEach(x=>l.append(x));`;
 
 const PAGES: Record<string, string> = {
-  '/dead': page('<button>Save</button><button id="copy">Copy link</button>'),
-  '/refused': page('<form action="/dead"><label>Email <input name="e" type="email" required></label><label>Note <input name="n"></label><button>Continue</button></form>'),
+  '/dead': page('<button>Save</button><button id="copy">Copy link</button><label>Nickname <input></label>'),
+  '/refused': page('<form action="/dead"><label>Email <input name="e" type="email" required></label><label>Seat <select name="s" required><option value="">-</option><option>Window</option></select></label><button>Continue</button></form>'),
   '/wiped': page('<label>City <input id="c"></label><button>Go</button>', `document.getElementById('c').addEventListener('input',e=>setTimeout(()=>{e.target.value=''},20),{once:true});document.querySelector('button').onclick=()=>{document.querySelector('h1').textContent='sent '+document.getElementById('c').value}`),
   '/stubborn': page('<label>City <input id="c"></label><button>Go</button><p id="o"></p>', `document.getElementById('c').addEventListener('input',e=>setTimeout(()=>{e.target.value=''},20));document.querySelector('button').onclick=()=>{document.getElementById('o').textContent='sent'}`),
   // what was typed before the script woke up is gone, also in a field filled earlier
@@ -64,6 +64,8 @@ describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () 
 
   it('a click that sets nothing off is said, also when more steps follow', async () => {
     assert.match((await run('/dead', `click('Save'); find('T')`)).text, /note: nothing happened after click\('Save'\): no request, no change on the page/);
+    // also when the click takes the focus off a field just typed into, which reports its change then
+    assert.match((await run('/dead', `fill('Nickname', 'Kes'); click('Save'); find('T')`)).text, /note: nothing happened after click\('Save'\)/);
   });
 
   it('not in a test run, and not for a control that works outside the page', async () => {
@@ -72,9 +74,9 @@ describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () 
   });
 
   it('a form the browser will not send names the field and the reason, for a click and for Enter', async () => {
-    assert.match((await run('/refused', `click('Continue'); find('T')`)).text, /note: the form was not sent, the browser asks for: \{Email\} "Please fill out this field\."/);
+    assert.match((await run('/refused', `click('Continue'); find('T')`)).text, /note: the form was not sent, the browser asks for: \{Email\} "Please fill out this field\.", \{Seat\} "Please select an item in the list\."/);
     assert.match((await run('/refused', `fill('Email', 'ada'); press('Enter'); find('T')`)).text, /the form was not sent.*\{Email\} "Please include an '@'/);
-    assert.doesNotMatch((await run('/refused', `fill('Email', 'a@b.co'); click('Continue'); find('T')`)).text, SAYS);
+    assert.doesNotMatch((await run('/refused', `fill('Email', 'a@b.co'); select('Seat', 'Window'); click('Continue'); find('T')`)).text, SAYS);
   });
 
   it('what the page empties is typed again before the form is sent', async () => {

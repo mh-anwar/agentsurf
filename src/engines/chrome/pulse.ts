@@ -22,12 +22,16 @@ function startPulse(win: any): void {
     win.addEventListener(type, f, true);
     p.off.push(() => win.removeEventListener(type, f, true));
   };
-  for (const t of ['scroll', 'input', 'change', 'play', 'pause', 'copy', 'cut', 'toggle', 'fullscreenchange', 'beforeprint']) on(t, () => p.signs++);
+  for (const t of ['scroll', 'input', 'play', 'pause', 'copy', 'cut', 'toggle', 'fullscreenchange', 'beforeprint']) on(t, () => p.signs++);
+  // a field that was typed into reports its change when the click takes the focus off it: that is no effect of the click
+  on('change', (e) => e.target !== p.focus && p.signs++);
   on('click', (e) => (p.path = e.composedPath()));
   on('invalid', (e) => {
     const el = e.target;
     if (p.bad.length >= 4 || !el || !el.validationMessage) return;
-    const lab = (el.labels && el.labels[0] && el.labels[0].innerText) || el.getAttribute('aria-label') || el.placeholder || el.name || el.type || '';
+    // the label's own words: a select inside it would add its options
+    const words = el.labels && el.labels[0] ? [...el.labels[0].childNodes].filter((n: any) => n !== el && !(n.contains && n.contains(el))).map((n: any) => n.textContent).join(' ').trim() : '';
+    const lab = words || el.getAttribute('aria-label') || el.placeholder || el.name || el.type || '';
     p.bad.push([String(lab).replace(/\s+/g, ' ').trim().slice(0, 60), String(el.validationMessage).slice(0, 100)]);
   });
   win.__awp = p;
