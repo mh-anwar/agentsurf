@@ -23,14 +23,17 @@ expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fa
 A negative assertion is expect(not='text'), or expect(css='#total', hidden=1) for an element. Playwright's expect(page.getByText('x')).not.toBeVisible() is read as that; a matcher with no form here is refused. Steps are separated by ';', a new line, or a comma between two calls; one step takes one call (quote a text with spaces, brackets or an apostrophe: fill('Name', "O'Brien")).`,
   },
   emulate: {
-    about: 'phone or tablet, viewport, locale, timezone, location, dark mode, slow network',
+    about: 'phone or tablet, viewport, locale, timezone, location, dark mode, slow network, slow CPU, offline',
     text: `emulate('iPhone 15') · emulate(390, 844) · emulate(locale='fr-FR', tz='Europe/Paris', geo='48.85,2.35', dark=1)
-emulate(throttle='slow3g'|'fast4g'|'off', cpu=4) · emulate(motion='reduce', contrast='more', forced_colors=1) · emulate(permissions='clipboard-read,notifications')
+emulate(throttle='2g'|'slow3g'|'slow4g'|'fast4g'|'offline'|'off') · emulate(cpu='mid') is 4x slower, 'low' 6x, or a number up to 20
+Your own link: emulate(latency=200, down='1.5mbps', up='500kbps') or emulate(throttle='1.5mbps/500kbps/200ms'). Applies at once to the open page and the session's other tabs; default waits get longer with it.
+emulate(motion='reduce', contrast='more', forced_colors=1) · emulate(permissions='clipboard-read,notifications')
 emulate() resets. These need the real browser and move the page there.`,
   },
   network: {
     about: 'mock or block requests, extra headers, HTTP basic auth, init scripts, console and network logs, HAR',
     text: `route('*/api/cart*', status=500, body='boom') · route('*/api/user', json='{"name":"x"}') · route('*.png', abort=1) · route('*/api/*', off=1) · route(off=1) · routes()
+Failures that come and go: route('*/api/*', status=503, times=2) fails the first two, then lets requests through (does the page retry?) · route('*/api/*', abort=1, rate=0.3) fails 30%, the same ones each run (seed=7 for others) · route('*/api/*', delay=2000) alone: the real answer, 2 s late
 headers('X-Debug: 1', 'Accept-Language: fr') · headers(off=1) · auth('user', 'pass') (HTTP basic; the password may be a {{secret:name}})
 init('window.__TEST__ = true') runs before the page's own scripts on every load · init(off=1)
 console() · console('words', errors=1) · network('words', failed=1) · network('api', body=1) · network(har='name') saves a HAR file
@@ -82,10 +85,12 @@ shot(widths='375,768,1280', save=1) one picture per width · shot(annotate=1) dr
 record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path`,
   },
   checks: {
-    about: 'layout overflow, accessibility audit, console and request errors, as steps or as assertions',
+    about: 'layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
     text: `overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
 audit() - a built-in WCAG 2.2 AA subset (not axe-core): alt, labels, names, lang, title, ids, headings, main, tabindex, contrast, target size, aria-hidden. audit('contrast,names') limits it; audit('target24') is the strict 24 px target rule (opt-in); audit(axe=1) runs axe-core if it is installed
 expect(overflow=0) · expect(audit=0) · expect(audit='names,alt') · expect(console=0) (console='warn' includes warnings) · expect(requests=0); allow='favicon,hot-update' ignores matching lines; all=1 covers every page of the session
+perf() - TTFB, FCP, LCP and its element, layout shift (CLS), blocking time (TBT), slowest interaction (INP), requests and KB of the open page; emulate(throttle='slow4g', cpu='mid') and reload() first for a phone's numbers
+expect(lcp=2500, cls=0.1, tbt=200) - budgets, "at most"; also ttfb, fcp, inp (ms, or '2.5s'), requests_max=50, kb=500
 These run in the real browser and move the page there.`,
   },
   engines: {
@@ -102,6 +107,7 @@ engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engi
 Run: agentsurf test [files] [--engine chrome] [--verbose] [--json]. A pass is one line; a failure is the step, the error and a few lines of the page.
 snapshot('name') compares the page's text with a saved baseline (--update accepts). screenshot('name', widths='375,768') does the same with pictures. # console: clean fails any test whose pages logged errors. expect(overflow=0) and expect(audit=0): see help('checks'). exec('cmd', as='otp') runs a command and keeps its output as \${otp} (test files only).
 Many pages, one body: # each: path in /home, /help  then  ## \${path} loads / open('\${path}'). # soft: on (or expect(…, soft=1)) reports every failed expect of a test together. # expect-timeout: 5 is the wait of one assertion.
+Bad conditions: # emulate: slow3g cpu=4 device='iPhone 15' for a whole test; # conditions: fast; slow3g cpu=4; offline runs it once under each (offline: from the first open() on). For every test: --throttle slow3g --cpu 4 --device 'iPhone 15', or --matrix 'fast; slow3g cpu=4; offline'.
 More assertions: expect(role='heading', level=1) · expect(axe=0, tags='wcag2a,wcag2aa', impact='serious') · expect(requests=0, allow_status='401') · expect(same='menu', of='nav a') equal across the run's tests.
 A sign-in made by setup: the command prints profile=/path/state.json, the file says # profile: \${profile}. --report DIR writes an HTML page with a screenshot per test.
 agentsurf test --record out.aw "program" saves a passing program as a test. agentsurf test --from-playwright x.spec.ts -o x.aw translates a Playwright spec (what it cannot translate stays as # TODO lines).`,
@@ -115,17 +121,17 @@ agentsurf test --record out.aw "program" saves a passing program as a test. agen
 const ALIASES: Record<string, string> = {
   click: 'input', drag: 'input', dialog: 'input', keys: 'input', upload: 'input', hover: 'input', scroll: 'input',
   expect: 'wait', waiting: 'wait',
-  device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', locale: 'emulate',
-  route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network',
+  device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',
+  route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network',
   tab: 'tabs', mine: 'tabs', browser: 'tabs', extension: 'tabs',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', data: 'extract', read: 'extract', outline: 'extract',
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
   shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
-  overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks',
+  overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
   engine: 'engines', chrome: 'engines', firefox: 'engines', webkit: 'engines', safari: 'engines',
-  test: 'testing', tests: 'testing',
+  test: 'testing', tests: 'testing', matrix: 'testing', conditions: 'testing',
   bugs: 'bug', report: 'bug',
 };
 

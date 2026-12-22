@@ -15,7 +15,7 @@ import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
-import { CHECK_KEYS } from './checks/keys.ts';
+import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
@@ -25,7 +25,8 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
-import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
+import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
+import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -312,7 +313,7 @@ export class RunCtx {
       own: rec.own,
       net: rec.net,
       guard: this.guard,
-      timeoutMs: rt.opts.timeoutMs,
+      timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
     };
@@ -1092,8 +1093,8 @@ function describeEmulation(e: Emulation): string {
   if (e.tz) bits.push(e.tz);
   if (e.geo) bits.push(`at ${e.geo.lat},${e.geo.lon}`);
   if (e.dark) bits.push('dark');
-  if (e.offline) bits.push('offline');
-  if (e.throttle) bits.push(e.throttle);
+  if (isOffline(e)) bits.push('offline');
+  if (e.throttle && e.throttle !== 'offline') bits.push(describeThrottle(e.throttle));
   if (e.cpu) bits.push(`cpu ${e.cpu}x slower`);
   if (e.motion) bits.push('reduced motion');
   if (e.contrast) bits.push('more contrast');
@@ -1437,7 +1438,7 @@ const LIGHT_DO = new Set(['fill', 'select', 'check', 'hover']);
 const LAZY_STEPS = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'press']);
 /** how long a lazy expect looks without settling before it falls back to the settled reads */
 const LAZY_EXPECT_MS = 2000;
-const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download'];
+const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
 
 /**
  * Can this expect() run while a lazy action is pending? 'text': text, url=, title=, heading (src/runtime.ts lazyExpect);
@@ -1798,8 +1799,8 @@ const VERBS: Record<string, VerbHandler> = {
     const url = o.url !== undefined ? String(o.url) : undefined;
     const title = o.title !== undefined ? String(o.title) : undefined;
     const nWant = o.n ?? o.count;
-    // expect(overflow=0, audit=0, console=0, requests=0): the page checks of src/checks
-    const checks = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests'].some((k) => o[k] !== undefined) ? rc.rt.verbHandler('expect_checks') : undefined;
+    // expect(overflow=0, audit=0, console=0, requests=0, lcp=2500): the page checks of src/checks, the budgets of src/perf.ts
+    const checks = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', ...BUDGET_KEYS].some((k) => o[k] !== undefined) ? rc.rt.verbHandler('expect_checks') : undefined;
     if (checks) {
       await span('checks', () => checks(rc, step));
       if (!own && not === undefined && url === undefined && title === undefined && o.role === undefined) return;
@@ -1819,7 +1820,7 @@ const VERBS: Record<string, VerbHandler> = {
       heading = { level: o.level !== undefined ? Number(o.level) : undefined };
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
-    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
     // on a script engine the page may still be rendering: look again until it holds or the time is up.
     // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
     // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
@@ -2288,14 +2289,8 @@ const VERBS: Record<string, VerbHandler> = {
     }
     if (o.dark !== undefined) next.dark = truthy(o.dark);
     if (o.colorscheme !== undefined || o.scheme !== undefined) next.dark = /dark/i.test(str(o.colorscheme ?? o.scheme));
-    if (o.offline !== undefined) next.offline = truthy(o.offline);
-    // network speed, CPU, media features, permissions (netcontrol.ts has the tables)
-    if (o.throttle !== undefined || o.network !== undefined) next.throttle = parseThrottle(o.throttle ?? o.network!);
-    if (o.cpu !== undefined) {
-      const c = /^(off|none|no|false|reset)$/i.test(str(o.cpu)) ? 1 : Number(o.cpu);
-      if (!Number.isFinite(c) || c < 1 || c > 20) throw new AwError('bad_request', 'cpu is a slowdown factor from 1 to 20: emulate(cpu=4)');
-      next.cpu = c > 1 ? c : undefined;
-    }
+    // offline, network speed, CPU (conditions.ts); media features, permissions (netcontrol.ts)
+    next = withConditions(next, o);
     if (o.motion !== undefined) next.motion = /reduce/i.test(str(o.motion)) || (truthy(o.motion) && !/no-preference|none/i.test(str(o.motion)));
     if (o.contrast !== undefined) next.contrast = /more|high/i.test(str(o.contrast)) || (truthy(o.contrast) && !/no-preference|none|normal/i.test(str(o.contrast)));
     const fc = o.forced_colors ?? o.forcedcolors;
@@ -2309,6 +2304,7 @@ const VERBS: Record<string, VerbHandler> = {
     const empty = !Object.keys(next).length;
     rc.rec.emulate = empty ? undefined : next;
     rc.ctx.emulate = rc.rec.emulate;
+    rc.ctx.timeoutMs = rc.rt.callTimeout(rc.ctx.emulate);
     // the HTTP tiers cannot show any of it except the user agent
     const browserOnly = Object.keys(next).some((k) => k !== 'ua' && k !== 'label');
     if (browserOnly && !(await rc.rt.available('chrome'))) throw new AwError('unsupported', 'viewport, locale, timezone, location and dark mode need the chrome engine, which is not available', 'install Chrome or set AGENTSURF_CHROME');
@@ -2328,6 +2324,12 @@ const VERBS: Record<string, VerbHandler> = {
         // lightpanda cannot change its user agent: the page goes to the light slot as it now stands for this session
         await rc.navigate({ url: p.url }, { from: await rc.lightSlot(), push: false });
       } else await rc.navigate({ url: p.url }, { tier: browserOnly ? 'chrome' : p.tier, push: false });
+    }
+    // the session's other open tabs take it now too, not when they are next looked at: they poll and load meanwhile
+    const chrome = rc.rt.deps.engines.chrome;
+    if (!same) for (const t of rc.rec.tabs ?? []) {
+      const id = liveId(rc.rec, t.n);
+      if (t.page?.tier === 'chrome' && chrome?.live?.(id)) await chrome.act!({ ...rc.ctx, id, url: t.page.url }, { do: 'probe', what: 'activity' }).catch(() => {});
     }
     rc.note(empty ? 'emulation cleared' : 'emulating ' + describeEmulation(next) + (reopen || same ? '' : '; open a page to use it'));
   },
@@ -2765,6 +2767,11 @@ export class RuntimeImpl implements Runtime {
     this.prePages.set(id, page);
     // sessions that ended without catching up (a test that timed out) must not pile up
     if (this.prePages.size > 256) this.prePages.delete(this.prePages.keys().next().value!);
+  }
+
+  /** The time one engine call gets: the default is longer on a throttled session, one the user set is kept. */
+  callTimeout(e: Emulation | undefined): number {
+    return this.deps.options?.timeoutMs !== undefined ? this.opts.timeoutMs : Math.min(60_000, Math.round(this.opts.timeoutMs * slowFactor(e)));
   }
 
   constructor(deps: RuntimeDeps) {

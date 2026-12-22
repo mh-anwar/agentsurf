@@ -211,6 +211,16 @@ export interface SnapshotOptions {
   since?: number;
 }
 
+/** Network speed presets (src/conditions.ts has their values). */
+export type NetPreset = '2g' | 'slow3g' | 'slow4g' | 'fast4g';
+
+/** A network link: milliseconds added to every request, and bytes per second (-1: not limited). */
+export interface NetProfile {
+  latency: number;
+  down: number;
+  up: number;
+}
+
 /** What a session pretends to be: persisted in the session record, applied by browser engines. */
 export interface Emulation {
   width?: number;
@@ -224,8 +234,8 @@ export interface Emulation {
   geo?: { lat: number; lon: number };
   dark?: boolean;
   offline?: boolean;
-  /** network speed preset: 'slow3g' | 'fast4g' (absent = full speed) */
-  throttle?: 'slow3g' | 'fast4g';
+  /** network speed: a preset, a link of the user's own, or cut off (absent = full speed) */
+  throttle?: NetPreset | 'offline' | NetProfile;
   /** CPU slowdown factor (4 = four times slower) */
   cpu?: number;
   /** prefers-reduced-motion: reduce */
@@ -253,7 +263,19 @@ export interface NetRoute {
   abort?: string;
   /** milliseconds to hold the answer back */
   delay?: number;
+  /** delay= alone: the real request goes through after the delay */
+  pass?: boolean;
+  /** only the first N matching requests; later ones pass this route by */
+  times?: number;
+  /** only this share (0 to 1) of the matching requests, picked by a sequence that `seed` fixes */
+  rate?: number;
+  seed?: number;
+  /** names this route in routeCounts (src/netcontrol.ts), which count on between calls */
+  id?: string;
+  /** requests this route was applied to */
   hits: number;
+  /** requests that matched it, applied or passed by (rate=, times=) */
+  seen?: number;
 }
 
 /** Per-session request control: kept in the session record, applied by every engine that can. */
@@ -308,7 +330,7 @@ export type Action =
       labels?: { n: number; num: number }[];
     }
   /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> }
+  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }

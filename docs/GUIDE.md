@@ -71,6 +71,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page; what the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
+| `emulate(throttle='slow3g', cpu='mid')` · `perf()` | a slow network and CPU (see Bad conditions); how the page performed |
 | `tabs()` · `tab('new', url)` · `tab(2)` · `tab('close')` · `tab('close', 2)` | several pages open in one session; they share its cookies, each keeps its own page, history and live state (at most 8) |
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
@@ -291,7 +292,10 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`
-  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before.
+  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before. On a throttled test the
+  limits nobody set are longer (see Bad conditions).
+* **Slow networks, slow CPUs, offline.** `--throttle`, `--cpu`, `--device`, `--matrix`, `# emulate:` and `# conditions:`:
+  see [Bad conditions](#bad-conditions-slow-networks-slow-cpus-failing-requests-budgets).
 * **A fresh sign-in per run.** A `# setup:` command that makes a session writes a Playwright storageState file and
   prints `profile=/its/path.json`; `# profile: ${profile}` (or `profile(file='${profile}')`) loads it. Files are read
   only in `agentsurf test`; the agent tool loads sign-ins by name. When none of a sign-in's cookies are for the host
@@ -417,7 +421,7 @@ Four kinds of check that a Playwright suite usually carries as code. Each is a s
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
 fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
 downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
-on its own for a run whose tests take screenshots, check layout, accessibility, console or requests (`--images`
+on its own for a run whose tests take screenshots, check layout, accessibility, console, requests or performance (`--images`
 forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
 
 ```
@@ -583,6 +587,100 @@ agentsurf test --last-failed                   rerun only what failed last time
   `--fail-on-flaky` makes a flaky test fail the run (exit 1). `--json` carries `attempts`, `flaky` and the
   `firstFailure` of each such test, and with `--repeat` its `runs` and `failedRuns`.
 
+## Bad conditions: slow networks, slow CPUs, failing requests, budgets
+
+```
+emulate(throttle='slow3g')                          2g | slow3g | slow4g (alias fast3g) | fast4g | offline | off
+emulate(latency=200, down='1.5mbps', up='500kbps')  a link of your own; the same as throttle='1.5mbps/500kbps/200ms'
+emulate(cpu='mid')                                  4x slower; 'low' is 6x; or a number from 1 to 20
+route('*/api/*', status=503, times=2)               the first two requests fail, then the real answers: does the page retry?
+route('*/api/*', abort='timedout', rate=0.3)        30% fail, the same ones on every run; seed=7 picks others
+route('*/api/*', delay=2000)                        the real answer, 2 s late (delay='50ms' for less than 100 ms)
+perf()                                              how the open page performed
+expect(lcp=2500, cls=0.1, tbt=200, kb=500)          budgets: at most this much
+```
+
+**The link.** The presets are Chrome DevTools' own numbers, which delay requests (not packets) and so are longer than the
+round trip they stand for:
+
+| preset | download | upload | latency per request |
+|:--|:--|:--|:--|
+| `2g` | 252 kbps | 230 kbps | 3000 ms |
+| `slow3g` | 400 kbps | 400 kbps | 2000 ms |
+| `slow4g`, `fast3g` | 1.44 Mbps | 675 kbps | 562.5 ms |
+| `fast4g` | 8.1 Mbps | 1.35 Mbps | 165 ms |
+
+DevTools has no 2G; that row is WebPageTest's 2G (280/256 kbps, 800 ms) with DevTools' 4G factors. Your own numbers are used as
+written. Speeds are in bits and need a unit (`kbps`, `mbps`, `gbps`); one speed alone counts both ways. `latency=`, `down=`
+and `up=` change only what they name, so `emulate(throttle='slow3g', latency=500)` is slow3g with less delay.
+
+**What it covers.** Network and CPU apply at once to the page that is open, to its frames (other origins too), to pages opened
+later and to the session's other open tabs. The network also covers WebSockets, and the page's workers. Not covered:
+- CPU in web workers: Chrome slows a page's main thread only.
+- Answers mocked with `route()`: they never touch the network (add `delay=`). What the browser has cached is not slowed either.
+- WebRTC.
+- With a browser of yours (`AGENTSURF_CDP`), frames of other sites that it runs in processes of their own.
+- The other engines: everything here needs Chrome and moves the page there.
+- It is a slowdown, not a simulation: `cpu=4` is 4x slower than this machine, whatever that is, and a busy machine adds its own.
+
+**Waits.** The limits nobody set grow with the emulation: the 5 s of an `expect()`, the 20 s of one `open()` or `wait()` (up to
+60 s), the 60 s of a whole test, and how long a request may take before the page counts as loaded. The factor is 1 + (three
+round trips + 300 KB down + 20 KB up) / 5 s + (cpu - 1) / 4, at most 8: about 4.8 for `2g`, 3.5 for `slow3g`, 1.7 for
+`slow4g`, 1.2 for `fast4g`, 1.75 for `cpu=4`, 4.2 for `slow3g cpu=4`. A limit you wrote (`timeout=`, `# timeout:`,
+`# expect-timeout:`, `--timeout`) is kept as it is.
+
+**`route()` failures.** `times=N` applies the route to the first N matching requests; after that they go to the next older
+route that matches, or to the network. `rate=` picks that share of the matching requests from a sequence that `seed=` fixes
+(default 1), counted in the order the requests are made. Both together: at most N failures. `routes()` shows how many of the
+matching requests were hit. A CORS preflight is not counted. Adding the same route again starts the count again.
+
+**`perf()`** reads what Chrome kept for the open document, so nothing has to be set up before `open()`:
+
+```
+performance of http://localhost:3000/ (slow3g, cpu 4x slower)
+TTFB 2.01 s · FCP 2.26 s · LCP 2.26 s, h1#t "Big sale"
+CLS 0.123: largest shift 0.123, p#b "Banner text"
+TBT 252 ms: 2 long tasks, longest 201 ms, mostly /app.js hydrate()
+INP 160 ms: slowest of 2 interactions, click on button#go "Load"
+2 requests, 51 KB: script 50 KB, document <1 KB; largest /app.js 50 KB
+agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them), 1 font
+```
+
+- CLS is the worst burst of shifts, as Google counts it. TBT is the part over 50 ms of every main-thread task since the first
+  paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
+  only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
+- A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
+- agentsurf never loads fonts, media and trackers, and images only when asked: a real visitor's page is heavier. The last
+  line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
+- Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
+  route change (`pushState`) does not start a new measurement.
+
+**Budgets**: `ttfb`, `fcp`, `lcp`, `tbt`, `inp` (milliseconds, or `'2.5s'`), `cls`, `requests_max`, `kb` (or `'1.5mb'`), any number
+of them in one `expect`, together with its other checks. (`requests=0` is something else: no failed requests.) A failure:
+
+```
+LCP 3.12 s is over the budget of 2.5 s: h1 "Big sale"
+51 KB is over the budget of 10 KB: script 50 KB, document <1 KB; largest /app.js 50 KB
+```
+
+**In `agentsurf test`.** For every test of a run: `--throttle slow3g --cpu 4 --device 'iPhone 15'`. For one file or test:
+
+```
+# emulate: slow3g cpu=4 device='iPhone 15'          emulate()'s options; a bare word is a speed (throttle=slow3g works too)
+# conditions: fast; slow3g cpu=4; train: 2g latency=5000; offline
+```
+
+`# conditions:` runs the test once per condition, `;` between them, with the condition in its name (`cart works [slow3g cpu=4]`,
+`cart works [train]`); `fast` is no throttling at all. `--matrix 'fast; slow3g cpu=4; offline'` does it for every test and
+replaces the files' `# conditions:`. Each one is a test of its own for `--grep`, `--shard`, `--last-failed`, `--retries` and
+snapshots (pass the same `--matrix` again to rerun one of them). A flag goes over `# emulate:`, a condition over both; a new
+speed replaces the earlier link whole, everything else adds up. A test's own `emulate(…)` steps add to it and `emulate()`
+clears it. A test's header replaces the file's, and an empty one switches it off.
+
+`offline` as a condition, header or flag starts after the test's first `open()` has loaded: a browser without a network can open
+nothing, so what is tested is a page that loses its connection. For another moment put `emulate(throttle='offline')` in the steps.
+Tests pinned to a light engine run in Chrome when they are throttled (the report says so); one pinned to Firefox or WebKit fails.
+
 ## Controlling the network (mock, headers, credentials, throttle)
 
 Everything here is kept in the session record, so it survives the browser page being evicted and re-created, and it is a
@@ -605,7 +703,7 @@ network(har='trace')                               # the page's network log as a
 
 * **Routes** are globs on the full URL: `*` and `**` match anything, `?` one character, `{png,jpg}` alternatives; `/api/*` and
   `host/path` are completed to `*/api/*` and `*://host/path`. The newest matching route wins. Options: `status`, `body`,
-  `json`, `type` (content type), `method`, `delay` (ms). Mocks add CORS headers for cross-origin pages. Routes are
+  `json`, `type` (content type), `method`, `delay` (ms), `times`, `rate`, `seed` (see Bad conditions). Mocks add CORS headers for cross-origin pages. Routes are
   answered by the Chrome engine, so a session with routes loads its pages there (and says so in a note; removing the last
   route or init script lifts a pin that route() set). A mock replaces the network only: the guard's URL policy still decides
   first for navigations, redirects and sub-requests, so a denied host stays denied.
@@ -624,7 +722,7 @@ network(har='trace')                               # the page's network log as a
   agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text with no `timeout=` stops once the page's
   network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
   waits the full time.
-* **Emulation** adds `throttle` (`slow3g`, `fast4g`, `off`), `cpu` (slowdown factor 1 to 20), `motion='reduce'`,
+* **Emulation** adds `throttle` and `cpu` (see Bad conditions), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
   profile with `AGENTSURF_CDP_SHARED`). They persist like the other `emulate()` options.
 * **Init scripts** run in the page's own world on every new document of the session, so a script added to a page that is

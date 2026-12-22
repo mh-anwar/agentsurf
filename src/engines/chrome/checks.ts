@@ -3,6 +3,7 @@
 
 import { pageChecks } from '../../checks/inpage.ts';
 import { locator } from '../../checks/locate.ts';
+import { readVitals } from '../../perf.ts';
 import { AwError } from '../../types.ts';
 import type { PageDriver } from './page.ts';
 import type { ChangedOpts, ChangedResult } from './waiter.ts';
@@ -57,7 +58,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -80,6 +81,8 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
     }
     case 'problems':
       return JSON.stringify({ doc: d.docSeq, url: d.url, problems: d.problems });
+    case 'perf':
+      return JSON.stringify({ url: d.url, ...(await d.run(`(()=>{var __name=(f)=>f;return (${readVitals.toString()})(self)})()`, { awaitPromise: true, timeoutMs: 10_000 })), ...d.traffic() });
     case 'activity':
       // after a lazy action: did anything happen since? (driver state and one look at the DOM; never waits)
       return JSON.stringify(await d.quietSince());

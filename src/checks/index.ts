@@ -4,7 +4,9 @@
 //   overflow(clipped=1)              also text cut off by its own box;  overflow(widths='375,768') at several widths
 //   audit()  audit('contrast,names') built-in accessibility rules (not axe-core); audit(axe=1) runs axe-core if installed
 //   shot(widths='375,768', save=1)   one screenshot per viewport width;  shot(annotate=1) with the view's element numbers
+//   perf()                           how the page performed (src/perf.ts)
 //   expect(overflow=0, audit=0, console=0, requests=0, allow='favicon')   the same checks as assertions
+//   expect(lcp=2500, cls=0.1, kb=500)   performance budgets
 //
 // They need Chromium: a page that was fetched without one is reopened there, with a note, the way emulate() does it.
 
@@ -14,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { VERBS as DSL_VERBS, type Step } from '../dsl.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { allActs } from '../session.ts';
+import { budgetLines, perfVerb, wantsBudget } from '../perf.ts';
 import { AwError, type Act, type Emulation, type Loaded } from '../types.ts';
 import type { Problem } from '../engines/chrome/page.ts';
 import type { AuditReport, OverflowReport } from './inpage.ts';
@@ -27,6 +30,7 @@ const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(
 export function register(rt: RuntimeImpl): void {
   rt.register('overflow', overflow);
   rt.register('audit', audit);
+  rt.register('perf', perf);
   rt.register('record', recordVerb);
   registerLocator(rt);
   // not for programs: the pieces expect() and shot() hand over to
@@ -235,6 +239,14 @@ async function audit(rc: RunCtx, step: Step): Promise<void> {
   rc.emit(auditLines(r, rules, actsByNode(rc), rc.refs).join('\n'));
 }
 
+// ───────────────────────────── performance ─────────────────────────────
+
+async function perf(rc: RunCtx): Promise<void> {
+  await inChrome(rc, 'perf()');
+  await rc.ensureLive();
+  await perfVerb(rc);
+}
+
 // ───────────────────────────── expect(...) ─────────────────────────────
 
 /** A tolerance: 0 / false / 'clean' mean none, a number is how many are let through. */
@@ -290,7 +302,7 @@ function shortPath(u: string): string {
   }
 }
 
-/** The checks of expect(): overflow=, no_overflow=, audit=, console=, requests= (with allow=, all=1). Throws when one fails. */
+/** The checks of expect(): overflow=, no_overflow=, audit=, console=, requests= (with allow=, all=1), and the budgets (lcp=, cls=, kb= …). Throws when one fails. */
 async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
   const o = step.opts;
   const failed: string[] = [];
@@ -335,6 +347,7 @@ async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
       if (total > tolerance(o.requests)) failed.push(`${total} request${total === 1 ? '' : 's'} failed (4xx, 5xx or a network error) ${scope === undefined ? 'in this test' : 'since the page loaded'}:`, ...lines);
     }
   }
+  if (wantsBudget(o)) failed.push(...(await budgetLines(rc, o)));
   if (failed.length) throw new AwError('bad_request', failed.join('\n  '));
 }
 

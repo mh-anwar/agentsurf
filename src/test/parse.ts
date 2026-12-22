@@ -1,7 +1,7 @@
 // Test files. Plain text, one file may hold several tests:
 //
 //     # base: http://localhost:3000        file headers (also: profile, viewport, timeout, expect-timeout, soft, each,
-//                                          engine, console, setup, teardown, after-open)
+//                                          engine, console, emulate, conditions, setup, teardown, after-open)
 //     # profile: parent
 //
 //     ## sign in works                     a test; its steps follow, one per line or ';'-separated
@@ -17,6 +17,7 @@
 // `#` or `//` that are not headers are comments. Steps are agentsurf program statements.
 
 import { splitStatements } from '../dsl.ts';
+import { mergeConditions, parseConditions, parseConditionSpec, type ConditionOpts } from '../conditions.ts';
 
 export interface TestStep {
   /** 1-based line in the file */
@@ -50,6 +51,10 @@ export interface TestCase {
   soft?: boolean;
   /** `# console: clean`: expect(console=0) is checked at the end of the test, over every page it visited */
   console?: ConsoleRule;
+  /** `# emulate: slow3g cpu=4`: emulate()'s options for the whole test (with --throttle, --cpu, --device and the condition it runs under) */
+  emulate?: ConditionOpts;
+  /** `# conditions: fast; slow3g cpu=4; offline`: the test runs once under each (expandConditions) */
+  conditions?: string;
   steps: TestStep[];
   /** line of the test's `## ` header (or 1) */
   line: number;
@@ -74,7 +79,7 @@ export function parseConsoleRule(value: string): ConsoleRule | undefined {
   return rule;
 }
 
-export const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|setup|teardown)\s*:\s*(.*?)\s*$/i;
+export const HEADER = /^#\s*(name|base|profile|viewport|timeout|expect-timeout|soft|each|after-open|skip|engine|console|emulate|conditions|setup|teardown)\s*:\s*(.*?)\s*$/i;
 const OPENS = /^\s*(?:await\s+)?(?:open|reload)\s*\(/;
 export const COMMENT = /^(#|\/\/)/;
 
@@ -93,6 +98,8 @@ interface Meta {
   skip?: boolean;
   engine?: string;
   console?: ConsoleRule | null;
+  emulate?: string;
+  conditions?: string;
   setup?: string[];
   teardown?: string[];
 }
@@ -127,6 +134,8 @@ function applyHeader(m: Meta, key: string, value: string) {
     case 'skip': m.skip = !/^(0|false|no)$/i.test(value); break;
     case 'engine': m.engine = value.toLowerCase() || undefined; break;
     case 'console': m.console = parseConsoleRule(value) ?? null; break;
+    case 'emulate': m.emulate = value; break;
+    case 'conditions': m.conditions = value; break;
     case 'setup': if (value) (m.setup ??= []).push(value); break;
     case 'teardown': if (value) (m.teardown ??= []).push(value); break;
   }
@@ -161,7 +170,8 @@ export function parseTestFile(text: string, file: string): TestCase[] {
       // a file without sections is one test: its headers are the file's, and its hooks run once either way
       const own = sections ? cur.meta : {};
       const one: TestCase = { file, title: cur.name ?? m.name ?? baseName(file), name: cur.name ?? m.name ?? baseName(file), base: m.base, profile: m.profile, viewport: m.viewport, timeoutMs: m.timeoutMs, expectTimeoutMs: m.expectTimeoutMs, soft: m.soft, skip: m.skip, engine: m.engine, console: m.console ?? undefined, setup: own.setup, teardown: own.teardown, fileSetup: fileMeta.setup, fileTeardown: fileMeta.teardown, steps: body, line: cur.line };
-      if (!m.each?.length) cases.push(one);
+      const emulate = (text: string | undefined) => (text ? parseConditionSpec(text) : undefined);
+      if (!m.each?.length) cases.push({ ...one, emulate: emulate(m.emulate), conditions: m.conditions || undefined });
       else {
         // one test per combination: `${name}` in its steps, its headers and its name stands for the value
         let combos: [string, string][][] = [[]];
@@ -169,7 +179,7 @@ export function parseTestFile(text: string, file: string): TestCase[] {
         for (const combo of combos) {
           const put = (text: string | undefined) => (text === undefined ? undefined : combo.reduce((t, [n, v]) => t.split('${' + n + '}').join(v), text));
           const unnamed = combo.filter(([n]) => !one.name.includes('${' + n + '}')).map(([, v]) => v);
-          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), viewport: put(one.viewport), engine: put(one.engine), setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
+          cases.push({ ...one, name: put(one.name)! + (unnamed.length ? ` [${unnamed.join(', ')}]` : ''), base: put(one.base), profile: put(one.profile), viewport: put(one.viewport), engine: put(one.engine), emulate: emulate(put(m.emulate)), conditions: put(m.conditions) || undefined, setup: one.setup?.map((c) => put(c)!), teardown: one.teardown?.map((c) => put(c)!), steps: one.steps.map((st) => ({ ...st, src: put(st.src)! })) });
         }
       }
     }
@@ -204,4 +214,18 @@ export function parseTestFile(text: string, file: string): TestCase[] {
   }
   close();
   return cases;
+}
+
+/**
+ * The run's conditions on its tests: `flags` (--throttle, --cpu, --device) go over a test's own `# emulate:`, and a
+ * test with `# conditions:` (or every test, with --matrix, which replaces them) becomes one test per condition, its
+ * name saying which: `cart works [slow3g cpu=4]`. So --grep, --shard and --last-failed tell them apart.
+ */
+export function expandConditions(cases: TestCase[], o: { flags?: ConditionOpts; matrix?: string } = {}): TestCase[] {
+  return cases.flatMap((tc) => {
+    const base = tc.emulate || o.flags ? mergeConditions(tc.emulate, o.flags) : undefined;
+    const spec = o.matrix ?? tc.conditions;
+    if (!spec) return [{ ...tc, emulate: base }];
+    return parseConditions(spec).map((c) => ({ ...tc, name: `${tc.name} [${c.name}]`, emulate: mergeConditions(base, c.opts), conditions: undefined }));
+  });
 }
