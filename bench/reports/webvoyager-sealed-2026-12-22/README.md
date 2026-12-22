@@ -4,7 +4,7 @@
 
 **Setup.** The 41 `sealed` tasks of the frozen sample ([bench/public](../../public/README.md)), 14 live sites, one run per tool and
 task, tool order rotated, three groups of sites at a time on one machine in Canada. Agent: Claude Haiku through `claude -p`, 25 turns,
-300 s, one tool each. agentsurf at `cd75817`, committed and tested before the run; the other tools at their newest release that day.
+300 s, one tool each. agentsurf at `4c85174`, committed and tested before the run; the other tools at their newest release that day.
 Judge: Claude Opus, which sees the task, the reference, the answer and what the tool returned, not the tool's name.
 
 | Tool | Passed (95% interval) | Median input tokens | Total | Median calls | Median seconds | Ended early |
