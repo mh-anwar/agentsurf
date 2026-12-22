@@ -12,8 +12,8 @@ Judge: Claude Opus, which sees the task, the reference, the answer and what the 
 | agentsurf | 29/41 (56-82%) | 40,023 | 2.98M | 4 | 19.4 | 0 |
 | browser-use 1.0.12 | 28/41 (53-80%) | 57,621 | 4.06M | 6 | 24.3 | 2 |
 | Playwright MCP 0.0.88 | 28/41 (53-80%) | 108,585 | 6.86M | 8 | 16.4 | 1 |
-| agent-browser 0.45.1 (CLI) | 27/41 (51-79%) | 152,350 | 9.75M | 9 | 28.9 | 4 |
-| Lightpanda MCP 1.0.10 | 27/41 (51-79%) | 158,329 | 7.63M | 6 | 12.7 | 0 |
+| agent-browser 0.45.1 (CLI) | 27/41 (51-78%) | 152,350 | 9.75M | 9 | 28.9 | 4 |
+| Lightpanda MCP 1.0.10 | 27/41 (51-78%) | 158,329 | 7.63M | 6 | 12.7 | 0 |
 | Chrome DevTools MCP 1.17.0 | 29/41 (56-82%) | 185,204 | 11.86M | 9 | 18.7 | 2 |
 
 - **Accuracy is a tie.** The intervals overlap almost entirely.
