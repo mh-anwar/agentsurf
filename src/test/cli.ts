@@ -3,10 +3,13 @@
 import { existsSync, globSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createAgentsurf } from '../index.ts';
+import { parseConditions, parseConditionSpec, planConditions, type ConditionOpts } from '../conditions.ts';
 import { loadTierMemory, saveTierMemory } from './memory.ts';
+import { AwError } from '../types.ts';
+import { flushHars } from '../har.ts';
 import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
-import { parseTestFile, type TestCase } from './parse.ts';
+import { expandConditions, parseTestFile, type TestCase } from './parse.ts';
 import { formatReport, htmlReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
 import { formatTotals, resetTotals, tracing } from '../trace.ts';
@@ -41,7 +44,16 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
         --quiet                     no "… 12/46 done" lines on stderr while a long run is going
         --engine NAME               load every page in chrome | ghost | lightpanda | wire | firefox | webkit (overrides "# engine:")
         --no-ghost  --no-chrome  --no-lightpanda   switch an engine off     --browser chrome|firefox|webkit   the real browser to use
-        --images                    load page images (on by itself when a test takes screenshots or checks layout, accessibility or requests)
+        --throttle SPEED            every test on a slow link: 2g | slow3g | slow4g | fast4g | offline, or down/up/latency: 1.5mbps/500kbps/200ms
+        --cpu N|mid|low             every test on a slow CPU: N times slower, mid = 4, low = 6
+        --device NAME               every test on this device: 'iPhone 15', 'Pixel 8', …
+        --matrix 'A; B; C'          run every test once per condition, e.g. 'fast; slow3g cpu=4; offline' (fast = no throttling; the condition
+                                    is in the test's name). offline: the first open() loads, then the network is gone. These run in chrome;
+                                    limits nobody set (5 s per expect, 60 s per test) grow with the throttling
+        --har FILE                  answer every test's requests from a recorded HAR file, so the run does not need the site; a request
+                                    that is not in it fails, saying so (--har-missing pass lets it through)
+        --har-update                record instead: the real site answers and the file (--har, or each test's "# har:") is written
+        --images                    load page images (on by itself when a test takes screenshots or checks layout, accessibility, requests or performance)
         --check                     only check the files (unknown verbs and expect() options, \${names} nothing sets, bad "#" headers):
                                     no browser starts; a normal run does this check first and stops on a problem
         --no-exec                   refuse "# setup:", "# teardown:" and exec() commands
@@ -68,6 +80,10 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
   Test file:   # base: http://localhost:3000  (also # profile: parent, # timeout: 30, # engine: chrome)
                # expect-timeout: 5                 how long one assertion waits (then "# timeout:" is only the whole test's limit)
                # soft: on                          a failing expect does not end the test; all failures are reported together
+               # har: shop.har                   requests are answered from this recording, next to the test file
+                                                 (also: # har: shop.har, missing=pass, match=url); --har-update records it
+               # emulate: slow3g cpu=4 device='iPhone 15'    emulate()'s options for the whole test
+               # conditions: fast; slow3g cpu=4; offline     run it once per condition (what --matrix does for all)
                # each: path in /home, /help        the test runs once per value, \${path} standing for it (also in its name)
                # profile: \${profile}              a sign-in file that a setup command wrote and printed as profile=/path.json
                # setup: node scripts/seed.mjs      shell commands; name=value lines they print become \${name}
@@ -81,6 +97,7 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
   Assertions:  expect('text')  expect('Item', n=3)  expect(not='Error')  expect(url='/cart')  expect(title='Cart')
                expect(role='heading', level=1)  expect(axe=0, tags='wcag2a,wcag2aa', impact='serious', disable='…', exclude='…')
                expect(overflow=0)  expect(audit=0)  expect(console=0)  expect(requests=0, allow='favicon', allow_status='401')
+               expect(lcp=2500, cls=0.1, tbt=200, requests_max=50, kb=500)   performance budgets, "at most" (also ttfb, fcp, inp; perf() shows them)
                expect(same='menu', of='nav a')   the same text in every test of the run that says so    expect(…, soft=1)
                snapshot('name')   compare the page's text view with __aw_snapshots__/ (--update to accept)
   Exit code 0 when everything passes, 1 on a failure, 2 on bad usage.
@@ -92,8 +109,8 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky']);
-const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat']);
+const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
+const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
 
 function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -163,6 +180,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     update: f.bool.has('update'),
     ci: f.bool.has('ci') || (!!env.CI && env.CI !== '0' && env.CI !== 'false'),
     timeoutMs: (Number(f.str.timeout) || 60) * 1000,
+    timeoutSet: !!Number(f.str.timeout),
     excerptTokens: Math.max(200, Number(f.str.excerpt) || 200),
     verbose: f.bool.has('verbose'),
     report: f.str.report ? resolve(process.cwd(), f.str.report) : undefined,
@@ -173,13 +191,26 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   let reporters: ReturnType<typeof parseReporters>;
   let shard: { index: number; total: number } | undefined;
   let repeat = 1;
+  let conditions: ConditionOpts | undefined;
   try {
+    for (const name of ['throttle', 'cpu', 'device', 'matrix']) if (f.bool.has(name) || f.str[name] === '') throw new Error(`--${name} needs a value`);
+    const flags = ['throttle', 'cpu', 'device'].filter((k) => f.str[k] !== undefined);
+    if (flags.length) conditions = parseConditionSpec(flags.map((k) => `${k}='${f.str[k]}'`).join(' '));
+    const all = f.str.matrix !== undefined ? parseConditions(f.str.matrix).map((c) => c.opts) : [];
+    if ([conditions, ...all].some((c) => planConditions(c).start || planConditions(c).offline)) {
+      const other = opts.engine && opts.engine !== 'chrome' ? `--engine ${opts.engine}` : f.bool.has('no-chrome') ? '--no-chrome' : /^(firefox|webkit|safari)$/i.test(f.str.browser ?? '') ? `--browser ${f.str.browser}` : '';
+      if (other) throw new Error(`throttling and device emulation need chrome, which ${other} rules out`);
+    }
     const count = (name: string, min: number) => {
       const v = f.str[name];
       if (v === undefined) return undefined;
       if (!/^\d+$/.test(v) || Number(v) < min) throw new Error(`--${name} takes a whole number${min ? ` of at least ${min}` : ''}, not '${v}'`);
       return Number(v);
     };
+    if (f.bool.has('har') || f.str.har === '') throw new Error('--har needs a file');
+    const missing = f.str['har-missing'];
+    if (f.bool.has('har-missing') || (missing !== undefined && !/^(pass|refuse)$/.test(missing))) throw new Error('--har-missing takes pass or refuse');
+    if (f.str.har || missing || f.bool.has('har-update')) opts.har = { file: f.str.har && resolve(process.cwd(), f.str.har), update: f.bool.has('har-update'), missing };
     opts.retries = count('retries', 0);
     repeat = count('repeat', 1) ?? 1;
     reporters = parseReporters(f.str.reporter, f.str['output-dir']);
@@ -187,7 +218,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (f.str.order && !/^(longest|file)$/i.test(f.str.order)) throw new Error(`--order wants longest or file (got "${f.str.order}")`);
     if (f.str.server && !f.str['wait-url']) throw new Error('--server needs --wait-url URL (what to wait for)');
   } catch (e) {
-    io.err(`agentsurf test: ${(e as Error).message}`);
+    io.err(`agentsurf test: ${(e as Error).message}${e instanceof AwError && e.hint ? ` (${e.hint})` : ''}`);
     return 2;
   }
 
@@ -260,7 +291,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const bad: TestResult[] = [];
   for (const file of files) {
     try {
-      cases.push(...parseTestFile(readFileSync(file, 'utf8'), rel(file)));
+      cases.push(...expandConditions(parseTestFile(readFileSync(file, 'utf8'), rel(file)), { flags: conditions, matrix: f.str.matrix }));
     } catch (e) {
       bad.push({ file: rel(file), name: basename(file), line: 1, ok: false, ms: 0, steps: 0, failure: { line: 1, step: '', message: (e as Error).message, excerpt: '' } });
     }
@@ -280,6 +311,10 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       io.out(`no tests match --grep-test "${f.str['grep-test']}"${names.length ? '; available: ' + names.slice(0, 20).map((n) => `"${n}"`).join(', ') + (names.length > 20 ? `, … ${names.length - 20} more` : '') : ''}`);
       return 1;
     }
+  }
+  if (opts.har?.update && !opts.har.file && cases.length && !cases.some((c) => c.har)) {
+    io.err('agentsurf test: --har-update has no file to write: add --har FILE, or "# har: FILE" to a test file');
+    return 2;
   }
   const failedStore = lastFailedPath(cwd);
   if (f.bool.has('last-failed')) {
@@ -312,7 +347,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (durFile && cases.length > 1) cases = orderLongestFirst(cases, readDurations(durFile), (c) => durationKey(rel(c.file), c.name));
   // reordered: no setup lookahead with several workers (runner.ts lookaheadOn); the same order as the files: it stays
   opts.order = cases.some((c, i) => c !== fileOrder[i]) ? 'longest' : 'file';
-  if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record)\s*\(|\b(?:requests|console|overflow|no_overflow|audit|axe)\s*=/.test(st.src)))) wantImages = true;
+  if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record|perf)\s*\(|\b(?:requests|requests_max|console|overflow|no_overflow|audit|axe|lcp|cls|kb)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
   if (tracing()) resetTotals();
   let server: RunningServer | undefined;
@@ -377,6 +412,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (memory && tierMemory) saveTierMemory(memory, rt, tierMemory);
     unwatchSignals();
     await rt.close();
+    if (opts.har?.update) for (const line of await flushHars()) io.err(`har: wrote ${rel(line)}`);
     await server?.stop();
   }
   if (repeat > 1) results = mergeRepeats(results);

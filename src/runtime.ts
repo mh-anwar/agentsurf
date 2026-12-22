@@ -10,24 +10,31 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
+import { beforeStep, sayOutcome } from './outcome.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
-import { CHECK_KEYS } from './checks/keys.ts';
+import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
-import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
+import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
+import { localPage } from './localfiles.ts';
+import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { keepPictures } from './pictures/page.ts';
+import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
+import { afterJs, jsString, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
-import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
+import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
@@ -74,7 +81,7 @@ export interface RuntimeDeps {
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
-  search?(q: string, o: { n: number; fetch: Fetcher }): Promise<{ results: SearchResult[]; used: string[]; failed: { name: string; why: string }[] }>;
+  search?(q: string, o: { n: number; fetch: Fetcher; browse?: Fetcher }): Promise<{ results: SearchResult[]; used: string[]; failed: { name: string; why: string }[] }>;
   searchBlocks?(results: SearchResult[], q: string): Block[];
   atlas?: Atlas;
   /** 0..1 likelihood that page text is a prompt injection; lines at or above 0.5 are flagged */
@@ -233,7 +240,10 @@ const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 export function normalizeUrl(input: string, base?: string): string {
   const s = input.trim().replace(/^<|>$/g, '');
   if (!s) throw new AwError('bad_request', 'open needs a URL');
+  // open(280) with a number this session never gave out: as a host it would be the address 0.0.1.24
+  if (/^\d+$/.test(s)) throw new AwError('bad_request', `there is no link ${s} on this page`, "numbers come from the page view: view() shows the current ones, links('words') lists links with their addresses");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (!base || !/^https?:/.test(base))) return pathToFileURL(s).href;
   if (s.startsWith('//')) return 'https:' + s;
   if (/^[/?#.]/.test(s) && !/^\.\w/.test(s)) {
     if (!base || !/^https?:/.test(base)) throw new AwError('bad_request', `'${s}' is a relative URL and no page is open`);
@@ -273,10 +283,14 @@ export class RunCtx {
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
   lastBytes = 0;
+  /** the last live action set nothing off (Loaded.idle) */
+  idle = false;
   /** the program this run is executing, as written */
   program = '';
   /** where it came from (RunOptions.label) */
   label = '';
+  /** the last js() value whole (RunOptions.value) */
+  value?: string;
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -285,6 +299,8 @@ export class RunCtx {
   lazyPass = false;
   /** this step's own name for problems ("line 12: click('Pay')"); ctx.step names the pending lazy action until this one acts */
   stepOwn?: string;
+  /** the page whose beginning a find() that missed has shown in this run */
+  startShown?: Page;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
@@ -312,7 +328,7 @@ export class RunCtx {
       own: rec.own,
       net: rec.net,
       guard: this.guard,
-      timeoutMs: rt.opts.timeoutMs,
+      timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
     };
@@ -365,8 +381,9 @@ export class RunCtx {
       else read = { title: '', kind: 'text', blocks: [], notes: [`${loaded.contentType || 'unknown type'}, ${loaded.bytes} bytes: no reader configured`] };
       page = pageFromRead(read, loaded, tier);
     }
-    if (loaded.events) for (const e of loaded.events.slice(0, 6)) page.notes.push(e);
+    if (loaded.events) for (const e of loaded.events.slice(0, 6)) HAR_MISS.test(e) ? this.note(e) : page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
+    if (loaded.pictures) keepPictures(page, loaded.pictures);
     if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
     return page;
   }
@@ -437,12 +454,13 @@ export class RunCtx {
 
   /**
    * This session must not be moved into lightpanda automatically: it holds a sign-in (profile(), login(), a typed
-   * secret, the user's own browser) or emulates something. Lightpanda's user agent is fixed, and a sign-in whose
-   * cookies were issued to one browser identity may be dropped when another shows up with them.
+   * secret, the user's own browser), emulates something or has a HAR file (lightpanda replays none). Lightpanda's user
+   * agent is fixed, and a sign-in whose cookies were issued to one browser identity may be dropped when another shows up
+   * with them.
    */
   keepsIdentity(): boolean {
     const r = this.rec;
-    return !!(r.own || r.signedIn || r.emulate || this.rt.opts.emulate);
+    return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
   }
 
   /** Remember that this session now holds a sign-in. */
@@ -523,6 +541,7 @@ export class RunCtx {
     let page: Page;
     const tried = new Set<Tier>();
     let hops = 0;
+    let blipped = false;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -541,12 +560,20 @@ export class RunCtx {
         this.ctx.signal = outer ? AbortSignal.any([outer, cut.signal]) : cut.signal;
       }
       try {
+        needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
         loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
-        const engineFault = tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
+        // So does the built-in one when its page process will not start (jsdom not readable where it was installed).
+        const engineFault = e instanceof AwError && e.code === 'internal' && isLight(tier) || tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
+        // the machine's own network came or went (Wi-Fi, a VPN): nothing to do with the site, and over in a moment
+        if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {
+          blipped = true;
+          await sleep(500);
+          continue;
+        }
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
         this.rt.lightMisfit(tier, originOf(req.url));
@@ -578,6 +605,13 @@ export class RunCtx {
           continue;
         }
       }
+      // a check that runs by itself in any browser (a proof of work, "Just a moment..."): give the page's script its time
+      if (isBrowser(tier) && method === 'GET' && this.engine(tier).snapshot && SELF_CHECK.test(loaded.doc?.meta.title ?? '')) {
+        for (let i = 0; i < 5 && !this.ctx.signal?.aborted && SELF_CHECK.test(loaded.doc?.meta.title ?? ''); i++) {
+          await sleep(1000);
+          loaded = await this.engine(tier).snapshot!(this.ctx).catch(() => loaded);
+        }
+      }
       page = await this.toPage(loaded, tier);
       this.wallSeen = method === 'GET' ? browserWall(loaded) ?? (loaded.escalate?.startsWith('bot wall') ? loaded.escalate.replace(/^bot wall \(?|\)$/g, '') : undefined) : undefined;
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
@@ -606,6 +640,10 @@ export class RunCtx {
       }
       // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
+      if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
+      if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
+      // its menus are in the HTML and next to nothing between them
+      if (tier === 'wire' && method === 'GET' && loaded.status === 200 && !loaded.escalate && !page.shell && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) loaded.escalate = "the page's main content is drawn by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
@@ -646,6 +684,7 @@ export class RunCtx {
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
+      this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
       page.notes.push(
         `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
           "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
@@ -661,6 +700,7 @@ export class RunCtx {
       this.rt.deps.atlas.observe({ type: 'meta', origin: originOf(page.url), url: page.url, links: page.meta?.links ?? [], markdown: page.kind === 'markdown' });
     }
     this.setPage(page, { push: o?.push });
+    await this.outlastLoading();
   }
 
   /** Make sure the script engine really holds this session's page (it may have been evicted). */
@@ -699,8 +739,9 @@ export class RunCtx {
     // this step acts now: what the page logs from here on is this step's, not the lazy action's before it
     if (action.do !== 'probe' && this.stepOwn !== undefined) this.ctx.step = this.stepOwn;
     const at = Date.now();
-    const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : undefined);
+    const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : this.interactive ? { outcome: true } : undefined);
     this.lastBytes = loaded.bytes;
+    this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
@@ -709,7 +750,45 @@ export class RunCtx {
       return loaded;
     }
     if (loaded.doc || loaded.body) this.setPage(await this.toPage(loaded, p.tier));
+    if (LOADS.has(action.do)) {
+      await this.outlastRoute(p);
+      await this.outlastLoading();
+    }
     return loaded;
+  }
+
+  /**
+   * A click that took a single-page app somewhere else (new title or path) while the page still shows what it showed
+   * before: the new view is on its way (a place in a map's result list, a slow route). At most 4 s, for an agent.
+   */
+  async outlastRoute(was: Page): Promise<void> {
+    const moved = () => this.page.title !== was.title || pathOf(this.page.url) !== pathOf(was.url);
+    if (!this.interactive || !this.isLive() || !moved()) return;
+    const old = new Set(was.blocks.map((b) => b.hx));
+    // three new lines, or most of the old ones gone (a one-line "Thank you" page)
+    const arrived = () => {
+      const kept = this.page.blocks.filter((b) => old.has(b.hx)).length;
+      return this.page.blocks.length - kept >= 3 || kept < was.blocks.length * 0.8;
+    };
+    const end = Date.now() + 4000;
+    for (let i = 0; !arrived() && Date.now() < end && !this.ctx.signal?.aborted; i++) {
+      await waitForChange(this, { intervalMs: 300, attempt: i, end });
+      await this.reread();
+    }
+  }
+
+  /**
+   * An agent's page that settled on "Loading…" and little else: its content is on the way, and an agent shown the
+   * placeholder reads it as the answer. Hold on until it comes, at most 6 s. (Tests wait in their own expects.)
+   */
+  async outlastLoading(pending: (p: Page) => boolean = pendingMain): Promise<void> {
+    if (!this.interactive || !this.rec.page || !this.isLive() || !pending(this.page)) return;
+    const end = Date.now() + 6000;
+    for (let i = 0; pending(this.page); i++) {
+      if (Date.now() >= end || this.ctx.signal?.aborted) return this.note('the page still says it is loading after 6 s; wait(5) gives it longer');
+      await waitForChange(this, { intervalMs: 300, attempt: i, end });
+      await this.reread();
+    }
   }
 
   /** A click, Enter or choice in a script engine goes to the guard as a wire submit does: a purchase waits for confirm(). */
@@ -895,7 +974,8 @@ export class RunCtx {
       const r = actByFp(this.page, step.opts._fp);
       if (r) return r;
     }
-    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid };
+    const filled = this.interactive && step.verb === 'click' && this.rec.lastField ? actByFp(this.page, this.rec.lastField)?.act.form : undefined;
+    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled };
     if (step.opts._quoted && typeof step.args[0] === 'number') {
       // quoted digits: a control that reads exactly that ("2" in a row of page links) is what was written
       const label = String(step.args[0]);
@@ -915,12 +995,14 @@ export class RunCtx {
     // a number that is no control on this page: the agent may mean the text ("1" on a pager, a star rating). Quoted, any
     // control the text names; bare, only one that reads exactly that.
     const numbered = this.refs.get(target);
-    const live = !!numbered && !!actByFp(this.page, numbered.f);
+    const live = !!numbered && !!(actByFp(this.page, numbered.f) ?? sameControl(this.page, numbered));
     // a link numbered on an earlier page still opens (numbers stay valid for the session), unless the digits were quoted
     const portable = !!numbered?.href && (o.verb === 'click' || o.verb === 'open');
     if (!live && (step.opts._quoted || !portable)) {
       const label = String(target);
-      const exact = allActs(this.page).some((r) => r.act.l.trim() === label || r.act.al?.some((x) => x.trim() === label));
+      // a number we gave out is only read as text when a control shows exactly that; an unseen name (a row's index on
+      // its "Add to cart" button) would send a stale number to some other control
+      const exact = allActs(this.page).some((r) => r.act.l.trim() === label || (!numbered && r.act.al?.some((x) => x.trim() === label)));
       if (exact || step.opts._quoted) {
         try {
           const r = resolveTarget(this.page, this.refs, label, o);
@@ -976,6 +1058,15 @@ export class RunCtx {
     const page = this.page;
     const form = page.forms[formIx];
     if (!form) throw new AwError('bad_request', 'that form is gone from the page');
+    // what the agent typed has no field name, so the request would leave it out: the page's script sends it, not the form
+    if (page.stats.scripts && page.method === 'GET' && form.fields.some((f) => !f.name && f.value && !/^(?:submit|button|reset|image|hidden|checkbox|radio)$/.test(f.type)) && (await this.nextTier('wire'))) {
+      const typed = this.rec.lastField;
+      await this.escalate('this form is sent by its script');
+      const button = submitter && actByFp(this.page, submitter.f)?.act;
+      const field = typed ? actByFp(this.page, typed)?.act : undefined;
+      if (button?.n !== undefined) return void (await this.live({ do: 'click', n: button.n }));
+      return void (await this.live({ do: 'press', key: 'Enter', n: field?.n }));
+    }
     let action = form.action;
     let method = form.method;
     if (submitter?.href) action = submitter.href;
@@ -989,7 +1080,7 @@ export class RunCtx {
     if (v.warn) this.note(v.warn);
     const beforeUrl = page.url;
     const beforeHashes = page.blocks.map((b) => b.hx).join(',');
-    await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { tier: 'wire', checked: true });
+    await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { from: 'wire', checked: true });
     const now = this.page;
     if (now.url === beforeUrl && now.blocks.map((b) => b.hx).join(',') === beforeHashes) {
       this.note("the page did not change after submitting: the form may be handled by JavaScript (engine('ghost') re-opens the page with scripts)");
@@ -1049,8 +1140,8 @@ function describeEmulation(e: Emulation): string {
   if (e.tz) bits.push(e.tz);
   if (e.geo) bits.push(`at ${e.geo.lat},${e.geo.lon}`);
   if (e.dark) bits.push('dark');
-  if (e.offline) bits.push('offline');
-  if (e.throttle) bits.push(e.throttle);
+  if (isOffline(e)) bits.push('offline');
+  if (e.throttle && e.throttle !== 'offline') bits.push(describeThrottle(e.throttle));
   if (e.cpu) bits.push(`cpu ${e.cpu}x slower`);
   if (e.motion) bits.push('reduced motion');
   if (e.contrast) bits.push('more contrast');
@@ -1198,12 +1289,12 @@ async function refill(rc: RunCtx, st: FormState, why: string): Promise<void> {
 async function readLog(rc: RunCtx, step: Step, kind: 'console' | 'network'): Promise<void> {
   const p = rc.rec.page;
   if (!p || p.tier !== 'chrome' || !rc.isLive()) {
-    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there)`);
+    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there${step.opts.har !== undefined ? "; route(har='name.har', update=1) before open() records pages on every engine" : ''})`);
     return;
   }
   await rc.ensureLive();
   if (kind === 'network' && step.opts.har !== undefined) {
-    const res = await rc.live({ do: 'har', name: str(step.opts.har) });
+    const res = await rc.live({ do: 'har', name: str(step.opts.har), bodies: truthy(step.opts.body) });
     return rc.note(res.value ?? 'HAR saved');
   }
   const match = step.args.length ? str(step.args[0]) : undefined;
@@ -1213,6 +1304,18 @@ async function readLog(rc: RunCtx, step: Step, kind: 'console' | 'network'): Pro
 }
 
 /** Run the web search and build the results page (not yet shown). */
+/** One page read in Chrome beside the session: no cookies of its own, its tab closed again. */
+async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
+  const eng = rc.engine('chrome');
+  const id = `${rc.ctx.id}~search`;
+  rc.fetches++;
+  try {
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+  } finally {
+    await eng.release(id).catch(() => {});
+  }
+}
+
 async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): Promise<Page> {
   const { search, searchBlocks } = rc.rt.deps;
   if (!search || !searchBlocks) throw new AwError('unsupported', 'web search is not configured');
@@ -1220,7 +1323,7 @@ async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): P
     rc.fetches++;
     return rc.rt.deps.engines.wire.open(rc.ctx, req);
   };
-  const res = await search(query, { n, fetch });
+  const res = await search(query, { n, fetch, browse: (await rc.rt.available('chrome').catch(() => false)) ? (req) => browseOnce(rc, req) : undefined });
   const page: Page = {
     url: 'search:' + query,
     status: 200,
@@ -1270,6 +1373,48 @@ export function searchBox(page: Page): Act | undefined {
 }
 
 /** search() on a site whose search box gives no URL template: fill it and press Enter. False when there is none or it failed. */
+const COMPLAINT = /\b(?:errors?|invalid|went wrong|incorrect|failed|failure|sorry|unavailable|try again|denied|expired|(?:is|are) required|must (?:be|have|enter|select)|please (?:enter|select|choose|correct|provide)|not (?:found|allowed|valid|available|a valid))\b/i;
+
+/**
+ * An alert on the page that says something went wrong (a form refused, a date not taken): find() and records() answer
+ * about their words only, and an agent that is not told goes on as if the step had worked. Said once per alert.
+ */
+function sayComplaint(rc: RunCtx): void {
+  if (!rc.interactive) return;
+  for (const b of rc.page.blocks) {
+    if (b.r !== 'dialog' || rc.rec.view.seen[b.hx] !== undefined) continue;
+    const text = blockText(b);
+    if (text.length < 4 || text.length > 200 || !COMPLAINT.test(text)) continue;
+    rc.rec.view.seen[b.hx] = rc.rec.view.seq;
+    return rc.note(`the page says: ${text}`);
+  }
+}
+
+/** The quoted phrases of a query, when none of them is in any result (address, title or snippet). */
+export function unmatchedPhrases(query: string, page: Page): string[] {
+  const phrases = [...query.matchAll(/(?<![-\w:])"([^"]{2,})"/g)].map((m) => m[1].trim()).filter(Boolean);
+  if (!phrases.length || !page.blocks.length) return [];
+  const plain = (s: string) => s.toLowerCase().replace(/%20|[\s_+-]+/g, ' ');
+  const hay = plain(page.blocks.map((b) => blockText(b) + ' ' + b.i.map((x) => (typeof x === 'string' ? '' : x.href ?? '')).join(' ')).join('\n'));
+  return phrases.some((x) => hay.includes(plain(x))) ? [] : phrases;
+}
+
+/** The link that a ranked row's own number stands before ("10 [Hibernian]"), when it is not the control `label`. */
+function rowNumbered(page: Page, n: number, label: string): Act | undefined {
+  for (const b of page.blocks) {
+    const [first, second] = b.i;
+    if (typeof first === 'string' && first.trim().replace(/[.):]$/, '') === String(n) && second && typeof second !== 'string') return second.l === label ? undefined : second;
+  }
+  return undefined;
+}
+
+/** The page a search form led to is the page it was on: same path, and nearly every line of it. */
+function samePageAgain(was: Page, now: Page): boolean {
+  if (pathOf(was.url) !== pathOf(now.url) || was.blocks.length < 8) return false;
+  const old = new Set(was.blocks.map((b) => b.hx));
+  return now.blocks.filter((b) => !old.has(b.hx)).length <= Math.max(2, now.blocks.length * 0.1);
+}
+
 async function typeSearch(rc: RunCtx, q: string): Promise<boolean> {
   const box = searchBox(rc.page);
   if (!box) return false;
@@ -1361,7 +1506,7 @@ const LIGHT_DO = new Set(['fill', 'select', 'check', 'hover']);
 const LAZY_STEPS = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'press']);
 /** how long a lazy expect looks without settling before it falls back to the settled reads */
 const LAZY_EXPECT_MS = 2000;
-const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download'];
+const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
 
 /**
  * Can this expect() run while a lazy action is pending? 'text': text, url=, title=, heading (src/runtime.ts lazyExpect);
@@ -1480,17 +1625,23 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
-    const url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
+    let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
+    if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
     rc.outflow(u.pathname + u.search + u.hash, u.origin);
     if (keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
-      rc.note('already on this page; reload() fetches it again');
+      const o = rc.rec.opened;
+      rc.note(o && o.url === url && pathOf(o.final) !== pathOf(url) ? `already on ${clipUrl(o.final)}, where ${clipUrl(url)} redirects; reload() fetches it again` : 'already on this page; reload() fetches it again');
       rc.stale = true;
       return;
     }
-    await rc.navigate({ url });
+    // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
+    const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
+    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
+    // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
+    if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
     const pc = rc.rec.profileCheck;
     if (pc) {
       rc.rec.profileCheck = undefined;
@@ -1531,7 +1682,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (!url) throw new AwError('bad_request', 'there is no earlier page in this session');
     if (rc.rec.page && rc.rec.page.method === 'GET' && /^https?:/.test(rc.rec.page.url)) (rc.rec.forward ??= []).push(rc.rec.page.url);
     const keep = rc.rec.forward;
-    if (url.startsWith('search:')) return VERBS.search(rc, { verb: 'search', args: [url.slice(7)], opts: {}, src: 'back()' });
+    if (url.startsWith('search:')) return VERBS.search(rc, { verb: 'search', args: [url.slice(7)], opts: { site: 'web' }, src: 'back()' });
     await rc.navigate({ url }, { push: false });
     rc.rec.forward = keep;
   },
@@ -1552,13 +1703,17 @@ const VERBS: Record<string, VerbHandler> = {
     if (siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
       const here = originOf(rc.rec.page.url);
       const tpl = searchTemplate(rc.rec.page.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
-      if (tpl) {
-        await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
+      const from = rc.rec.page;
+      if (tpl) await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
+      // a form that only looks like one (its script does the search) brings the same page back: type into the box then
+      if (tpl && !samePageAgain(from, rc.page)) {
         rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
         return;
       }
       // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
-      if (await typeSearch(rc, q)) {
+      if (tpl) await rc.escalate("this site's search needs its scripts");
+      const shown = pageSig(rc.page);
+      if ((await typeSearch(rc, q)) && (!tpl || pageSig(rc.page) !== shown)) {
         rc.note(`typed into this site's search box; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
         return;
       }
@@ -1570,6 +1725,8 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
       noBox = new URL(here).host.replace(/^www\./, '');
+      // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
+      if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
     }
     if (siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
@@ -1589,9 +1746,14 @@ const VERBS: Record<string, VerbHandler> = {
       query = `${q} site:${new URL(origin).host}`;
       noBox = new URL(origin).host.replace(/^www\./, '');
     }
-    rc.setPage(await webSearchPage(rc, query, q, typeof step.opts.n === 'number' ? step.opts.n : 8));
+    const n = typeof step.opts.n === 'number' ? step.opts.n : 8;
+    let page = await webSearchPage(rc, query, q, n);
+    if (!page.blocks.length && query !== q && siteArg === undefined) page = await webSearchPage(rc, (query = q), q, n);
+    rc.setPage(page);
+    const missing = unmatchedPhrases(query, page);
+    if (missing.length) rc.note(`no result shows ${missing.slice(0, 3).map((x) => `"${x}"`).join(' or ')}: the search engines treat quotes as a hint, so these are looser matches`);
     // never let web results pass for the site's own: the agent would go on shopping on the wrong site
-    if (noBox) rc.note(`no search box found on ${noBox}; these are web results${siteArg !== undefined ? ` (site:${noBox})` : ''}`);
+    if (noBox) rc.note(`no search box found on ${noBox}; these are web results${query !== q ? ` for that site only (site:${noBox}); search('${q.replace(/'/g, "\\'")}', site='web') searches everywhere` : ''}`);
   },
 
   async view(rc, step) {
@@ -1624,6 +1786,7 @@ const VERBS: Record<string, VerbHandler> = {
     const q = str(step.args[0]);
     if (!q) throw new AwError('bad_request', "find needs words: find('refund policy')");
     const p = rc.page;
+    sayComplaint(rc);
     if (p.notes.includes(TRUNCATED) && p.tier === 'wire' && p.method === 'GET') {
       // the stored page is capped; search the whole document once (shared cache), without keeping it
       const loaded = await rc.engine('wire').open(rc.ctx, { url: p.url });
@@ -1634,7 +1797,25 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
     }
-    const r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    let r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    if (r.miss && rc.lastStep && rc.isLive() && someLoading(p)) {
+      // a part of the page still says "Loading data …", and what was asked for is not in the rest of it
+      const there = (x: Page) => rank(x, q).length > 0;
+      await rc.outlastLoading((x) => someLoading(x) && !there(x));
+      if (there(rc.page)) r = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
+    }
+    // Not one of the words is in the HTML, and the page has scripts: they may draw what was asked for (departures,
+    // standings). "No match" is only true once they have run.
+    if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
+      await rc.escalate(`'${q}' is not in the page without its scripts`);
+      if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
+      return void rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
+    }
+    if (r.miss) {
+      // find('a'); find('b'); find('c') that all miss: where the page starts is worth saying once
+      if (rc.startShown === rc.page) r.text = r.text.split('\nThe page starts:\n')[0];
+      rc.startShown = rc.page;
+    }
     // The words are not on this page and nothing follows in the program: when the site's own search has a line with
     // all of them, that page is what the agent would ask for next, so it is shown now instead of costing a call.
     if (r.partial && rc.lastStep && p.method === 'GET' && (p.stats.scripts || rc.isLive())) {
@@ -1664,11 +1845,13 @@ const VERBS: Record<string, VerbHandler> = {
         return;
       }
     }
-    if ((r.miss || r.partial) && rc.lastStep && p.method === 'GET' && /^https?:/.test(p.url)) {
+    // (one common word, "Abstract" on a paper's page, is a question about this page, not a search for it)
+    if ((r.miss || r.partial) && rc.lastStep && p.method === 'GET' && /^https?:/.test(p.url) && terms(q).length > 1) {
       const here = originOf(p.url);
       const tpl = searchTemplate(p.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
       const url = tpl?.replace('{q}', encodeURIComponent(q));
-      if (url && url !== p.url) {
+      // on a results page already, a new search would drop the filters and the sort order the agent has set there
+      if (url && pathOf(url) !== pathOf(p.url)) {
         try {
           const probe = await rc.engine('wire').open(rc.ctx, { url });
           rc.fetches++;
@@ -1688,7 +1871,8 @@ const VERBS: Record<string, VerbHandler> = {
         }
       }
     }
-    rc.emit(r.text);
+    const more = r.partial && p === rc.rec.page && p.tier === 'wire' && p.stats.scripts && p.stats.hidden && rc.interactive && (await rc.nextTier('wire'));
+    rc.emit(r.text + (more ? "\n(read without the page's scripts, which may show more: engine('chrome') and open it again)" : ''));
   },
 
   async links(rc, step) {
@@ -1711,8 +1895,8 @@ const VERBS: Record<string, VerbHandler> = {
     const url = o.url !== undefined ? String(o.url) : undefined;
     const title = o.title !== undefined ? String(o.title) : undefined;
     const nWant = o.n ?? o.count;
-    // expect(overflow=0, audit=0, console=0, requests=0): the page checks of src/checks
-    const checks = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests'].some((k) => o[k] !== undefined) ? rc.rt.verbHandler('expect_checks') : undefined;
+    // expect(overflow=0, audit=0, console=0, requests=0, lcp=2500): the page checks of src/checks, the budgets of src/perf.ts
+    const checks = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', ...BUDGET_KEYS].some((k) => o[k] !== undefined) ? rc.rt.verbHandler('expect_checks') : undefined;
     if (checks) {
       await span('checks', () => checks(rc, step));
       if (!own && not === undefined && url === undefined && title === undefined && o.role === undefined) return;
@@ -1732,7 +1916,7 @@ const VERBS: Record<string, VerbHandler> = {
       heading = { level: o.level !== undefined ? Number(o.level) : undefined };
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
-    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
     // on a script engine the page may still be rendering: look again until it holds or the time is up.
     // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
     // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
@@ -1800,6 +1984,9 @@ const VERBS: Record<string, VerbHandler> = {
         if (!actByFp(rc.page, e.f)) throw new AwError('bad_request', `${step.args[0]} ([${e.l}]) was on ${was} and is not there any more`, 'that page is open now: use the visible text');
         rc.note(`${step.args[0]} ([${e.l}]) is on ${was}: went back to that page for it`);
       }
+      // "10 [Hibernian]1" in a league table: click(10) is number 10, not the tenth row; say which control it was
+      const row = e && rc.interactive ? rowNumbered(rc.page, step.args[0], e.l) : undefined;
+      if (row) rc.note(`number ${step.args[0]} is [${e!.l}]; for the row "${step.args[0]} ${row.l}" click(${rc.refs.of(row)})`);
     }
     if (rc.isLive()) return liveClick(rc, step);
     const r = rc.resolve(step);
@@ -1878,6 +2065,14 @@ const VERBS: Record<string, VerbHandler> = {
       return;
     }
     const want = str(step.args[1]);
+    if (rc.isLive() && isLight(rc.page.tier) && !rc.rec.engine && rc.page.method === 'GET') {
+      // the light script engine sets native selects only; a drop-down made of divs is opened and pressed in a browser
+      const r = rc.resolve(step);
+      if (!('portable' in r) && r.act.k !== 'select' && r.act.k !== 'radio' && (await rc.nextTier(rc.page.tier))) {
+        await needChrome(rc, 'drop-downs that are no <select>', true);
+        step = retarget(step, r.act);
+      }
+    }
     if (rc.isLive()) return rc.liveOn(step, (n) => ({ do: 'select', n, value: want }));
     const r = rc.resolve(step);
     if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page`);
@@ -2009,6 +2204,9 @@ const VERBS: Record<string, VerbHandler> = {
     const text = typeof a === 'string' ? a : undefined;
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
     const ms = text ? undefined : pauseMs(step);
+    if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
+      await rc.escalate("only the page's scripts change it while it is open");
+    }
     if (ms !== undefined && rc.isLive()) {
       await rc.ensureLive();
       await pause(ms, rc.ctx.signal);
@@ -2072,7 +2270,20 @@ const VERBS: Record<string, VerbHandler> = {
     if (!inline) rc.note(`uploaded ${file.name} (${Buffer.from(file.data, 'base64').length} bytes)`);
   },
 
-  /** js('code'): run JavaScript in the page and show the result as JSON (an expression, statements, or an arrow function) */
+  /** js('code'): run JavaScript in the page and show its value, a string as it is, anything else as JSON (an expression, statements, or an arrow function) */
+  /** cookies() · cookies('session'): names, hosts and lifetimes; a value is a credential and is never shown */
+  async cookies(rc, step) {
+    const q = lc(str(step.args[0]));
+    const now = Date.now() / 1000;
+    const all = rc.jar.all().filter((c) => (c.expires === undefined || c.expires > now) && (!q || lc(c.name + ' ' + c.domain).includes(q)));
+    if (!all.length) return rc.emit(q ? `no cookies match '${q}'` : 'this session has no cookies');
+    const left = (sec: number) => (sec > 172_800 ? `${Math.round(sec / 86_400)} days` : sec > 7200 ? `${Math.round(sec / 3600)} h` : `${Math.max(1, Math.round(sec / 60))} min`);
+    const rows = all
+      .sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
+      .map((c) => `${lineText(c.name).slice(0, 60)} · ${lineText(c.domain)}${c.path === '/' ? '' : lineText(c.path)} · ${c.expires === undefined ? 'until the browser closes' : left(c.expires - now)}${c.httpOnly ? ' · httpOnly' : ''}${c.secure ? ' · secure' : ''}`);
+    rc.emit(clipTokens(`${all.length} cookie${all.length === 1 ? '' : 's'} (values are never shown):\n${rows.join('\n')}`, rc.remaining));
+  },
+
   async js(rc, step) {
     const code = str(step.args[0]);
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
@@ -2080,9 +2291,13 @@ const VERBS: Record<string, VerbHandler> = {
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
     if (!v.ok) throw new AwError('policy', v.reason);
     await scriptHere(rc, code, 'js() runs in a real browser page');
+    const before = rc.page;
+    const due = rc.stale;
     const res = await rc.live({ do: 'js', code });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
-    rc.stale = true; // the script may have changed the page: show what changed
+    const text = jsString(res.value);
+    rc.value = rc.guard.redact(text);
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
+    afterJs(rc, before, due, res);
   },
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
@@ -2095,7 +2310,7 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'peek() runs in a real browser page');
     await rc.ensureLive();
     const res = await rc.live({ do: 'js', code, ro: true });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
+    rc.emit(rawText(clipTokens(jsString(res.value), rc.remaining)));
   },
 
   /** tools(): the tools this page published for agents (WebMCP), with their parameters */
@@ -2135,7 +2350,7 @@ const VERBS: Record<string, VerbHandler> = {
       const parsed = JSON.parse(text);
       if (typeof parsed === 'string') text = parsed;
     } catch {}
-    rc.emit(clipTokens(text, rc.remaining));
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
     rc.stale = true; // the tool may have changed the page: show what changed
   },
 
@@ -2198,14 +2413,8 @@ const VERBS: Record<string, VerbHandler> = {
     }
     if (o.dark !== undefined) next.dark = truthy(o.dark);
     if (o.colorscheme !== undefined || o.scheme !== undefined) next.dark = /dark/i.test(str(o.colorscheme ?? o.scheme));
-    if (o.offline !== undefined) next.offline = truthy(o.offline);
-    // network speed, CPU, media features, permissions (netcontrol.ts has the tables)
-    if (o.throttle !== undefined || o.network !== undefined) next.throttle = parseThrottle(o.throttle ?? o.network!);
-    if (o.cpu !== undefined) {
-      const c = /^(off|none|no|false|reset)$/i.test(str(o.cpu)) ? 1 : Number(o.cpu);
-      if (!Number.isFinite(c) || c < 1 || c > 20) throw new AwError('bad_request', 'cpu is a slowdown factor from 1 to 20: emulate(cpu=4)');
-      next.cpu = c > 1 ? c : undefined;
-    }
+    // offline, network speed, CPU (conditions.ts); media features, permissions (netcontrol.ts)
+    next = withConditions(next, o);
     if (o.motion !== undefined) next.motion = /reduce/i.test(str(o.motion)) || (truthy(o.motion) && !/no-preference|none/i.test(str(o.motion)));
     if (o.contrast !== undefined) next.contrast = /more|high/i.test(str(o.contrast)) || (truthy(o.contrast) && !/no-preference|none|normal/i.test(str(o.contrast)));
     const fc = o.forced_colors ?? o.forcedcolors;
@@ -2219,6 +2428,7 @@ const VERBS: Record<string, VerbHandler> = {
     const empty = !Object.keys(next).length;
     rc.rec.emulate = empty ? undefined : next;
     rc.ctx.emulate = rc.rec.emulate;
+    rc.ctx.timeoutMs = rc.rt.callTimeout(rc.ctx.emulate);
     // the HTTP tiers cannot show any of it except the user agent
     const browserOnly = Object.keys(next).some((k) => k !== 'ua' && k !== 'label');
     if (browserOnly && !(await rc.rt.available('chrome'))) throw new AwError('unsupported', 'viewport, locale, timezone, location and dark mode need the chrome engine, which is not available', 'install Chrome or set AGENTSURF_CHROME');
@@ -2238,6 +2448,12 @@ const VERBS: Record<string, VerbHandler> = {
         // lightpanda cannot change its user agent: the page goes to the light slot as it now stands for this session
         await rc.navigate({ url: p.url }, { from: await rc.lightSlot(), push: false });
       } else await rc.navigate({ url: p.url }, { tier: browserOnly ? 'chrome' : p.tier, push: false });
+    }
+    // the session's other open tabs take it now too, not when they are next looked at: they poll and load meanwhile
+    const chrome = rc.rt.deps.engines.chrome;
+    if (!same) for (const t of rc.rec.tabs ?? []) {
+      const id = liveId(rc.rec, t.n);
+      if (t.page?.tier === 'chrome' && chrome?.live?.(id)) await chrome.act!({ ...rc.ctx, id, url: t.page.url }, { do: 'probe', what: 'activity' }).catch(() => {});
     }
     rc.note(empty ? 'emulation cleared' : 'emulating ' + describeEmulation(next) + (reopen || same ? '' : '; open a page to use it'));
   },
@@ -2633,6 +2849,8 @@ export class RuntimeImpl implements Runtime {
   private verbs: Record<string, VerbHandler> = { ...VERBS };
   private locks = new Map<string, Promise<unknown>>();
   private subs = new Set<(e: RunEvent) => void>();
+  /** told of every step of a program that ran, and of the run's end before the session is saved (src/sitemem); never fail a run */
+  readonly hooks: { step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean): Promise<void> | void }[] = [];
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
   private avail = new Map<Tier, Promise<boolean>>();
   /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
@@ -2675,6 +2893,11 @@ export class RuntimeImpl implements Runtime {
     this.prePages.set(id, page);
     // sessions that ended without catching up (a test that timed out) must not pile up
     if (this.prePages.size > 256) this.prePages.delete(this.prePages.keys().next().value!);
+  }
+
+  /** The time one engine call gets: the default is longer on a throttled session, one the user set is kept. */
+  callTimeout(e: Emulation | undefined): number {
+    return this.deps.options?.timeoutMs !== undefined ? this.opts.timeoutMs : Math.min(60_000, Math.round(this.opts.timeoutMs * slowFactor(e)));
   }
 
   constructor(deps: RuntimeDeps) {
@@ -2751,6 +2974,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   async close(): Promise<void> {
+    await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
     await this.deps.store.close();
@@ -2926,8 +3150,11 @@ export class RuntimeImpl implements Runtime {
       }
       try {
         rc.lastStep = step === steps[steps.length - 1];
+        const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
         done++;
+        for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
+        if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
@@ -2948,6 +3175,7 @@ export class RuntimeImpl implements Runtime {
     }
     this.count('steps', done);
     if (failed) this.count('errors');
+    for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';
@@ -2955,7 +3183,9 @@ export class RuntimeImpl implements Runtime {
     if (rec.page && rc.stale && !rec.lazy) {
       try {
         const pg = rec.page;
-        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text);
+        // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
+        const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
+        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
       }
@@ -3002,6 +3232,7 @@ export class RuntimeImpl implements Runtime {
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
     if (rc.images.length) result.images = rc.images;
+    if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
       const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
       for (const fn of this.subs) {
@@ -3013,6 +3244,13 @@ export class RuntimeImpl implements Runtime {
     return result;
   }
 }
+
+/** The page says "flight-search.trip-type.one-way" where its words should be: the request for them failed here. */
+const showsKeys = (page: Page): boolean => {
+  let keys = 0;
+  for (const b of page.blocks) for (const x of b.i) if (/^[a-z][\w-]*(?:\.[a-z][\w-]*){1,}$/.test((typeof x === 'string' ? x : x.l).trim()) && !/\.(?:com|org|net|io|js|ts|css|json|md|py|html?|txt|dev|app|co|uk|de)$/.test(typeof x === 'string' ? x.trim() : x.l)) keys++;
+  return keys >= 8 && keys >= page.blocks.length * 0.15;
+};
 
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
 export function hollowMain(page: Page): boolean {
@@ -3030,6 +3268,44 @@ export function hollowMain(page: Page): boolean {
     }
   }
   return words < 15 && acts < 3;
+}
+
+const clipUrl = (url: string): string => (url.length > 100 ? url.slice(0, 99) + '…' : url);
+
+const pathOf = (url: string): string => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+};
+
+const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;
+
+const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNECTED)\b/;
+
+/** actions that can bring up new content */
+const LOADS = new Set<Action['do']>(['click', 'press', 'select', 'submit'] as Action['do'][]);
+
+const LOADING = /^(?:loading|downloading|initiali[sz]ing|please wait|just a moment|crunching|fetching|hang tight|one moment|getting (?:the|your|things))\b[^.!?…]{0,60}(?:(?:\.\.\.|…|[.!?])(?:\s*(?:hang tight|please wait|one moment)\W*)?)?$/i;
+
+/** Some line of the content is a "Loading data …" */
+const someLoading = (p: Page): boolean => p.blocks.some((b) => (b.r === 'main' || b.r === 'other' || b.r === 'dialog') && /\.\.\.|…/.test(blockText(b)) && LOADING.test(blockText(b).trim()));
+
+/** The main area is a "Loading…" line and little else: what it is waiting for comes from the page's scripts. */
+export function pendingMain(page: Page): boolean {
+  if (!page.stats.scripts) return false;
+  // nothing shows at all, yet there is text: the page is faded in by its scripts and is not in yet
+  if (!page.blocks.length && page.stats.hidden > 0 && page.tier !== 'wire') return true;
+  let waiting = false;
+  let words = 0;
+  for (const b of page.blocks) {
+    if (b.r !== 'main' && b.r !== 'dialog') continue;
+    const text = blockText(b).trim();
+    if (b.k !== 'h' && b.k !== 'pre' && text.length <= 90 && LOADING.test(text)) waiting = true;
+    else words += text.split(/\s+/).filter(Boolean).length;
+  }
+  return waiting && words < 60;
 }
 
 const EXPECT_TIMEOUT_MS = 5000;
@@ -3154,7 +3430,7 @@ export function browserWall(l: Loaded): string | undefined {
   const doc = l.doc;
   if (!doc) return undefined;
   const title = (doc.meta.title ?? '').toLowerCase();
-  if (/^(just a moment|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
+  if (/^(just a moment|making sure you(?:'|’)re not a bot|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
   if (l.status === 403 || l.status === 429 || l.status === 503) {
     let words = 0;
     let hit = '';

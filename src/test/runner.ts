@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { describeThrottle, planConditions, slowFactor, withConditions } from '../conditions.ts';
+import { replayFetch } from '../har.ts';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
 import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
@@ -31,6 +33,8 @@ export interface RunOptions {
   ci?: boolean;
   /** per-test time limit */
   timeoutMs: number;
+  /** --timeout was given: the limit holds as it is on a throttled test too */
+  timeoutSet?: boolean;
   /** token budget of the page excerpt shown with a failure */
   excerptTokens: number;
   /** --verbose: also print what js() steps returned */
@@ -57,6 +61,8 @@ export interface RunOptions {
    * then off with two or more workers (see lookaheadOn).
    */
   order?: 'longest' | 'file';
+  /** --har FILE: every test's requests are answered from it (over `# har:`); update: recorded instead, to it or to the test's own */
+  har?: { file?: string; update?: boolean; missing?: string };
   /** --retries N: a failed test runs again in a fresh session (with its own setup), up to N more times */
   retries?: number;
 }
@@ -278,14 +284,14 @@ export async function runHook(cmd: string, env: Record<string, string | undefine
  * emulation, clicks at a point, page tools). The light engines (ghost, lightpanda) have no layout and no pixels; this
  * decides where a test starts, so it names every verb they cannot serve.
  */
-export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
+export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
 
 /**
  * What no light engine can do at all: pixels and layout (screenshots, overflow and accessibility audits, geometry, clicks at a
  * point, device emulation). A test pinned to lightpanda that has one is refused up front; NEEDS_BROWSER is wider (it also
  * holds what the light engines read wrongly or lack, like elements by role, which lightpanda hands to chrome by itself).
  */
-const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|css|visible|hidden)\s*=/;
+const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|css|visible|hidden|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb)\s*=/;
 
 /** Why a test pinned to lightpanda cannot run there (not installed, or it needs layout or pixels), or undefined. */
 export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: Pick<TestCase, 'console' | 'steps' | 'viewport'>, pinnedBy: string): Promise<string | undefined> {
@@ -294,6 +300,23 @@ export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: 
   const bad = why ? undefined : tc.steps.find((st) => LAYOUT_STEP.test(st.src));
   const need = why ?? (bad ? `line ${bad.line} (${bad.src.trim().slice(0, 60)}) needs layout or pixels` : undefined);
   return need ? `${pinnedBy}, but lightpanda has no layout and no pixels and ${need}; use "# engine: auto" or "# engine: chrome" for this test` : undefined;
+}
+
+/**
+ * How much longer the default limits of a test get: the slowest link and CPU its header, flags or own emulate() steps
+ * set (slowFactor in src/conditions.ts). Each assertion's own default follows what is emulated when it runs.
+ */
+export function testSlowness(tc: Pick<TestCase, 'emulate' | 'steps'>): number {
+  let now = withConditions({}, tc.emulate ?? {});
+  let slow = slowFactor(now);
+  for (const st of tc.steps) {
+    if (!/\bemulate\s*\(/.test(st.src)) continue;
+    try {
+      now = withConditions(now, parseProgram(st.src)[0].opts);
+      slow = Math.max(slow, slowFactor(now));
+    } catch {} // the step itself says what is wrong with it
+  }
+  return slow;
 }
 
 /** ${today}, ${today+3}, ${today-1}: a date key (YYYY-MM-DD) in AGENTSURF_TZ (else TZ, else this machine's zone). */
@@ -364,6 +387,19 @@ export function prepareSetup(tc: TestCase, o: RunOptions, shared: Record<string,
   const base = o.base ?? tc.base;
   // traced as setup-ahead: it runs alongside the test before, off this test's path (setup-wait is what it still costs)
   return runCaseHooks(tc.setup, 'setup', tc, o, base, startVars(shared, base), undefined, 'setup-ahead').catch((e) => ({ ok: false, vars: {}, failure: { src: `# setup: ${tc.setup?.[0] ?? ''}`, message: `setup failed: ${(e as Error).message}` } }));
+}
+
+/** route(har=…) as this test's first step (`# har:`, --har), or undefined. Each test, and each of its users, has its own part of the file. */
+export function harStep(tc: Pick<TestCase, 'file' | 'name' | 'har'>, o: Pick<RunOptions, 'har'>, user = ''): string | undefined {
+  const [own = '', ...opts] = (tc.har ?? '').split(/\s*,\s*/);
+  if (!o.har?.file && (!own || /^(?:off|none|no)$/i.test(own))) return undefined;
+  const given: Record<string, string> = Object.fromEntries(opts.map((x) => x.split(/\s*=\s*/, 2) as [string, string]));
+  if (o.har?.missing) given.missing = o.har.missing;
+  if (o.har?.update) given.update = '1';
+  const har = o.har?.file ? resolvePath(o.har.file) : resolvePath(dirname(tc.file), own);
+  // (a scope is a name, not a place for values)
+  const scope = `${baseName(tc.file)}: ${tc.name}${user ? ` (${user})` : ''}`.replace(/\$\{/g, '{');
+  return stepToSource({ verb: 'route', args: [], opts: { har, ...given, scope }, src: '' });
 }
 
 let sessionCounter = 0;
@@ -465,7 +501,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // `# timeout:` is how long assertions wait for a script-rendered page; the test as a whole gets at least the run limit
   // With `# expect-timeout:` the two are separate: that is the wait of one assertion, `# timeout:` the limit of the test.
   const expectMs = tc.expectTimeoutMs ?? tc.timeoutMs;
-  const deadline = AbortSignal.timeout(tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? o.timeoutMs) : Math.max(o.timeoutMs, (tc.timeoutMs ?? 0) * 4));
+  const limitMs = o.timeoutSet ? o.timeoutMs : Math.round(o.timeoutMs * testSlowness(tc));
+  const deadline = AbortSignal.timeout(tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? limitMs) : Math.max(limitMs, (tc.timeoutMs ?? 0) * 4));
   // `# soft: on` or expect(…, soft=1): a failing assertion is kept and the test goes on; all are reported together
   const soft: { st: TestStep; message: string }[] = [];
   const origins = new Set<string>();
@@ -473,12 +510,21 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
 
   const vars = startVars(shared, base);
   const tiers: string[] = [];
-  const engine = o.engine ?? tc.engine;
+  // the condition the test runs under (`# emulate:`, --throttle, --matrix …): set before its first step; a lost network after its first page
+  const cond = planConditions(tc.emulate);
+  const emulated = !!cond.start || cond.offline;
+  const pin0 = o.engine ?? tc.engine;
+  // only Chrome is emulated: a test pinned to a light engine moves there and says so (firefox, webkit: refused below)
+  const engine = emulated && pin0 && pin0 !== 'auto' && !isBrowser(pin0 as Tier) ? 'chrome' : pin0;
+  if (engine !== pin0) (res.warnings ??= []).push(`tests pinned to ${pin0} ran in chrome where they are throttled or emulated: ${pin0} cannot be`);
+  if (emulated && namedEngines(tc).some((e) => e !== 'chrome')) (res.warnings ??= []).push(`'${tc.title ?? tc.name}' switches engines itself: only its pages in chrome were throttled or emulated`);
   const steps: TestStep[] = [];
   // The engine a page needed is remembered for the tests after this one (and, on disk, for the next run), so the climb
   // wire -> ghost -> browser is paid once per page. A test that compares a stored view keeps the plain climb, so its
   // view never depends on which test ran before it.
-  const hinted = followsHints(tc, engine);
+  // (a test on a HAR file always climbs the same way too: what it asks for must be what was recorded)
+  const harSrc = harStep(tc, o);
+  const hinted = !harSrc && followsHints(tc, engine);
   if (hinted) rt.hinted.add(sid);
   // `# console: clean` needs the browser's own console from the first page on; so does a test whose steps can only
   // run in a real browser: starting there saves re-opening the page halfway through the test
@@ -503,7 +549,12 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   if (engine && engine !== 'auto') steps.push({ line: tc.line, src: `engine(${JSON.stringify(engine)})` });
   if (tc.profile) steps.push({ line: tc.line, src: `profile(${JSON.stringify(tc.profile)})` });
   if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
+  const emulateSrc = cond.start && stepToSource({ verb: 'emulate', args: [], opts: cond.start, src: '' });
+  if (emulateSrc) steps.push({ line: tc.line, src: emulateSrc });
+  if (harSrc) steps.push({ line: tc.line, src: harSrc });
   steps.push(...tc.steps);
+  /** sessions (this test's users) whose network has gone away */
+  const cutOff = new Set<string>();
 
   // as('name'): the sessions of the test's other users, and the one steps run in now
   const others = new Set<string>();
@@ -544,6 +595,10 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         await fail({ line: tc.line, src: o.engine ? '--engine lightpanda' : '# engine: lightpanda' }, why, '');
         return res;
       }
+    }
+    if (emulated && (engine === 'firefox' || engine === 'webkit')) {
+      await fail({ line: tc.line, src: o.engine ? `--engine ${engine}` : `# engine: ${engine}` }, `throttling and device emulation need chrome, and this test is pinned to ${engine}`, '');
+      return res;
     }
     if (!(await hook(tc.setup, 'setup', prepared))) return res;
     for (let si = 0; si < steps.length; si++) {
@@ -608,7 +663,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           const headers: Record<string, string> = {};
           if (cookie) headers.cookie = cookie;
           if (body !== undefined) headers['content-type'] = /^\s*[{[]/.test(body) ? 'application/json' : 'application/x-www-form-urlencoded';
-          const resp = await fetch(url, { method, headers, body, redirect: String(q.opts.redirects ?? '') === '0' ? 'manual' : 'follow', signal: deadline });
+          const real = () => fetch(url, { method, headers, body, redirect: String(q.opts.redirects ?? '') === '0' ? 'manual' : 'follow', signal: deadline });
+          const resp = rec?.net?.har ? await replayFetch({ net: rec.net, guard: rt.deps.createGuard(rec.guard, rec.id), signal: deadline }, { url, method, headers, body }, 'other', real) : await real();
           const text = await resp.text();
           vars['response.status'] = String(resp.status);
           vars['response.text'] = text.slice(0, 65536);
@@ -661,6 +717,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
             const pin = steps.find((x) => /^engine\(/.test(x.src));
             if (pin) init.push(pin.src);
             if (a.opts.profile !== undefined) init.push(`profile(file=${JSON.stringify(String(a.opts.profile))})`);
+            if (emulateSrc) init.push(emulateSrc);
+            if (harSrc) init.push(harStep(tc, o, who)!);
             for (const src of init) {
               const r = await rt.run(next, src, { budget: o.excerptTokens, signal: deadline });
               if (!r.ok) throw new Error(r.text.split('\n')[0].replace(/^✗\s*/, ''));
@@ -755,7 +813,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // AGENTSURF_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
       if (acting) lazyAct = lazy ? lastAct : undefined;
-      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy });
+      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js' });
       // AGENTSURF_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {
@@ -768,7 +826,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       } else r = await runStep();
       if (step.verb === 'js' && r.ok) {
         // js('document.cookie', as='c'): the value is kept as ${c}, and shown with --verbose or the trace
-        const val = jsValue(r.text);
+        const val = r.value ?? '';
         // js() keeps its arguments as code, so as= is read the way exec()'s is
         let as: unknown;
         try {
@@ -827,6 +885,14 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       if (!r.ok) {
         await fail(st, firstError(r.text, step.src));
         break;
+      }
+      if (cond.offline && step.verb === 'open' && !cutOff.has(cur)) {
+        cutOff.add(cur);
+        const off = await rt.run(cur, 'emulate(offline=1)', { budget: 200, signal: deadline });
+        if (!off.ok) {
+          await fail(st, firstError(off.text, 'emulate(offline=1)'), '');
+          break;
+        }
       }
     }
     if (soft.length) {
@@ -896,7 +962,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       rec = await rt.deps.store.get<SessionRecord>(SESSION_NS, sid);
       const e = rec?.emulate;
       if (e) {
-        const parts = Object.entries(e).filter(([, v]) => v !== undefined && v !== '' && v !== false).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`);
+        const parts = Object.entries(e).filter(([, v]) => v !== undefined && v !== '' && v !== false).map(([k, v]) => `${k}=${k === 'throttle' ? describeThrottle(v as never) : typeof v === 'object' ? JSON.stringify(v) : v}`);
         if (parts.length) res.emulation = parts.join(' ');
       }
       await rt.deps.store.del(SESSION_NS, sid);
@@ -1011,20 +1077,6 @@ function settleSame(results: TestResult[]): void {
       } else if (x.r.failure) x.r.failure.message += `\nalso line ${x.line}: ${x.step} — ${message}`;
     }
   }
-}
-
-/** What a js() step returned: the run's text without its status line and the page lines after it. */
-function jsValue(text: string): string {
-  const lines = text.split('\n');
-  if (/^[✓✗] /.test(lines[0] ?? '')) lines.shift();
-  // the page's header line ("Title — https://… [chrome]") starts what the run says about the page
-  const at = lines.findIndex((l) => / — \S+:\/\/\S* \[\w+\]$/.test(l));
-  const v = (at >= 0 ? lines.slice(0, at) : lines).join('\n').trim();
-  try {
-    const j = JSON.parse(v);
-    if (typeof j === 'string') return j;
-  } catch {}
-  return v;
 }
 
 /** "✗ <src> — message" is the first line of a failed run. */
@@ -1149,7 +1201,8 @@ const choosesEngine = (tc: TestCase) => tc.steps.some((st) => /\bengine\s*\(/.te
 /** Does this test need a real browser from its first page on (`engine` given: the engine it is pinned to)? */
 function needsBrowser(tc: TestCase, engine: string | undefined): boolean {
   if (engine) return isBrowser(engine as Tier);
-  return !!tc.console || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
+  const c = planConditions(tc.emulate);
+  return !!tc.console || !!c.start || c.offline || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
 }
 
 export interface RunPlan {

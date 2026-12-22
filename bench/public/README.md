@@ -22,7 +22,7 @@ but is our own text.
 | `sample.ts` | Builds the frozen sample (run once; refuses to overwrite) |
 | `sample-v1.json` | The frozen sample: 136 tasks, 95 `dev`, 41 `sealed`, plus the dropped ids and reasons |
 | `run.ts` | Runner CLI |
-| `judge.ts` | Blind LLM judge (`claude -p --model sonnet`, no tools) |
+| `judge.ts` | Blind LLM judge (`claude -p --model opus`, no tools; `AW_JUDGE_MODEL` changes it) |
 | `summary.ts` | `summary.md` generation (Wilson CIs, per-site, matched cells) |
 
 ## Running
@@ -53,6 +53,7 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
    (`bench/sites/rng.ts`, seed 1), and each site's picks are split 70% `dev` / 30% `sealed`.
    Booking has 5 tasks and Google Flights 1 left. "Today"-style tasks ("top story today", "latest")
    stay in; their reference answers are stale by construction.
+   The `sealed` answers were read after the run of 2026-12-22; a new unseen sample is needed for the next comparison.
    **Use `dev` while building. Run `sealed` rarely, for numbers you intend to report, and do not tune
    on it.**
 2. **Agent.** `claude -p` with one tool allowed, same isolation as the farm benchmark
@@ -62,11 +63,18 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
 3. **Order.** Task-major: all tools run on a task back to back, tool order rotated per task (and per
    repeat), tasks interleaved across sites so `--limit` still covers many sites. Strictly sequential,
    one browser at a time.
-4. **Judge.** A separate Sonnet call with no tools sees: task, site, reference answer and its type
-   (`golden` = must match; `possible` = an example, live data may differ), the agent's answer, and
-   up to 12k chars of the last tool results. It does not see the tool's name or the transcript. It
-   returns `{"verdict","reason"}`. Runs with no answer are failed without calling the judge. A judge
-   call that errors twice is recorded as unjudged and excluded from pass rates (shown in the table).
+4. **Judge.** A separate Opus call with no tools (Sonnet until 2026-12-22) sees: task, site, reference answer and its type
+   (`golden` = must match; `possible` = an example, live data may differ), the agent's answer, and everything the
+   agent's tool returned during the run (oldest first, up to 70k characters; pictures are only marked). It does not see
+   the tool's name, its calls or its cost. It returns `{"verdict","reason"}`. Runs with no answer are failed without
+   calling the judge. A judge call that errors twice is recorded as unjudged and excluded from pass rates (shown in the
+   table).
+
+   *Changed 2026-12-22, for every tool alike.* Before, the judge saw only the last three results within 12k characters
+   and failed right answers whose evidence was on an earlier page; and it held "the most recent World Cup" to a golden
+   answer from 2024. Now it sees the whole run, and a golden value that changes over time may be newer on the live
+   page. `--rejudge` applies the current judge to saved runs and keeps the earlier verdicts in `judges`. Pass rates
+   from before and after this change are not comparable.
 5. **Summary.** Per tool: pass rate with a 95% Wilson interval, median/p90/total input tokens (uncached
    + cache read + cache write), cost, median wall time, median tool calls, errors, timeouts,
    permission denials. Then a per-site table and a matched-cells table (task x repeat pairs every
@@ -74,7 +82,7 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
 
 ## Tools added or changed for this harness
 
-- **browser-use** (`browser-use` 1.0.2, PyPI, run with `uvx`, cached in `~/.cache/uv`, no system
+- **browser-use** (`browser-use` 1.0.12, PyPI, run with `uvx`, cached in `~/.cache/uv`, no system
   install). 1.x replaced the old agent MCP server. `browser-use --cli-mcp` exposes `browser_exec`
   (Python over the browser-harness CDP helpers: `new_tab`, `js`, `click_at_xy`, `page_info`, ...),
   `browser_screenshot`, `browser_login`, `browser_feedback`. None of them runs an LLM, so the same
@@ -96,8 +104,8 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
   smoke run; Amazon geo/currency, Google Search and Maps may show consent walls or captchas) and
   differ by time of day and IP. A blocked task fails every tool, which lowers all rates equally but
   compresses differences. Interleaving limits drift between tools, not between runs on different days.
-- The judge sees only the final answer and the last few tool results, not the whole trip, and each
-  tool formats results differently, so evidence quality varies by tool. Judge agreement with humans
+- The judge reads tool results as text, and each tool formats them differently (a screenshot tool's evidence is
+  mostly invisible to it), so evidence quality varies by tool. Judge agreement with humans
   is not measured here. Spot check with `results.jsonl` (`answer`, `lastPage`, `judge.reason`) and
   use `--rejudge` after any judge change.
 - Reference answers marked `possible` are stale examples; many tasks have no single right answer.

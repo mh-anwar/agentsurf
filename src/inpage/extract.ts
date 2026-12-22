@@ -60,7 +60,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const ATTRS: Record<string, 1> = {};
   for (const k of ('href src alt title name value type placeholder action method enctype for id role aria-label aria-level ' +
     'aria-labelledby aria-checked aria-selected aria-expanded aria-current aria-disabled aria-pressed checked ' +
-    'selected disabled readonly multiple colspan label open onclick contenteditable class target data-testid data-test data-test-id data-cy data-qa ' +
+    'selected disabled readonly multiple colspan rowspan aria-rowindex aria-valuenow aria-valuetext aria-valuemin aria-valuemax aria-haspopup label open onclick contenteditable class target data-testid data-test data-test-id data-cy data-qa ' +
     'required maxlength form formaction formmethod tabindex datetime min max pattern draggable ondrop jsaction').split(' ')) ATTRS[k] = 1;
   const SKIP: Record<string, 1> = { script: 1, style: 1, noscript: 1, template: 1, link: 1, meta: 1, head: 1, object: 1, embed: 1, param: 1, source: 1, track: 1 };
   const NATIVE: Record<string, 1> = { a: 1, button: 1, input: 1, select: 1, textarea: 1, option: 1, label: 1, summary: 1 };
@@ -1058,6 +1058,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return b;
   };
   const inkless = (el: any, cs: any): boolean => {
+    // a field is seen by its box: editors set its own text in no colour and draw a highlighted copy behind it
+    if (el.localName === 'textarea' || el.localName === 'input' || el.localName === 'select' || el.isContentEditable) return false;
     if (!layout || !cs) return false;
     const ink = rgba(String(cs.webkitTextFillColor || cs.color || ''));
     if (!ink) return false;
@@ -1208,6 +1210,39 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return false;
   };
 
+  /**
+   * The textarea that takes the keys for an editor or terminal that draws its text itself (Monaco, CodeMirror 5, Ace,
+   * xterm): out of sight, and the one way in. Every one of them switches off what a text field would correct.
+   */
+  const KEY_SINK = 'textarea[autocorrect=off][autocapitalize=off][spellcheck=false]';
+  const keySink = (el: any, cs: any): boolean => {
+    try {
+      if (!layout || !cs || cs.display === 'none' || el.disabled || el.readOnly) return false;
+      return el.matches(KEY_SINK) || (el.childElementCount === 1 && el.firstElementChild.matches(KEY_SINK));
+    } catch {
+      return false;
+    }
+  };
+
+  /** a see-through check box of some size, over the box the page draws in its place: it takes the click */
+  const laidOver = (el: any, cs: any): boolean => {
+    if (!cs || cs.opacity !== '0' || cs.display === 'none' || cs.visibility !== 'visible' || cs.pointerEvents === 'none' || drawnTwin(el)) return false;
+    const up = el.parentElement && styleOf(el.parentElement);
+    if (!layout) return !(parseFloat(cs.width) <= 1 || parseFloat(cs.height) <= 1 || parseFloat(cs.left) < 0 || parseFloat(cs.top) < 0 || (up && up.opacity === '0'));
+    const r = rectOf(el);
+    return !!r && r.width >= 8 && r.height >= 8 && r.right > 0 && r.bottom + (viewOf(el).scrollY || 0) > 0 && !(up && up.opacity === '0');
+  };
+
+  /** a hidden check box whose visible stand-in is beside or around it and is a control of its own (Base UI, Radix) */
+  const drawnTwin = (el: any): boolean => {
+    try {
+      for (const x of [el.previousElementSibling, el.nextElementSibling, el.parentElement]) {
+        if (x && x.matches('[role=checkbox],[role=radio],[role=switch]') && styleOf(x).display !== 'none') return true;
+      }
+    } catch {}
+    return false;
+  };
+
   /** does some script listen for clicks on exactly this element? (answered by the engine, see ExtractOptions.probe) */
   const listens = (el: any): boolean => {
     if (!probe || probes > 20000) return false;
@@ -1336,6 +1371,9 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const cs = styleOf(el);
     const type = tag === 'input' ? String(el.type || '').toLowerCase() : '';
     let hid = hiddenness(el, cs, tag);
+    // a row's name that only assistive technology reads ("Chance of rain"): without it the row is bare figures
+    if (hid === 1 && (tag === 'th' || (el.parentElement && el.parentElement.localName === 'th')) && cs && cs.display !== 'none' && cs.visibility === 'visible' && cs.position === 'absolute' && !el.hidden) hid = 2;
+    if (hid && (keySink(el, cs) || ((type === 'checkbox' || type === 'radio') && laidOver(el, cs)))) hid = 0;
     let ownText = hid !== 3;
     if (hid === 3) hid = 0;
     let down = flags;
@@ -1352,7 +1390,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
         down |= F_CLIP;
       } else hid = 1;
     }
-    if (hid && (type === 'checkbox' || type === 'radio' || type === 'file') && reachableByLabel(el)) hid = 0;
+    if (hid && (type === 'checkbox' || type === 'radio' || type === 'file') && reachableByLabel(el) && !drawnTwin(el)) hid = 0;
     if (type === 'hidden') node.h = 1;
     else if (hid === 1) {
       node.h = 1;
@@ -1391,6 +1429,12 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       node.p = 1;
       node.n = idOf(el);
     }
+    // <a href="#panel"> goes to a part of the page, unless a script listens: then it is a tab, a menu, a button
+    // (or nothing of the page has that id)
+    if (tag === 'a' && a && a.href && a.href.indexOf('#') > 0) {
+      const own = String(el.getAttribute('href'));
+      if (own.charAt(0) === '#' && ((probe && listens(el)) || (/^#[\w-]+$/.test(own) && own !== '#top' && !el.ownerDocument.getElementById(own.slice(1)) && !el.ownerDocument.getElementsByName(own.slice(1)).length))) node.p = 1;
+    }
     if (!node.p && !node.n && !root && !(flags & F_NATIVE) && probe && listens(el)) {
       // A listener on a big container is delegation ("clicks anywhere in here"), not a button.
       let size = 0;
@@ -1406,7 +1450,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const t = el.querySelector ? el.querySelector('title') : null;
       const name = (t && t.textContent) || el.getAttribute('aria-label') || '';
       if (name) node.c = [{ t: '#text', x: name }];
-      return node;
+      if (!el.querySelector || !el.querySelector('[role=slider],[role=spinbutton],[role=button],[role=tab],[role=checkbox],[role=radio]')) return node;
     }
     if (tag === 'canvas' || tag === 'video' || tag === 'audio') return node;
 
@@ -1489,7 +1533,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const attrHint = (el: any): string => {
     for (const k of ['data-testid', 'name', 'id']) {
       const v = el.getAttribute && el.getAttribute(k);
-      if (v && /^[a-z][a-z0-9 _.:-]{2,38}$/i.test(v) && !/\d{3,}/.test(v)) return words(v);
+      // (an id that a component library made up, "radix-:r1b:", tells nothing)
+      if (v && /^[a-z][a-z0-9 _.:-]{2,38}$/i.test(v) && !/\d{3,}|[:_-]_?[rR](?:_\w|\d)|:r\w*:/.test(v)) return words(v);
     }
     return '';
   };

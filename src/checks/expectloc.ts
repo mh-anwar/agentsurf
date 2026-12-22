@@ -12,6 +12,7 @@
 //
 // Runs in the real browser (src/checks/locate.ts in the isolated world) and waits like expect('text').
 
+import { slowFactor } from '../conditions.ts';
 import type { Step } from '../dsl.ts';
 import { VERBS as DSL_VERBS } from '../dsl.ts';
 import { waitForChange } from '../eventwait.ts';
@@ -206,7 +207,7 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   }
   const textOnly2 = textOnly && !spec.text;
   if (!spec.role && !spec.label && !spec.testid && !spec.css && !spec.text && spec.name === undefined && !spec.within) throw new AwError('bad_request', "expect needs something to find: role='button', name='Save', label='Email', testid='…' or css='…'");
-  const timeoutMs = o.timeout === undefined ? 5000 : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+  const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
   const inScope = textOnly2 && !!spec.within;
   const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
   let r = await locate(rc, look);

@@ -91,10 +91,12 @@ export interface LineOpts {
 
 function inlineStr(b: Block, refs: Refs | null, o?: LineOpts): string {
   let s = '';
+  let numbered = false;
   for (const x of b.i) {
-    if (typeof x === 'string') s += x;
+    if (typeof x === 'string') s += numbered && /^[\p{L}\d]/u.test(x) ? ' ' + x : x; // "[Previous]19" + "1 / 5" is not number 191
     else if (o?.plainLinks && x.k === 'link') s += x.l;
     else s += renderAct(x, refs);
+    numbered = typeof x !== 'string' && !(o?.plainLinks && x.k === 'link');
   }
   return s;
 }
@@ -122,13 +124,22 @@ export function titleText(s: string): string {
  * failure, a … trailer, removed:/form:/note:/nav: lines, a tab or page header) is printed with a leading backslash.
  * agentsurf never starts a line with one, so page text cannot pass for agentsurf's notes.
  */
-const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
+export const OWN_LINE = /^(?:[(!⚠✗…]|`{3}|(?:removed|form|header|nav|aside|footer|note|ok|not run):|tab \d|[^\n]{0,90}? — [a-z][\w+.-]*:\/\/)/;
 
 /** A code fence longer than any run of backticks in the code, so the code cannot close it and print lines of its own. */
 export function fenceFor(code: string): string {
   let n = 3;
   if (code.includes('```')) for (const m of code.matchAll(/`{3,}/g)) n = Math.max(n, m[0].length + 1);
   return '`'.repeat(n);
+}
+
+/** A long record (a shop's card with its feature list): each run of prose is cut short, so the price and buttons after it stay. */
+function shortCells(b: Block): Block {
+  const cut = (cell: string) => {
+    const w = cell.split(' ');
+    return w.length > 16 ? w.slice(0, 12).join(' ') + '…' : cell;
+  };
+  return { ...b, i: b.i.map((x) => (typeof x === 'string' ? x.split(' | ').map(cut).join(' | ') : x)) };
 }
 
 export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
@@ -141,7 +152,7 @@ export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
     }
     return fence + '\n' + t + '\n' + fence;
   }
-  let s = inlineStr(b, refs, o);
+  let s = inlineStr(o?.maxWords && b.k === 'row' && words(blockText(b)) > o.maxWords + 30 ? shortCells(b) : b, refs, o);
   // text is squashed when the page is read, but a block built elsewhere must not break the line either
   if (/[\n\r\u0085\u2028\u2029]/.test(s)) s = s.replace(/[\n\r\u0085\u2028\u2029]+/g, ' ');
   if (!b.sus && b.r !== 'dialog' && b.k !== 'h' && b.k !== 'li' && b.k !== 'q' && OWN_LINE.test(s)) s = '\\' + s;
@@ -708,8 +719,9 @@ export function renderRead(page: Page, st: ViewState, refs: Refs, o: ReadOpts): 
     const line = lead + full.slice(at);
     const est = estimateTokens(line) + 1;
     if (est > left) {
-      if (shown === 0) {
-        // one enormous block: give as much of it as fits, and let the next read() continue inside it
+      if (shown === 0 || left > Math.max(150, o.budget * 0.25)) {
+        // one enormous block, first or behind a short line: give as much of it as fits, and let the next read()
+        // continue inside it
         let cut = clipToTokens(line, left - 4);
         if (b.k === 'pre') {
           // end a code part at a line end
@@ -853,6 +865,17 @@ export function rank(page: Page, query: string): Hit[] {
 
 const RANKED = /^\s*\d{1,4}\.(?:\s|$)/;
 
+/** a table row of more than one cell */
+const cellular = (b: Block): boolean => b.i.some((x) => typeof x === 'string' && x.includes(' | '));
+
+/** Columns of a table row of three or more: positive when half or more are figures, negative when none is, else 0. */
+function figures(b: Block): number {
+  const cells = blockText(b).split(' | ');
+  if (cells.length < 3) return 0;
+  const n = cells.filter((c) => /^[-+$€£]?\d[\d.,:/%-]*$/.test(c.trim())).length;
+  return n * 2 >= cells.length ? cells.length : n ? 0 : -cells.length;
+}
+
 export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number): Rendered & { partial?: boolean; miss?: boolean } {
   let hits = rank(page, query);
   const blocks = page.blocks;
@@ -873,7 +896,9 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     // a miss should not waste the call: show where the page's content starts
     const start: string[] = [];
     let room = Math.min(350, Math.max(100, budget) - estimateTokens(text) - 20);
-    for (const b of blocks) {
+    // from its title on: what stands above it (a score ticker, a banner) is on every page of the site
+    const h1 = blocks.findIndex((b) => b.k === 'h' && (b.lv ?? 1) === 1 && isContent(b.r) && b.r !== 'dialog');
+    for (const b of h1 > 0 ? blocks.slice(h1) : blocks) {
       if (!isContent(b.r) || b.r === 'dialog') continue;
       const line = renderLine(b, refs, { maxWords: 40, maxPreLines: 6 });
       const est = estimateTokens(line) + 1;
@@ -888,6 +913,9 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   let left = Math.max(100, budget) - 20;
   const chosen = new Set<number>();
   const context = new Set<number>();
+  const beside = new Set<number>();
+  const hitAt = new Set(hits.map((h) => h.index));
+  const nWords = new Set(terms(query)).size;
   const top = hits[0].score;
   let taken = 0;
   for (const h of hits) {
@@ -895,6 +923,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     const b = blocks[h.index];
     let est = estimateTokens(renderLine(b, DUMMY, { maxWords: 70 })) + 1;
     const ctx: number[] = [];
+    const near: number[] = [];
     for (let j = h.index - 1; j >= 0 && j >= h.index - 40; j--) {
       if (blocks[j].k === 'h') {
         if (!chosen.has(j) && !context.has(j)) ctx.push(j);
@@ -904,14 +933,40 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     // the detail row of a ranked item ("92 points by x | 32 comments") is read with its numbered title row
     if (b.g !== undefined && h.index > 0 && blocks[h.index - 1].g === b.g && !RANKED.test(blockText(b)) && RANKED.test(blockText(blocks[h.index - 1])) && !chosen.has(h.index - 1) && !context.has(h.index - 1)) ctx.push(h.index - 1);
     if (b.g !== undefined && !b.hd) {
+      const columns = b.k === 'row' ? figures(b) : 0;
+      let group = b.k !== 'row' || !cellular(b);
       for (let j = h.index - 1; j >= 0 && blocks[j].g === b.g; j--) {
-        if (blocks[j].hd) {
+        // the name of the group of rows it is in ("Men, 20 years and over" across the table): the same row name comes back in each
+        if (!cellular(blocks[j])) {
+          if (!group && terms(blockText(blocks[j])).length <= 12) {
+            if (!chosen.has(j) && !context.has(j)) ctx.push(j);
+            group = true;
+          }
+          continue;
+        }
+        // a header row, or in a table that marks none: the last row of words above a row of figures ("bench | MIN | PTS")
+        if (blocks[j].hd || (columns && figures(blocks[j]) === -columns)) {
           if (!chosen.has(j) && !context.has(j)) ctx.push(j);
           break;
         }
       }
     }
+    // a line that is only the words asked for ("Final" on a scoreboard, a "Duration" label) says nothing alone: what it
+    // is about is beside it, the two lines above (below a heading: three under it) and the one below
+    if (terms(blockText(b)).length <= nWords && isContent(b.r)) {
+      const head = b.k === 'h';
+      const take = (from: number, by: 1 | -1, n: number) => {
+        for (let j = from + by; n > 0 && blocks[j] && blocks[j].r === b.r && blocks[j].k !== 'h' && !hitAt.has(j); j += by, n--) if (!chosen.has(j) && !context.has(j)) near.push(j);
+      };
+      if (!head) take(h.index, -1, 2);
+      take(h.index, 1, head ? 3 : 1);
+    }
     for (const j of ctx) est += estimateTokens(renderLine(blocks[j], DUMMY)) + 1;
+    const extra = near.reduce((n, j) => n + estimateTokens(renderLine(blocks[j], DUMMY, { maxWords: 40 })) + 1, 0);
+    if (est + extra <= left && extra <= 160) {
+      est += extra;
+      for (const j of near) beside.add(j);
+    }
     if (est > left) {
       if (taken === 0) {
         chosen.add(h.index);
@@ -925,7 +980,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     taken++;
     if (taken >= 40) break;
   }
-  const order = [...new Set([...chosen, ...context])].sort((a, b) => a - b);
+  const order = [...new Set([...chosen, ...context, ...beside])].sort((a, b) => a - b);
   // A short query that no line holds whole (a product name, say) is a miss, however close the closest lines look:
   // "1 match" over a different product has sent agents after the wrong thing.
   const nq = new Set(terms(query)).size;

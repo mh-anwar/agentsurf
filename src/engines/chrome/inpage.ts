@@ -534,13 +534,22 @@ export function installHelpers(win: any): void {
         const ac = String(el.getAttribute('aria-autocomplete') || '');
         // an autocomplete box listens to key events, not to a pasted value
         const combo = el.getAttribute('role') === 'combobox' || ac === 'list' || ac === 'both';
-        return { kind: 'type', type, secret, focused, empty: !el.value, max: el.maxLength > 0 ? el.maxLength : 0, multiline: tag === 'textarea', view: !!V, combo };
+        // the unseen textarea of an editor that draws its text itself: what it holds is not what the editor holds
+        const sink = el.matches('textarea[autocorrect=off][autocapitalize=off][spellcheck=false]') && (el.offsetWidth <= 4 || viewOf(el).getComputedStyle(el).opacity === '0' || (el.parentElement && el.parentElement.offsetHeight <= 1));
+        return { kind: 'type', sink: !!sink, type, secret, focused, empty: !el.value, max: el.maxLength > 0 ? el.maxLength : 0, multiline: tag === 'textarea', view: !!V, combo };
       }
       // contenteditable: the element itself, or the editing host it sits in
       let host = el;
       if (!editable(host)) {
         const inner = el.querySelector ? el.querySelector('[contenteditable]:not([contenteditable="false"])') : null;
         if (inner) host = inner;
+      }
+      if (!editable(host) && /^(slider|spinbutton)$/.test(el.getAttribute('role') || '')) {
+        scrollTo(el);
+        try {
+          el.focus();
+        } catch {}
+        return { kind: 'slide' };
       }
       if (!editable(host)) return { err: 'bad_request', msg: `a ${tag} cannot be filled`, hint: 'fill works on inputs, textareas and contenteditable elements' };
       scrollTo(host);
@@ -554,6 +563,14 @@ export function installHelpers(win: any): void {
         sel.addRange(range);
       } catch {}
       return { kind: 'type', type: 'contenteditable', secret: false, focused: true, empty: !readValue(host), max: 0, multiline: true, host: host !== el };
+    },
+
+    /** where a slider or stepper made of divs stands */
+    slideAt(id: number): any {
+      const el = node(id);
+      if (!el) return STALE;
+      const num = (k: string): number => parseFloat(el.getAttribute('aria-value' + k) || '');
+      return { now: num('now'), min: num('min'), max: num('max'), text: String(el.getAttribute('aria-valuetext') || el.getAttribute('aria-valuenow') || '') };
     },
 
     /** what the field holds now (after typing), for verification */
@@ -631,7 +648,9 @@ export function installHelpers(win: any): void {
       if (!(el.matches && el.matches(sel))) t = (el.querySelector && el.querySelector(sel)) || (el.closest && el.closest(sel)) || el;
       const dis = t.getAttribute('aria-disabled') === 'true' || isDisabled(t);
       const tag = tagOf(t);
-      return { t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input: tag === 'input' || tag === 'textarea', disabled: dis, tag: tagOf(el) };
+      const a = t.closest ? t.closest('a[href]') : null;
+      const leaves = !!a && !t.matches(sel) && !/^(#|javascript:|$)/i.test(a.getAttribute('href') || '');
+      return { leaves, t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input: tag === 'input' || tag === 'textarea', disabled: dis, tag: tagOf(el) };
     },
 
     /** the options on offer now, and the one that answers to `wanted` (exact, then ignoring case, then a substring) */

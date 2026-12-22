@@ -1,5 +1,17 @@
 # Agentsurf progress (formerly agentweb)
 
+## 2026-12-22: accuracy, testing under bad conditions, six-tool comparison
+
+- **Comparison** on 41 unseen tasks: accuracy ties with every competitor, fewest tokens and calls
+  ([report](../bench/reports/webvoyager-sealed-2026-12-22/README.md)). The judge now sees a whole run's evidence and is Opus.
+- **Reading and acting:** test/settle.live.test.ts, test/sites.read.test.ts and test/core.identity.test.ts hold one case per bug found.
+- **New:** throttling, chaos, `perf()` and budgets, conditions matrix, HAR record and replay, `images()`, `download()`, `urls=` paging,
+  `data()`, `cookies()`, `file:` pages, `run -f`, action outcomes (src/outcome.ts).
+- **Tried and not kept:** an evidence check before answering (research/VERIFY-EVIDENCE.md). **Off by default:** site memory
+  (research/SITE-DATA-AND-MEMORY.md).
+- **Next for accuracy:** a new unseen sample; repeated runs instead of single ones; time per task (Lightpanda and Playwright MCP are faster).
+- WebKit tests on NixOS: `npm run test:webkit`.
+
 **2026-12-14: renamed agentweb → agentsurf** before the first npm release (npm refused "agentweb" as too close to the
 existing "agent-web"). Everything below this note predates the rename and keeps the old name: read agentweb as
 agentsurf, AGENTWEB_* as AGENTSURF_* and ~/.agentweb as ~/.agentsurf.

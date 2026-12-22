@@ -10,6 +10,7 @@
 
 import { AwError } from '../types.ts';
 import { canonical, distance, parseProgram, splitStatements, VERBS } from '../dsl.ts';
+import { EMULATE_KEYS, parseConditions, parseConditionSpec, withConditions } from '../conditions.ts';
 import { EXPECT_KEYS } from '../checks/keys.ts';
 import { COMMENT, HEADER, parseConsoleRule } from './parse.ts';
 
@@ -30,16 +31,18 @@ export interface LintOptions {
  * rt.register('name') in src/ is here.
  */
 export const EXTRA_VERBS: ReadonlySet<string> = new Set([
-  'overflow', 'audit', 'record', 'imgdiff', 'records', 'collect', 'map', 'program', 'programs', 'schedule', 'viewport',
+  'overflow', 'audit', 'perf', 'record', 'imgdiff', 'records', 'collect', 'map', 'program', 'programs', 'schedule', 'viewport',
+  'images', 'download',
   'exec', 'request', 'as', 'mail', 'screenshot', 'snapshot',
 ]);
 
-/** option keys of the verbs the test runner reads itself (src/test/runner.ts); other verbs' options are not checked */
+/** option keys of the verbs the test runner reads itself (src/test/runner.ts), and of route(), which would ignore a typo; other verbs' options are not checked */
 const KEYS: Record<string, ReadonlySet<string>> = {
   expect: EXPECT_KEYS,
   exec: new Set(['as', 'retry', 'timeout', 'expect', 'not']),
   request: new Set(['url', 'method', 'body', 'redirects', 'status', 'has', 'not']),
   as: new Set(['name', 'profile']),
+  route: new Set(['status', 'body', 'json', 'abort', 'type', 'ctype', 'contenttype', 'content_type', 'method', 'delay', 'times', 'rate', 'seed', 'nth', 'har', 'update', 'missing', 'match', 'scope', 'off']),
   mail: new Set(['to', 'subject', 'wait', 'api', 'as']),
 };
 
@@ -125,6 +128,15 @@ export function lintTestText(text: string, opts: LintOptions = {}): LintIssue[] 
       if (value && !ENGINES.has(value.toLowerCase()) && !value.includes('${')) add(line, `# engine: '${value}' is not one of ${[...ENGINES].join(', ')}${mean(value, ENGINES)}`);
     } else if (k === 'console') {
       if (value.toLowerCase() !== 'off' && !parseConsoleRule(value) && !value.includes('${')) add(line, `# console: '${value}' is not "clean", "clean, warn", "clean, allow=text" or "off"`);
+    } else if ((k === 'emulate' || k === 'conditions') && value && !value.includes('${')) {
+      try {
+        if (k === 'emulate') parseConditionSpec(value);
+        else parseConditions(value);
+      } catch (e) {
+        const err = e as AwError;
+        const key = /^unknown option '([^']*)'/.exec(err.message)?.[1];
+        add(line, `# ${k}: ${err.message}${(key && mean(key, EMULATE_KEYS)) || (err.hint ? ` (${err.hint})` : '')}`);
+      }
     } else if (k === 'each') {
       const e = /^([A-Za-z_]\w*)\s+in\s+(.*)$/.exec(value);
       if (!e || !e[2].split(',').some((v) => v.trim())) add(line, `# each: '${value}' is not "name in value, value, …"`);
@@ -173,6 +185,14 @@ export function lintTestText(text: string, opts: LintOptions = {}): LintIssue[] 
     if (typeof as === 'string' && as) {
       names.add(as);
       if (verb === 'mail') prefixes.add(as);
+    }
+    if (verb === 'emulate' && !/\bX0\b/.test(src)) {
+      // the link and CPU of an emulate() step: a unit left out is found here, not in the browser
+      try {
+        withConditions({}, step.opts);
+      } catch (e) {
+        add(line, `emulate(): ${(e as AwError).message}${(e as AwError).hint ? ` (${(e as AwError).hint})` : ''}`);
+      }
     }
     const keys = KEYS[verb];
     if (!keys) return;

@@ -10,6 +10,7 @@
 //   - which elements are actionable and what they are called
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
+import { gridsToTables, joinFrozenTables } from './frozen.ts';
 import { hash, squash, type Doc, type LNode } from './tree.ts';
 import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
 import type { Act, Block, BlockKind, Field, FormDef, Inline, Page, Region, Tier } from './types.ts';
@@ -24,6 +25,12 @@ export interface CompileOptions {
   ms?: number;
 }
 
+/** an amount of money */
+const PRICED = /[$€£¥₹₩]\s?\d|\d[\d.,]*\s?(?:€|£|₽|zł|kr|Kč|USD|EUR|CAD|GBP)(?!\w)/;
+
+// white space, and an icon font's private-use glyphs (see squash)
+const WS = /[\s\uE000-\uF8FF]+/g;
+
 const BLOCK = new Set(
   ('address article aside blockquote body caption center dd details dialog dir div dl dt fieldset figcaption figure ' +
     'footer form h1 h2 h3 h4 h5 h6 header hgroup hr html legend li main menu nav ol p pre search section summary ' +
@@ -34,7 +41,7 @@ const CARD_HEADINGS = new Set(['h2', 'h3', 'h4', 'h5', 'h6']);
 const CARD_LINKS = new Set(['a']);
 const FOLD_TAGS = new Set(['div', 'article', 'section', 'a', 'li', 'dd']);
 const CONTROL = new Set(['input', 'select', 'textarea', 'button']);
-const CLICK_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'switch', 'checkbox', 'radio', 'treeitem', 'textbox', 'combobox', 'searchbox']);
+const CLICK_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'switch', 'checkbox', 'radio', 'treeitem', 'textbox', 'combobox', 'searchbox', 'slider', 'spinbutton']);
 const MOUNT_ID = /^(root|app|__next|__nuxt|__layout|__gatsby|___gatsby|svelte|q-app|react-root|main-app|application|app-root|ember-application|vue-app)$/i;
 const ALERT_CLASS = /(?:^|\s)(alert|alert-danger|alert-success|alert-warning|alert-info|error|errors|errorlist|flash|flash-message|notice|toast|snackbar|form-error|invalid-feedback|field-error|message-error|notification|validation-summary-errors|error-message)(?:\s|$)/i;
 const COOKIE_HINT = /cookie|consent|gdpr|onetrust|cc-window|cmp-container|privacy-banner/i;
@@ -53,6 +60,26 @@ const FOOTNOTE = /^\[?\s*(\d{1,3}|[a-z]|note \d+|citation needed|edit)\s*\]?$/i;
 // the glyph docs sites put after every heading to link to it (Sphinx ¶, GitHub/MkDocs #, 🔗, §): says nothing
 const PERMALINK = /^(?:[#¶§⚓]|🔗)\uFE0F?$/u;
 const EMPTY: Record<string, string> = {};
+
+/** ARIA roles of what is ticked rather than pressed */
+const TOGGLES: Record<string, Act['k']> = { checkbox: 'check', switch: 'check', menuitemcheckbox: 'check', radio: 'radio', menuitemradio: 'radio' };
+
+/** The table being read: its rows are laid out by column, so a cell that spans rows or columns shifts nothing. */
+interface TableState {
+  g: number;
+  /** its columns are kept, empty cells included */
+  data: boolean;
+  /** inside <thead> */
+  head: boolean;
+  /** columns with something in them (undefined: all) */
+  used?: boolean[];
+  /** column -> the cell above that reaches down into the next `left` rows */
+  carry: Map<number, { left: number; i: Inline[] }>;
+  /** the header rows so far, not yet written: one entry per column */
+  tops: Inline[][][];
+  /** some header cell spans rows or columns: the header rows are read as one */
+  spans: boolean;
+}
 const MAX_BLOCKS = 6000;
 export const TRUNCATED = 'very large page: truncated (find() still searches all of it)';
 const MAX_LABEL = 110;
@@ -90,6 +117,9 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const base = (meta.base && resolveUrl(meta.base, pageUrl)) || pageUrl;
   const pageNoHash = pageUrl.split('#')[0];
 
+  gridsToTables(doc.root);
+  joinFrozenTables(doc.root);
+
   const blocks: Block[] = [];
   const forms: FormDef[] = [];
   const notes: string[] = [];
@@ -101,6 +131,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const byId = new Map<string, LNode>();
   const labelFor = new Map<string, string>();
   const labelNode = new Map<string, LNode>();
+  const twinOf = new Map<LNode, string>();
   let hasMain = false;
   let hasCanvas = false;
   const wcMemo = new Map<LNode, number>();
@@ -155,6 +186,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       if (a.role === 'main') hasMain = true;
     }
+    // a restyled check box beside the hidden one it stands for (Base UI, Radix): the label names the hidden one
+    if (n.c && n.c.length < 12) {
+      const drawn = n.c.find((c) => c.a?.role && TOGGLES[c.a.role]);
+      const real = drawn && n.c.find((c) => c !== drawn && c.t === 'input' && c.a?.id && /^(?:checkbox|radio)$/i.test(c.a.type ?? ''));
+      if (drawn && real) twinOf.set(drawn, real.a!.id);
+    }
     if (n.t === 'main') hasMain = true;
     if (n.t === 'canvas') hasCanvas = true;
     if (n.c && depth < 600) for (const c of n.c) scan(c, depth + 1);
@@ -173,7 +210,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   let labelAlt = '';
   let quote = 0;
   let groupSeq = 0;
-  let tableG: { g: number; data: boolean; head: boolean } | null = null;
+  let tableG: TableState | null = null;
   const fpSeen = new Map<string, number>();
 
   let buf: Inline[] = [];
@@ -192,7 +229,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     } else if (gap && bufHas) {
       // "GitHub" + "Repository hosting" in sibling elements laid out by CSS: no whitespace in the HTML
       const last = buf[buf.length - 1];
-      if (typeof last === 'string' && /[a-z]$/.test(last) && /^[A-Z]/.test(s)) buf.push(' ');
+      // ("Platform" + "10", "05:31" + "On time" as well; "H2O" and "5th" are one word)
+      if (typeof last === 'string' && ((/[a-z]$/.test(last) && /^[A-Z]/.test(s)) || (/[\d)%]$/.test(last) && /^[A-Z][a-z]/.test(s)) || (/[a-z]{3}$/.test(last) && /^\d/.test(s)))) buf.push(' ');
     }
     gap = false;
     buf.push(s);
@@ -223,13 +261,13 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       if (typeof x === 'string') s += x;
       else {
         if (s) {
-          out.push(keepWs ? s : s.replace(/\s+/g, ' '));
+          out.push(keepWs ? s : s.replace(WS, ' '));
           s = '';
         } else if (out.length && typeof out[out.length - 1] !== 'string') out.push(' '); // adjacent controls: CSS spaced them
         out.push(x);
       }
     }
-    if (s) out.push(keepWs ? s : s.replace(/\s+/g, ' '));
+    if (s) out.push(keepWs ? s : s.replace(WS, ' '));
     if (keepWs) return out;
     if (out.length && typeof out[0] === 'string') {
       out[0] = (out[0] as string).trimStart();
@@ -328,6 +366,28 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return clip(l);
   };
 
+  /**
+   * A link or clickable box around a whole card (a house with its price and rooms, a train with its times) is too much
+   * for a name: its heading, or its first words, name it and the rest is read as the text it is.
+   */
+  const cardOf = (n: LNode): { l: string; rest: string } | undefined => {
+    if (inLabel || mute || wc(n) < 8) return undefined;
+    inLabel++;
+    const sAlt = labelAlt;
+    const all = capture(() => walkChildren(n), ' | ');
+    const h = findDesc(n, (x) => CARD_HEADINGS.has(x.t) && wc(x) > 0);
+    const head = h ? inlineToText(capture(() => walkChildren(h), ' ')) : '';
+    labelAlt = sAlt;
+    inLabel--;
+    for (const x of all) if (typeof x !== 'string') actCount--;
+    const full = inlineToText(all);
+    if (full.length <= MAX_LABEL) return undefined;
+    const parts = full.split(' | ');
+    const at = head && head.length <= MAX_LABEL ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
+    if (at < 0 || parts.length < 3) return undefined;
+    return { l: clip(parts[at]), rest: parts.filter((p, i) => i !== at && p !== parts[at]).join(' | ') };
+  };
+
   const findDesc = (n: LNode, pred: (n: LNode) => boolean, depth = 0): LNode | undefined => {
     if (!n.c || depth > 6) return undefined;
     for (const c of n.c) {
@@ -423,7 +483,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const doLink = (n: LNode, a: Record<string, string>) => {
     const raw = (a.href ?? '').trim();
-    const scripted = !raw || raw === '#' || /^javascript:/i.test(raw);
+    // a live engine gives the address resolved: "#" is this page and an empty fragment
+    const inPage = raw.includes('#') && raw.split('#')[0] === pageNoHash;
+    const does = n.p || a.role === 'button' || a.role === 'tab' || a['aria-expanded'] !== undefined || a['aria-haspopup'] !== undefined;
+    const scripted = !raw || raw === '#' || /^javascript:/i.test(raw) || (inPage && (raw.endsWith('#') || (live && does)));
     if (scripted) {
       if (a.onclick !== undefined || a.role === 'button' || n.p || live) {
         const l = labelOf(n, a);
@@ -431,7 +494,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       return walkChildren(n);
     }
-    if (raw.startsWith('#')) {
+    if (raw.startsWith('#') && !/^#!?\//.test(raw)) {
       // same-page anchor: text only, and not even that for skip links and footnote markers
       const t = squash(plainText(n));
       if (SKIP_LINK.test(t) || FOOTNOTE.test(t) || PERMALINK.test(t)) return;
@@ -445,21 +508,39 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     }
     const href = resolveUrl(raw, base);
     if (!href || !/^https?:/i.test(href)) return walkChildren(n);
-    if (href.split('#')[0] === pageNoHash && href.includes('#')) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
-    let l = labelOf(n, a);
+    // "#/active" is an address of an app that keeps its routes in the fragment, not a place on this page
+    if (href.split('#')[0] === pageNoHash && href.includes('#') && !/#!?\//.test(href)) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
+    const card = cardOf(n);
+    let l = card?.l ?? labelOf(n, a);
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
     if (n.n !== undefined) act.n = n.n;
     if (a['aria-current'] && a['aria-current'] !== 'false') act.on = true;
     pushAct(withTid(act, a));
+    if (card) pushText(' | ' + card.rest);
   };
 
   const mkClick = (n: LNode, a: Record<string, string>, l: string, k: Act['k']): Act => {
     const act: Act = { f: uniq('J' + hash(k + '\n' + l + '\n' + region + '\n' + formKeyOf())), k, l, js: true };
     if (n.n !== undefined) act.n = n.n;
     if (a['aria-disabled'] === 'true' || 'disabled' in a) act.dis = true;
+    if (opensList(a)) act.pop = true;
     if (a['aria-selected'] === 'true' || a['aria-pressed'] === 'true' || a['aria-checked'] === 'true' || a['aria-expanded'] === 'true') act.on = true;
     return act;
+  };
+
+  /** a drop-down that is no <select>: a div or button of role=combobox, or one that says it opens a listbox */
+  const opensList = (a: Record<string, string>): boolean => a.role === 'combobox' || a['aria-haspopup'] === 'listbox';
+
+  /**
+   * The name of a drop-down or a restyled check box stands beside it, not in it: "Fruit: Apple", as its text alone
+   * ("Apple") is its value, and a <label for> on a button is written nowhere else.
+   */
+  const named = (n: LNode, a: Record<string, string>, l: string): string => {
+    const own = [a['aria-labelledby'] ? squash(a['aria-labelledby'].split(/\s+/).map((id) => (byId.has(id) && id !== a.id ? plainText(byId.get(id)!) : '')).join(' ')) : '', (a.id && labelFor.get(a.id)) || labelFor.get(twinOf.get(n) ?? '') || '', wrapLabel ?? '', opensList(a) ? squash(a['aria-label'] ?? '') : ''].find(Boolean);
+    const name = cleanLabel(own ?? '');
+    l = l.replace(/[\u200b\ufeff]/g, '').trim(); // what an empty one holds to keep its height
+    return !name || l.toLowerCase().includes(name.toLowerCase()) ? l : !l || name.toLowerCase().includes(l.toLowerCase()) ? name : name + ': ' + l;
   };
 
   const doButton = (n: LNode, a: Record<string, string>, isInput: boolean) => {
@@ -467,7 +548,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (type === 'reset') return;
     let l = isInput ? squash(a.value ?? '') || squash(a.alt ?? '') || squash(a['aria-label'] ?? '') || squash(a.title ?? '') : labelOf(n, a);
     if (!l) l = isInput ? (type === 'submit' ? 'Submit' : '') : squash(a.value ?? '') || squash((a.name ?? '').replace(/[_\-]+/g, ' '));
-    const submits = type === 'submit' || type === 'image';
+    if (!isInput) l = named(n, a, l);
+    const toggle = TOGGLES[a.role ?? ''];
+    if (l && toggle) return void pushAct(withTid(mkClick(n, a, clip(l, 80), toggle), a));
+    const submits = !opensList(a) && (type === 'submit' || type === 'image');
     if (!l) {
       // an icon-only button with no accessible name: useless without scripting, guessable with it
       if (!live && !(submits && form >= 0)) return;
@@ -516,6 +600,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     const act: Act = { f: uniq('F' + hash(formKeyOf() + '\n' + name + '\n' + type + '\n' + l)), k: 'input', l };
     if (type !== 'text') act.type = type;
     if (value) act.val = type === 'password' ? '••••' : clip(value, 60);
+    if (opensList(a)) act.pop = true;
     wire(act, n, a, fi);
     pushAct(withTid(act, a));
   };
@@ -623,13 +708,32 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   };
 
   const NESTED = new Set(['ul', 'ol', 'table', 'pre', 'dl']);
+  const TABLED = new Set(['table', 'pre', 'dl', 'nav']);
+
+  /** a list of a few plain words inside a record ("1972 · 2h 55m · R" under a film's title) is part of its line */
+  const factsOnly = (n: LNode): boolean => {
+    if (hasTag(n, TABLED)) return false;
+    let ok = true;
+    const visit = (x: LNode) => {
+      for (const c of x.c ?? []) {
+        if (c.t === '#text' || c.h || !ok) continue;
+        if (c.t === 'ul' || c.t === 'ol') ok = wc(c) <= 20 && !containsInteractive(c);
+        else visit(c);
+      }
+    };
+    visit(n);
+    return ok;
+  };
 
   const doItem = (n: LNode, g: number, ord: number | undefined) => {
     flush();
     const extra: Partial<Block> = { g, lv: listDepth };
     if (ord !== undefined) extra.ord = ord;
-    if (wc(n) <= 70 && !hasTag(n, NESTED)) {
-      const i = capture(() => walkChildren(n), ' | ');
+    if (wc(n) <= 70 && (!hasTag(n, NESTED) || (containsInteractive(n) && factsOnly(n)))) {
+      // the item may be the control itself: an option, a suggestion under a search box
+      const a = n.a ?? EMPTY;
+      const own = n.p || a.onclick !== undefined || (a.role && CLICK_ROLES.has(a.role));
+      const i = capture(() => (own ? handle({ ...n, t: 'div' }, 'div', a) : walkChildren(n)), ' | ');
       if (i.length) emit('li', i, extra);
       return;
     }
@@ -680,14 +784,87 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const TR = new Set(['tr', 'table']);
 
+  const TH = new Set(['th']);
+
+  /** a table without <th> is data all the same when its rows have one shape: which of its columns hold anything */
+  const plainColumns = (n: LNode): boolean[] | undefined => {
+    const used: boolean[] = [];
+    let rows = 0;
+    let width = 0;
+    const visit = (x: LNode): boolean => {
+      for (const c of x.c ?? []) {
+        if (c.h) continue;
+        if (c.t === 'thead' || c.t === 'tbody' || c.t === 'tfoot') {
+          if (!visit(c)) return false;
+        } else if (c.t === 'tr') {
+          const tds = (c.c ?? []).filter((d) => d.t === 'td' && !d.h);
+          if (tds.length === 1) continue; // a caption or a group's name across the table
+          width ||= tds.length;
+          if (tds.length !== width || width < 3 || hasTag(c, TR)) return false;
+          rows++;
+          tds.forEach((d, i) => (used[i] ||= wc(d) > 0 || containsInteractive(d)));
+          if (tds.some((d) => wc(d) > 40)) return false;
+        }
+      }
+      return true;
+    };
+    return visit(n) && rows >= 3 ? used : undefined;
+  };
+
   const doTable = (n: LNode) => {
     boundary();
     if (flat) return walkChildren(n);
     const saved = tableG;
-    tableG = { g: ++groupSeq, data: hasTag(n, new Set(['th'])), head: false };
+    const th = hasTag(n, TH);
+    const used = th ? undefined : plainColumns(n);
+    tableG = { g: ++groupSeq, data: th || !!used, used, head: false, carry: new Map(), tops: [], spans: false };
     walkChildren(n);
+    flushHead();
     flush();
     tableG = saved;
+  };
+
+  const rowLine = (cols: Inline[][]): Inline[] => {
+    const line: Inline[] = [];
+    cols.forEach((c, i) => {
+      if (i) line.push(' | ');
+      line.push(...c);
+    });
+    while (line.length && typeof line[line.length - 1] === 'string' && /^[\s|]*$/.test(line[line.length - 1] as string)) line.pop();
+    return line;
+  };
+
+  /**
+   * Writes the header rows. Two of them under spanning cells ("Seasonally adjusted" over six months) are one header:
+   * each column gets every name above it, or its figures could not be told from its neighbour's.
+   */
+  const flushHead = () => {
+    const t = tableG;
+    if (!t || !t.tops.length) return;
+    let rows = t.tops;
+    t.tops = [];
+    // a name across the whole table is its title, not a column's
+    const width = Math.max(...rows.map((r) => r.length));
+    const put = (cols: Inline[][]) => emit('row', normalize(rowLine(cols)), { g: t.g, hd: true });
+    while (rows.length > 1 && rows[0].length === width && rows[0].every((c) => c === rows[0][0])) put([rows.shift()![0]]);
+    if (rows.length > 1 && t.spans) {
+      const said = new Set<Inline[]>();
+      const cols: Inline[][] = [];
+      for (let k = 0; k < width; k++) {
+        const own = [...new Set(rows.map((r) => r[k]).filter((c) => c?.length))];
+        // said again for the next column it spans, as words: the controls in it are listed once
+        cols.push(own.flatMap((c, i) => [...(i ? [' '] : []), ...(said.has(c) ? [inlineToText(c)] : c)]));
+        for (const c of own) said.add(c);
+      }
+      rows = [cols];
+    } else rows = rows.map((r) => r.map((c, k) => (k && c === r[k - 1] ? [] : c)));
+    for (const r of rows) put(r);
+  };
+
+  /** a row of data whose cell is a little table of its own (a player's picture, name and position): still one row */
+  const namePlate = (n: LNode): boolean => {
+    if (!tableG?.data || wc(n) > 60 || (n.c ?? []).filter((c) => c.t === 'td' && !c.h).length < 3) return false;
+    return !findDesc(n, (x) => x.t === 'table' && (hasTag(x, TH) || wc(x) > 25));
   };
 
   /** a table row that is itself the control (Google's `tr[aria-label][jsaction]`): its name stands in front of its cells */
@@ -698,7 +875,30 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     return l ? withTid(mkClick(n, a, l, 'click'), a) : undefined;
   };
 
+  /** a row that shows "1" and is named "1 stars, 112 reviews" (a bar chart as a table): the name says it, the bar cannot be read */
+  const rowName = (n: LNode): string => {
+    const l = squash(n.a?.['aria-label'] ?? '');
+    return l && l.length <= 80 && wc(n) <= 2 && words(l) > wc(n) && !n.p && !containsInteractive(n) ? l : '';
+  };
+
+  /** what a cell that shows no text says: a tick's hidden "Yes", the name of its picture ("3 stars") */
+  const saysOnly = (n: LNode): string => {
+    const d = findDesc({ t: 'td', c: [n] }, (x) => !!(x.a?.['aria-label'] || x.a?.title || (x.t === 'img' && x.a?.alt) || (x.t === 'svg' && x.c)));
+    return clip(squash(plainText(n)) || squash(d?.a?.['aria-label'] ?? d?.a?.alt ?? d?.a?.title ?? ''), 60);
+  };
+
+  const pictured = (n: LNode): string => {
+    const a = findDesc(n, (x) => (x.t === 'img' ? (x.a?.alt ?? '').length >= 4 : x.a?.role === 'img' && !!x.a['aria-label']))?.a;
+    return squash(a?.alt ?? a?.['aria-label'] ?? '');
+  };
+
   const doRow = (n: LNode) => {
+    const named = rowName(n);
+    if (named) {
+      boundary();
+      pushText(named);
+      return boundary();
+    }
     if (flat || !tableG) {
       boundary();
       const ra = rowAct(n);
@@ -708,33 +908,82 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return;
     }
     flush();
-    if (hasTag(n, TR) || (!tableG.data && wc(n) > 160)) return walkChildren(n); // layout row
+    if ((hasTag(n, TR) && !namePlate(n)) || (!tableG.data && wc(n) > 160)) {
+      flushHead();
+      return walkChildren(n); // layout row
+    }
     const t = tableG;
-    const line: Inline[] = [];
+    const cols: Inline[][] = [];
     let any = false;
     let allTh = true;
     let cells = 0;
-    if (n.c) {
-      for (const c of n.c) {
-        if (c.t !== 'td' && c.t !== 'th') continue;
-        if (c.h) {
-          collectHiddenFields(c);
-          continue;
-        }
-        if (c.t === 'td') allTh = false;
-        const ci = capture(() => walkChildren(c), ' ');
-        if (!ci.length && !t.data) continue;
-        if (cells++) line.push(' | ');
-        line.push(...ci);
-        if (ci.length) any = true;
+    let nth = -1;
+    let spans = false;
+    /** the columns that a cell of an earlier row reaches down into, up to the next free one */
+    const carried = () => {
+      for (let c = t.carry.get(cols.length); c; c = t.carry.get(cols.length)) {
+        if (--c.left <= 0) t.carry.delete(cols.length);
+        cols.push(c.i);
+      }
+    };
+    for (const c of n.c ?? []) {
+      if (c.t !== 'td' && c.t !== 'th') continue;
+      if (c.h) {
+        collectHiddenFields(c);
+        continue;
+      }
+      if (c.t === 'td' && c.a?.role !== 'columnheader') allTh = false;
+      nth++;
+      let ci = c.sr ? [] : capture(() => walkChildren(c), ' ');
+      // a cell to press: a day of a calendar, a column's name that sorts by it
+      if (c.p && c.n !== undefined && !n.p && ci.length && wc(c) <= 12 && !ci.some((x) => typeof x !== 'string')) ci = [mkClick(c, c.a ?? EMPTY, clip(inlineToText(ci)), 'click')];
+      if (t.data) {
+        // "6°" under a picture of the sun: the picture says "Sunny"
+        const bare = ci.length === 1 && typeof ci[0] === 'string' && !/\p{L}{2}/u.test(ci[0]);
+        const said = !ci.length ? saysOnly(c) : bare ? pictured(c) : '';
+        if (said) ci = [clip(said, 60) + (ci.length ? ' ' + ci[0] : '')];
+      }
+      if (!ci.length && !t.data) continue;
+      if (t.data) carried();
+      const at = cols.length;
+      cells++;
+      if (ci.length) any = true;
+      else if (t.used && !t.used[nth]) continue;
+      cols.push(ci);
+      if (!t.data) continue;
+      const wide = Math.min(Number(c.a?.colspan) || 1, 60);
+      const deep = Math.min(Number(c.a?.rowspan) || 1, 200);
+      if (wide > 1 || deep > 1) spans = true;
+      const top = t.head || c.t === 'th';
+      for (let k = 1; k < wide; k++) cols.push(top ? ci : []);
+      if (deep > 1) {
+        // below, the cell is said again in words, unless it is long
+        const words = inlineToText(ci);
+        for (let k = 0; k < wide; k++) t.carry.set(at + k, { left: deep - 1, i: top ? cols[at + k] : k || words.length > 60 ? [] : [words] });
       }
     }
+    if (t.data && cells) carried();
     if (!any) return;
+    const head = cells > 0 && (allTh || t.head);
+    if (head && t.data && (t.head || cells > 1 || t.tops.length)) {
+      const first = blocks[blocks.length - 1]?.g !== t.g;
+      if (t.head || first || t.tops.length) {
+        t.tops.push(cols);
+        t.spans ||= spans;
+        return;
+      }
+    }
+    flushHead();
+    const line = rowLine(cols.map((c, k) => (k && c.length && c === cols[k - 1] ? [] : c)));
     const ra = rowAct(n);
     if (ra) line.unshift(ra, ' ');
-    while (line.length && typeof line[line.length - 1] === 'string' && /^[\s|]*$/.test(line[line.length - 1] as string)) line.pop();
+    else if (n.p && n.n !== undefined && !line.some((x) => typeof x !== 'string')) {
+      // a row that opens something when clicked: its first cell of words is the control
+      const at = line.findIndex((x) => typeof x === 'string' && /\p{L}/u.test(x));
+      if (at >= 0) line[at] = mkClick(n, n.a ?? EMPTY, clip(squash(line[at] as string)), 'click');
+    }
     const extra: Partial<Block> = { g: t.g };
-    if (cells > 0 && (allTh || t.head)) extra.hd = true;
+    if (head) extra.hd = true;
     emit('row', normalize(line), extra);
   };
 
@@ -827,17 +1076,25 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     const out = new Set<LNode>();
     let wordy = 0;
     let slight = 0;
+    let big = 0;
+    let priced = 0;
     for (const c of kids) {
       if (c.t === '#text' || c.h || !FOLD_TAGS.has(c.t)) continue;
       const cls = c.a?.class ? c.a.class.trim().split(/\s+/)[0] : '';
       if (c.t + '.' + cls !== best) continue;
       const w = wc(c);
-      if (w > 90 || hasTag(c, NESTED)) return null;
+      if (w > 90 || hasTag(c, NESTED)) {
+        // a shop's cards run longer (a feature list, shipping terms): still one line each when they are priced items
+        if (w > 320 || hasTag(c, TR)) return null;
+        big++;
+      }
+      if (PRICED.test(plainText(c)) && hasTag(c, CARD_LINKS)) priced++;
       if (c.t === 'a' && !isBlockish(c)) return null; // plain inline links are a menu, not cards
       if (w > 0) wordy++;
       if (w <= 4) slight++;
       out.add(c);
     }
+    if (big && priced < out.size * 0.7) return null;
     // children of a few words each are a menu or a tag list: let them flow and merge instead
     if (slight >= out.size * 0.8) return null;
     return wordy >= 3 ? out : null;
@@ -916,12 +1173,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   function walk(n: LNode) {
     if (n.t === '#text') {
       const inElement = gap;
-      pushText((n.x ?? '').replace(/\s+/g, ' '));
+      pushText((n.x ?? '').replace(WS, ' '));
       if (!inElement) gap = false;
       return;
     }
     walkEl(n);
-    gap = true;
+    gap = n.t !== 'sub' && n.t !== 'sup';
   }
 
   function walkEl(n: LNode) {
@@ -999,6 +1256,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       case 'svg': {
         if (inLabel && !labelAlt && n.c) labelAlt = squash(plainText(n));
+        // a widget drawn in SVG (a slider's rail and thumb): its controls are read like any other's
+        if (!inLabel && n.c?.some((c) => c.t !== '#text')) walkChildren(n);
         return;
       }
       case 'br':
@@ -1019,7 +1278,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       case 'thead': {
         if (tableG) tableG.head = true;
         walkChildren(n);
-        if (tableG) tableG.head = false;
+        if (tableG) {
+          tableG.head = false;
+          tableG.carry.clear(); // a cell reaches no further than its row group
+        }
         return;
       }
       case 'tr':
@@ -1101,6 +1363,33 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         return walkChildren(n);
     }
 
+    // a slider or stepper made of divs: a field, with the value it stands at
+    if ((a.role === 'slider' || a.role === 'spinbutton') && !containsControl(n)) {
+      const l = controlLabel(a, a.role);
+      const act: Act = { f: uniq('J' + hash(a.role + '\n' + l + '\n' + region)), k: 'input', l, js: true };
+      if (a.role === 'slider') act.type = 'slider';
+      const v = squash(a['aria-valuetext'] ?? a['aria-valuenow'] ?? '');
+      if (v && v !== 'Empty') act.val = clip(v, 60);
+      if (a['aria-disabled'] === 'true') act.dis = true;
+      if (n.n !== undefined) act.n = n.n;
+      return void pushAct(withTid(act, a));
+    }
+    // a gauge says its figure to assistive technology only
+    if ((a.role === 'progressbar' || a.role === 'meter' || tag === 'progress' || tag === 'meter') && !inLabel && !wc(n)) {
+      const v = squash(a['aria-valuetext'] ?? a['aria-valuenow'] ?? a.value ?? '');
+      const max = a['aria-valuemax'] ?? a.max;
+      if (v) pushText(` ${squash(a['aria-label'] ?? '')} ${v}${max && !/%|\D{3}/.test(v) ? (max === '100' ? '%' : '/' + max) : ''} `);
+      return;
+    }
+    // a picture made of glyphs (stars drawn in spans): its name is all it says
+    if (a.role === 'img' && a['aria-label'] && !wc(n)) {
+      const alt = squash(a['aria-label']);
+      if (inLabel) labelAlt ||= alt;
+      else if (/\d/.test(alt)) pushText(' ' + clip(alt) + ' ');
+      else if (alt.length >= 4 && !flat) pushText(' (image: ' + clip(alt, 100) + ') ');
+      return;
+    }
+
     // non-native clickables
     const role = a.role;
     if ((role && CLICK_ROLES.has(role)) || a.onclick !== undefined || n.p || a.contenteditable === 'true' || a.contenteditable === '') {
@@ -1115,9 +1404,9 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         }
       } else if (!containsInteractive(n) && wc(n) <= 40) {
         // a jsaction / aria-label + tabindex element is named by its aria-label ("1 stars, 112 reviews"), not by the bare "1" it shows
-        const l = (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : labelOf(n, a);
+        const l = (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : clip(named(n, a, labelOf(n, a)));
         if (l) {
-          const k: Act['k'] = role === 'checkbox' || role === 'switch' || role === 'menuitemcheckbox' ? 'check' : role === 'radio' || role === 'menuitemradio' ? 'radio' : role === 'button' ? 'button' : 'click';
+          const k: Act['k'] = TOGGLES[role ?? ''] ?? (role === 'button' ? 'button' : 'click');
           if (BLOCK.has(tag)) boundary();
           pushAct(withTid(mkClick(n, a, l, k), a));
           if (BLOCK.has(tag)) boundary();
@@ -1206,12 +1495,15 @@ function asksForScripts(blocks: Block[], scripts: number, wordCount: number): bo
 const GENERIC_CLASS = /^(?:btn|button|icon|icons?-?btn|btn-?icon|icon-?button|small|sm|lg|xs|primary|secondary|tertiary|ghost|outline|flat|round(?:ed)?|circle|active|inline|block|flex|grid|d-\w+|p[xy]?-\d|m[xy]?-\d|text-\w+|bg-\w+|svg|fa|fas|far|fab|material-icons|js-.*|is-.*|has-.*|[a-z]{1,2}\d*|.*[A-Z0-9]{4,}.*)$/;
 
 /** A name for an icon-only control from what its markup says: <title>, sprite id, data-icon, meaningful classes. */
+/** A class a CSS-in-JS build made up ("kJhfsn", "ccoxQn"): mixed case with next to no vowels, and no word in it. */
+const hashed = (c: string): boolean => /^[A-Za-z]{5,8}$/.test(c) && /[a-z][A-Z]|[A-Z]{2}/.test(c) && (c.match(/[aeiouy]/gi)?.length ?? 0) <= 1 && !/btn|nav|prev|next|txt|img|svg|menu|plus|star/i.test(c);
+
 function iconHint(n: LNode, a: Record<string, string>): string {
   const pick: string[] = [];
   const fromClasses = (c: string | undefined) => {
     for (const t of (c ?? '').split(/\s+/)) {
       const w = t.replace(/^(?:fa|icon|ico|bi|mdi|glyphicon|ti|ri|lucide|feather)-/, '').replace(/[-_]+/g, ' ').trim();
-      if (w && !(/\d/.test(t) && t.length > 4) && !GENERIC_CLASS.test(t) && !GENERIC_CLASS.test(w) && w.length <= 24 && !pick.includes(w)) pick.push(w);
+      if (w && !hashed(t) && !(/\d/.test(t) && t.length > 4) && !GENERIC_CLASS.test(t) && !GENERIC_CLASS.test(w) && w.length <= 24 && !pick.includes(w)) pick.push(w);
     }
   };
   for (const k of ['data-icon', 'data-action', 'data-testid', 'data-test', 'name', 'id']) {
@@ -1294,6 +1586,35 @@ function dropEchoedHints(b: Block) {
   }
 }
 
+/**
+ * A code editor draws each line of its text as a block of its own, and its line numbers as well. Five numbers 1, 2,
+ * 3 … that are lines of their own are dropped, and one-line code blocks in a row are one piece of code.
+ */
+function joinCode(blocks: Block[]): Block[] {
+  const num = (b: Block | undefined) => (b && b.k === 'p' && b.i.length === 1 && typeof b.i[0] === 'string' && /^\d+$/.test(b.i[0]) ? Number(b.i[0]) : NaN);
+  const line = (b: Block | undefined) => !!b && b.k === 'pre' && !(b.i[0] as string).includes('\n');
+  const out: Block[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    let j = i;
+    if (num(blocks[i]) === 1) {
+      while (num(blocks[j]) === j - i + 1) j++;
+      if (j - i >= 5) {
+        i = j - 1;
+        continue;
+      }
+    }
+    // with a number in front of each line, or without
+    const step = num(blocks[i]) === 1 && line(blocks[i + 1]) ? 2 : line(blocks[i]) ? 1 : 0;
+    const code: string[] = [];
+    for (j = i; step && line(blocks[j + step - 1]) && (step === 1 || num(blocks[j]) === code.length + 1); j += step) code.push(blocks[j + step - 1].i[0] as string);
+    if (code.length >= 3) {
+      out.push({ ...blocks[i + step - 1], i: [code.join('\n')] });
+      i = j - 1;
+    } else out.push(blocks[i]);
+  }
+  return out;
+}
+
 function postProcess(blocks: Block[]): Block[] {
   const out: Block[] = [];
   const tiny = (b: Block): boolean => {
@@ -1307,13 +1628,20 @@ function postProcess(blocks: Block[]): Block[] {
     return acts >= 1 && acts <= 3 && w <= 2;
   };
   let run = 0; // number of blocks merged into the last output block
-  for (const b of blocks) {
+  const alone = new Set<string>();
+  for (const b of joinCode(blocks)) {
+    // the copies a carousel makes of its slides, to go round: a line that is only a link it already gave says nothing new
+    if (b.k === 'p' && b.g === undefined && b.i.length === 1 && typeof b.i[0] !== 'string' && b.i[0].k === 'link' && b.i[0].l.length >= 20) {
+      if (alone.has(b.r + b.i[0].f)) continue;
+      alone.add(b.r + b.i[0].f);
+    }
     // drop lines that are only separators
     if (b.i.every((x) => typeof x === 'string' && PUNCT_ONLY.test(x))) continue;
     dedupeLinks(b);
     const prev = out[out.length - 1];
     if (prev && run > 0 && run < 12 && tiny(b) && prev.r === b.r && prev.fm === b.fm && prev.k === 'p' && prev.g === undefined) {
       prev.i.push(' ', ...b.i);
+      dedupeLinks(prev);
       run++;
       continue;
     }

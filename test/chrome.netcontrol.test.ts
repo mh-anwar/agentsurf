@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
+import { abortReason } from '../src/netcontrol.ts';
 
 const USER = 'alice';
 const PASS = 'correct horse';
@@ -309,16 +310,16 @@ describe('emulation additions', { concurrency: false }, () => {
 
   it('throttle slows requests down and cpu slows scripts', async () => {
     const fetchMs = "js('const t = performance.now(); await fetch(\"/api/cart\", {cache: \"no-store\"}); return Math.round(performance.now() - t)')";
-    const fast = Number(/(?:^|\n)(\d+)\n/.exec(await go('e2', `${open()}; ${fetchMs}`))?.[1]);
-    const slow = Number(/(?:^|\n)(\d+)\n/.exec(await go('e2', `emulate(throttle='slow3g'); ${fetchMs}`))?.[1]);
+    const fast = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(await go('e2', `${open()}; ${fetchMs}`))?.[1]);
+    const slow = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(await go('e2', `emulate(throttle='slow3g'); ${fetchMs}`))?.[1]);
     assert.ok(slow > 1500 && slow > fast * 5, `fast ${fast} ms, slow3g ${slow} ms`);
-    const off = Number(/(?:^|\n)(\d+)\n/.exec(await go('e2', `emulate(throttle='off'); ${fetchMs}`))?.[1]);
+    const off = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(await go('e2', `emulate(throttle='off'); ${fetchMs}`))?.[1]);
     assert.ok(off < 1000, `throttle off: ${off} ms`);
 
     const t = await go('e3', `${open()}; emulate(cpu=6); js('(()=>{let n=0;const t=performance.now();while(performance.now()-t<80){for(let i=0;i<2e4;i++)n++}return n})()')`);
-    const slowN = Number(/(?:^|\n)(\d+)\n/.exec(t)?.[1]);
+    const slowN = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(t)?.[1]);
     const t0 = await go('e3', `emulate(cpu=1); js('(()=>{let n=0;const t=performance.now();while(performance.now()-t<80){for(let i=0;i<2e4;i++)n++}return n})()')`);
-    const fastN = Number(/(?:^|\n)(\d+)\n/.exec(t0)?.[1]);
+    const fastN = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(t0)?.[1]);
     assert.ok(fastN > slowN * 2, `iterations in 80 ms: cpu=1 ${fastN}, cpu=6 ${slowN}`);
   });
 
@@ -335,6 +336,41 @@ describe('emulation additions', { concurrency: false }, () => {
     assert.match(t, /emulating .*fast4g.*cpu 2x slower.*reduced motion/);
     assert.match(await go('e5', "emulate(cpu=99)"), /cpu is a slowdown factor/);
     assert.match(await go('e5', "emulate(throttle='warp')"), /unknown network speed/);
+  });
+});
+
+describe('failures for tests', { concurrency: false }, () => {
+  it('nth= fails only that match, a preflight not counted', async () => {
+    const other = base.replace('127.0.0.1', 'localhost');
+    const t = await go('f1', `${open()}; route('${other}/api/*', json='{"n":1}'); route('${other}/api/user', status=503, body='no', nth=2); js('const s=[]; for (let i=0;i<4;i++) s.push(await fetch("/api/cart?"+i).then(r=>r.status)); return s.join(" ")')`);
+    assert.match(t, /200 200 200 200/, 'another address is left alone');
+    const u = await go('f1', `route('*/api/cart*', status=503, nth=2); js('const s=[]; for (let i=0;i<4;i++) s.push(await fetch("/api/cart").then(r=>r.status)); return s.join(" ")'); routes()`);
+    assert.match(u, /200 503 200 200/);
+    assert.match(u, /503, request 2 only · 1 hit of 4 matching/);
+    const v = await go('f1', `js('const s=[]; for (let i=0;i<3;i++) s.push(await fetch("${other}/api/user",{headers:{"x-t":"1"}}).then(r=>r.status,()=>"x")); return s.join(" ")')`);
+    assert.match(v, /200 503 200/);
+    assert.match(await go('f1', "route('*/a', status=500, nth=0)"), /nth is which matching request/);
+    assert.match(await go('f1', "route('*/a', status=500, nth=2, times=1)"), /does not go with times= or rate=/);
+  });
+
+  it("abort='networkchanged' once: open() tries again by itself and gets there", async () => {
+    const t = await go('f2', `${open()}; route('*/two', abort='networkchanged', times=1); open('${base}/two'); routes()`);
+    assert.match(t, /abort \(InternetDisconnected\), the first request only · 1 hit of 2 matching/);
+    assert.match(t, /^ok: /);
+    assert.equal(abortReason('net::ERR_NETWORK_CHANGED'), 'InternetDisconnected');
+    assert.equal(abortReason('ERR_CONNECTION_RESET'), 'ConnectionReset');
+  });
+
+  it('a navigation that fails for good shows the page the session is on and what was not run, and that page still works', async () => {
+    const run = (p: string) => rt.run('f3', p, { interactive: true }).then((r) => r.text);
+    await run(open());
+    for (const how of [`open('${base}/two')`, "js('location.href = \"/two\"')"]) {
+      const t = await run(`route('*/two', abort='networkchanged'); ${how}; find('x'); click('Load cart')`);
+      assert.match(t, /^✗ .*ERR_INTERNET_DISCONNECTED/, how);
+      assert.match(t, /not run: find\('x'\); click\('Load cart'\)/);
+      assert.match(t, /Shop — \S+ \[chrome\]\n# Shop\n\[Load cart\]/, how);
+      assert.match(await run("click('Load cart'); find('200:')"), /200:real-cart/);
+    }
   });
 });
 

@@ -3,6 +3,8 @@
 
 import { pageChecks } from '../../checks/inpage.ts';
 import { locator } from '../../checks/locate.ts';
+import { readVitals } from '../../perf.ts';
+import { picturesExpr } from '../../pictures/find.ts';
 import { AwError } from '../../types.ts';
 import type { PageDriver } from './page.ts';
 import type { ChangedOpts, ChangedResult } from './waiter.ts';
@@ -57,7 +59,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -80,6 +82,12 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
     }
     case 'problems':
       return JSON.stringify({ doc: d.docSeq, url: d.url, problems: d.problems });
+    case 'perf':
+      return JSON.stringify({ url: d.url, ...(await d.run(`(()=>{var __name=(f)=>f;return (${readVitals.toString()})(self)})()`, { awaitPromise: true, timeoutMs: 10_000 })), ...d.traffic() });
+    case 'pictures':
+      // the pictures of the page (src/pictures); with ua=true only what the browser calls itself, for download()
+      if (args.ua) return JSON.stringify(await d.run('navigator.userAgent', { timeoutMs: 3000 }));
+      return JSON.stringify(await d.run(picturesExpr('self', args.layout !== false), { timeoutMs: 15_000 }));
     case 'activity':
       // after a lazy action: did anything happen since? (driver state and one look at the DOM; never waits)
       return JSON.stringify(await d.quietSince());

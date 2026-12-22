@@ -25,6 +25,9 @@ const PAGES: Record<string, string> = {
   '/shop': page('Shop', `<form method="get" action="/s/ref=nb"><select name="url"><option value="search-alias=all" selected>All</option><option value="search-alias=books">Books</option></select><input type="text" name="field-keywords" aria-label="Search Shop"><input type="submit" value="Go"></form><p>Welcome</p>`),
   // a search box whose form posts: no URL can be made from it
   '/post': page('Catalog', `<form method="post" action="/find"><input name="term" aria-label="Search the catalog"><button>Go</button></form><p>Browse the catalog</p>`),
+  // an advanced search as arXiv has it: submit above and below the fields, a "Search" link in the header, dates refused
+  '/advanced': page('Advanced Search', `<div role="alert">Whoops! Something went wrong. Please correct errors in the form below.</div><a href="/search">Search</a><form method="get" action="/count"><input name="term" aria-label="Term"><button>Search</button><input name="from" aria-label="From"><button>Search</button></form>`),
+  '/table': page('Table', `<nav>${Array.from({ length: 4 }, (_, i) => `<a href="/n${i}">Section ${i}</a>`).join(' ')}</nav><table><tr><td>3 <a href="/hibs">Hibernian</a></td><td>18</td></tr></table>`),
   '/about': page('About', `<p>We make widgets.</p><a href="/count">Counter</a>`),
   '/dupes': page(
     'Results',
@@ -47,6 +50,8 @@ before(async () => {
     const url = q.url ?? '/';
     const path = url.split('?')[0];
     if (path === '/sspa/click') return void s.writeHead(302, { location: new URL(url, 'http://x').searchParams.get('url')! }).end();
+    if (path === '/cookie') s.setHeader('set-cookie', 'sid=s3cr3t; Max-Age=3600; HttpOnly');
+    if (path === '/gone') return void s.writeHead(302, { location: '/' }).end();
     s.writeHead(200, { 'content-type': 'text/html' });
     if (path === '/count') return void s.end(page('Counter', `<p>hit ${++hits}</p><form method="get" action="/count"><input name="note" aria-label="Note"></form>`));
     if (path.startsWith('/s/')) return void s.end(page('Shop results', `<p>results for ${new URL(url, 'http://x').searchParams.get('field-keywords')} in ${new URL(url, 'http://x').searchParams.get('url')}</p>`));
@@ -105,6 +110,28 @@ describe('search() on the site', () => {
     // asked for: no note
     const w = await agent('s' + ++n, "open('$U/about'); search('widgets', site='web')");
     assert.doesNotMatch(w.text, /no search box/);
+  });
+});
+
+describe('what an agent is told about where it landed', () => {
+  it('a page that sends the visitor to the front page says so, also when it is opened again', async () => {
+    const s = 's' + ++n;
+    assert.match((await agent(s, "open('$U/gone')")).text, /note: http:\S+\/gone redirects to http:\S+\/: that page is not there/);
+    assert.match((await agent(s, "open('$U/gone')")).text, /already on http:\S+\/, where http:\S+\/gone redirects/);
+    assert.doesNotMatch((await agent(s, "open('$U/about')")).text, /redirects/);
+  });
+
+  it('cookies() lists names and hosts, never a value', async () => {
+    const s = 's' + ++n;
+    const r = await agent(s, "open('$U/cookie'); cookies()");
+    assert.match(r.text, /1 cookie \(values are never shown\):\nsid · 127\.0\.0\.1 · 60 min · httpOnly/);
+    assert.doesNotMatch(r.text, /s3cr3t/);
+    assert.match((await agent(s, "cookies('other')")).text, /no cookies match 'other'/);
+  });
+
+  it('a quoted phrase no result shows is said to be missing', async () => {
+    assert.match((await agent('s' + ++n, `search('"Fjord_kettle_v2.swf" OR "larch_toaster.swf"')`)).text, /no result shows "Fjord_kettle_v2\.swf" or "larch_toaster\.swf"/);
+    assert.doesNotMatch((await agent('s' + ++n, `search('"widgets elsewhere"')`)).text, /no result shows/);
   });
 });
 
@@ -183,6 +210,25 @@ describe('click targets', () => {
     assert.equal(destKey('https://a.example/x/dp/B1/ref=sr_1?qid=3&utm_source=z'), 'https://a.example/x/dp/B1');
     assert.equal(destKey('https://a.example/click?spc=1&url=%2Fx%2Fdp%2FB1%3Fsr%3D2'), 'https://a.example/x/dp/B1');
     assert.notEqual(destKey('https://a.example/item?id=1'), destKey('https://a.example/item?id=2'));
+  });
+
+  it("a form's submit shown twice is one target once the form is being filled in; the header's link is not it", async () => {
+    const r = await agent('s' + ++n, "open('$U/advanced'); fill('Term', 'autonomous vehicles'); click('Search')");
+    assert.equal(r.ok, true, r.text);
+    assert.match(r.text, /count\?term=autonomous/);
+  });
+
+  it('a bare number that is also a row number says which control it was', async () => {
+    const s = 's' + ++n;
+    await agent(s, "open('$U/table'); view()");
+    const r = await agent(s, 'click(3)');
+    assert.match(r.text, /number 3 is \[Section 2\]; for the row "3 Hibernian" click\(\d+\)/);
+  });
+
+  it('find() passes on what the page complains about, once', async () => {
+    const s = 's' + ++n;
+    assert.match((await agent(s, "open('$U/advanced'); find('Term')")).text, /note: the page says: Whoops! Something went wrong/);
+    assert.doesNotMatch((await agent(s, "find('From')")).text, /the page says/);
   });
 
   it("click('1') whose number is gone from the page means the text 1", async () => {

@@ -9,9 +9,10 @@ import { createGuard, defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
 import { readBody, mineEmbedded } from '../src/readers/index.ts';
 import { parseHtml } from '../src/parse.ts';
-import { browserPath, createPlaywrightEngine } from '../src/engines/playwright/index.ts';
+import { createPlaywrightEngine } from '../src/engines/playwright/index.ts';
 import type { Engine, Loaded, NavRequest, SessionCtx, Tier } from '../src/types.ts';
 import { startSite, type TestSite } from './core.site.ts';
+import { cannotRun } from './xbrowser.helpers.ts';
 
 const policy = defaultPolicy('local');
 const base = { createJar, createGuard: (state: unknown) => createGuard(policy, state), encodeForm, readBody, mineEmbedded };
@@ -51,7 +52,7 @@ describe('browserWall', () => {
 });
 
 for (const name of ['firefox', 'webkit'] as const) {
-  const skip = (await browserPath(name)) ? false : `${name} is not installed`;
+  const skip = await cannotRun(name);
 
   describe(`runtime with ${name}`, { skip }, () => {
     let site: TestSite;

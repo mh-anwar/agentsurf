@@ -15,6 +15,8 @@ export interface RefEntry {
   href?: string;
   /** buttons keep the page they were on (an index into the session's refPages), so their number can be used from another page */
   p?: number;
+  /** a picture images() listed under this number: its largest file, the next best one, and the page it is on (an index into refPages) */
+  pic?: { u: string; s?: string; p?: number };
 }
 
 export interface SessionRecord {
@@ -74,6 +76,10 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
+  /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */
+  data?: { said?: string; looked?: string };
+  /** what site memory needs to know of this session (src/sitemem) */
+  mem?: import('./sitemem/index.ts').MemState;
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */
@@ -208,6 +214,18 @@ export function actByFp(page: Page, fp: string): Resolved | undefined {
   return undefined;
 }
 
+/**
+ * A numbered control the page has drawn again (a filter was applied, the list was sorted): its fingerprint is new, but
+ * the page has exactly one control of that kind with that very label. Two of them, or none: the number is stale. Never
+ * a button: the one "Add to cart" left on a filtered list may be another item's.
+ */
+export function sameControl(page: Page, e: RefEntry): Resolved | undefined {
+  const label = e.l.trim();
+  if (label.length < 2 || e.k === 'button' || e.k === 'click') return undefined;
+  const same = allActs(page).filter((r) => r.act.k === e.k && r.act.l.trim() === label && (!e.href || r.act.href === e.href));
+  return same.length === 1 ? same[0] : undefined;
+}
+
 /** After changing an actionable's state in place, its line has a new identity. */
 export function rehash(block: Block) {
   block.hx = blockHash(block);
@@ -259,6 +277,17 @@ function captionOf(r: Resolved): string {
   return norm(text.replace(/[|:*]+/g, ' '));
 }
 
+/** The words just after a control on its line, up to the next control: how a check box without a label is named. */
+function trailerOf(r: Resolved): string {
+  let text = '';
+  let i = r.block.i.indexOf(r.act) + 1;
+  for (; i < r.block.i.length && typeof r.block.i[i] === 'string'; i++) text += r.block.i[i];
+  // words in front of a field are the field's
+  const next = r.block.i[i];
+  if (next && typeof next !== 'string' && FILLABLE.has(next.k)) return '';
+  return norm(text.replace(/[|:*]+/g, ' '));
+}
+
 export interface ResolveOpts {
   verb: string;
   near?: string;
@@ -269,6 +298,8 @@ export interface ResolveOpts {
   role?: string;
   /** select only: undefined = try native selects, then (false/true) the buttons that open a custom list */
   wide?: boolean;
+  /** the form the agent filled in last: among several matches, its submit button is meant */
+  form?: number;
 }
 
 /** query parameters that only track how a link was reached, never which page it opens */
@@ -306,12 +337,14 @@ export function destKey(href: string, depth = 0): string {
 const ROLE_KINDS: Record<string, ActKind[]> = {
   button: ['button', 'click'],
   link: ['link'],
+  slider: ['input'],
+  spinbutton: ['input'],
   textbox: ['input', 'textarea'],
   searchbox: ['input'],
   checkbox: ['check'],
   switch: ['check'],
   radio: ['radio'],
-  combobox: ['select', 'input'],
+  combobox: ['select', 'input', 'click', 'button'],
   listbox: ['select'],
   tab: ['click', 'button', 'link'],
   menuitem: ['click', 'button', 'link'],
@@ -346,20 +379,20 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   if (typeof target === 'number') {
     const e = refs.get(target);
     if (!e) throw new AwError('bad_request', `there is no ${target}: numbers come from the page view`, 'view() shows the current page');
-    const r = actByFp(page, e.f);
+    const r = actByFp(page, e.f) ?? sameControl(page, e);
     if (r) return r;
     if (e.href && (o.verb === 'click' || o.verb === 'open')) return { portable: e, n: target };
     throw new AwError('bad_request', `${target} ([${e.l}]) is not on this page any more`, "use the visible text, or view() for the current numbers");
   }
   const want = norm(String(target));
   if (!want) throw new AwError('bad_request', `${o.verb} needs a target: a number from the page or the visible text`);
-  const pool = allActs(page).filter((r) => !kinds || kinds.has(r.act.k) || (!o.role && o.verb === 'fill' && FILLABLE.has(r.act.k)));
+  const pool = allActs(page).filter((r) => !kinds || kinds.has(r.act.k) || (o.verb === 'select' && r.act.pop) || (!o.role && o.verb === 'fill' && FILLABLE.has(r.act.k)));
   if (o.role && want === '*') {
     // role alone: fine when the page has one such control (or nth= picks one)
     const distinct = [...new Map(pool.map((r) => [r.act.f, r])).values()];
     if (distinct.length === 1) return distinct[0];
     if (o.nth && o.nth >= 1 && o.nth <= distinct.length) return distinct[o.nth - 1];
-    throw new AwError('bad_request', distinct.length ? `${distinct.length} controls have role='${o.role}'; add name='its text' or nth=N` : `nothing on this page has role='${o.role}'`, distinct.length ? listCandidates(distinct, refs) : 'view() shows the page');
+    throw new AwError('bad_request', distinct.length ? `${distinct.length} controls have role='${o.role}'; add name='its text' or nth=N` : `nothing on this page has role='${o.role}'`, distinct.length ? listCandidates(distinct, refs, page) : 'view() shows the page');
   }
   let best = 0;
   const scored: { r: Resolved; s: number }[] = [];
@@ -383,6 +416,22 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     const by = pool.filter((r) => captionOf(r) === want);
     const near = by.length ? by : pool.filter((r) => captionOf(r).includes(want));
     if (near.length === 1) return near[0];
+    // or the line of its own just above it (a placeholder or a label that no markup ties to the field)
+    const under = pool.filter((r) => r.block.i[0] === r.act && r.index > 0 && norm(blockText(page.blocks[r.index - 1]).replace(/[:*]+\s*$/, '')) === want);
+    if (under.length === 1) return under[0];
+  }
+  if (!scored.length && !o.testid && !o.role && (o.verb === 'click' || o.verb === 'check' || o.verb === 'uncheck')) {
+    // a check box named only by the words after it
+    const after = pool.filter((r) => TOGGLE.has(r.act.k) && trailerOf(r) === want);
+    if (after.length === 1) return after[0];
+  }
+  if (!scored.length && o.verb === 'click' && !o.role && !o.testid) {
+    // click('Date') on a field: to put the cursor in it, or to open what it opens
+    try {
+      return resolveTarget(page, refs, target, { ...o, verb: 'fill' });
+    } catch (e) {
+      if (e instanceof AwError && !/^nothing /.test(e.message)) throw e;
+    }
   }
   if (!scored.length) {
     const sugg = suggestions(pool, want, refs);
@@ -399,7 +448,11 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     seen.add(key);
     top.push(x.r);
   }
-  if (top.length === 1) return top[0];
+  if (top.length === 1) {
+    // near='Fjord Kettle' with the kettle on another page: the one "Add to cart" here belongs to something else
+    if (o.near && !mentions(page, o.near)) throw new AwError('bad_request', `'${o.near}' is not on this page, so the one '${target}' here may belong to something else`, listCandidates(top, refs, page) + "\nleave out near= if that is the one you mean");
+    return top[0];
+  }
   if (o.nth && o.nth >= 1 && o.nth <= top.length) return top[o.nth - 1];
   if (o.near) {
     const near = o.near.toLowerCase();
@@ -429,11 +482,27 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
       const ranked = top.map((r) => ({ r, d: cost(r) })).sort((a, b) => a.d - b.d);
       if (ranked[0].d <= 8 * 100000 + 250000 && (ranked.length === 1 || ranked[1].d > ranked[0].d)) return ranked[0].r;
     }
-    throw new AwError('bad_request', `'${target}' matches ${top.length} things and none is near '${o.near}'`, listCandidates(top, refs));
+    throw new AwError('bad_request', `'${target}' matches ${top.length} things and none is near '${o.near}'`, listCandidates(top, refs, page));
   }
+  // a form's submit shown twice (above and below its fields) is one target; so is, of several, the one in the form
+  // the agent has just filled in
+  const inForm = top.filter((r) => r.act.form !== undefined && r.act.k === 'button' && (o.form === undefined || r.act.form === o.form));
+  if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === top.length ? sameSubmit(page, inForm) : o.form !== undefined)) return inForm[0];
   const main = primaryControl(page, top);
   if (main) return main;
-  throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs));
+  throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs, page));
+}
+
+/** Every word of `near` is somewhere on the page (its title counts): loose on wording, not on what is there. */
+function mentions(page: Page, near: string): boolean {
+  const words = (x: string) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const here = new Set(words(page.title + ' ' + page.blocks.map((b) => blockText(b)).join(' ')));
+  return words(near).every((w) => here.has(w));
+}
+
+/** Submit buttons of one form that send the same thing: none carries a name and value of its own. */
+function sameSubmit(page: Page, rs: Resolved[]): boolean {
+  return rs.every((r) => r.act.js === undefined && r.act.href === undefined && !fieldName(page, r.act));
 }
 
 /**
@@ -461,8 +530,15 @@ function primaryControl(page: Page, top: Resolved[]): Resolved | undefined {
   return inside[0];
 }
 
-function listCandidates(top: Resolved[], refs: SessionRefs): string {
-  const lines = top.slice(0, 8).map((r) => `[${r.act.l}]${refs.of(r.act)}` + (context(r, r.act) ? ` in "${context(r, r.act)}"` : ''));
+function listCandidates(top: Resolved[], refs: SessionRefs, page: Page): string {
+  const said = top.slice(0, 8).map((r) => context(r, r.act));
+  // lines that say the same of each tell nothing apart: the heading each stands under does
+  const same = new Set(said).size < said.length;
+  const under = (r: Resolved): string => {
+    for (let i = r.index; i >= 0; i--) if (page.blocks[i].k === 'h') return blockText({ i: page.blocks[i].i.filter((x) => typeof x === 'string') }) || blockText(page.blocks[i]);
+    return '';
+  };
+  const lines = top.slice(0, 8).map((r, i) => `[${r.act.l}]${refs.of(r.act)}` + (same && under(r) ? ` under "${under(r).slice(0, 60)}"` : said[i] ? ` in "${said[i]}"` : ''));
   if (top.length > 8) lines.push(`… +${top.length - 8} more`);
   return lines.join('\n');
 }

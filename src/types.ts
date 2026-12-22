@@ -75,6 +75,8 @@ export interface Act {
   dis?: boolean;
   /** other names the control answers to: placeholder, aria-label, title (when not the label) */
   al?: string[];
+  /** opens a list to choose from although it is no <select>: select() works on it */
+  pop?: boolean;
   /** a few words telling apart controls that share a name (the row they sit in, an icon's name); live pages only */
   h?: string;
   /** test id (data-testid, data-test, data-cy, data-qa) */
@@ -193,14 +195,20 @@ export interface Loaded {
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
   value?: string;
+  /** plain HTTP: the pictures the HTML names, worked out when images() or download() asks */
+  pictures?: () => import('./pictures/find.ts').RawPictures;
   /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
   lazy?: boolean;
+  /** act(…, { outcome: true }): the click or Enter set nothing off (src/engines/chrome/pulse.ts) */
+  idle?: boolean;
 }
 
 /** How an action is carried out (see docs/research/LAZY-ACTIONS.md). */
 export interface ActOptions {
   /** return once the action's events are dispatched (and a navigation it started has committed): no settling, no page read */
   lazy?: boolean;
+  /** say when a click or Enter set nothing off (`Loaded.idle`), or the browser refused to send the form (an event) */
+  outcome?: boolean;
 }
 
 /** How a live page is re-read. */
@@ -209,6 +217,16 @@ export interface SnapshotOptions {
   settle?: boolean;
   /** quiet windows start here (the time of a lazy action whose effects this read catches up with) */
   since?: number;
+}
+
+/** Network speed presets (src/conditions.ts has their values). */
+export type NetPreset = '2g' | 'slow3g' | 'slow4g' | 'fast4g';
+
+/** A network link: milliseconds added to every request, and bytes per second (-1: not limited). */
+export interface NetProfile {
+  latency: number;
+  down: number;
+  up: number;
 }
 
 /** What a session pretends to be: persisted in the session record, applied by browser engines. */
@@ -224,8 +242,8 @@ export interface Emulation {
   geo?: { lat: number; lon: number };
   dark?: boolean;
   offline?: boolean;
-  /** network speed preset: 'slow3g' | 'fast4g' (absent = full speed) */
-  throttle?: 'slow3g' | 'fast4g';
+  /** network speed: a preset, a link of the user's own, or cut off (absent = full speed) */
+  throttle?: NetPreset | 'offline' | NetProfile;
   /** CPU slowdown factor (4 = four times slower) */
   cpu?: number;
   /** prefers-reduced-motion: reduce */
@@ -253,7 +271,21 @@ export interface NetRoute {
   abort?: string;
   /** milliseconds to hold the answer back */
   delay?: number;
+  /** delay= alone: the real request goes through after the delay */
+  pass?: boolean;
+  /** only the first N matching requests; later ones pass this route by */
+  times?: number;
+  /** only this share (0 to 1) of the matching requests, picked by a sequence that `seed` fixes */
+  rate?: number;
+  seed?: number;
+  /** only the Nth matching request (from 1) */
+  nth?: number;
+  /** names this route in routeCounts (src/netcontrol.ts), which count on between calls */
+  id?: string;
+  /** requests this route was applied to */
   hits: number;
+  /** requests that matched it, applied or passed by (rate=, times=) */
+  seen?: number;
 }
 
 /** Per-session request control: kept in the session record, applied by every engine that can. */
@@ -267,6 +299,23 @@ export interface NetControl {
   authOrigins?: string[];
   /** scripts run on every new document before the page's own */
   init?: string[];
+  /** route(har=…): requests are answered from this file, or recorded to it (src/har.ts) */
+  har?: {
+    file: string;
+    /** names this use of the file: how far each address's answers have been served is counted under it */
+    id: string;
+    update?: boolean;
+    /** what is not in the file goes to the network (default: refused) */
+    missing?: 'pass';
+    /** 'url': request bodies need not match; 'path': nor the query */
+    match?: 'url' | 'path';
+    /** glob: only these addresses */
+    only?: string;
+    /** the test this recording belongs to: its own entries go first */
+    scope?: string;
+    /** answers served so far, by a hash of the request */
+    at?: Record<string, number>;
+  };
   /** route()/init() pinned the session to chrome (the agent had not chosen an engine); lifted when they are removed */
   pinned?: boolean;
 }
@@ -308,11 +357,11 @@ export type Action =
       labels?: { n: number; num: number }[];
     }
   /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity'; args?: Record<string, unknown> }
+  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }
-  | { do: 'har'; name: string };
+  | { do: 'har'; name: string; bodies?: boolean };
 
 export interface CookieData {
   name: string;
@@ -383,6 +432,11 @@ export interface Engine {
   targets?(ctx: SessionCtx): Promise<{ id: string; title: string; url: string }[]>;
   /** take over one of those tabs as this session's page, as it is, without loading anything */
   adopt?(ctx: SessionCtx, targetId: string): Promise<Loaded>;
+  /**
+   * JSON the live page itself fetched with GET (src/pagedata), newest first. With `again`: that one address asked once
+   * more by the page, with another query (same origin and path), its own headers and cookies, under the same guard.
+   */
+  pageData?(ctx: SessionCtx, again?: { id: string; url: string }): Promise<import('./pagedata/source.ts').PageData[]>;
   /** drop live resources for the session; the session record is unaffected */
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;
@@ -582,6 +636,8 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /** the result also carries what the program's last js() gave (the test runner's as=) */
+  value?: boolean;
 }
 
 export interface RunStats {
@@ -599,6 +655,8 @@ export interface RunResult {
   ok: boolean;
   text: string;
   images?: { mime: string; data: string }[];
+  /** RunOptions.value: the last js() value whole (secrets masked), a string as it is */
+  value?: string;
   stats: RunStats;
 }
 

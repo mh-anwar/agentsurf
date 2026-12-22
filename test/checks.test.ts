@@ -151,14 +151,14 @@ describe('overflow()', { concurrency: false }, () => {
     const t = (await at('/fits', 'ov2', 'emulate(375, 700); overflow()')).text;
     assert.match(t, /no horizontal overflow in a 375 px viewport/);
     const w = (await run('ov2', "js('innerWidth')")).text;
-    assert.match(w, /(^|\n)375\n/);
+    assert.match(w, /(^|\n)375(?:\n|$)/);
   });
 
   it('overflow(widths=…) measures at each width and restores the viewport', async () => {
     const t = (await at('/overflow', 'ov3', "overflow(widths='768,1280')")).text;
     assert.match(t, /overflows by 212 px: <table\.schedule>.* in a 768 px viewport/);
     assert.match(t, /no horizontal overflow in a 1280 px viewport/);
-    assert.match((await run('ov3', "js('innerWidth')")).text, /(^|\n)1280\n/);
+    assert.match((await run('ov3', "js('innerWidth')")).text, /(^|\n)1280(\n|$)/);
   });
 
   it('overflow(clipped=1) reports text cut off by its own box, separately', async () => {
@@ -402,7 +402,7 @@ describe('shot(widths=…)', { concurrency: false }, () => {
       assert.deepEqual(imageSize(readFileSync(m[1])), { w, h: Number(m[2]) });
     }
     assert.equal(r.images, undefined, 'saved pictures are files, not attachments');
-    assert.match((await run('sh1', "js('innerWidth')")).text, /(^|\n)1280\n/);
+    assert.match((await run('sh1', "js('innerWidth')")).text, /(^|\n)1280(\n|$)/);
   });
 
   it('without save=1 it returns the images, one per width, and full=1 takes the whole page', async () => {
@@ -428,7 +428,7 @@ describe('shot(annotate=1)', { concurrency: false }, () => {
     const r = await at('/clean', 'an1', "shot(annotate=1); js('document.querySelectorAll(\"[data-agentsurf-labels]\").length')");
     assert.equal(r.ok, true, r.text);
     assert.equal(r.images?.length, 1);
-    assert.match(r.text, /(^|\n)0\n/, 'the labels are removed again');
+    assert.match(r.text, /(^|\n)0(?:\n|$)/, 'the labels are removed again');
     const plain = await run('an1', 'shot()');
     assert.notEqual(r.images![0].data, plain.images![0].data, 'the annotated picture differs');
   });
@@ -576,9 +576,9 @@ describe('what agentsurf blocks itself is never the page\'s fault', { concurrenc
 describe('the page is left as it was found', { concurrency: false }, () => {
   it('overflow, audit and annotated screenshots change no DOM, focus or scroll position', async () => {
     const state = "js('JSON.stringify([document.documentElement.outerHTML.length, document.documentElement.outerHTML.slice(-300), String(document.activeElement && document.activeElement.tagName), scrollX, scrollY, document.querySelectorAll(\"[data-agentsurf-labels]\").length])')";
-    const before = (await at('/a11y', 'pg1', state)).text.split('\n').find((l) => l.startsWith('"['))!;
+    const before = (await at('/a11y', 'pg1', state)).text.split('\n').find((l) => l.startsWith('['))!;
     await run('pg1', "overflow(clipped=1); audit(); shot(annotate=1); shot(widths='375,768', save=1); expect(console=0, requests=0, overflow=0, audit=0)");
-    const after = (await run('pg1', state)).text.split('\n').find((l) => l.startsWith('"['))!;
+    const after = (await run('pg1', state)).text.split('\n').find((l) => l.startsWith('['))!;
     assert.equal(after, before);
   });
 });

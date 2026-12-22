@@ -2,9 +2,18 @@
 
 # agentsurf
 
-**A browser built for AI agents, not people.** One tool, a few hundred tokens per page, real
-Chrome, Firefox or Safari's engine only when a page needs it. Your agent browses, signs in,
-fills forms, collects data and tests your site, using 3–4x fewer tokens than Playwright MCP.
+**A browser built for AI agents, not people.** As accurate as Playwright MCP, Chrome DevTools MCP, agent-browser,
+browser-use and Lightpanda, on a fraction of the tokens: 2.7x fewer than Playwright MCP, 4.6x fewer than Chrome DevTools MCP.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
+  <img src="assets/benchmark-light.svg" width="860" alt="41 tasks on live websites. Passed: agentsurf 29, browser-use 28, Playwright MCP 28, Chrome DevTools MCP 29, agent-browser 27, Lightpanda MCP 27. Median tokens read per task: 40k, 58k, 109k, 185k, 152k, 158k.">
+</picture>
+
+Six tools, 41 [WebVoyager](https://github.com/MinorJerry/WebVoyager) tasks none of this was tuned on, the same model, a judge that
+does not know which tool answered. [Raw results and method](bench/reports/webvoyager-sealed-2026-12-22/README.md).
+
+One tool, several steps per call:
 
 ```
 open('shop.example/login'); profile('alice'); search('usb hub'); click('Add to cart', near='USB-C'); expect('Cart (1)')
@@ -44,44 +53,31 @@ Serving many agents from one place? `agentsurf serve` (MCP over HTTP and REST).
 
 ## The numbers
 
-All measured on the same machine, same model (Claude Haiku via `claude -p`), same harness, every tool
-given only its own tools. Raw transcripts and methods are in [bench/](bench/).
+**Whole tasks on live websites** (December 22, 2026; Claude Haiku; current release of every tool):
 
-**One page view** (median of 10 live pages, same tokenizer):
+| | Passed | Tokens per task (median) | Tokens, all 41 tasks | Tool calls (median) | Seconds (median) |
+|:--|--:|--:|--:|--:|--:|
+| **agentsurf** | **29/41** | **40k** | **3.0M** | **4** | 19 |
+| browser-use 1.0.12 | 28/41 | 58k | 4.1M | 6 | 24 |
+| Playwright MCP 0.0.88 | 28/41 | 109k | 6.9M | 8 | 16 |
+| agent-browser 0.45.1 | 27/41 | 152k | 9.8M | 9 | 29 |
+| Lightpanda MCP 1.0.10 | 27/41 | 158k | 7.6M | 6 | **13** |
+| Chrome DevTools MCP 1.17.0 | **29/41** | 185k | 11.9M | 9 | 19 |
+
+Accuracy is a tie: one run per task, so two tasks either way is noise. Tokens and calls are not close. Lightpanda and Playwright MCP
+finished sooner. Nobody passes them all: some sites refuse automated visitors, and five tasks beat every tool.
+
+**One page view** (median of 10 live pages, one tokenizer for all) and what the tool definitions cost on every turn:
 
 | | agentsurf | agent-browser | Chrome DevTools MCP | Playwright MCP |
 |:--|--:|--:|--:|--:|
-| Tokens per page | **1.3k** | 6.3k | 8.2k | 10.6k |
-| Tool definitions, paid on every turn | **0.9k** (1 tool) | 18k (29 tools) | 6.2k (32 tools) | 3.9k (25 tools) |
+| Tokens per page | **1.0k** | 7.0k | 7.6k | 10.0k |
+| Tool definitions | **0.8k** (1 tool) | 7.1k (36 tools, as MCP) | 7.9k (38 tools) | 4.1k (25 tools) |
 
-**Whole tasks on live sites:** [WebVoyager](https://github.com/MinorJerry/WebVoyager), the public
-benchmark browser agents cite. Frozen 50-task sample across 14 sites, blind LLM judge. Run in progress
-(28 of 50 tasks done, agentsurf version from before the latest fixes):
+agentsurf shows an overview of a long page and the agent asks for more; the others print the whole tree. agent-browser's
+interactive-only snapshot is 4.8k.
 
-| | agentsurf | browser-use | Playwright MCP | agent-browser |
-|:--|--:|--:|--:|--:|
-| Tasks passed | 20/28 | 22/28 | 20/27 | 19/27 |
-| Median input tokens per task | **56k** | 86k | 144k | 210k |
-| Median tool calls | **5** | 8 | 8 | 11 |
-
-One more run, on a different machine and day, 6 of these tasks against Lightpanda's own MCP server: median input
-tokens per task 37k for agentsurf and 226k for Lightpanda MCP. Passes were 4/6 and 3/6, which is noise at n=6.
-[Report](bench/reports/webvoyager-lightpanda-2026-12-10/README.md).
-
-**40 tasks on a local test web** (shop, single-page apps, news, docs, forms, bank, hostile pages; state checked on
-the server): agentsurf 40/40 with 1.00M input tokens and 105 tool calls (November 12); the same tasks six days
-earlier: agentsurf 39/40 with 1.35M, Playwright MCP 39/40 with 3.36M.
-
-**Repeated tasks on a local test web** (6 tasks × 3 runs, 54 trials):
-
-| | agentsurf | Playwright MCP | agent-browser |
-|:--|--:|--:|--:|
-| Passed | 18/18 | 18/18 | 16/18 |
-| Total input tokens | **633k** | 2.51M | 3.35M |
-
-**The same real-browser smoke tests in both runners** (a Next.js app's own suite: 5 signed-in page
-checks incl. opening a dialog, 2 workers, same saved sign-ins and viewport, CPU and memory sampled the
-same way for both, medians of 3 rounds, measured by that project, twice):
+**The same smoke tests in both runners** (a Next.js app's own suite: 5 signed-in page checks, 2 workers, medians of 3 rounds):
 
 | | agentsurf test (Chrome) | Playwright |
 |:--|--:|--:|
@@ -90,16 +86,23 @@ same way for both, medians of 3 rounds, measured by that project, twice):
 | Peak memory | **817 MiB** | 1,616 MiB |
 | Output the agent reads | **14 tokens** | 162 tokens |
 
-**A failing end-to-end test, as the agent reads it:** agentsurf 81 tokens, Playwright 279 tokens plus
-a 9k-token error file it points the agent to ([details](docs/research/TESTING.md)).
+More, with raw rows and how to reproduce them, in [bench/](bench/).
+
+## Why agents do well with it
+
+- **Pages read like a page.** Compact text with numbered controls (`[Sign in]12`, `{Email}13`); a second look shows only what
+  changed. A box score whose names and figures sit in two tables comes back as one row per player.
+- **It waits for the content.** A page that says "Loading…", fades in, or draws after a picture loads is read when it is there.
+- **It says when something did nothing.** A dead button, a form the browser refused to send, a sort menu that changed nothing, a
+  bot check in place of the page: the agent is told, so it doesn't build on it.
+- **Web search works without a key.** Engines sometimes answer robots with results about something else; those are detected and
+  the search is made in the browser instead.
+- **The cheapest engine that works.** Plain HTTP first, then a script engine without pixels, then real Chrome, chosen per page.
 
 ## What it does
 
-- **Browse cheaply.** Pages come back as compact text with numbered controls (`[Sign in]12`,
-  `{Email}13`). Repeat views show only what changed. `find('words')` returns matching lines instead
-  of the whole page.
-- **Get fast where it can.** Most pages load over plain HTTP in under a second. A JavaScript engine
-  without pixels comes next, then real Chrome, switching on its own when a page needs it.
+- **Find instead of read.** `find('words')` returns the matching lines with their row, group and header, not the whole page.
+- **Pick the engine.** It switches by itself; `engine('chrome')` pins one.
   The light step can optionally be Lightpanda, a separate small browser you install with
   `agentsurf lightpanda install` (off by default; [details](docs/GUIDE.md#lightpanda-engine-optional)).
 - **Act.** Click, fill, select, upload, drag, press keys, answer dialogs, download files, run
@@ -117,6 +120,15 @@ a 9k-token error file it points the agent to ([details](docs/research/TESTING.md
   of these removes a call the agent would otherwise make.
 - **Page tools.** When a page publishes its own tools for agents (WebMCP), agentsurf says so and
   `call('search_flights', from='YYZ', to='LIS')` runs one instead of clicking through a form.
+- **Break your app on purpose.** `emulate(throttle='slow3g', cpu=4)` slows the network and CPU (presets, or your own speeds and
+  latency); `route('*/api/*', status=503, times=2)` fails the first two requests, `nth=`, `rate=` and `delay=` do the rest.
+  `agentsurf test --matrix 'fast; slow3g cpu=4; offline'` runs every test under each condition.
+- **Performance budgets.** `perf()` prints TTFB, FCP, LCP, CLS, blocking time and page weight with the element or script to
+  blame; `expect(lcp=2500, cls=0.1, kb=500)` fails a test that goes over.
+- **Tests without the live site.** `route(har='trace.har', update=1)` records, `route(har='trace.har')` replays, and
+  `agentsurf test --har` does it for a suite.
+- **Pictures and files.** `images()` lists a page's pictures at the largest size it names; `download(images=1, to='pics')` saves them.
+- **The page's own data.** `data()` lists the JSON the page loaded, and `data('products', find='usb hub')` reads it as rows.
 - **Collect data.** `records('price', pages=3)` and `collect(...)` return structured rows across
   pages, with coverage receipts so a partial answer is never passed off as complete.
 - **Test your app.** `agentsurf test` runs `*.aw` test files with no model in the loop. Assertions

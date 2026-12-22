@@ -311,11 +311,11 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     const s = fresh('js');
     let r = await rt.run(s, `open('${farm.url}/spa/'); js('document.title')`);
     assert.equal(r.ok, true, r.text);
-    assert.match(r.text, /"Tradewind Store \(SPA\)"/);
+    assert.match(r.text, /(^|\n)Tradewind Store \(SPA\)$/);
     assert.equal(r.stats.tier, 'lightpanda');
     r = await rt.run(s, `js('document.body.getBoundingClientRect().height > 0')`);
     assert.equal(r.ok, true, r.text);
-    assert.match(r.text, /(^|\n)true\n/);
+    assert.match(r.text, /(^|\n)true(?:\n|$)/);
     assert.equal(r.stats.tier, 'chrome');
   });
 
@@ -456,13 +456,13 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
   it('js() gives the value a script ends with when it is a promise, in lightpanda', async () => {
     const r = await rt.run(fresh('prom'), `open('${farm.url}/spa/'); js('Promise.resolve(6 * 7)')`);
     assert.equal(r.stats.tier, 'lightpanda', r.text);
-    assert.match(r.text, /(^|\n)42\n/);
+    assert.match(r.text, /(^|\n)42(?:\n|$)/);
   });
 
   it('js() gives the value a script ends with when it is a promise, in chrome', async () => {
     const r = await rt.run(fresh('prom'), `engine('chrome'); open('${farm.url}/spa/'); js('Promise.resolve(6 * 7)')`);
     assert.equal(r.stats.tier, 'chrome', r.text);
-    assert.match(r.text, /(^|\n)42\n/);
+    assert.match(r.text, /(^|\n)42(?:\n|$)/);
   });
 
   // ---------------------------------------------------------------- cookies, processes
@@ -482,7 +482,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
     assert.match(r.text, /lpck=1/);
     // the cart lives in the server session the lightpanda page started (its cookie)
     r = await rt.run(s, `js('var x = new XMLHttpRequest(); x.open("GET", "/spa/api/cart", false); x.send(); JSON.parse(x.responseText).lines.map(l => l.productId).join(",")')`);
-    assert.match(r.text, new RegExp(`"${p.id}"`), r.text);
+    assert.match(r.text, new RegExp(`(^|\n)${p.id}$`), r.text);
     assert.equal(r.stats.tier, 'chrome');
   });
 

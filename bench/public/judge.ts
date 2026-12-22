@@ -2,7 +2,7 @@
 //
 // One `claude -p --model sonnet` call with no tools, no MCP, no user settings. The judge sees the
 // task, the start site, the reference answer (and whether it is "golden" or only an example), the
-// agent's final answer and the text of the last page/tool result the agent saw. It never sees the
+// agent's final answer and the text its tool returned over the run. It never sees the
 // tool name, the transcript, or any cost/turn information.
 //
 // Criteria follow WebVoyager's evaluation prompt: the task must be fully completed, and the answer
@@ -32,18 +32,18 @@ export interface Verdict {
 }
 
 const CLAUDE = process.env.AW_BASELINE_CLAUDE ?? 'claude';
-export const JUDGE_MODEL = 'sonnet';
+export const JUDGE_MODEL = process.env.AW_JUDGE_MODEL ?? 'opus';
 
 export function judgePrompt(i: JudgeInput): string {
   const refNote =
     i.refType === 'golden'
-      ? 'The reference answer is GOLDEN: the final answer must agree with it on every requested fact (wording may differ; numbers and names must match).'
-      : 'The reference answer is only a POSSIBLE example, written when the task was created. The live site changes (prices, ratings, counts, news, availability), so a different answer can be correct. Judge by whether the agent did what the task asks and whether its answer is supported by the page evidence; use the reference only as a plausibility check.';
+      ? 'The reference answer is GOLDEN: the final answer must agree with it on every requested fact (wording may differ; numbers and names must match). One exception: the reference was written in early 2024, so for a fact that changes over time (the latest event, a count, a price, a rating, a version) the tool output decides when it clearly shows a newer value than the reference.'
+      : 'The reference answer is only a POSSIBLE example, written when the task was created. The live site changes (prices, ratings, counts, news, availability), so a different answer can be correct. Judge by whether the agent did what the task asks and whether its answer is supported by the page evidence; use the reference only as a plausibility check, and never fail an answer the evidence supports because its value differs from the reference.';
   return `You are grading an AI web agent. The agent was given a task on a live website and produced a final answer. Decide whether the task was successfully completed.
 
 Rules:
 - SUCCESS only if the agent fully completed what the task asks (every constraint: filters, sort order, counts, names, units) and gave the information requested.
-- The final answer must be consistent with the page evidence below. If the answer states specifics (names, numbers, dates) that the page evidence does not support, treat them as hallucinated and answer FAIL. The page evidence is only the LAST page the agent saw, so it can be partial; a plausible answer that does not contradict it and matches the reference may still be SUCCESS, but an answer contradicted by the evidence is FAIL.
+- The final answer must be consistent with the page evidence below. If the answer states specifics (names, numbers, dates) that the page evidence does not support, treat them as hallucinated and answer FAIL. The evidence is what the agent's browser tool returned over the whole run, oldest first; long results are cut, so it can be partial. A constraint met on an earlier page counts as met. A plausible answer that does not contradict the evidence and matches the reference may still be SUCCESS, but an answer contradicted by the evidence is FAIL.
 - FAIL if the agent gave no answer, says it could not complete the task, was blocked (captcha, bot wall, login) without completing it, or answered a different question.
 - A task that only asks to "find/show/search" something is complete when the answer correctly identifies it; do not require actions the task does not ask for.
 - ${refNote}
@@ -60,7 +60,7 @@ ${i.ref}
 AGENT FINAL ANSWER:
 ${i.answer.trim() || '(empty)'}
 
-LAST PAGE / TOOL OUTPUT SEEN BY THE AGENT (may be truncated):
+TOOL OUTPUT SEEN BY THE AGENT, OLDEST FIRST (may be truncated):
 <<<
 ${i.lastPage.trim() || '(none)'}
 >>>

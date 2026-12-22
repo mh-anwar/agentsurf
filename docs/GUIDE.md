@@ -37,7 +37,8 @@ was built from (`0.1.0+c399234`); `agentsurf test --json` carries the same as `a
 **Any other agent or tool-calling API:** `agentsurf tool --format openai` (or `anthropic`, `mcp`)
 prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
-**From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`.
+**From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
+`agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
 
 ### Reporting a bug
 
@@ -63,14 +64,19 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `find('words')` | only the lines of this page that match |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
+| `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
 | `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
+| `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
-| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page; what the page logged and requested |
+| `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
+| `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
+| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
+| `emulate(throttle='slow3g', cpu='mid')` · `perf()` | a slow network and CPU (see Bad conditions); how the page performed |
 | `tabs()` · `tab('new', url)` · `tab(2)` · `tab('close')` · `tab('close', 2)` | several pages open in one session; they share its cookies, each keeps its own page, history and live state (at most 8) |
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
@@ -98,6 +104,8 @@ what changed.
   generic one), the view adds a few words in brackets: `[Remove (USB hub $12)]7`. The words come from a `data-testid` / `name` / `id`,
   an inner image's alt text or file name, an svg title or `<use>` id, or the text of the row or card around it, whichever tells
   them all apart. The name itself is unchanged: `click('Remove', near='USB hub')` still works.
+* **Sliders and code editors.** `fill('Volume', '72')` moves an ARIA slider or stepper with the arrow keys to the value (or as near
+  as its steps allow, which it says), and `fill('Editor content', code)` replaces the text of Monaco, CodeMirror 5 and similar editors.
 * **Typing key by key.** `fill(t, 'text', keys=1)` (alias `slowly=1`) sends one real key event per character instead of inserting
   the text at once. Fields with `role=combobox` or `aria-autocomplete` are typed this way without being asked (up to 80 characters;
   never passwords).
@@ -108,6 +116,24 @@ what changed.
   work); `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
+
+What an action did not do. In an agent's call (never in `agentsurf test`), a step that passed but had no effect says so,
+because the rest of the program, and then the answer, would go on as if it had worked:
+
+* `note: nothing happened after click('Save'): no request, no change on the page; …`. Chrome engine only, and only when
+  there was no request, navigation, popup, dialog, download or DOM change, nothing scrolled, played, was stored or took the
+  focus, and the page has no canvas or player. Never for controls named copy, share, print, play, zoom or
+  download, a choice made already, or a click into a field.
+* `note: the form was not sent, the browser asks for: {Email} "Please fill out this field."` The browser's own refusal is a
+  bubble no text view shows. (Chrome engine; `ghost` names the fields in a note of its own.)
+* A field the page empties right after `fill()` (scripts that wake up late do this) is typed again, once, before the program
+  goes on, and a note says so. If it is emptied again, the program stops before the `click`, `submit` or `press` that would
+  send the form without it: `✗ click('Go') — not run: {City} does not keep "Lisbon": the page empties it again`.
+* `note: {Sort by} is set, but the list on the page is still the one from before: same lines, same order; [Apply]7 sends the
+  choice`. After `select` or `check` beside a list of five lines or more, once a late list has had 1.5 s to arrive. Not for
+  sign-up and checkout forms, nor when the program goes on filling in or sends the form.
+* What the engine noticed about the action (`the field holds at most 4 characters; it now reads "1234"`) is told also when
+  more steps follow; before, it was lost unless the page view was shown.
 
 What saves calls, without being asked:
 
@@ -291,7 +317,10 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`
-  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before.
+  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before. On a throttled test the
+  limits nobody set are longer (see Bad conditions).
+* **Slow networks, slow CPUs, offline.** `--throttle`, `--cpu`, `--device`, `--matrix`, `# emulate:` and `# conditions:`:
+  see [Bad conditions](#bad-conditions-slow-networks-slow-cpus-failing-requests-budgets).
 * **A fresh sign-in per run.** A `# setup:` command that makes a session writes a Playwright storageState file and
   prints `profile=/its/path.json`; `# profile: ${profile}` (or `profile(file='${profile}')`) loads it. Files are read
   only in `agentsurf test`; the agent tool loads sign-ins by name. When none of a sign-in's cookies are for the host
@@ -417,7 +446,7 @@ Four kinds of check that a Playwright suite usually carries as code. Each is a s
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
 fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
 downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
-on its own for a run whose tests take screenshots, check layout, accessibility, console or requests (`--images`
+on its own for a run whose tests take screenshots, check layout, accessibility, console, requests or performance (`--images`
 forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
 
 ```
@@ -583,6 +612,109 @@ agentsurf test --last-failed                   rerun only what failed last time
   `--fail-on-flaky` makes a flaky test fail the run (exit 1). `--json` carries `attempts`, `flaky` and the
   `firstFailure` of each such test, and with `--repeat` its `runs` and `failedRuns`.
 
+## Bad conditions: slow networks, slow CPUs, failing requests, budgets
+
+```
+emulate(throttle='slow3g')                          2g | slow3g | slow4g (alias fast3g) | fast4g | offline | off
+emulate(latency=200, down='1.5mbps', up='500kbps')  a link of your own; the same as throttle='1.5mbps/500kbps/200ms'
+emulate(cpu='mid')                                  4x slower; 'low' is 6x; or a number from 1 to 20
+route('*/api/*', status=503, times=2)               the first two requests fail, then the real answers: does the page retry?
+route('*/api/*', status=503, nth=2)                 only the second request fails
+route('*/api/*', abort='timedout', rate=0.3)        30% fail, the same ones on every run; seed=7 picks others
+route('*/api/*', delay=2000)                        the real answer, 2 s late (delay='50ms' for less than 100 ms)
+perf()                                              how the open page performed
+expect(lcp=2500, cls=0.1, tbt=200, kb=500)          budgets: at most this much
+```
+
+**The link.** The presets are Chrome DevTools' own numbers, which delay requests (not packets) and so are longer than the
+round trip they stand for:
+
+| preset | download | upload | latency per request |
+|:--|:--|:--|:--|
+| `2g` | 252 kbps | 230 kbps | 3000 ms |
+| `slow3g` | 400 kbps | 400 kbps | 2000 ms |
+| `slow4g`, `fast3g` | 1.44 Mbps | 675 kbps | 562.5 ms |
+| `fast4g` | 8.1 Mbps | 1.35 Mbps | 165 ms |
+
+DevTools has no 2G; that row is WebPageTest's 2G (280/256 kbps, 800 ms) with DevTools' 4G factors. Your own numbers are used as
+written. Speeds are in bits and need a unit (`kbps`, `mbps`, `gbps`); one speed alone counts both ways. `latency=`, `down=`
+and `up=` change only what they name, so `emulate(throttle='slow3g', latency=500)` is slow3g with less delay.
+
+**What it covers.** Network and CPU apply at once to the page that is open, to its frames (other origins too), to pages opened
+later and to the session's other open tabs. The network also covers WebSockets, and the page's workers. Not covered:
+- CPU in web workers: Chrome slows a page's main thread only.
+- Answers mocked with `route()`: they never touch the network (add `delay=`). What the browser has cached is not slowed either.
+- WebRTC.
+- With a browser of yours (`AGENTSURF_CDP`), frames of other sites that it runs in processes of their own.
+- The other engines: everything here needs Chrome and moves the page there.
+- It is a slowdown, not a simulation: `cpu=4` is 4x slower than this machine, whatever that is, and a busy machine adds its own.
+
+**Waits.** The limits nobody set grow with the emulation: the 5 s of an `expect()`, the 20 s of one `open()` or `wait()` (up to
+60 s), the 60 s of a whole test, and how long a request may take before the page counts as loaded. The factor is 1 + (three
+round trips + 300 KB down + 20 KB up) / 5 s + (cpu - 1) / 4, at most 8: about 4.8 for `2g`, 3.5 for `slow3g`, 1.7 for
+`slow4g`, 1.2 for `fast4g`, 1.75 for `cpu=4`, 4.2 for `slow3g cpu=4`. A limit you wrote (`timeout=`, `# timeout:`,
+`# expect-timeout:`, `--timeout`) is kept as it is.
+
+**`route()` failures.** `times=N` applies the route to the first N matching requests; after that they go to the next older
+route that matches, or to the network. `rate=` picks that share of the matching requests from a sequence that `seed=` fixes
+(default 1), counted in the order the requests are made. Both together: at most N failures. `nth=N` applies it to the Nth
+matching request only (counted from 1; not together with `times=` or `rate=`). `routes()` shows how many of the
+matching requests were hit. A CORS preflight is not counted. Adding the same route again starts the count again.
+
+**A network that changes.** `abort='networkchanged'` stands for the machine's own network coming or going. Chrome lets a request
+be failed only with a fixed set of errors, which has none for `ERR_NETWORK_CHANGED`: the page sees the nearest one,
+`ERR_INTERNET_DISCONNECTED`. agentsurf itself tries a navigation once more after either error, so
+`route('*/cart', abort='networkchanged', times=1)` is an `open()` that works on the second try, and without `times=1` one that
+fails. When a navigation fails for good, the result names the step, lists what was `not run:` and shows the page the
+session is still on; the next step works on that page (loaded again in Chrome, so what was typed into it is gone).
+
+**`perf()`** reads what Chrome kept for the open document, so nothing has to be set up before `open()`:
+
+```
+performance of http://localhost:3000/ (slow3g, cpu 4x slower)
+TTFB 2.01 s · FCP 2.26 s · LCP 2.26 s, h1#t "Big sale"
+CLS 0.123: largest shift 0.123, p#b "Banner text"
+TBT 252 ms: 2 long tasks, longest 201 ms, mostly /app.js hydrate()
+INP 160 ms: slowest of 2 interactions, click on button#go "Load"
+2 requests, 51 KB: script 50 KB, document <1 KB; largest /app.js 50 KB
+agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them), 1 font
+```
+
+- CLS is the worst burst of shifts, as Google counts it. TBT is the part over 50 ms of every main-thread task since the first
+  paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
+  only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
+- A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
+- agentsurf never loads fonts, media and trackers, and images only when asked: a real visitor's page is heavier. The last
+  line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
+- Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
+  route change (`pushState`) does not start a new measurement.
+
+**Budgets**: `ttfb`, `fcp`, `lcp`, `tbt`, `inp` (milliseconds, or `'2.5s'`), `cls`, `requests_max`, `kb` (or `'1.5mb'`), any number
+of them in one `expect`, together with its other checks. (`requests=0` is something else: no failed requests.) A failure:
+
+```
+LCP 3.12 s is over the budget of 2.5 s: h1 "Big sale"
+51 KB is over the budget of 10 KB: script 50 KB, document <1 KB; largest /app.js 50 KB
+```
+
+**In `agentsurf test`.** For every test of a run: `--throttle slow3g --cpu 4 --device 'iPhone 15'`. For one file or test:
+
+```
+# emulate: slow3g cpu=4 device='iPhone 15'          emulate()'s options; a bare word is a speed (throttle=slow3g works too)
+# conditions: fast; slow3g cpu=4; train: 2g latency=5000; offline
+```
+
+`# conditions:` runs the test once per condition, `;` between them, with the condition in its name (`cart works [slow3g cpu=4]`,
+`cart works [train]`); `fast` is no throttling at all. `--matrix 'fast; slow3g cpu=4; offline'` does it for every test and
+replaces the files' `# conditions:`. Each one is a test of its own for `--grep`, `--shard`, `--last-failed`, `--retries` and
+snapshots (pass the same `--matrix` again to rerun one of them). A flag goes over `# emulate:`, a condition over both; a new
+speed replaces the earlier link whole, everything else adds up. A test's own `emulate(…)` steps add to it and `emulate()`
+clears it. A test's header replaces the file's, and an empty one switches it off.
+
+`offline` as a condition, header or flag starts after the test's first `open()` has loaded: a browser without a network can open
+nothing, so what is tested is a page that loses its connection. For another moment put `emulate(throttle='offline')` in the steps.
+Tests pinned to a light engine run in Chrome when they are throttled (the report says so); one pinned to Firefox or WebKit fails.
+
 ## Controlling the network (mock, headers, credentials, throttle)
 
 Everything here is kept in the session record, so it survives the browser page being evicted and re-created, and it is a
@@ -600,15 +732,18 @@ init('window.__TEST__ = true')                     # before every new document's
 emulate(throttle='slow3g', cpu=4, motion='reduce', contrast='more', forced_colors=1, permissions='clipboard-read,notifications')
 wait(url='/dashboard') · wait('Saved', 'Failed') · wait(gone='Loading') · wait(12, state='hidden') · wait('Go', state='enabled')
 drop('Upload area', 'report.csv')                  # dragenter, dragover, drop with the file
-network(har='trace')                               # the page's network log as a HAR 1.2 file under the downloads folder
+network(har='trace')                               # the page's network log as a HAR 1.2 file under the downloads folder (body=1: with the answers)
+route(har='trace.har', update=1)                   # record every request and answer from the next open() on;  route(har='trace.har', off=1) saves
+route(har='trace.har')                             # answer requests from that file; what is not in it is refused
 ```
 
 * **Routes** are globs on the full URL: `*` and `**` match anything, `?` one character, `{png,jpg}` alternatives; `/api/*` and
   `host/path` are completed to `*/api/*` and `*://host/path`. The newest matching route wins. Options: `status`, `body`,
-  `json`, `type` (content type), `method`, `delay` (ms). Mocks add CORS headers for cross-origin pages. Routes are
+  `json`, `type` (content type), `method`, `delay` (ms), `times`, `rate`, `seed`, `nth` (see Bad conditions). Mocks add CORS headers for cross-origin pages. Routes are
   answered by the Chrome engine, so a session with routes loads its pages there (and says so in a note; removing the last
   route or init script lifts a pin that route() set). A mock replaces the network only: the guard's URL policy still decides
   first for navigations, redirects and sub-requests, so a denied host stays denied.
+* **Record and replay**: see the next section.
 * **Headers** apply to the HTTP tier, the script engine and Chrome. A request's own headers win over them. `Accept-Language`
   overrides the browser's. Listing masks `Authorization`, `Cookie` and token-like names. Secret handles are not supported in
   headers (use `auth()` or `fill()`).
@@ -624,7 +759,7 @@ network(har='trace')                               # the page's network log as a
   agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text with no `timeout=` stops once the page's
   network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
   waits the full time.
-* **Emulation** adds `throttle` (`slow3g`, `fast4g`, `off`), `cpu` (slowdown factor 1 to 20), `motion='reduce'`,
+* **Emulation** adds `throttle` and `cpu` (see Bad conditions), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
   profile with `AGENTSURF_CDP_SHARED`). They persist like the other `emulate()` options.
 * **Init scripts** run in the page's own world on every new document of the session, so a script added to a page that is
@@ -633,6 +768,46 @@ network(har='trace')                               # the page's network log as a
 * **Dropping files** reads from the downloads folder, `AGENTSURF_FILES` (a path list) and the working directory, never
   through hidden folders or files, at most 8 MB (`drop('zone', 'a.txt', text='inline')` needs no file).
 * Not covered by headers/auth/route: the Firefox and WebKit engines, and `engine('mine')` (the user's own browser).
+
+## Recording and replaying the network (HAR)
+
+A test that depends on a live site fails when the site does. Record its traffic once, then answer it from the file:
+
+```
+agentsurf test tests/shop.aw --har-update          # the real site answers; every "# har:" file is written
+agentsurf test tests/shop.aw                       # from the files: the site can be down
+agentsurf test tests/ --har all.har                # one file for every test, over their "# har:" (--har-update records it)
+
+# har: shop.har                                    header of a file or a test: relative to the test file
+# har: shop.har, missing=pass, match=url           with options;  "# har: off" for one test
+
+route(har='shop.har', update=1); open('shop.example'); click('Add'); route(har='shop.har', off=1)     the same in a program
+route(har='shop.har'); open('shop.example'); click('Add')
+```
+
+* **What is answered.** Pages, scripts, stylesheets and `fetch()` calls, on the plain HTTP tier, in ghost and in Chrome alike,
+  and `request()` steps of a test. Firefox, WebKit and Lightpanda cannot: a page that would open there is an error. A
+  session with a HAR file reads and fills no shared cache.
+* **What is not in the file is refused**: `not in shop.har: GET https://shop.example/new`, as the step's error for a page and as a
+  note (and a failed request, for `expect(requests=0)`) for what a page loads. `missing='pass'` (`--har-missing pass`) lets it
+  through to the network. WebSockets are refused too, since a HAR file has no answers for them.
+* **Matching** is by method and address; the order of the query does not count. The same request again gets the next recorded
+  answer, and the last one from then on. Each session, and each test, starts at the beginning. A request with a body must
+  have the recorded body (JSON whatever the order of its keys, forms whatever the order of their fields); `match='url'` ignores bodies, for
+  ones that carry a time or a random id, and `match='path'` ignores the query too. Redirects are kept hop by hop, and a
+  request that failed while recording fails the same way.
+* **Mocks and faults go first.** `route('*/api/cart', status=503, nth=2)` next to `route(har=…)` fails the second cart request of
+  a replay. `route('*/api/*', har='api.har')` replays only those addresses and leaves the rest to the network.
+* **Tests keep their own part.** `--har-update` writes each test's requests under its name; a replay looks there first, then at
+  the rest of the file. Recording one test again (`--grep`) replaces its part and leaves the others'. Delete the file to start over.
+* **Credentials.** `Authorization`, cookies (their names stay) and token-like headers are written as `***`, and so are fields and
+  parameters called `password`, `token`, `access_token`, `api_key`, `secret` and the like in JSON, forms and addresses. Stored secrets
+  are replaced by their `{{secret:name}}` handle. A replay masks requests the same way before it compares them. A
+  credential anywhere else (inside a page's HTML, under a name of its own) stays: read the file before you commit it.
+* **Limits.** 2 MB for one body and 64 MB of bodies in all, 5000 requests a file; an answer without its body is refused by name. Event streams are
+  recorded without their body. The registration script of a service worker, `mail()` and commands go around it. Answers come
+  at once, so a slow link is not simulated. The time is not frozen: a page that puts the date in its requests needs `match='path'`.
+* HAR files of other tools (Playwright, DevTools "with content") replay too, when the bodies are inside the file.
 
 ## Verified collections and semantic changes
 
@@ -661,6 +836,105 @@ and markup changes. Incomplete results never advance the baseline or report remo
 starting-URL changes reset it. Duplicate keys withhold comparisons. Each session retains at most
 four baselines, each bounded to 256 records / 64KB, with the session's normal expiry. There are no
 background watchers or extra browser processes.
+
+## Paging by address
+
+```
+records('watercolour', urls='https://gallery.example/list?offset={0..4160..40}', delay=2)
+collect(name='link', href='url', urls='/list?page={1..30}', max=20)
+```
+
+For lists whose "Next" is a script or missing but whose pages have addresses. `{0..4160..40}` counts from, to and step (both
+ends included; it may count down), `{01..12}` keeps the zeros, `{cats,dogs}` is a list; several braces and several addresses
+(separated by spaces) work. A relative address is taken from the open page.
+
+The pages are visited one after another, `delay=` seconds apart (1 by default), at most `max=` per call (10 by default, up to 50) and
+for about a minute. Rows are merged and repeats dropped. The walk ends at a page without items, a 404 after pages with items, or a page that only
+repeats earlier ones; it stops, and says so, at a sign-in page, a bot wall, a 403, a 429, a redirect elsewhere, or when the output is
+full. The last line names the page and the call that goes on from there:
+
+```
+stopped at page 11 of 105, https://gallery.example/list?offset=400: 10 pages per call. Go on: records('watercolour', urls='…', delay=2, from=11)
+```
+
+`collect` puts the same in `coverage.stop`, `coverage.why` and `coverage.next.run`; `complete` is true only when one call read the whole
+range (or up to its empty end) and no page builds its list with scripts. Repeats are dropped within a call, not between calls.
+`diff=` works only with Next links. A page whose rows do not fit the budget is left whole for the next call.
+
+## The data behind a page
+
+A page built by scripts gets its lists as JSON and often shows a part: 20 of 45 rows, a name without its details. `data()`
+reads what the page read. It works on pages opened in the light script engine and in Chrome; a page without scripts has none.
+
+```
+open('shop.example/lamps'); data()                  lamps?page=1&pageSize=20 - 20 of 45 rows: id, name, price, colour
+data('lamps')                                       its rows, each field name once
+data('lamps', find='red desk', fields='name,price') rows with all the words, two fields of each
+data('lamps', page=2, pageSize=100)                 the page asks the same address again with another query
+data('lamps', set='filter[colour]=red')             parameter names that are not plain words (or are find, fields, set)
+```
+
+A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
+
+What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
+that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
+page would make it (its headers and cookies, CORS, `route()` mocks) and passes the same URL policy; a redirect is refused.
+Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
+heuristic: a site whose plain-looking GET changes something is not recognised.
+
+## What is remembered of a site
+
+Off by default; `AGENTSURF_MEMORY=1` turns it on. In our benchmark it saved nothing, so it is an experiment for sites you visit often.
+
+When a run found something, the address it ended on is kept for the site with its values taken out, and the next session that
+opens the site is told once, in one line:
+
+```
+note: worked here before: open('/shop/category/{category}?sort=price_asc&min_rating={min_rating}')
+```
+
+Fill in the `{…}`, leave out what you don't need. A run counts only when it ended without an error, a step in it proved
+something (an `expect()` that held; a `find()`, `records()` or `data()` with rows; a filter form that led to a list) and the
+address says where it is. An address without parameters is offered after two sessions. One that answers 404 or redirects
+elsewhere, or where the next run finds nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
+
+`memory()` shows what is kept for this site (with no page open: for every site), `memory(clear=1)` forgets the site,
+`memory(clear='all')` everything. Kept are parameter names, short path words the site
+links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
+from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
+
+## Pictures and files
+
+```
+open('https://gallery.example/album/7'); images()
+31 pictures (12 small left out: icons, sprites, trackers; all=1 shows them):
+[Harbour at dusk]14 1920x1280 https://cdn.gallery.example/7/a_1920.jpg → /photo/991
+...
+download(images=1, to='harbour')
+saved 30 files, 1 already there, in /home/me/work/harbour:
+a_1920.jpg 1920x1280 image/jpeg 412 KB
+```
+
+`images()` gives each picture the largest file the page names for it: `srcset` and `<picture>` sources, lazy-load attributes
+(`data-src`, `data-original`, `data-srcset`, ...), a link to the full-size file, CSS background pictures (albums made of `div`s) and
+`og:image`. It never makes up an address the page does not have (VK's
+addresses list the sizes a photo is kept in: there it asks for the largest of that list). A size like `1920x1280` or `1920w` is the file's as far as the
+page or the address states it; `shown 300x200` is only the size on the page. In a page read without a browser, backgrounds are found in
+`style=` attributes and `data-` attributes, not in stylesheets; `engine('chrome')` sees both. The number works with `click` (follows
+the link), `download`, and `shot` (shows the picture itself, up to 5 MB).
+
+`download()` takes numbers, addresses (also ranges, `scan{01..40}.jpg`), words, or `images=1` for all of them. Requests carry the session's
+cookies and user agent, and the page as referer; every redirect is checked by the guard like any page. Files go to
+the session's folder in the downloads folder (`AGENTSURF_DOWNLOADS`, `off` refuses), or to `to=`: a folder inside the working
+directory or the downloads folder, never a hidden one.
+
+* One request at a time, `delay=0.25` seconds apart, `max=30` files a call (up to 200), 250 MB a file. When it stops early it prints the call that goes on.
+* A file fetched earlier into the same folder is skipped without a request; the same bytes under the same name count as already there; a different
+  file of the same name is saved as `name (1).jpg`. Nothing is overwritten.
+* Names come from the server or the address and are cleaned (no folders, control characters or leading dots); pictures get the extension of what they are.
+* A web page, an error or an empty answer is reported as failed and not saved. After five refusals in a row, or a 429, it stops.
+* With `engine('mine')` the user's browser keeps its cookies, so files are fetched without its sign-in. SOCKS proxies are not supported here.
 
 ## Saved programs
 
@@ -782,6 +1056,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
+| `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 

@@ -15,8 +15,10 @@ import { recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
 import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
+import { beginPulse, readPulse } from './pulse.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
+import type { PageData } from '../../pagedata/source.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -319,6 +321,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       });
       return;
     }
+    if (outcome.has(d)) await beginPulse(d, d.eventCount());
     if (a.ok) {
       await mouseClick(d, a.x, a.y, o);
       return;
@@ -328,6 +331,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     });
     d.note(`the target was covered by ${a.by || 'another element'}; used a scripted click`);
   }
+
+  /** pages whose current action is an agent's: say what it set off (ActOptions.outcome) */
+  const outcome = new WeakSet<PageDriver>();
 
   async function pressKeys(d: PageDriver, spec: string): Promise<void> {
     for (const ev of chordEvents(parseChord(spec))) await d.s.send('Input.dispatchKeyEvent', ev);
@@ -342,6 +348,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   async function selectCustom(d: PageDriver, id: number, wanted: string, tag: string): Promise<void> {
     const c = await d.call<any>('comboInfo', id);
     if (c.disabled) throw new AwError('bad_request', 'that dropdown is disabled');
+    if (c.leaves) throw new AwError('bad_request', 'that is a link to another page, not a drop-down', 'click it to follow it');
     if (!c.open) await click(d, id);
     const t0 = Date.now();
     let typed = false;
@@ -374,6 +381,44 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     else d.note(`chose option "${clip(f.label, 80)}"`);
   }
 
+  /** A slider or stepper made of divs (ARIA): moved with the arrow keys, the one way in they all share, until it stands at the value. */
+  async function slide(d: PageDriver, id: number, wanted: string): Promise<void> {
+    const to = parseFloat(wanted.replace(/[^\d.+-]/g, ''));
+    let v = await d.call<any>('slideAt', id);
+    if (to < v.min || to > v.max) throw new AwError('bad_request', `${clip(wanted, 40)} is outside what it takes`, `from ${v.min} to ${v.max}; it is at ${v.text}`);
+    let keys = ['ArrowUp', 'ArrowDown'];
+    let presses = 0;
+    /** one key press or several towards the value; how far that moved it */
+    const move = async (n: number): Promise<number> => {
+      const was = v.now;
+      for (let i = 0; i < n; i++) await pressKeys(d, keys[to > was ? 0 : 1]);
+      presses += n;
+      await sleep(25);
+      v = await d.call<any>('slideAt', id);
+      return (v.now - was) * Math.sign(to - was);
+    };
+    while (Number.isFinite(to) && Number.isFinite(v.now) && v.now !== to && presses < 2000) {
+      const left = Math.abs(to - v.now);
+      const step = await move(1);
+      if (step <= 0) {
+        // these keys do nothing to it, or it runs the other way
+        if (keys[0] === 'ArrowRight') break;
+        keys = step ? keys.reverse() : ['ArrowRight', 'ArrowLeft'];
+        continue;
+      }
+      if (step >= left) break; // there, or as near as its steps let it
+      await move(Math.min(1000, Math.floor((left - step) / step + 1e-6)));
+      if (Math.abs(to - v.now) < step - 1e-6) break;
+    }
+    if (!presses && v.now !== to) {
+      // it stands at no number yet (a part of a date field): the keys as a person types them
+      await typeKeys(d, wanted.trim());
+      await sleep(25);
+      v = await d.call<any>('slideAt', id);
+    }
+    if (v.now !== to) d.note(`it now stands at ${clip(v.text, 60) || 'no value'}`);
+  }
+
   async function fill(d: PageDriver, id: number, value: string, keys = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
@@ -385,7 +430,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (p.value !== text && p.type !== 'range' && p.type !== 'color') d.note(`the ${p.type} field did not accept "${clip(text, 60)}"; it now reads "${clip(String(p.value), 60)}"`);
       return;
     }
+    if (p.kind === 'slide') return slide(d, id, text);
     const want = p.multiline ? text.replace(/\r\n?/g, '\n') : text.replace(/[\r\n]+/g, '');
+    if (p.sink) {
+      // an editor (Monaco, CodeMirror, a terminal) with a text of its own: all of it is selected, then written over
+      await pressKeys(d, process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+      await (want ? d.s.send('Input.insertText', { text: want }) : pressKeys(d, 'Backspace'));
+      return;
+    }
     // Typing replaces the selection made by prepFill, and fires the same events a keyboard would.
     // keys=1, or an autocomplete box (role=combobox / aria-autocomplete): one key event per character
     if (want && (keys || (p.combo && !p.secret && want.length <= 80))) await typeKeys(d, want);
@@ -744,6 +796,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (action.n !== undefined) await d.call('focus', action.n);
         parseChord(action.key); // reject a bad key before anything is sent
         slot.committed = true;
+        if (outcome.has(d)) await beginPulse(d, d.eventCount());
         await pressKeys(d, action.key);
         return;
       case 'hover':
@@ -760,7 +813,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await drop(d, action.n, action.files);
         return;
       case 'har': {
-        const h = d.har();
+        const h = await d.har(!!action.bodies);
         out.value = `saved HAR (${h.count} request${h.count === 1 ? '' : 's'}): ` + keep(d, Buffer.from(h.text, 'utf8'), fileStem(action.name), 'har');
         return;
       }
@@ -865,6 +918,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             await d.begin(ctx);
             await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
           });
+          // a navigation that failed left the browser's error page here; the agent was shown the page before it
+          if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
         }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {
@@ -894,7 +949,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         }
         d.pending = undefined;
         const before = d.mark();
-        const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out));
+        const watched = !!o?.outcome && (action.do === 'click' || (action.do === 'press' && action.key === 'Enter'));
+        if (watched) outcome.add(d);
+        const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out)).finally(() => outcome.delete(d));
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
@@ -904,7 +961,20 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
         d.setActing(false);
-        return finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        const p = watched ? await readPulse(d, d.eventCount()) : {};
+        if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        return p.idle ? { ...done, idle: true } : done;
+      });
+    },
+
+    async pageData(ctx: SessionCtx, again?: { id: string; url: string }): Promise<PageData[]> {
+      if (!pool.live(ctx.id)) return [];
+      return serve(ctx, async (slot, fresh) => {
+        if (fresh) return [];
+        if (!again) return slot.data.pageData();
+        await slot.data.begin(ctx);
+        return [await slot.data.askAgain(again.id, again.url)];
       });
     },
 

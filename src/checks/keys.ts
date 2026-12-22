@@ -9,8 +9,11 @@ export const STATE_KEYS = ['checked', 'unchecked', 'disabled', 'enabled', 'focus
 /** how a control or a scope is found */
 const LOCATOR_KEYS = ['role', 'label', 'testid', 'test_id', 'css', 'in', 'name'] as const;
 
+/** performance budgets, "at most" (src/perf.ts): expect(lcp=2500, cls=0.1, requests_max=50, kb=500) */
+export const BUDGET_KEYS = ['ttfb', 'fcp', 'lcp', 'cls', 'tbt', 'inp', 'requests_max', 'kb'] as const;
+
 /** the page checks of src/checks/index.ts: expect(overflow=0, audit=0, console=0, requests=0, allow='favicon', axe=0, tags=…) */
-export const CHECK_KEYS = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude'] as const;
+export const CHECK_KEYS = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', ...BUDGET_KEYS] as const;
 
 /** every other key of expect(): text and address checks, counts, what a matched control must say, timing, test-run features */
 const TEXT_KEYS = ['not', 'url', 'title', 'n', 'count', 'level', 'nth', 'last', 'value', 'attr', 'text', 'exact', 'timeout', 'soft', 'same', 'of', 'download'] as const;

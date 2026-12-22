@@ -185,8 +185,8 @@ test('a control answers to its role: click(role=, name=), and role alone when th
     const form = await rt.run('r', `open('${base}'); fill(role='textbox', name='Email', 'a@b.co'); check(role='checkbox'); click(role='button', name='Save')`);
     assert.ok(form.ok, form.text);
     assert.match(form.text, /Saved \/saved\?email=a%40b\.co&ok=on/);
-    const bad = await rt.run('r', `open('${base}'); click(role='slider', name='x')`);
-    assert.match(bad.text, /role='slider' is not one agentsurf knows/);
+    const bad = await rt.run('r', `open('${base}'); click(role='tooltip', name='x')`);
+    assert.match(bad.text, /role='tooltip' is not one agentsurf knows/);
   } finally {
     await rt.close();
     await new Promise<void>((r) => server.close(() => r()));

@@ -34,12 +34,12 @@ export const CHROME = process.env.AW_BASELINE_CHROME ?? defaultChrome();
 
 /**
  * Lightpanda's own MCP server (`lightpanda mcp`, stdio): a single Zig binary with its own headless
- * engine (V8 + libcurl, no Chromium). Release 1.0.7 from github.com/lightpanda-io/browser, sha256
- * 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16 (x86_64-linux). It is not
+ * engine (V8 + libcurl, no Chromium). Release 1.0.10 from github.com/lightpanda-io/browser, sha256
+ * 72b2d02b9deddbd168e9aef5ee57636fd016585413d26f6d5846d48944343e82 (x86_64-linux). It is not
  * pointed at CHROME: it does not use Chromium, so this arm differs in the browser as well as the tool.
  */
 export const LIGHTPANDA_BIN =
-  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentsurf-lightpanda/1.0.7/lightpanda-x86_64-linux');
+  process.env.AW_BASELINE_LIGHTPANDA ?? join(homedir(), '.cache/agentsurf-lightpanda/1.0.10/lightpanda-x86_64-linux');
 
 function lightpandaVersion(): string {
   try {
@@ -67,7 +67,7 @@ export const VERSIONS = {
 
 export const BIN = {
   playwrightMcp: join(NM, '@playwright/mcp/cli.js'),
-  chromeDevtoolsMcp: join(NM, 'chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js'),
+  chromeDevtoolsMcp: join(NM, 'chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js'),
   // The npm package ships native binaries; bin/agent-browser.js only picks one and execs it.
   agentBrowser: join(NM, 'agent-browser/bin/agent-browser-linux-x64'),
   playwrightCli: join(NM, '@playwright/cli/playwright-cli.js'),
@@ -79,9 +79,9 @@ export const BIN = {
  * No LLM runs inside it. Needs no cloud login for a local browser; run-agent.ts attaches it to CHROME by CDP.
  */
 export const BROWSER_USE = {
-  version: '1.0.2',
-  command: join(homedir(), '.local/bin/uvx'),
-  args: ['--from', 'browser-use[cli]==1.0.2', 'browser-use', '--cli-mcp'],
+  version: '1.0.12',
+  command: existsSync(join(homedir(), '.local/bin/uvx')) ? join(homedir(), '.local/bin/uvx') : 'uvx',
+  args: ['--from', 'browser-use[cli]==1.0.12', 'browser-use', '--cli-mcp'],
 };
 
 /** Directory holding `agent-browser` and `playwright-cli` shims, put first on PATH for CLI runs. */
@@ -197,8 +197,9 @@ export const MCP_VARIANTS: McpVariant[] = [
     id: 'agentsurf',
     server: 'agentsurf',
     label: 'agentsurf',
-    // fresh in-memory store per run (no carry-over between runs); the local farm is on 127.0.0.1
-    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+    // fresh in-memory store per run (no carry-over between runs) unless AW_BASELINE_STORE=sqlite:<file> asks for a warm
+    // one (bench/run.ts then keeps only what was learned about sites); the local farm is on 127.0.0.1
+    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: process.env.AW_BASELINE_STORE ?? 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
   },
   {
     id: 'agentsurf-lightpanda',
@@ -211,6 +212,13 @@ export const MCP_VARIANTS: McpVariant[] = [
       env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN },
     },
   },
+  // other checkouts of this repo (a version before a change, or a variant of it): AW_AGENTSURF_REF, _REF2, _REF3 name them
+  ...(['', '2', '3'] as const).map((n): McpVariant => ({
+    id: `agentsurf-ref${n}`,
+    server: 'agentsurf',
+    label: `agentsurf at AW_AGENTSURF_REF${n}`,
+    spec: { command: 'node', args: [join(process.env[`AW_AGENTSURF_REF${n}`] ?? REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+  })),
 ];
 
 export function variant(id: string): McpVariant {

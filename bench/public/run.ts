@@ -1,7 +1,7 @@
 // Public-benchmark runner: a frozen WebVoyager sample on the live web, every tool, one agent model.
 //
 //   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all] [--limit N]
-//        [--sites Allrecipes,ArXiv] [--model haiku] [--turns 25] [--repeats 1] [--timeout 300] [--out dir]
+//        [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25] [--repeats 1] [--timeout 300] [--out dir]
 //        [--rejudge] [--summary-only]
 //
 // Order is task-major: for each task, every tool runs back to back (tool order rotated per task), so
@@ -28,6 +28,7 @@ const { values } = parseArgs({
     split: { type: 'string', default: 'dev' },
     limit: { type: 'string' },
     sites: { type: 'string' },
+    tasks: { type: 'string' },
     model: { type: 'string', default: 'haiku' },
     turns: { type: 'string', default: '25' },
     repeats: { type: 'string', default: '1' },
@@ -71,6 +72,11 @@ if (values.sites) {
   const want = values.sites.split(',').map((s) => s.trim().toLowerCase());
   pick = pick.filter((t) => want.includes(t.site.toLowerCase()));
 }
+// named tasks come from the chosen split only: naming a sealed task does not run it
+if (values.tasks) {
+  const want = values.tasks.split(',').map((s) => s.trim());
+  pick = pick.filter((t) => want.includes(t.id));
+}
 {
   const bySite = new Map<string, PublicTask[]>();
   for (const t of pick) bySite.set(t.site, [...(bySite.get(t.site) ?? []), t]);
@@ -91,7 +97,7 @@ const invocation = {
   node: process.version, versions: { ...VERSIONS, ...(tools.includes('browser-use') ? { 'browser-use': BROWSER_USE.version } : {}) }, browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
   // exact launch command of every MCP arm in this run (agentsurf's env has no secrets)
   launch: Object.fromEntries(MCP_VARIANTS.filter((v) => tools.includes(v.id as ToolId)).map((v) => [v.id, v.spec])),
-  tools, split: values.split, sites: values.sites, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
+  tools, split: values.split, sites: values.sites, named: values.tasks, limit: values.limit, repeats, tasks: pick.map((t) => t.id), today,
 };
 if (existsSync(manifestPath)) {
   const m = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -110,9 +116,14 @@ function extractAnswer(text: string): { answer: string; hasLine: boolean } {
   return last ? { answer: last[1]!.trim(), hasLine: true } : { answer: text.trim(), hasLine: false };
 }
 
-/** Text of the last tool result(s) in a claude stream-json transcript, for the judge. */
-function lastToolText(path: string, maxChars = 12_000): string {
-  let texts: string[] = [];
+/**
+ * What the agent saw, for the judge: every tool result of the transcript, oldest first, within `maxChars`. The newest
+ * result keeps up to 15k characters and earlier ones up to 8k each, newest first while they fit. A picture is only
+ * marked: the judge cannot see it. (Before 2026-12-22 the judge got the last three results within 12k characters, and
+ * failed right answers whose evidence was on an earlier page; `--rejudge` rebuilds this from the transcripts.)
+ */
+function evidence(path: string, maxChars = 70_000): string {
+  const texts: string[] = [];
   try {
     for (const l of readFileSync(path, 'utf8').split('\n')) {
       if (!l.includes('"tool_result"')) continue;
@@ -121,17 +132,20 @@ function lastToolText(path: string, maxChars = 12_000): string {
       for (const b of d.message.content) {
         if (b.type !== 'tool_result') continue;
         const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : Array.isArray(b.content) ? b.content : [];
-        const t = parts.filter((p: any) => p.type === 'text' && typeof p.text === 'string').map((p: any) => p.text).join('\n');
+        const t = parts.map((p: any) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'image' ? '[a screenshot the agent saw; not available to you]' : '')).filter(Boolean).join('\n');
         if (t.trim()) texts.push(t);
       }
     }
   } catch {}
-  if (!texts.length) return '';
-  // Newest result in full, plus up to two earlier ones while they fit: many tools answer an action
-  // (click, type) with a one-line status and show the page only in an earlier snapshot.
-  let out = texts[texts.length - 1]!;
-  for (let k = texts.length - 2; k >= Math.max(0, texts.length - 3) && out.length < maxChars; k--) out = texts[k]!.slice(0, maxChars - out.length) + '\n---\n' + out;
-  return out.length > maxChars ? out.slice(-maxChars) : out;
+  const out: string[] = [];
+  let left = maxChars;
+  for (let k = texts.length - 1; k >= 0 && left > 200; k--) {
+    const cap = Math.min(left, k === texts.length - 1 ? 15_000 : 8_000);
+    const t = texts[k]!;
+    out.unshift(t.length > cap ? t.slice(0, cap) + `\n… [${t.length - cap} more characters]` : t);
+    left -= Math.min(t.length, cap);
+  }
+  return out.join('\n--- next tool result ---\n');
 }
 
 function prompt(t: PublicTask): string {
@@ -163,6 +177,9 @@ if (values.rejudge) {
   const all = [...readRows().values()];
   console.error(`rejudging ${all.length} saved rows`);
   for (const r of all) {
+    if (r.transcript && existsSync(r.transcript)) r.lastPage = evidence(r.transcript);
+    // the first verdict stays in the row, so a change of judge can be compared
+    r.judges = [...(r.judges ?? []), ...(r.judge ? [r.judge] : [])];
     await judgeRow(r);
     console.error(`${r.judge!.verdict} ${r.tool.padEnd(18)} ${r.task} ${r.judge!.reason.slice(0, 90)}`);
   }
@@ -194,7 +211,7 @@ for (let repeat = 1; repeat <= repeats; repeat++) {
         const a = extractAnswer(r.answer ?? '');
         row = {
           ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
-          lastPage: lastToolText(r.transcriptPath), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
+          lastPage: evidence(r.transcriptPath), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
           outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
           permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
         };
