@@ -6,6 +6,9 @@
 // that tool (bench/baselines/run-agent.ts), then grade the answer AND the server-side state with the
 // task's own check. Results append to <out>/results.jsonl (so an interrupted run can resume:
 // finished (tool, task) pairs are skipped) and a summary goes to <out>/summary.md.
+//
+// AW_BASELINE_STORE=sqlite:<file> runs agentsurf warm: what it learned about sites carries over from run to run, while
+// sessions, cookies and cached pages are wiped after each.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,6 +19,7 @@ import { VERSIONS, BIN, CHROME } from './baselines/tools.ts';
 import { startFarm } from './sites/farm.ts';
 import { fillPrompt, tasks, vars } from './sites/tasks.ts';
 import { runAgentTask, type ToolId } from './baselines/run-agent.ts';
+import { DatabaseSync } from 'node:sqlite';
 
 const { values } = parseArgs({
   options: {
@@ -97,6 +101,15 @@ if (existsSync(manifestPath)) {
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
 }
 
+/** Keep what was learned about sites, drop everything else a run left in the warm store. */
+function keepLearned(): void {
+  const file = /^sqlite:(.+)$/.exec(process.env.AW_BASELINE_STORE ?? '')?.[1];
+  if (!file || !existsSync(file)) return;
+  const db = new DatabaseSync(file);
+  db.exec("DELETE FROM aw_kv WHERE ns NOT IN ('atlas', 'sitemem')");
+  db.close();
+}
+
 const farm = await startFarm({ port: Number(values.port), seed });
 console.error(`farm at ${farm.url} (other ${farm.other}); ${pick.length} tasks × ${tools.length} tools × ${repeats} repeats`);
 const v = vars(farm.truth, farm);
@@ -110,6 +123,7 @@ try {
         const key = `${tool}/${task.id}/${repeat}`;
         if (done.has(key)) continue;
         farm.reset();
+        keepLearned();
         const prompt = fillPrompt(task.prompt, v);
         let row: Row;
         try {

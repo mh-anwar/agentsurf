@@ -17,6 +17,7 @@ import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
+import type { PageData } from '../../pagedata/source.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -953,6 +954,16 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         });
         d.setActing(false);
         return finish(d, ctx, t0, bytes0, deadline, image, out.value);
+      });
+    },
+
+    async pageData(ctx: SessionCtx, again?: { id: string; url: string }): Promise<PageData[]> {
+      if (!pool.live(ctx.id)) return [];
+      return serve(ctx, async (slot, fresh) => {
+        if (fresh) return [];
+        if (!again) return slot.data.pageData();
+        await slot.data.begin(ctx);
+        return [await slot.data.askAgain(again.id, again.url)];
       });
     },
 

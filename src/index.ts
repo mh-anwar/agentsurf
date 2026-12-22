@@ -154,6 +154,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
         act: (ctx, action, o) => pick(ctx).act!(ctx, action, o),
         snapshot: (ctx, o) => pick(ctx).snapshot!(ctx, o),
         live: (id) => !!isolated.live?.(id) || !!own?.live?.(id),
+        pageData: (ctx, again) => pick(ctx).pageData!(ctx, again),
         // console errors and failed requests: the isolated browser's first, then the user's own (evidence on a failure,
         // and what closed pages collected)
         problems: (id) => isolated.problems?.(id) ?? own?.problems?.(id),
@@ -267,6 +268,8 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./extract/pages.ts')).register(rt); // after sitemap: both wrap collect
   (await import('./pictures/index.ts')).register(rt, env);
   (await import('./docs/index.ts')).register(rt);
+  (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
+  if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
   return rt;
 }
 

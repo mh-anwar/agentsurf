@@ -71,6 +71,8 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
+| `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
+| `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
@@ -841,6 +843,49 @@ stopped at page 11 of 105, https://gallery.example/list?offset=400: 10 pages per
 range (or up to its empty end) and no page builds its list with scripts. Repeats are dropped within a call, not between calls.
 `diff=` works only with Next links. A page whose rows do not fit the budget is left whole for the next call.
 
+## The data behind a page
+
+A page built by scripts gets its lists as JSON and often shows a part: 20 of 45 rows, a name without its details. `data()`
+reads what the page read. It works on pages opened in the light script engine and in Chrome; a page without scripts has none.
+
+```
+open('shop.example/lamps'); data()                  lamps?page=1&pageSize=20 - 20 of 45 rows: id, name, price, colour
+data('lamps')                                       its rows, each field name once
+data('lamps', find='red desk', fields='name,price') rows with all the words, two fields of each
+data('lamps', page=2, pageSize=100)                 the page asks the same address again with another query
+data('lamps', set='filter[colour]=red')             parameter names that are not plain words (or are find, fields, set)
+```
+
+A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
+
+What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
+that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
+page would make it (its headers and cookies, CORS, `route()` mocks) and passes the same URL policy; a redirect is refused.
+Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
+heuristic: a site whose plain-looking GET changes something is not recognised.
+
+## What is remembered of a site
+
+Off by default; `AGENTSURF_MEMORY=1` turns it on. In our benchmark it saved nothing, so it is an experiment for sites you visit often.
+
+When a run found something, the address it ended on is kept for the site with its values taken out, and the next session that
+opens the site is told once, in one line:
+
+```
+note: worked here before: open('/shop/category/{category}?sort=price_asc&min_rating={min_rating}')
+```
+
+Fill in the `{…}`, leave out what you don't need. A run counts only when it ended without an error, a step in it proved
+something (an `expect()` that held; a `find()`, `records()` or `data()` with rows; a filter form that led to a list) and the
+address says where it is. An address without parameters is offered after two sessions. One that answers 404 or redirects
+elsewhere, or where the next run finds nothing, is dropped: at once when it is young, after two failures when it had worked three times or more.
+
+`memory()` shows what is kept for this site (with no page open: for every site), `memory(clear=1)` forgets the site,
+`memory(clear='all')` everything. Kept are parameter names, short path words the site
+links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
+from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
+
 ## Pictures and files
 
 ```
@@ -993,6 +1038,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
+| `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
