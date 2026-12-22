@@ -55,7 +55,7 @@ export function recordBlocks(page: Page, min = 3): Block[] {
  * A ranked list whose items take two rows ("1. Title (site)" then "92 points by x | 32 comments", as on Hacker News):
  * each numbered row and the row or two under it are one item. Other lists: one row, one item.
  */
-function rankedItems(recs: Block[]): Block[][] {
+export function rankedItems(recs: Block[]): Block[][] {
   const ranked = (b: Block) => /^\s*\d{1,4}\.(?:\s|$)/.test(blockText(b));
   const n = recs.filter(ranked).length;
   if (n < 5 || n === recs.length) return recs.map((b) => [b]);
@@ -72,7 +72,7 @@ function rankedItems(recs: Block[]): Block[][] {
   return out;
 }
 
-function matches(b: Block, q: string[]): boolean {
+export function matches(b: Block, q: string[]): boolean {
   if (!q.length) return true;
   const t = new Set(terms(blockText(b)));
   return q.every((w) => t.has(w));
