@@ -4,7 +4,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const NAMES = { agentsurf: 'agentsurf', 'browser-use': 'browser-use', 'playwright-mcp': 'Playwright MCP', 'chrome-devtools-mcp': 'Chrome DevTools MCP', 'agent-browser': 'agent-browser' };
+const NAMES = { agentsurf: 'agentsurf', 'browser-use': 'browser-use', 'playwright-mcp': 'Playwright MCP', 'chrome-devtools-mcp': 'Chrome DevTools MCP', 'agent-browser': 'agent-browser', 'lightpanda-mcp': 'Lightpanda MCP' };
 const rows = readFileSync(process.argv[2], 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => NAMES[r.tool] && r.judge && !r.judge.error);
 const tools = Object.keys(NAMES).filter((t) => rows.some((r) => r.tool === t));
 const cell = (r) => `${r.task}/${r.repeat}`;

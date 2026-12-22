@@ -53,6 +53,7 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
    (`bench/sites/rng.ts`, seed 1), and each site's picks are split 70% `dev` / 30% `sealed`.
    Booking has 5 tasks and Google Flights 1 left. "Today"-style tasks ("top story today", "latest")
    stay in; their reference answers are stale by construction.
+   The `sealed` answers were read after the run of 2026-12-22; a new unseen sample is needed for the next comparison.
    **Use `dev` while building. Run `sealed` rarely, for numbers you intend to report, and do not tune
    on it.**
 2. **Agent.** `claude -p` with one tool allowed, same isolation as the farm benchmark

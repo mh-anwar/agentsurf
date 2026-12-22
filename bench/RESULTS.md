@@ -1,5 +1,9 @@
 # Current checkpoint
 
+**December 22, 41 unseen WebVoyager tasks, six tools** ([reports/webvoyager-sealed-2026-12-22](reports/webvoyager-sealed-2026-12-22/README.md)):
+passed 27 to 29 of 41 for every tool, a tie; median input tokens 40k for agentsurf, 58k browser-use, 109k Playwright MCP, 152k
+agent-browser, 158k Lightpanda MCP, 185k Chrome DevTools MCP.
+
 **December 10, WebVoyager sample against Lightpanda's own MCP server** (6 tasks, one run per tool and task, Haiku via
 `claude -p`, one machine, one day; [reports/webvoyager-lightpanda-2026-12-10](reports/webvoyager-lightpanda-2026-12-10/README.md)).
 Median input tokens per task 225,625 for Lightpanda MCP against 36,883 for agentsurf; 10 against 4.5 calls; passed

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="280" viewBox="0 0 860 280" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" role="img" aria-label="agentsurf 29/41, 40k tokens; browser-use 28/41, 58k tokens; Playwright MCP 28/41, 109k tokens; Chrome DevTools MCP 29/41, 185k tokens; agent-browser 27/41, 152k tokens; Lightpanda MCP 27/41, 158k tokens">
+<text x="0" y="22" font-size="15" font-weight="600" fill="#191919">Tasks passed</text>
+<text x="0" y="41" font-size="12" fill="#666666">of 41 on live websites, higher is better</text>
+<path d="M160 56V272" stroke="#d9d9d9"/>
+<text x="150" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#191919">agentsurf</text><path d="M160 62h130.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-130.4z" fill="#257de0"/><text x="302.4" y="75.5" font-size="13" font-weight="600" fill="#191919">29</text>
+<text x="150" y="109.5" text-anchor="end" font-size="13" fill="#666666">browser-use</text><path d="M160 96h125.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-125.8z" fill="#b4b4b4"/><text x="297.8" y="109.5" font-size="13" fill="#666666">28</text>
+<text x="150" y="143.5" text-anchor="end" font-size="13" fill="#666666">Playwright MCP</text><path d="M160 130h125.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-125.8z" fill="#b4b4b4"/><text x="297.8" y="143.5" font-size="13" fill="#666666">28</text>
+<text x="150" y="177.5" text-anchor="end" font-size="13" fill="#666666">Chrome DevTools MCP</text><path d="M160 164h130.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-130.4z" fill="#b4b4b4"/><text x="302.4" y="177.5" font-size="13" fill="#666666">29</text>
+<text x="150" y="211.5" text-anchor="end" font-size="13" fill="#666666">agent-browser</text><path d="M160 198h121.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-121.1z" fill="#b4b4b4"/><text x="293.1" y="211.5" font-size="13" fill="#666666">27</text>
+<text x="150" y="245.5" text-anchor="end" font-size="13" fill="#666666">Lightpanda MCP</text><path d="M160 232h121.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-121.1z" fill="#b4b4b4"/><text x="293.1" y="245.5" font-size="13" fill="#666666">27</text>
+<text x="500" y="22" font-size="15" font-weight="600" fill="#191919">Tokens read per task</text>
+<text x="500" y="41" font-size="12" fill="#666666">median, lower is better</text>
+<path d="M500.5 56V272" stroke="#d9d9d9"/>
+<text x="490.5" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#191919">agentsurf</text><path d="M500.5 62h37.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-37.1z" fill="#257de0"/><text x="549.6" y="75.5" font-size="13" font-weight="600" fill="#191919">40k</text>
+<text x="490.5" y="109.5" text-anchor="end" font-size="13" fill="#666666">browser-use</text><path d="M500.5 96h55.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-55.1z" fill="#b4b4b4"/><text x="567.6" y="109.5" font-size="13" fill="#666666">58k</text>
+<text x="490.5" y="143.5" text-anchor="end" font-size="13" fill="#666666">Playwright MCP</text><path d="M500.5 130h107.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-107.4z" fill="#b4b4b4"/><text x="619.9" y="143.5" font-size="13" fill="#666666">109k</text>
+<text x="490.5" y="177.5" text-anchor="end" font-size="13" fill="#666666">Chrome DevTools MCP</text><path d="M500.5 164h186.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-186.0z" fill="#b4b4b4"/><text x="698.5" y="177.5" font-size="13" fill="#666666">185k</text>
+<text x="490.5" y="211.5" text-anchor="end" font-size="13" fill="#666666">agent-browser</text><path d="M500.5 198h152.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-152.3z" fill="#b4b4b4"/><text x="664.8" y="211.5" font-size="13" fill="#666666">152k</text>
+<text x="490.5" y="245.5" text-anchor="end" font-size="13" fill="#666666">Lightpanda MCP</text><path d="M500.5 232h158.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-158.4z" fill="#b4b4b4"/><text x="670.9" y="245.5" font-size="13" fill="#666666">158k</text>
+</svg>
