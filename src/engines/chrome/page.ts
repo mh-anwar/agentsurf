@@ -1674,6 +1674,11 @@ export class PageDriver {
     }
   }
 
+  /** How many events wait to be told (a dialog answered, a download): one more after an action is an effect of it. */
+  eventCount(): number {
+    return this.events.length;
+  }
+
   takeEvents(): string[] {
     return this.events.splice(0);
   }

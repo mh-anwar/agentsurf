@@ -12,6 +12,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
+import { beforeStep, sayOutcome } from './outcome.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
@@ -282,6 +283,8 @@ export class RunCtx {
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
   lastBytes = 0;
+  /** the last live action set nothing off (Loaded.idle) */
+  idle = false;
   /** the program this run is executing, as written */
   program = '';
   /** where it came from (RunOptions.label) */
@@ -736,8 +739,9 @@ export class RunCtx {
     // this step acts now: what the page logs from here on is this step's, not the lazy action's before it
     if (action.do !== 'probe' && this.stepOwn !== undefined) this.ctx.step = this.stepOwn;
     const at = Date.now();
-    const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : undefined);
+    const loaded = await eng.act(this.ctx, action, lazy ? { lazy: true } : this.interactive ? { outcome: true } : undefined);
     this.lastBytes = loaded.bytes;
+    this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
@@ -3144,8 +3148,10 @@ export class RuntimeImpl implements Runtime {
       }
       try {
         rc.lastStep = step === steps[steps.length - 1];
+        const was = beforeStep(rc, step);
         await this.execStep(rc, step);
         done++;
+        if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };

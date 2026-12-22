@@ -211,6 +211,13 @@ export const MCP_VARIANTS: McpVariant[] = [
       env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN },
     },
   },
+  // other checkouts of this repo (a version before a change, or a variant of it): AW_AGENTSURF_REF, _REF2, _REF3 name them
+  ...(['', '2', '3'] as const).map((n): McpVariant => ({
+    id: `agentsurf-ref${n}`,
+    server: 'agentsurf',
+    label: `agentsurf at AW_AGENTSURF_REF${n}`,
+    spec: { command: 'node', args: [join(process.env[`AW_AGENTSURF_REF${n}`] ?? REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+  })),
 ];
 
 export function variant(id: string): McpVariant {
