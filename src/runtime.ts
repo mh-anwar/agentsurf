@@ -2845,6 +2845,8 @@ export class RuntimeImpl implements Runtime {
   private verbs: Record<string, VerbHandler> = { ...VERBS };
   private locks = new Map<string, Promise<unknown>>();
   private subs = new Set<(e: RunEvent) => void>();
+  /** told of every step of a program that ran, and of the run's end before the session is saved (src/sitemem); never fail a run */
+  readonly hooks: { step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean): Promise<void> | void }[] = [];
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
   private avail = new Map<Tier, Promise<boolean>>();
   /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
@@ -3146,6 +3148,7 @@ export class RuntimeImpl implements Runtime {
         rc.lastStep = step === steps[steps.length - 1];
         await this.execStep(rc, step);
         done++;
+        for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
@@ -3166,6 +3169,7 @@ export class RuntimeImpl implements Runtime {
     }
     this.count('steps', done);
     if (failed) this.count('errors');
+    for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';

@@ -151,7 +151,7 @@ const ALIASES: Record<string, string> = {
   route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network', replay: 'network', fault: 'network', abort: 'network',
   tab: 'tabs', mine: 'tabs', browser: 'tabs', extension: 'tabs',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
-  collect: 'extract', records: 'extract', each: 'extract', data: 'extract', read: 'extract', outline: 'extract',
+  collect: 'extract', records: 'extract', each: 'extract', read: 'extract', outline: 'extract',
   images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',

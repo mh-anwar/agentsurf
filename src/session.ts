@@ -76,6 +76,8 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
+  /** what site memory needs to know of this session (src/sitemem) */
+  mem?: import('./sitemem/index.ts').MemState;
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */
