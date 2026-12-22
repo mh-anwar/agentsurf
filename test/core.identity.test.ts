@@ -26,7 +26,7 @@ test('icon-only buttons are named from their classes, not left as "unlabeled but
   assert.deepEqual(labels, ['fav (icon)', 'del (icon)', 'trash (icon)', 'unlabeled button']);
 });
 
-import { resolveTarget } from '../src/session.ts';
+import { resolveTarget, sameControl, SessionRefs } from '../src/session.ts';
 test("near= picks the control after the named item when several cards share one line", () => {
   const html = '<main><p>Fjord Kettle $40 <button onclick="a()">Add to basket</button> Larch Toaster $55 <button onclick="b()">Add to basket</button> Opal Blender $70 <button onclick="c()">Add to basket</button></p></main>';
   const page = compile(parseHtml(html), 'https://x.example/', { tier: 'chrome' });
@@ -43,4 +43,17 @@ test('near= does not cross into the previous item: the button under the named he
   const r = resolveTarget(page, refs, 'Add to basket', { verb: 'click', near: 'Larch Toaster' } as any) as any;
   const acts = page.blocks.flatMap((b) => b.i).filter((x): x is Act => typeof x !== 'string');
   assert.equal(r.act, acts[1]);
+});
+
+test('a number follows a field the page drew again, never a button that may be another item\'s', () => {
+  const page = (opts: string, id: number) => compile(parseHtml(`<main><form action="/s${id}"><label>Sort by <select name="s${id}">${opts}</select></label></form>${listing([id], 't')}</main>`), 'https://shop.example/list', { tier: 'chrome' });
+  const acts = (p: ReturnType<typeof page>) => p.blocks.flatMap((b) => b.i).filter((x): x is Act => typeof x !== 'string');
+  const before = page('<option>Featured<option>Price', 1);
+  const after = page('<option>Featured<option>Price<option>Newest', 7);
+  const refs = new SessionRefs([]);
+  const sort = refs.of(acts(before).find((a) => a.k === 'select')!);
+  const cart = refs.of(acts(before).find((a) => a.l === 'Add to cart')!);
+  assert.equal((resolveTarget(after, refs, sort, { verb: 'select' }) as any).act.k, 'select');
+  assert.equal(sameControl(after, refs.get(cart)!), undefined);
+  assert.throws(() => resolveTarget(after, refs, cart, { verb: 'click' }), /not on this page any more/);
 });

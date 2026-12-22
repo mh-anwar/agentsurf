@@ -60,7 +60,7 @@ export interface LocResult {
 export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
   const doc = win.document;
   const low = (s: any): string => String(s == null ? '' : s).toLowerCase();
-  const squash = (s: any): string => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const squash = (s: any): string => String(s == null ? '' : s).replace(/[\s\uE000-\uF8FF]+/g, ' ').trim();
   const tagOf = (el: any): string => low(el.localName);
   const attr = (el: any, a: string): string | null => (el.getAttribute ? el.getAttribute(a) : null);
   const cs = (el: any): any => win.getComputedStyle(el);

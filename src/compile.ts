@@ -10,6 +10,7 @@
 //   - which elements are actionable and what they are called
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
+import { joinFrozenTables } from './frozen.ts';
 import { hash, squash, type Doc, type LNode } from './tree.ts';
 import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
 import type { Act, Block, BlockKind, Field, FormDef, Inline, Page, Region, Tier } from './types.ts';
@@ -23,6 +24,9 @@ export interface CompileOptions {
   bytes?: number;
   ms?: number;
 }
+
+// white space, and an icon font's private-use glyphs (see squash)
+const WS = /[\s\uE000-\uF8FF]+/g;
 
 const BLOCK = new Set(
   ('address article aside blockquote body caption center dd details dialog dir div dl dt fieldset figcaption figure ' +
@@ -89,6 +93,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const live = o.tier !== 'wire';
   const base = (meta.base && resolveUrl(meta.base, pageUrl)) || pageUrl;
   const pageNoHash = pageUrl.split('#')[0];
+
+  joinFrozenTables(doc.root);
 
   const blocks: Block[] = [];
   const forms: FormDef[] = [];
@@ -223,13 +229,13 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       if (typeof x === 'string') s += x;
       else {
         if (s) {
-          out.push(keepWs ? s : s.replace(/\s+/g, ' '));
+          out.push(keepWs ? s : s.replace(WS, ' '));
           s = '';
         } else if (out.length && typeof out[out.length - 1] !== 'string') out.push(' '); // adjacent controls: CSS spaced them
         out.push(x);
       }
     }
-    if (s) out.push(keepWs ? s : s.replace(/\s+/g, ' '));
+    if (s) out.push(keepWs ? s : s.replace(WS, ' '));
     if (keepWs) return out;
     if (out.length && typeof out[0] === 'string') {
       out[0] = (out[0] as string).trimStart();
@@ -916,7 +922,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   function walk(n: LNode) {
     if (n.t === '#text') {
       const inElement = gap;
-      pushText((n.x ?? '').replace(/\s+/g, ' '));
+      pushText((n.x ?? '').replace(WS, ' '));
       if (!inElement) gap = false;
       return;
     }

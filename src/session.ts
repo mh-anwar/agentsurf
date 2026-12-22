@@ -208,6 +208,18 @@ export function actByFp(page: Page, fp: string): Resolved | undefined {
   return undefined;
 }
 
+/**
+ * A numbered control the page has drawn again (a filter was applied, the list was sorted): its fingerprint is new, but
+ * the page has exactly one control of that kind with that very label. Two of them, or none: the number is stale. Never
+ * a button: the one "Add to cart" left on a filtered list may be another item's.
+ */
+export function sameControl(page: Page, e: RefEntry): Resolved | undefined {
+  const label = e.l.trim();
+  if (label.length < 2 || e.k === 'button' || e.k === 'click') return undefined;
+  const same = allActs(page).filter((r) => r.act.k === e.k && r.act.l.trim() === label && (!e.href || r.act.href === e.href));
+  return same.length === 1 ? same[0] : undefined;
+}
+
 /** After changing an actionable's state in place, its line has a new identity. */
 export function rehash(block: Block) {
   block.hx = blockHash(block);
@@ -346,7 +358,7 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   if (typeof target === 'number') {
     const e = refs.get(target);
     if (!e) throw new AwError('bad_request', `there is no ${target}: numbers come from the page view`, 'view() shows the current page');
-    const r = actByFp(page, e.f);
+    const r = actByFp(page, e.f) ?? sameControl(page, e);
     if (r) return r;
     if (e.href && (o.verb === 'click' || o.verb === 'open')) return { portable: e, n: target };
     throw new AwError('bad_request', `${target} ([${e.l}]) is not on this page any more`, "use the visible text, or view() for the current numbers");

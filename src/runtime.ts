@@ -27,7 +27,7 @@ import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parseThrottle, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
-import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
+import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
@@ -606,6 +606,7 @@ export class RunCtx {
       }
       // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
       if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
+      if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
@@ -661,6 +662,7 @@ export class RunCtx {
       this.rt.deps.atlas.observe({ type: 'meta', origin: originOf(page.url), url: page.url, links: page.meta?.links ?? [], markdown: page.kind === 'markdown' });
     }
     this.setPage(page, { push: o?.push });
+    await this.outlastLoading();
   }
 
   /** Make sure the script engine really holds this session's page (it may have been evicted). */
@@ -709,7 +711,45 @@ export class RunCtx {
       return loaded;
     }
     if (loaded.doc || loaded.body) this.setPage(await this.toPage(loaded, p.tier));
+    if (LOADS.has(action.do)) {
+      await this.outlastRoute(p);
+      await this.outlastLoading();
+    }
     return loaded;
+  }
+
+  /**
+   * A click that took a single-page app somewhere else (new title or path) while the page still shows what it showed
+   * before: the new view is on its way (a place in a map's result list, a slow route). At most 4 s, for an agent.
+   */
+  async outlastRoute(was: Page): Promise<void> {
+    const moved = () => this.page.title !== was.title || pathOf(this.page.url) !== pathOf(was.url);
+    if (!this.interactive || !this.isLive() || !moved()) return;
+    const old = new Set(was.blocks.map((b) => b.hx));
+    // three new lines, or most of the old ones gone (a one-line "Thank you" page)
+    const arrived = () => {
+      const kept = this.page.blocks.filter((b) => old.has(b.hx)).length;
+      return this.page.blocks.length - kept >= 3 || kept < was.blocks.length * 0.8;
+    };
+    const end = Date.now() + 4000;
+    for (let i = 0; !arrived() && Date.now() < end && !this.ctx.signal?.aborted; i++) {
+      await waitForChange(this, { intervalMs: 300, attempt: i, end });
+      await this.reread();
+    }
+  }
+
+  /**
+   * An agent's page that settled on "Loading…" and little else: its content is on the way, and an agent shown the
+   * placeholder reads it as the answer. Hold on until it comes, at most 6 s. (Tests wait in their own expects.)
+   */
+  async outlastLoading(): Promise<void> {
+    if (!this.interactive || !this.rec.page || !this.isLive() || !pendingMain(this.page)) return;
+    const end = Date.now() + 6000;
+    for (let i = 0; pendingMain(this.page); i++) {
+      if (Date.now() >= end || this.ctx.signal?.aborted) return this.note('the page still says it is loading after 6 s; wait(5) gives it longer');
+      await waitForChange(this, { intervalMs: 300, attempt: i, end });
+      await this.reread();
+    }
   }
 
   /** A click, Enter or choice in a script engine goes to the guard as a wire submit does: a purchase waits for confirm(). */
@@ -915,12 +955,14 @@ export class RunCtx {
     // a number that is no control on this page: the agent may mean the text ("1" on a pager, a star rating). Quoted, any
     // control the text names; bare, only one that reads exactly that.
     const numbered = this.refs.get(target);
-    const live = !!numbered && !!actByFp(this.page, numbered.f);
+    const live = !!numbered && !!(actByFp(this.page, numbered.f) ?? sameControl(this.page, numbered));
     // a link numbered on an earlier page still opens (numbers stay valid for the session), unless the digits were quoted
     const portable = !!numbered?.href && (o.verb === 'click' || o.verb === 'open');
     if (!live && (step.opts._quoted || !portable)) {
       const label = String(target);
-      const exact = allActs(this.page).some((r) => r.act.l.trim() === label || r.act.al?.some((x) => x.trim() === label));
+      // a number we gave out is only read as text when a control shows exactly that; an unseen name (a row's index on
+      // its "Add to cart" button) would send a stale number to some other control
+      const exact = allActs(this.page).some((r) => r.act.l.trim() === label || (!numbered && r.act.al?.some((x) => x.trim() === label)));
       if (exact || step.opts._quoted) {
         try {
           const r = resolveTarget(this.page, this.refs, label, o);
@@ -1668,7 +1710,8 @@ const VERBS: Record<string, VerbHandler> = {
       const here = originOf(p.url);
       const tpl = searchTemplate(p.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
       const url = tpl?.replace('{q}', encodeURIComponent(q));
-      if (url && url !== p.url) {
+      // on a results page already, a new search would drop the filters and the sort order the agent has set there
+      if (url && pathOf(url) !== pathOf(p.url)) {
         try {
           const probe = await rc.engine('wire').open(rc.ctx, { url });
           rc.fetches++;
@@ -3030,6 +3073,33 @@ export function hollowMain(page: Page): boolean {
     }
   }
   return words < 15 && acts < 3;
+}
+
+const pathOf = (url: string): string => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+};
+
+/** actions that can bring up new content */
+const LOADS = new Set<Action['do']>(['click', 'press', 'select', 'submit'] as Action['do'][]);
+
+const LOADING = /^(?:loading|please wait|just a moment|crunching|fetching|hang tight|one moment|getting (?:the|your|things))\b[^.!?…]{0,60}(?:(?:\.\.\.|…|[.!?])(?:\s*(?:hang tight|please wait|one moment)\W*)?)?$/i;
+
+/** The main area is a "Loading…" line and little else: what it is waiting for comes from the page's scripts. */
+export function pendingMain(page: Page): boolean {
+  if (!page.stats.scripts) return false;
+  let waiting = false;
+  let words = 0;
+  for (const b of page.blocks) {
+    if (b.r !== 'main' && b.r !== 'dialog') continue;
+    const text = blockText(b).trim();
+    if (b.k !== 'h' && b.k !== 'pre' && text.length <= 90 && LOADING.test(text)) waiting = true;
+    else words += text.split(/\s+/).filter(Boolean).length;
+  }
+  return waiting && words < 60;
 }
 
 const EXPECT_TIMEOUT_MS = 5000;

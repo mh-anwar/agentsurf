@@ -17,6 +17,7 @@ export interface Row {
   answer: string; // final answer text (after "ANSWER:" if present)
   rawAnswer: string;
   hasAnswerLine: boolean;
+  /** what the judge saw: the tool results of the run (see evidence() in run.ts) */
   lastPage: string;
   turns: number;
   toolCalls: number;
@@ -29,6 +30,8 @@ export interface Row {
   error?: string;
   transcript?: string;
   judge?: Verdict;
+  /** earlier verdicts, oldest first, when the row was judged again (--rejudge) */
+  judges?: Verdict[];
   at: string;
 }
 

@@ -74,7 +74,7 @@ export function pageChecks(win: any): any {
   const cs = (el: any): any => win.getComputedStyle(el);
   const low = (s: any): string => String(s == null ? '' : s).toLowerCase();
   const tagOf = (el: any): string => low(el.localName);
-  const squash = (s: any): string => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  const squash = (s: any): string => String(s == null ? '' : s).replace(/[\s\uE000-\uF8FF]+/g, ' ').trim();
   const clip = (s: string, n: number): string => (s.length > n ? s.slice(0, n - 1) + '…' : s);
   const nodeId = (el: any): number | undefined => {
     try {

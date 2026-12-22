@@ -281,7 +281,6 @@ const DISABLED_FEATURES = [
 /** The command line for a browser we own. Exported for tests. */
 export function chromeArgs(userDataDir: string, opts: { images?: boolean; noSandbox?: boolean; args?: string[]; proxy?: string }): string[] {
   const blink = ['primaryPointerType=4', 'availablePointerTypes=4', 'primaryHoverType=2', 'availableHoverTypes=2'];
-  if (!opts.images) blink.push('imagesEnabled=false');
   const args = [
     '--headless',
     '--remote-debugging-pipe',
@@ -303,6 +302,7 @@ export function chromeArgs(userDataDir: string, opts: { images?: boolean; noSand
     '--disable-breakpad',
     '--disable-crash-reporter',
     '--disable-gpu',
+    '--enable-unsafe-swiftshader', // WebGL in software: maps and 3D pages draw nothing without it (Chrome no longer falls back by itself)
     '--disable-dev-shm-usage',
     '--disable-hang-monitor',
     '--disable-popup-blocking', // popups are folded into the one page; a blocked one would be invisible to us

@@ -85,4 +85,5 @@ export function hash(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-export const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+/** One line of text. Private-use characters go too: they are an icon font's glyphs, and say nothing outside it. */
+export const squash = (s: string) => s.replace(/[\s\uE000-\uF8FF]+/g, ' ').trim();

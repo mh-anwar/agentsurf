@@ -63,10 +63,17 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
    repeat), tasks interleaved across sites so `--limit` still covers many sites. Strictly sequential,
    one browser at a time.
 4. **Judge.** A separate Sonnet call with no tools sees: task, site, reference answer and its type
-   (`golden` = must match; `possible` = an example, live data may differ), the agent's answer, and
-   up to 12k chars of the last tool results. It does not see the tool's name or the transcript. It
-   returns `{"verdict","reason"}`. Runs with no answer are failed without calling the judge. A judge
-   call that errors twice is recorded as unjudged and excluded from pass rates (shown in the table).
+   (`golden` = must match; `possible` = an example, live data may differ), the agent's answer, and everything the
+   agent's tool returned during the run (oldest first, up to 70k characters; pictures are only marked). It does not see
+   the tool's name, its calls or its cost. It returns `{"verdict","reason"}`. Runs with no answer are failed without
+   calling the judge. A judge call that errors twice is recorded as unjudged and excluded from pass rates (shown in the
+   table).
+
+   *Changed 2026-12-22, for every tool alike.* Before, the judge saw only the last three results within 12k characters
+   and failed right answers whose evidence was on an earlier page; and it held "the most recent World Cup" to a golden
+   answer from 2024. Now it sees the whole run, and a golden value that changes over time may be newer on the live
+   page. `--rejudge` applies the current judge to saved runs and keeps the earlier verdicts in `judges`. Pass rates
+   from before and after this change are not comparable.
 5. **Summary.** Per tool: pass rate with a 95% Wilson interval, median/p90/total input tokens (uncached
    + cache read + cache write), cost, median wall time, median tool calls, errors, timeouts,
    permission denials. Then a per-site table and a matched-cells table (task x repeat pairs every
@@ -96,8 +103,8 @@ command. A changed sample, model, turn limit, timeout or judge model is refused 
   smoke run; Amazon geo/currency, Google Search and Maps may show consent walls or captchas) and
   differ by time of day and IP. A blocked task fails every tool, which lowers all rates equally but
   compresses differences. Interleaving limits drift between tools, not between runs on different days.
-- The judge sees only the final answer and the last few tool results, not the whole trip, and each
-  tool formats results differently, so evidence quality varies by tool. Judge agreement with humans
+- The judge reads tool results as text, and each tool formats them differently (a screenshot tool's evidence is
+  mostly invisible to it), so evidence quality varies by tool. Judge agreement with humans
   is not measured here. Spot check with `results.jsonl` (`answer`, `lastPage`, `judge.reason`) and
   use `--rejudge` after any judge change.
 - Reference answers marked `possible` are stale examples; many tasks have no single right answer.

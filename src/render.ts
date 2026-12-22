@@ -853,6 +853,14 @@ export function rank(page: Page, query: string): Hit[] {
 
 const RANKED = /^\s*\d{1,4}\.(?:\s|$)/;
 
+/** Columns of a table row of three or more: positive when half or more are figures, negative when none is, else 0. */
+function figures(b: Block): number {
+  const cells = blockText(b).split(' | ');
+  if (cells.length < 3) return 0;
+  const n = cells.filter((c) => /^[-+$€£]?\d[\d.,:/%-]*$/.test(c.trim())).length;
+  return n * 2 >= cells.length ? cells.length : n ? 0 : -cells.length;
+}
+
 export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number): Rendered & { partial?: boolean; miss?: boolean } {
   let hits = rank(page, query);
   const blocks = page.blocks;
@@ -888,6 +896,9 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   let left = Math.max(100, budget) - 20;
   const chosen = new Set<number>();
   const context = new Set<number>();
+  const beside = new Set<number>();
+  const hitAt = new Set(hits.map((h) => h.index));
+  const nWords = new Set(terms(query)).size;
   const top = hits[0].score;
   let taken = 0;
   for (const h of hits) {
@@ -895,6 +906,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     const b = blocks[h.index];
     let est = estimateTokens(renderLine(b, DUMMY, { maxWords: 70 })) + 1;
     const ctx: number[] = [];
+    const near: number[] = [];
     for (let j = h.index - 1; j >= 0 && j >= h.index - 40; j--) {
       if (blocks[j].k === 'h') {
         if (!chosen.has(j) && !context.has(j)) ctx.push(j);
@@ -904,14 +916,31 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     // the detail row of a ranked item ("92 points by x | 32 comments") is read with its numbered title row
     if (b.g !== undefined && h.index > 0 && blocks[h.index - 1].g === b.g && !RANKED.test(blockText(b)) && RANKED.test(blockText(blocks[h.index - 1])) && !chosen.has(h.index - 1) && !context.has(h.index - 1)) ctx.push(h.index - 1);
     if (b.g !== undefined && !b.hd) {
+      const columns = b.k === 'row' ? figures(b) : 0;
       for (let j = h.index - 1; j >= 0 && blocks[j].g === b.g; j--) {
-        if (blocks[j].hd) {
+        // a header row, or in a table that marks none: the last row of words above a row of figures ("bench | MIN | PTS")
+        if (blocks[j].hd || (columns && figures(blocks[j]) === -columns)) {
           if (!chosen.has(j) && !context.has(j)) ctx.push(j);
           break;
         }
       }
     }
+    // a line that is only the words asked for ("Final" on a scoreboard, a "Duration" label) says nothing alone: what it
+    // is about is beside it, the two lines above (below a heading: three under it) and the one below
+    if (terms(blockText(b)).length <= nWords && isContent(b.r)) {
+      const head = b.k === 'h';
+      const take = (from: number, by: 1 | -1, n: number) => {
+        for (let j = from + by; n > 0 && blocks[j] && blocks[j].r === b.r && blocks[j].k !== 'h' && !hitAt.has(j); j += by, n--) if (!chosen.has(j) && !context.has(j)) near.push(j);
+      };
+      if (!head) take(h.index, -1, 2);
+      take(h.index, 1, head ? 3 : 1);
+    }
     for (const j of ctx) est += estimateTokens(renderLine(blocks[j], DUMMY)) + 1;
+    const extra = near.reduce((n, j) => n + estimateTokens(renderLine(blocks[j], DUMMY, { maxWords: 40 })) + 1, 0);
+    if (est + extra <= left && extra <= 160) {
+      est += extra;
+      for (const j of near) beside.add(j);
+    }
     if (est > left) {
       if (taken === 0) {
         chosen.add(h.index);
@@ -925,7 +954,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     taken++;
     if (taken >= 40) break;
   }
-  const order = [...new Set([...chosen, ...context])].sort((a, b) => a - b);
+  const order = [...new Set([...chosen, ...context, ...beside])].sort((a, b) => a - b);
   // A short query that no line holds whole (a product name, say) is a miss, however close the closest lines look:
   // "1 match" over a different product has sent agents after the wrong thing.
   const nq = new Set(terms(query)).size;

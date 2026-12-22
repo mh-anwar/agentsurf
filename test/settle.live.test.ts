@@ -1,0 +1,99 @@
+// Found by reading what agents got wrong on live sites (WebVoyager, 2026-12-22): pages that were read before, or without,
+// what a person would have seen on them.
+
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { compile, createAgentsurf, parseHtml, renderFind, type Runtime } from '../src/index.ts';
+import { pendingMain } from '../src/runtime.ts';
+import { SessionRefs } from '../src/session.ts';
+
+const html = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+const at = 'https://x.example/';
+const find = (body: string, q: string) => renderFind(compile(parseHtml(html('T', body)), at, { tier: 'chrome' }), { seq: 1, seen: {} }, new SessionRefs([]), q, 800).text;
+
+const PAGES: Record<string, string> = {
+  '/picture': html('Place', `<main><h1>Results</h1><button id=b>Boston Sail Loft</button><div id=o></div></main><script>
+    b.onclick=()=>{document.title='Boston Sail Loft';const i=new Image();i.onload=()=>{o.innerHTML='<h2>Boston Sail Loft</h2><p>Seafood on the waterfront</p><p>4.6 stars</p>'};i.src='/photo.jpg'}</script>`),
+  '/late': html('Contributors', `<main><h1>Contributors</h1><p id=o>Crunching the latest data, just for you. Hang tight…</p></main><script>setTimeout(()=>{o.textContent='yeasy made 874 commits'},1500)</script>`),
+  '/route': html('List', `<main><h1>Places</h1><p>One</p><p>Two</p><button id=b>Open Two</button><div id=o></div></main><script>
+    b.onclick=()=>{document.title='Two';setTimeout(()=>{o.innerHTML='<h2>Two</h2><p>Closes at nine</p><p>12 reviews</p>'},1800)}</script>`),
+};
+
+describe('tables, lines and labels', () => {
+  const two = (left: string[], right: string[][]) =>
+    `<main><div class=flex><table>${left.map((x) => `<tr><td>${x}</td></tr>`).join('')}</table><div class=scroll><div><table>${right.map((r) => `<tr>${r.map((x) => `<td>${x}</td>`).join('')}</tr>`).join('')}</table></div></div></div></main>`;
+
+  it('a frozen name column in a table of its own goes back on its rows', () => {
+    const t = find(two(['starters', 'Powell', 'Giddey'], [['MIN', 'PTS'], ['36', '40'], ['35', '14']]), 'Powell');
+    assert.match(t, /Powell \| 36 \| 40/);
+    assert.match(t, /starters \| MIN \| PTS/);
+  });
+
+  it('two tables that do not line up stay two tables', () => {
+    assert.doesNotMatch(find(two(['Powell', 'Giddey'], [['36', '40'], ['35', '14'], ['1', '2']]), 'Powell'), /Powell \| /);
+    // two real tables beside each other: the left one has columns of its own
+    const wide = '<tr><td>a</td><td>b</td><td>c</td></tr>';
+    assert.doesNotMatch(find(`<main><div><table>${wide}${wide}</table><table>${wide}${wide}</table></div></main>`, 'a'), /c \| a/);
+  });
+
+  it('a hit that is only the words asked for comes with the lines beside it', () => {
+    const t = find('<main><p>PHI 96 CHA 107</p><p>Final</p><p>NY 100 CLE 107</p><p>Final</p></main>', 'Final');
+    assert.match(t, /PHI 96 CHA 107\nFinal\nNY 100 CLE 107\nFinal/);
+    assert.match(find('<main><h2>Duration</h2><p>Three weeks</p><h2>Cost</h2><p>Free</p></main>', 'Duration'), /Duration\nThree weeks$/);
+  });
+
+  it("an icon font's glyph is not a name", () => {
+    const t = find('<main><button aria-label="Close"><span>\uE5CD</span></button><p>Saved \uE866</p></main>', 'Close');
+    assert.match(t, /\[Close\]/);
+    assert.doesNotMatch(t, /[\uE000-\uF8FF]/);
+  });
+
+  it('"Loading…" is a page still loading only when it is most of the page', () => {
+    const p = (body: string) => pendingMain(compile(parseHtml(html('T', `<main>${body}</main><script>1</script>`)), at, { tier: 'wire' }));
+    assert.equal(p('<h1>Contributors</h1><p>Crunching the latest data, just for you. Hang tight…</p>'), true);
+    assert.equal(p('<p>Loading...</p>'), true);
+    assert.equal(p(`<p>Loading comments…</p><p>${'The article is all here. '.repeat(20)}</p>`), false);
+    assert.equal(p('<p>Loading docks are open from nine to five on weekdays and closed on public holidays.</p>'), false);
+  });
+});
+
+describe('a page in Chrome, as an agent reads it', () => {
+  let server: Server;
+  let base = '';
+  let rt: Runtime;
+  let photos = 0;
+  before(async () => {
+    server = createServer((req, res) => {
+      const body = PAGES[req.url ?? ''];
+      if (req.url === '/photo.jpg') photos++;
+      if (!body) return void res.writeHead(404).end('no');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+  });
+  after(async () => {
+    await rt?.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  });
+  const agent = (id: string, program: string) => rt.run(id, program, { interactive: true } as any);
+
+  it('content that waits for a picture appears, and the picture is not downloaded', async () => {
+    const r = await agent('p', `engine('chrome'); open('${base}/picture'); click('Boston Sail Loft'); find('stars')`);
+    assert.match(r.text, /4\.6 stars/);
+    assert.equal(photos, 0);
+  });
+
+  it('a page still loading is read once it has loaded (from the HTTP tier too)', async () => {
+    const r = await agent('l', `open('${base}/late'); read()`);
+    assert.match(r.text, /874 commits/);
+  });
+
+  it('a click that changed the title waits for the view that goes with it', async () => {
+    const r = await agent('r', `engine('chrome'); open('${base}/route'); click('Open Two'); find('Closes')`);
+    assert.match(r.text, /Closes at nine/);
+  });
+});

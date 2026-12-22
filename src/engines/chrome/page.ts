@@ -2,6 +2,7 @@
 // are in flight, the isolated world the extractor runs in, the policy decisions made for it, and
 // what happened that the agent should hear about.
 
+import { blankImage } from './blank.ts';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import { join } from 'node:path';
@@ -715,6 +716,11 @@ export class PageDriver {
       // but the guard still decides whether the request may happen at all
       const routed = this.routeFor(p);
       if (!mainDoc && !routed) {
+        if (type === 'Image' && !this.opts.images && !this.opts.lightpanda) {
+          this.counters.blocked++;
+          await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
+          return;
+        }
         if (BLOCKED_TYPES.has(type) || (type === 'Image' && !this.opts.images)) {
           this.counters.blocked++;
           await fail();
