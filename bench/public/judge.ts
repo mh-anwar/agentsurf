@@ -32,7 +32,7 @@ export interface Verdict {
 }
 
 const CLAUDE = process.env.AW_BASELINE_CLAUDE ?? 'claude';
-export const JUDGE_MODEL = 'sonnet';
+export const JUDGE_MODEL = process.env.AW_JUDGE_MODEL ?? 'opus';
 
 export function judgePrompt(i: JudgeInput): string {
   const refNote =
