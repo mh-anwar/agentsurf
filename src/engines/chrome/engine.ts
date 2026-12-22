@@ -760,7 +760,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await drop(d, action.n, action.files);
         return;
       case 'har': {
-        const h = d.har();
+        const h = await d.har(!!action.bodies);
         out.value = `saved HAR (${h.count} request${h.count === 1 ? '' : 's'}): ` + keep(d, Buffer.from(h.text, 'utf8'), fileStem(action.name), 'har');
         return;
       }
@@ -865,6 +865,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             await d.begin(ctx);
             await Promise.all([d.cookiesIn(ctx), d.storageIn(ctx)]);
           });
+          // a navigation that failed left the browser's error page here; the agent was shown the page before it
+          if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
         }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {

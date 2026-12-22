@@ -20,7 +20,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -30,6 +30,8 @@ import { describeThrottle, isOffline, slowFactor, withConditions } from './condi
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
+import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
+import { afterJs, jsString, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -284,6 +286,8 @@ export class RunCtx {
   program = '';
   /** where it came from (RunOptions.label) */
   label = '';
+  /** the last js() value whole (RunOptions.value) */
+  value?: string;
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -374,7 +378,7 @@ export class RunCtx {
       else read = { title: '', kind: 'text', blocks: [], notes: [`${loaded.contentType || 'unknown type'}, ${loaded.bytes} bytes: no reader configured`] };
       page = pageFromRead(read, loaded, tier);
     }
-    if (loaded.events) for (const e of loaded.events.slice(0, 6)) page.notes.push(e);
+    if (loaded.events) for (const e of loaded.events.slice(0, 6)) HAR_MISS.test(e) ? this.note(e) : page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
     if (loaded.pictures) keepPictures(page, loaded.pictures);
     if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
@@ -447,12 +451,13 @@ export class RunCtx {
 
   /**
    * This session must not be moved into lightpanda automatically: it holds a sign-in (profile(), login(), a typed
-   * secret, the user's own browser) or emulates something. Lightpanda's user agent is fixed, and a sign-in whose
-   * cookies were issued to one browser identity may be dropped when another shows up with them.
+   * secret, the user's own browser), emulates something or has a HAR file (lightpanda replays none). Lightpanda's user
+   * agent is fixed, and a sign-in whose cookies were issued to one browser identity may be dropped when another shows up
+   * with them.
    */
   keepsIdentity(): boolean {
     const r = this.rec;
-    return !!(r.own || r.signedIn || r.emulate || this.rt.opts.emulate);
+    return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
   }
 
   /** Remember that this session now holds a sign-in. */
@@ -552,6 +557,7 @@ export class RunCtx {
         this.ctx.signal = outer ? AbortSignal.any([outer, cut.signal]) : cut.signal;
       }
       try {
+        needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
         loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
       } catch (e) {
@@ -1276,12 +1282,12 @@ async function refill(rc: RunCtx, st: FormState, why: string): Promise<void> {
 async function readLog(rc: RunCtx, step: Step, kind: 'console' | 'network'): Promise<void> {
   const p = rc.rec.page;
   if (!p || p.tier !== 'chrome' || !rc.isLive()) {
-    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there)`);
+    rc.emit(`(no ${kind} log: only pages loaded by the chrome engine keep one; engine('chrome') reloads this page there${step.opts.har !== undefined ? "; route(har='name.har', update=1) before open() records pages on every engine" : ''})`);
     return;
   }
   await rc.ensureLive();
   if (kind === 'network' && step.opts.har !== undefined) {
-    const res = await rc.live({ do: 'har', name: str(step.opts.har) });
+    const res = await rc.live({ do: 'har', name: str(step.opts.har), bodies: truthy(step.opts.body) });
     return rc.note(res.value ?? 'HAR saved');
   }
   const match = step.args.length ? str(step.args[0]) : undefined;
@@ -2232,7 +2238,20 @@ const VERBS: Record<string, VerbHandler> = {
     if (!inline) rc.note(`uploaded ${file.name} (${Buffer.from(file.data, 'base64').length} bytes)`);
   },
 
-  /** js('code'): run JavaScript in the page and show the result as JSON (an expression, statements, or an arrow function) */
+  /** js('code'): run JavaScript in the page and show its value, a string as it is, anything else as JSON (an expression, statements, or an arrow function) */
+  /** cookies() · cookies('session'): names, hosts and lifetimes; a value is a credential and is never shown */
+  async cookies(rc, step) {
+    const q = lc(str(step.args[0]));
+    const now = Date.now() / 1000;
+    const all = rc.jar.all().filter((c) => (c.expires === undefined || c.expires > now) && (!q || lc(c.name + ' ' + c.domain).includes(q)));
+    if (!all.length) return rc.emit(q ? `no cookies match '${q}'` : 'this session has no cookies');
+    const left = (sec: number) => (sec > 172_800 ? `${Math.round(sec / 86_400)} days` : sec > 7200 ? `${Math.round(sec / 3600)} h` : `${Math.max(1, Math.round(sec / 60))} min`);
+    const rows = all
+      .sort((a, b) => a.domain.localeCompare(b.domain) || a.name.localeCompare(b.name))
+      .map((c) => `${lineText(c.name).slice(0, 60)} · ${lineText(c.domain)}${c.path === '/' ? '' : lineText(c.path)} · ${c.expires === undefined ? 'until the browser closes' : left(c.expires - now)}${c.httpOnly ? ' · httpOnly' : ''}${c.secure ? ' · secure' : ''}`);
+    rc.emit(clipTokens(`${all.length} cookie${all.length === 1 ? '' : 's'} (values are never shown):\n${rows.join('\n')}`, rc.remaining));
+  },
+
   async js(rc, step) {
     const code = str(step.args[0]);
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
@@ -2240,9 +2259,13 @@ const VERBS: Record<string, VerbHandler> = {
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
     if (!v.ok) throw new AwError('policy', v.reason);
     await scriptHere(rc, code, 'js() runs in a real browser page');
+    const before = rc.page;
+    const due = rc.stale;
     const res = await rc.live({ do: 'js', code });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
-    rc.stale = true; // the script may have changed the page: show what changed
+    const text = jsString(res.value);
+    rc.value = rc.guard.redact(text);
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
+    afterJs(rc, before, due, res);
   },
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
@@ -2255,7 +2278,7 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'peek() runs in a real browser page');
     await rc.ensureLive();
     const res = await rc.live({ do: 'js', code, ro: true });
-    rc.emit(clipTokens(res.value ?? 'undefined', rc.remaining));
+    rc.emit(rawText(clipTokens(jsString(res.value), rc.remaining)));
   },
 
   /** tools(): the tools this page published for agents (WebMCP), with their parameters */
@@ -2295,7 +2318,7 @@ const VERBS: Record<string, VerbHandler> = {
       const parsed = JSON.parse(text);
       if (typeof parsed === 'string') text = parsed;
     } catch {}
-    rc.emit(clipTokens(text, rc.remaining));
+    rc.emit(rawText(clipTokens(text, rc.remaining)));
     rc.stale = true; // the tool may have changed the page: show what changed
   },
 
@@ -2917,6 +2940,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   async close(): Promise<void> {
+    await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
     await this.deps.store.close();
@@ -3121,7 +3145,9 @@ export class RuntimeImpl implements Runtime {
     if (rec.page && rc.stale && !rec.lazy) {
       try {
         const pg = rec.page;
-        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev: rc.baseline as unknown as Page | undefined }).text);
+        // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
+        const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
+        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
       }
@@ -3168,6 +3194,7 @@ export class RuntimeImpl implements Runtime {
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
     if (rc.images.length) result.images = rc.images;
+    if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
       const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
       for (const fn of this.subs) {

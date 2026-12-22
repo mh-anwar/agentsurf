@@ -37,7 +37,8 @@ was built from (`0.1.0+c399234`); `agentsurf test --json` carries the same as `a
 **Any other agent or tool-calling API:** `agentsurf tool --format openai` (or `anthropic`, `mcp`)
 prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
-**From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`.
+**From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
+`agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
 
 ### Reporting a bug
 
@@ -70,7 +71,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
-| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page; what the page logged and requested |
+| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
 | `emulate(throttle='slow3g', cpu='mid')` · `perf()` | a slow network and CPU (see Bad conditions); how the page performed |
@@ -596,6 +597,7 @@ emulate(throttle='slow3g')                          2g | slow3g | slow4g (alias 
 emulate(latency=200, down='1.5mbps', up='500kbps')  a link of your own; the same as throttle='1.5mbps/500kbps/200ms'
 emulate(cpu='mid')                                  4x slower; 'low' is 6x; or a number from 1 to 20
 route('*/api/*', status=503, times=2)               the first two requests fail, then the real answers: does the page retry?
+route('*/api/*', status=503, nth=2)                 only the second request fails
 route('*/api/*', abort='timedout', rate=0.3)        30% fail, the same ones on every run; seed=7 picks others
 route('*/api/*', delay=2000)                        the real answer, 2 s late (delay='50ms' for less than 100 ms)
 perf()                                              how the open page performed
@@ -633,8 +635,16 @@ round trips + 300 KB down + 20 KB up) / 5 s + (cpu - 1) / 4, at most 8: about 4.
 
 **`route()` failures.** `times=N` applies the route to the first N matching requests; after that they go to the next older
 route that matches, or to the network. `rate=` picks that share of the matching requests from a sequence that `seed=` fixes
-(default 1), counted in the order the requests are made. Both together: at most N failures. `routes()` shows how many of the
+(default 1), counted in the order the requests are made. Both together: at most N failures. `nth=N` applies it to the Nth
+matching request only (counted from 1; not together with `times=` or `rate=`). `routes()` shows how many of the
 matching requests were hit. A CORS preflight is not counted. Adding the same route again starts the count again.
+
+**A network that changes.** `abort='networkchanged'` stands for the machine's own network coming or going. Chrome lets a request
+be failed only with a fixed set of errors, which has none for `ERR_NETWORK_CHANGED`: the page sees the nearest one,
+`ERR_INTERNET_DISCONNECTED`. agentsurf itself tries a navigation once more after either error, so
+`route('*/cart', abort='networkchanged', times=1)` is an `open()` that works on the second try, and without `times=1` one that
+fails. When a navigation fails for good, the result names the step, lists what was `not run:` and shows the page the
+session is still on; the next step works on that page (loaded again in Chrome, so what was typed into it is gone).
 
 **`perf()`** reads what Chrome kept for the open document, so nothing has to be set up before `open()`:
 
@@ -700,15 +710,18 @@ init('window.__TEST__ = true')                     # before every new document's
 emulate(throttle='slow3g', cpu=4, motion='reduce', contrast='more', forced_colors=1, permissions='clipboard-read,notifications')
 wait(url='/dashboard') · wait('Saved', 'Failed') · wait(gone='Loading') · wait(12, state='hidden') · wait('Go', state='enabled')
 drop('Upload area', 'report.csv')                  # dragenter, dragover, drop with the file
-network(har='trace')                               # the page's network log as a HAR 1.2 file under the downloads folder
+network(har='trace')                               # the page's network log as a HAR 1.2 file under the downloads folder (body=1: with the answers)
+route(har='trace.har', update=1)                   # record every request and answer from the next open() on;  route(har='trace.har', off=1) saves
+route(har='trace.har')                             # answer requests from that file; what is not in it is refused
 ```
 
 * **Routes** are globs on the full URL: `*` and `**` match anything, `?` one character, `{png,jpg}` alternatives; `/api/*` and
   `host/path` are completed to `*/api/*` and `*://host/path`. The newest matching route wins. Options: `status`, `body`,
-  `json`, `type` (content type), `method`, `delay` (ms), `times`, `rate`, `seed` (see Bad conditions). Mocks add CORS headers for cross-origin pages. Routes are
+  `json`, `type` (content type), `method`, `delay` (ms), `times`, `rate`, `seed`, `nth` (see Bad conditions). Mocks add CORS headers for cross-origin pages. Routes are
   answered by the Chrome engine, so a session with routes loads its pages there (and says so in a note; removing the last
   route or init script lifts a pin that route() set). A mock replaces the network only: the guard's URL policy still decides
   first for navigations, redirects and sub-requests, so a denied host stays denied.
+* **Record and replay**: see the next section.
 * **Headers** apply to the HTTP tier, the script engine and Chrome. A request's own headers win over them. `Accept-Language`
   overrides the browser's. Listing masks `Authorization`, `Cookie` and token-like names. Secret handles are not supported in
   headers (use `auth()` or `fill()`).
@@ -733,6 +746,46 @@ network(har='trace')                               # the page's network log as a
 * **Dropping files** reads from the downloads folder, `AGENTSURF_FILES` (a path list) and the working directory, never
   through hidden folders or files, at most 8 MB (`drop('zone', 'a.txt', text='inline')` needs no file).
 * Not covered by headers/auth/route: the Firefox and WebKit engines, and `engine('mine')` (the user's own browser).
+
+## Recording and replaying the network (HAR)
+
+A test that depends on a live site fails when the site does. Record its traffic once, then answer it from the file:
+
+```
+agentsurf test tests/shop.aw --har-update          # the real site answers; every "# har:" file is written
+agentsurf test tests/shop.aw                       # from the files: the site can be down
+agentsurf test tests/ --har all.har                # one file for every test, over their "# har:" (--har-update records it)
+
+# har: shop.har                                    header of a file or a test: relative to the test file
+# har: shop.har, missing=pass, match=url           with options;  "# har: off" for one test
+
+route(har='shop.har', update=1); open('shop.example'); click('Add'); route(har='shop.har', off=1)     the same in a program
+route(har='shop.har'); open('shop.example'); click('Add')
+```
+
+* **What is answered.** Pages, scripts, stylesheets and `fetch()` calls, on the plain HTTP tier, in ghost and in Chrome alike,
+  and `request()` steps of a test. Firefox, WebKit and Lightpanda cannot: a page that would open there is an error. A
+  session with a HAR file reads and fills no shared cache.
+* **What is not in the file is refused**: `not in shop.har: GET https://shop.example/new`, as the step's error for a page and as a
+  note (and a failed request, for `expect(requests=0)`) for what a page loads. `missing='pass'` (`--har-missing pass`) lets it
+  through to the network. WebSockets are refused too, since a HAR file has no answers for them.
+* **Matching** is by method and address; the order of the query does not count. The same request again gets the next recorded
+  answer, and the last one from then on. Each session, and each test, starts at the beginning. A request with a body must
+  have the recorded body (JSON whatever the order of its keys, forms whatever the order of their fields); `match='url'` ignores bodies, for
+  ones that carry a time or a random id, and `match='path'` ignores the query too. Redirects are kept hop by hop, and a
+  request that failed while recording fails the same way.
+* **Mocks and faults go first.** `route('*/api/cart', status=503, nth=2)` next to `route(har=…)` fails the second cart request of
+  a replay. `route('*/api/*', har='api.har')` replays only those addresses and leaves the rest to the network.
+* **Tests keep their own part.** `--har-update` writes each test's requests under its name; a replay looks there first, then at
+  the rest of the file. Recording one test again (`--grep`) replaces its part and leaves the others'. Delete the file to start over.
+* **Credentials.** `Authorization`, cookies (their names stay) and token-like headers are written as `***`, and so are fields and
+  parameters called `password`, `token`, `access_token`, `api_key`, `secret` and the like in JSON, forms and addresses. Stored secrets
+  are replaced by their `{{secret:name}}` handle. A replay masks requests the same way before it compares them. A
+  credential anywhere else (inside a page's HTML, under a name of its own) stays: read the file before you commit it.
+* **Limits.** 2 MB for one body and 64 MB of bodies in all, 5000 requests a file; an answer without its body is refused by name. Event streams are
+  recorded without their body. The registration script of a service worker, `mail()` and commands go around it. Answers come
+  at once, so a slow link is not simulated. The time is not frozen: a page that puts the date in its requests needs `match='path'`.
+* HAR files of other tools (Playwright, DevTools "with content") replay too, when the bodies are inside the file.
 
 ## Verified collections and semantic changes
 

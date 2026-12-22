@@ -67,10 +67,10 @@ describe('parser', () => {
 
 describe('chrome parity verbs', { concurrency: false }, () => {
   it('js returns values, handles statements, arrow functions and errors', async () => {
-    assert.match(await go('js1', "js('document.title')"), /"Home"/);
+    assert.match(await go('js1', "js('document.title')"), /(?:^|\n)Home$/);
     assert.match(await go('js1', "js('({n: document.querySelectorAll(\"button\").length})')"), /\{"n":4\}/);
-    assert.match(await go('js1', "js('return 2+3')"), /(^|\n)5\n/);
-    assert.match(await go('js1', "js('() => location.pathname')"), /"\/"/);
+    assert.match(await go('js1', "js('return 2+3')"), /(?:^|\n)5$/);
+    assert.match(await go('js1', "js('() => location.pathname')"), /(?:^|\n)\/$/);
     assert.match(await go('js1', "js('nosuch.x')"), /the script failed: ReferenceError/);
   });
 
@@ -111,7 +111,7 @@ describe('chrome parity verbs', { concurrency: false }, () => {
     const t = await go('emu1', "emulate('iPhone 15'); emulate(locale='fr-FR', tz='Europe/Paris', geo='48.85,2.35', dark=1); js('[navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone, matchMedia(\"(prefers-color-scheme: dark)\").matches, /iPhone/.test(navigator.userAgent)]')");
     assert.match(t, /\["fr-FR","Europe\/Paris",true,true\]/);
     const t2 = await rt.run('emu1', "js('devicePixelRatio')").then((r) => r.text);
-    assert.match(t2, /(^|\n)3\n/);
+    assert.match(t2, /(^|\n)3(?:\n|$)/);
     assert.match(await rt.run('emu1', "emulate('reset'); js('/iPhone/.test(navigator.userAgent)')").then((r) => r.text), /false/);
   });
 

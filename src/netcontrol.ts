@@ -12,6 +12,7 @@ import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { blockText } from './blocks.ts';
 import { parseLatency } from './conditions.ts';
 import type { Arg, Step } from './dsl.ts';
+import { describeHar, harOff, harRoute } from './har.ts';
 import type { RunCtx, VerbHandler } from './runtime.ts';
 import { AwError, type NetControl, type NetRoute, type Page, type SessionCtx } from './types.ts';
 
@@ -114,10 +115,11 @@ export function chance(seed: number, n: number): number {
   return ((t ^ (t >>> 15)) >>> 0) / 2 ** 32;
 }
 
-/** Count a matching request and say whether the route applies to it (times= not used up, rate= picked it). */
+/** Count a matching request and say whether the route applies to it (nth= is this one, times= not used up, rate= picked it). */
 export function takeRoute(r: NetRoute): boolean {
   const c = syncRoute(r);
   r.seen = ++c.seen;
+  if (r.nth !== undefined && c.seen !== r.nth) return false;
   if (r.times !== undefined && c.hits >= r.times) return false;
   if (r.rate !== undefined && chance(r.seed ?? 1, c.seen) >= r.rate) return false;
   r.hits = ++c.hits;
@@ -130,15 +132,24 @@ export function untakeRoute(r: NetRoute): void {
   r.hits = c.hits = Math.max(0, c.hits - 1);
 }
 
-/** CDP error names a route can fail a request with. */
+/**
+ * Would the route apply to the next request that matches it? A CORS preflight asks this: it is answered for the request
+ * behind it, and counts for nothing.
+ */
+export function wouldTake(r: NetRoute): boolean {
+  const c = syncRoute(r);
+  return !r.pass && (r.times === undefined || c.hits < r.times) && (r.nth === undefined || c.seen + 1 === r.nth);
+}
+
+/** CDP error names a route can fail a request with. The Fetch domain has none for ERR_NETWORK_CHANGED: "disconnected" is the nearest. */
 const ABORTS: Record<string, string> = {
   failed: 'Failed', aborted: 'Aborted', timedout: 'TimedOut', timeout: 'TimedOut', accessdenied: 'AccessDenied', denied: 'AccessDenied', blocked: 'BlockedByClient',
   blockedbyclient: 'BlockedByClient', connectionclosed: 'ConnectionClosed', connectionreset: 'ConnectionReset', connectionrefused: 'ConnectionRefused', refused: 'ConnectionRefused',
-  connectionaborted: 'ConnectionAborted', connectionfailed: 'ConnectionFailed', namenotresolved: 'NameNotResolved', dns: 'NameNotResolved', internetdisconnected: 'InternetDisconnected', offline: 'InternetDisconnected', addressunreachable: 'AddressUnreachable',
+  connectionaborted: 'ConnectionAborted', connectionfailed: 'ConnectionFailed', namenotresolved: 'NameNotResolved', dns: 'NameNotResolved', internetdisconnected: 'InternetDisconnected', networkchanged: 'InternetDisconnected', offline: 'InternetDisconnected', addressunreachable: 'AddressUnreachable',
 };
 
 export function abortReason(v: string): string | undefined {
-  return ABORTS[v.toLowerCase().replace(/[^a-z]/g, '')];
+  return ABORTS[v.toLowerCase().replace(/[^a-z]/g, '').replace(/^(?:net)?err(?!or)/, '')];
 }
 
 export interface MockedResponse {
@@ -178,7 +189,7 @@ export function mockResponse(r: NetRoute, reqHeaders: Record<string, string>, me
 function describeRoute(r: NetRoute): string {
   syncRoute(r);
   const what = r.pass ? 'the real answer' : r.abort ? `abort (${r.abort})` : `${r.status ?? 200}${r.body ? ` ${clip(JSON.stringify(r.body), 50)}` : ''}${r.ctype && r.ctype !== 'text/plain' ? ` ${r.ctype}` : ''}`;
-  const chaos = `${r.times !== undefined ? `, the first ${r.times === 1 ? 'request' : `${r.times} requests`} only` : ''}${r.rate !== undefined ? `, ${+(r.rate * 100).toFixed(1)}% of requests (seed ${r.seed ?? 1})` : ''}`;
+  const chaos = `${r.nth !== undefined ? `, request ${r.nth} only` : ''}${r.times !== undefined ? `, the first ${r.times === 1 ? 'request' : `${r.times} requests`} only` : ''}${r.rate !== undefined ? `, ${+(r.rate * 100).toFixed(1)}% of requests (seed ${r.seed ?? 1})` : ''}`;
   return `${r.method ? r.method + ' ' : ''}${r.pattern} → ${what}${r.delay ? ` after ${r.delay} ms` : ''}${chaos} · ${r.hits} hit${r.hits === 1 ? '' : 's'}${chaos ? ` of ${r.seen ?? 0} matching` : ''}`;
 }
 
@@ -186,7 +197,7 @@ function describeRoute(r: NetRoute): string {
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const FORBIDDEN = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'keep-alive', 'upgrade', 'te', 'trailer', 'expect']);
-const SENSITIVE = /^(authorization|proxy-authorization|cookie|x-api-key|x-auth-token)$|token|secret|password|api[-_]?key/i;
+export const SENSITIVE = /^(authorization|proxy-authorization|cookie|x-api-key|x-auth-token)$|token|secret|password|api[-_]?key/i;
 
 /** `X-Debug: 1` → [name, value]. Throws with a hint an agent can act on. */
 export function parseHeaderLine(line: string): [string, string] {
@@ -304,71 +315,73 @@ export interface HarRow {
   wall?: number;
   /** milliseconds until the response finished */
   ms?: number;
-  reqHeaders?: Record<string, string>;
-  resHeaders?: Record<string, string>;
+  reqHeaders?: Record<string, string> | [string, string][];
+  resHeaders?: Record<string, string> | [string, string][];
   mime?: string;
   statusText?: string;
   protocol?: string;
   size?: number;
   post?: string;
+  /** why the request's body is not here */
+  postNote?: string;
+  body?: { text: string; base64?: boolean };
+  /** why the response's body is not here */
+  note?: string;
 }
 
-const harHeaders = (h?: Record<string, string>) => Object.entries(h ?? {}).map(([name, value]) => ({ name, value: String(value) }));
+const pairsOf = (h?: HarRow['reqHeaders']) => (Array.isArray(h) ? h : Object.entries(h ?? {}));
+const harHeaders = (h?: HarRow['reqHeaders']) => pairsOf(h).map(([name, value]) => ({ name, value: String(value) }));
 
-/** The requests the page made since it loaded, as a HAR 1.2 document (bodies are left out: they would dwarf the file). */
+/** The requests the page made since it loaded, as a HAR 1.2 document (bodies only where a row has one: they dwarf the file). */
 export function buildHar(pageUrl: string, title: string, rows: HarRow[], version = '0'): string {
   const first = rows.find((r) => r.wall)?.wall ?? Date.now();
-  const entries = rows.map((r) => {
-    let query: { name: string; value: string }[] = [];
-    try {
-      query = [...new URL(r.url).searchParams].map(([name, value]) => ({ name, value }));
-    } catch {}
-    const ms = Math.max(0, Math.round(r.ms ?? 0));
-    const loc = r.resHeaders && Object.entries(r.resHeaders).find(([k]) => k.toLowerCase() === 'location')?.[1];
-    return {
-      pageref: 'page_1',
-      startedDateTime: new Date(r.wall ?? first).toISOString(),
-      time: ms,
-      request: {
-        method: r.method,
-        url: r.url,
-        httpVersion: r.protocol || 'HTTP/1.1',
-        cookies: [],
-        headers: harHeaders(r.reqHeaders),
-        queryString: query,
-        headersSize: -1,
-        bodySize: r.post ? Buffer.byteLength(r.post) : 0,
-        ...(r.post ? { postData: { mimeType: (r.reqHeaders && Object.entries(r.reqHeaders).find(([k]) => k.toLowerCase() === 'content-type')?.[1]) || '', text: r.post } } : {}),
-      },
-      response: {
-        status: r.failed ? 0 : r.status,
-        statusText: r.failed ? r.failed : r.statusText || '',
-        httpVersion: r.protocol || 'HTTP/1.1',
-        cookies: [],
-        headers: harHeaders(r.resHeaders),
-        content: { size: r.size ?? -1, mimeType: r.mime || '' },
-        redirectURL: loc ?? '',
-        headersSize: -1,
-        bodySize: r.size ?? -1,
-        ...(r.failed ? { _error: r.failed } : {}),
-      },
-      cache: {},
-      timings: { send: 0, wait: ms, receive: 0 },
-      _resourceType: r.type.toLowerCase(),
-    };
-  });
-  return JSON.stringify(
-    {
-      log: {
-        version: '1.2',
-        creator: { name: 'agentsurf', version },
-        pages: [{ startedDateTime: new Date(first).toISOString(), id: 'page_1', title: title || pageUrl, pageTimings: {} }],
-        entries,
-      },
+  return buildHarLog(rows.map((r) => harEntry(r, first)), version, [{ startedDateTime: new Date(first).toISOString(), id: 'page_1', title: title || pageUrl, pageTimings: {} }]);
+}
+
+/** One request as a HAR entry. */
+export function harEntry(r: HarRow, first = Date.now()): object {
+  let query: { name: string; value: string }[] = [];
+  try {
+    query = [...new URL(r.url).searchParams].map(([name, value]) => ({ name, value }));
+  } catch {}
+  const ms = Math.max(0, Math.round(r.ms ?? 0));
+  const header = (h: HarRow['reqHeaders'], name: string) => pairsOf(h).find(([k]) => k.toLowerCase() === name)?.[1];
+  return {
+    pageref: 'page_1',
+    startedDateTime: new Date(r.wall ?? first).toISOString(),
+    time: ms,
+    request: {
+      method: r.method,
+      url: r.url,
+      httpVersion: r.protocol || 'HTTP/1.1',
+      cookies: [],
+      headers: harHeaders(r.reqHeaders),
+      queryString: query,
+      headersSize: -1,
+      bodySize: r.post ? Buffer.byteLength(r.post) : 0,
+      ...(r.post || r.postNote ? { postData: { mimeType: header(r.reqHeaders, 'content-type') || '', text: r.post ?? '', ...(r.postNote ? { comment: r.postNote } : {}) } } : {}),
     },
-    null,
-    1,
-  );
+    response: {
+      status: r.failed ? 0 : r.status,
+      statusText: r.failed ? r.failed : r.statusText || '',
+      httpVersion: r.protocol || 'HTTP/1.1',
+      cookies: [],
+      headers: harHeaders(r.resHeaders),
+      content: { size: r.size ?? -1, mimeType: r.mime || '', ...(r.body ? { text: r.body.text, ...(r.body.base64 ? { encoding: 'base64' } : {}) } : r.note ? { comment: r.note } : {}) },
+      redirectURL: header(r.resHeaders, 'location') ?? '',
+      headersSize: -1,
+      bodySize: r.size ?? -1,
+      ...(r.failed ? { _error: r.failed } : {}),
+    },
+    cache: {},
+    timings: { send: 0, wait: ms, receive: 0 },
+    _resourceType: r.type.toLowerCase(),
+  };
+}
+
+/** Entries as a HAR 1.2 document. */
+export function buildHarLog(entries: unknown[], version: string, pages: unknown[] = [{ startedDateTime: new Date().toISOString(), id: 'page_1', title: 'agentsurf', pageTimings: {} }]): string {
+  return JSON.stringify({ log: { version: '1.2', creator: { name: 'agentsurf', version }, pages, entries } }, null, 1);
 }
 
 /** a short file stem from what the agent named the file */
@@ -561,7 +574,7 @@ function tidy(rc: RunCtx): void {
     rc.rec.engine = undefined; // route() pinned it; nothing needs chrome any more
     n.pinned = false;
   }
-  if (!n.routes && !n.init && !n.headers && !n.auth) {
+  if (!n.routes && !n.init && !n.headers && !n.auth && !n.har) {
     rc.rec.net = undefined;
     rc.ctx.net = undefined;
   }
@@ -590,11 +603,17 @@ const MAX_BODY = 256 * 1024;
 // route('*/api/cart*', status=500, body='boom') · route('*/api/user', json='{"name":"x"}') · route('*.png', abort=1)
 // route('*/api/*', off=1) removes one · route(off=1) removes all. Options: status, body, json, type (content type), method, delay (ms).
 // Failures that come and go: times=2 (the first two matches, then the next route or the network), rate=0.3 (that share,
-// the same picks every run; seed=7 for others), delay='800ms' alone (the real answer, late).
+// the same picks every run; seed=7 for others), nth=2 (the second match only), delay='800ms' alone (the real answer, late).
+// route(har='trace.har') answers from a recording and route(har='trace.har', update=1) makes one: har.ts.
 const route: VerbHandler = async (rc, step) => {
   const o = step.opts;
   const pattern = step.args.length ? str(step.args[0]).trim() : '';
+  if (o.har !== undefined && !truthy(o.off)) return harRoute(rc, step, () => netOf(rc));
   if (truthy(o.off)) {
+    // route(har=…, off=1) ends the recording or replay; route(off=1) ends everything
+    const ended = !pattern || o.har !== undefined ? await harOff(rc) : false;
+    if (ended && (o.har !== undefined || !rc.rec.net?.routes?.length)) return tidy(rc);
+    if (o.har !== undefined) return void rc.note('no HAR file is in use');
     const net = rc.rec.net;
     const before = net?.routes?.length ?? 0;
     if (!pattern) {
@@ -622,6 +641,11 @@ const route: VerbHandler = async (rc, step) => {
   if (o.times !== undefined) {
     r.times = Number(o.times);
     if (!Number.isInteger(r.times) || r.times < 1) throw new AwError('bad_request', `times is how many requests the route applies to, a whole number from 1, not '${str(o.times)}'`, "route('*/api/*', status=503, times=2) fails the first two");
+  }
+  if (o.nth !== undefined) {
+    r.nth = Number(o.nth);
+    if (!Number.isInteger(r.nth) || r.nth < 1) throw new AwError('bad_request', `nth is which matching request the route applies to, a whole number from 1, not '${str(o.nth)}'`, "route('*/api/*', status=503, nth=2) fails the second one only");
+    if (o.times !== undefined || o.rate !== undefined) throw new AwError('bad_request', 'nth= picks one request: it does not go with times= or rate=', 'two routes can: each counts for itself');
   }
   if (o.rate !== undefined) {
     const pct = /^([\d.]+)\s*%$/.exec(str(o.rate));
@@ -680,6 +704,9 @@ const route: VerbHandler = async (rc, step) => {
 /** routes(): what is routed, newest first (the first match wins), with hit counts */
 const routes: VerbHandler = async (rc) => {
   const list = rc.rec.net?.routes ?? [];
+  const har = rc.rec.net?.har;
+  if (har) rc.emit(`HAR: ${describeHar(har)}`);
+  if (!list.length && har) return;
   if (!list.length) return void rc.emit('(no routes: route(pattern, status=…, body=…) adds one)');
   rc.emit(`routes (${list.length}, the newest match wins):\n` + [...list].reverse().map((r, i) => `${i + 1}. ${describeRoute(r)}`).join('\n'));
   rc.stale = false;

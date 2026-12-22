@@ -50,6 +50,7 @@ before(async () => {
     const url = q.url ?? '/';
     const path = url.split('?')[0];
     if (path === '/sspa/click') return void s.writeHead(302, { location: new URL(url, 'http://x').searchParams.get('url')! }).end();
+    if (path === '/cookie') s.setHeader('set-cookie', 'sid=s3cr3t; Max-Age=3600; HttpOnly');
     if (path === '/gone') return void s.writeHead(302, { location: '/' }).end();
     s.writeHead(200, { 'content-type': 'text/html' });
     if (path === '/count') return void s.end(page('Counter', `<p>hit ${++hits}</p><form method="get" action="/count"><input name="note" aria-label="Note"></form>`));
@@ -118,6 +119,14 @@ describe('what an agent is told about where it landed', () => {
     assert.match((await agent(s, "open('$U/gone')")).text, /note: http:\S+\/gone redirects to http:\S+\/: that page is not there/);
     assert.match((await agent(s, "open('$U/gone')")).text, /already on http:\S+\/, where http:\S+\/gone redirects/);
     assert.doesNotMatch((await agent(s, "open('$U/about')")).text, /redirects/);
+  });
+
+  it('cookies() lists names and hosts, never a value', async () => {
+    const s = 's' + ++n;
+    const r = await agent(s, "open('$U/cookie'); cookies()");
+    assert.match(r.text, /1 cookie \(values are never shown\):\nsid · 127\.0\.0\.1 · 60 min · httpOnly/);
+    assert.doesNotMatch(r.text, /s3cr3t/);
+    assert.match((await agent(s, "cookies('other')")).text, /no cookies match 'other'/);
   });
 
   it('a quoted phrase no result shows is said to be missing', async () => {

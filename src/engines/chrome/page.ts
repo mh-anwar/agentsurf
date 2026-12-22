@@ -9,10 +9,12 @@ import { join } from 'node:path';
 import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
+import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { ALL_REQUESTS, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
+import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
 import { wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
-import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, syncRoute, takeRoute, untakeRoute, type HarRow } from '../../netcontrol.ts';
+import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
+import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
 import { typeWord, watchInteractions, type Traffic } from '../../perf.ts';
 import { isOffline, netProfile, slowFactor } from '../../conditions.ts';
 import { addProblem, type Problem } from './problems.ts';
@@ -115,6 +117,10 @@ interface NetRow {
   protocol?: string;
   size?: number;
   post?: string;
+  /** redirects on the way to the answer above (network() shows one line; a HAR file has them all) */
+  hops?: { url: string; status: number; headers?: Record<string, string> }[];
+  /** the address after them */
+  final?: string;
   /** agentsurf refused it (fonts, trackers, images off, the policy) */
   ours?: boolean;
 }
@@ -455,6 +461,7 @@ export class PageDriver {
       this.url = String(f.url ?? '') + String(f.urlFragment ?? '');
       this.docSeq++;
       this.consoleLog = [];
+      this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
       this.isoCtx = 0;
@@ -610,6 +617,11 @@ export class PageDriver {
           post: typeof p.request?.postData === 'string' ? clip(p.request.postData, 4000) : undefined,
         });
       }
+      const hopped = p.redirectResponse ? this.netLog.get(p.requestId) : undefined;
+      if (hopped) {
+        (hopped.hops ??= []).push({ url: String(p.redirectResponse.url ?? hopped.final ?? hopped.url), status: Number(p.redirectResponse.status) || 0, headers: p.redirectResponse.headers });
+        hopped.final = String(p.request?.url ?? '');
+      }
       if (type === 'Document' && p.frameId === this.mainFrame && p.requestId === p.loaderId) {
         this.docMethods.set(p.requestId, p.request?.method === 'POST' ? 'POST' : 'GET');
         if (p.redirectResponse) this.forcedPost.delete(p.requestId); // a redirect after our POST is followed with whatever the browser chose
@@ -709,6 +721,10 @@ export class PageDriver {
         return;
       }
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
+      if (!this.opts.lightpanda && (p.responseStatusCode !== undefined || p.responseErrorReason)) {
+        await track(this.recordHar(p, s));
+        return;
+      }
       if (this.opts.lightpanda && p.responseStatusCode !== undefined) {
         await this.onResponse(p, mainDoc);
         return;
@@ -731,7 +747,8 @@ export class PageDriver {
       const route = this.routeFor(p);
       // (a route that only delays is not an answer: the request goes its usual way, later)
       const routed = route?.pass ? undefined : route;
-      if (!mainDoc && !routed) {
+      const har = routed ? undefined : this.harFor(p, mainDoc);
+      if (!mainDoc && !routed && !har?.answer) {
         if (type === 'Image' && !this.opts.images && !this.opts.lightpanda) {
           this.counters.blocked++;
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
@@ -783,6 +800,7 @@ export class PageDriver {
           return;
         }
         if (route?.delay) await sleep(route.delay);
+        if (har && (await this.serveHar(p, har, s, mainDoc))) return;
         const o = this.navOverride;
         if (o && !redirect) {
           this.navOverride = undefined;
@@ -795,6 +813,7 @@ export class PageDriver {
             params.postData = body.toString('base64');
             setHeader(headers, 'Content-Type', o.contentType ?? 'application/x-www-form-urlencoded');
             if (p.networkId) this.forcedPost.add(String(p.networkId));
+            if (this.ctx?.net?.har?.update && p.networkId) this.harPosts.set(String(p.networkId), { post: body.toString('utf8'), mime: String(headers['Content-Type']) });
           }
           params.headers = Object.entries(headers).map(([name, value]) => ({ name, value: String(value) }));
           await s.send('Fetch.continueRequest', params).catch(noop);
@@ -815,6 +834,7 @@ export class PageDriver {
         return;
       }
       if (route?.delay) await sleep(route.delay);
+      if (har && (await this.serveHar(p, har, s, mainDoc))) return;
       await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
     } catch (e) {
       // A guard that throws has not said yes.
@@ -874,7 +894,9 @@ export class PageDriver {
       } else if (q.get('k') === 'ws') {
         const u = q.get('u') ?? '';
         const http = wsHttpUrl(u);
-        if (http && (await this.subVerdict(http)).ok) {
+        const har = this.ctx?.net?.har;
+        if (http && har && !har.update && har.missing !== 'pass' && harCovers(har, http)) this.note(`WebSocket to ${clip(u, 120)} refused: a HAR file cannot answer it (missing='pass' lets it through)`);
+        else if (http && (await this.subVerdict(http)).ok) {
           ok = true;
           if (this.backstop && this.wsEnforce) {
             this.wsApproved.add(wsOriginPattern(u));
@@ -962,7 +984,7 @@ export class PageDriver {
     try {
       if (own) {
         this.intercept(w);
-        await w.send('Fetch.enable', { patterns: [...ALL_REQUESTS], handleAuthRequests: true }, 5000);
+        await w.send('Fetch.enable', { patterns: this.withResponses(ALL_REQUESTS), handleAuthRequests: true }, 5000);
       }
       await w.send('Network.enable', undefined, 5000);
       await Promise.all([
@@ -1009,7 +1031,7 @@ export class PageDriver {
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
     try {
       // (Fetch first: a shared worker whose Network domain is already on when Fetch.enable arrives is not intercepted)
-      await w.send('Fetch.enable', { patterns: [...ALL_REQUESTS], handleAuthRequests: true }, 5000);
+      await w.send('Fetch.enable', { patterns: this.withResponses(ALL_REQUESTS), handleAuthRequests: true }, 5000);
       await w.send('Network.enable', undefined, 5000);
       await Promise.all([
         this.workerNet(w),
@@ -1096,8 +1118,102 @@ export class PageDriver {
     const url = String(p.request?.url ?? '');
     const method = String(p.request?.method ?? 'GET');
     const asked = method === 'OPTIONS' ? headerOf(p.request?.headers, 'Access-Control-Request-Method') : undefined;
-    if (asked) return matchRoute(routes, url, String(asked), (r) => !r.pass && (r.times === undefined || syncRoute(r).hits < r.times));
+    if (asked) return matchRoute(routes, url, String(asked), wouldTake);
     return matchRoute(routes, url, method, takeRoute);
+  }
+
+  // ── a HAR file in place of the network (src/har.ts) ──
+
+  /** bodies of the POSTs begin() was asked to make: the browser reports the navigation it was told to do, a GET */
+  private harPosts = new Map<string, { post: string; mime: string }>();
+  private harMissed = 0;
+
+  /** What the session's HAR file says to a paused request; undefined when there is none to ask. A preflight counts for nothing. */
+  private harFor(p: any, mainDoc: boolean): { answer?: HarAnswer; miss?: string; preflight?: boolean } | undefined {
+    const ctx = this.ctx;
+    const ctl = ctx?.net?.har;
+    const url = String(p.request?.url ?? '');
+    if (!ctx || ctl?.update || !harCovers(ctl, url) || isOffline(ctx.emulate)) return undefined;
+    const redact = (t: string) => ctx.guard.redact(t);
+    const req = p.request ?? {};
+    const asked = req.method === 'OPTIONS' ? headerOf(req.headers, 'Access-Control-Request-Method') : undefined;
+    if (asked) return { ...lookup(ctl, { url, method: asked }, redact, true), preflight: true };
+    const o = mainDoc && !p.redirectedRequestId ? this.navOverride : undefined;
+    if (o?.method === 'POST') return lookup(ctl, { url, method: 'POST', post: typeof o.body === 'string' ? o.body : Buffer.from(o.body ?? new Uint8Array()).toString('utf8'), mime: o.contentType ?? 'application/x-www-form-urlencoded' }, redact);
+    return lookup(ctl, { url, method: String(req.method ?? 'GET'), post: postOf(req), mime: headerOf(req.headers, 'content-type') }, redact);
+  }
+
+  /** Answer from the file, or refuse what is not in it; false: let it through (missing='pass'). */
+  private async serveHar(p: any, har: { answer?: HarAnswer; miss?: string; preflight?: boolean }, s: CdpSession, mainDoc: boolean): Promise<boolean> {
+    const id = p.requestId;
+    const url = String(p.request?.url ?? '');
+    const a = har.answer;
+    if (!a) {
+      if (this.ctx?.net?.har?.missing === 'pass') return false;
+      if (mainDoc) {
+        // as for a navigation the guard refuses: dropped, and the page the agent was on stays
+        this.navOverride = undefined;
+        this.policy = { url, reason: missText(har.miss!) };
+        await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
+        return true;
+      }
+      if (++this.harMissed <= 3) this.note(this.harMissed === 1 ? missText(har.miss!) : har.miss!);
+      this.problem('request', 'error', har.miss!);
+      await s.send('Fetch.failRequest', { requestId: id, errorReason: 'BlockedByClient' }).catch(noop);
+      return true;
+    }
+    if (mainDoc) this.navOverride = undefined;
+    if (har.preflight) {
+      const m = mockResponse({ pattern: '', hits: 0 }, p.request?.headers ?? {}, 'OPTIONS');
+      await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: m.code, responseHeaders: m.headers }).catch(noop);
+      return true;
+    }
+    if (a.failed) {
+      await s.send('Fetch.failRequest', { requestId: id, errorReason: failureOf(a) }).catch(noop);
+      return true;
+    }
+    await s
+      .send('Fetch.fulfillRequest', { requestId: id, responseCode: a.status, responseHeaders: a.headers.map(([name, value]) => ({ name, value })), ...(a.body.length ? { body: a.body.toString('base64') } : {}) })
+      .catch(() => s.send('Fetch.failRequest', { requestId: id, errorReason: 'Failed' }).catch(noop));
+    return true;
+  }
+
+  /** route(har=…, update=1): a response whose headers are in is written down with its body, then handed to the page. */
+  private async recordHar(p: any, s: CdpSession): Promise<void> {
+    const id = p.requestId;
+    try {
+      const ctx = this.ctx;
+      const ctl = ctx?.net?.har;
+      const url = String(p.request?.url ?? '');
+      if (!ctx || !ctl?.update || !harCovers(ctl, url)) return;
+      const req = p.request ?? {};
+      if (req.method === 'OPTIONS' && headerOf(req.headers, 'Access-Control-Request-Method')) return;
+      const headers = (p.responseHeaders ?? []).map((h: any) => [String(h.name), String(h.value)] as [string, string]);
+      const get = (n: string) => headers.find(([k]: [string, string]) => k.toLowerCase() === n)?.[1] ?? '';
+      const status = Number(p.responseStatusCode) || 0;
+      const mime = get('content-type').split(';')[0].trim().toLowerCase();
+      const forced = this.harPosts.get(String(p.networkId));
+      this.harPosts.delete(String(p.networkId));
+      let post = forced?.post ?? postOf(req);
+      if (post === undefined && p.networkId) post = await s.send<{ postData: string }>('Network.getRequestPostData', { requestId: p.networkId }, 5000).then((r) => r.postData, () => undefined);
+      const row: HarRow = {
+        method: forced ? 'POST' : String(req.method ?? 'GET'), url, type: String(p.resourceType ?? 'Other'), status, statusText: p.responseStatusText, failed: '', wall: Date.now(), mime,
+        reqHeaders: { ...req.headers, ...(forced ? { 'Content-Type': forced.mime } : {}) }, resHeaders: headers,
+        ...(post === undefined || post.length > 256 * 1024 ? { postNote: 'body left out' } : post ? { post } : {}),
+      };
+      if (p.responseErrorReason) row.failed = String(p.responseErrorReason);
+      else if (!(status >= 300 && status < 400)) {
+        // a stream never ends, and a large file would be held in memory whole
+        const skip = mime === 'text/event-stream' || Number(get('content-length')) > MAX_HAR_BODY;
+        const r = skip ? undefined : await s.send<{ body: string; base64Encoded: boolean }>('Fetch.getResponseBody', { requestId: id }, 15_000).catch(() => undefined);
+        const bytes = r && Buffer.from(r.body ?? '', r.base64Encoded ? 'base64' : 'utf8');
+        row.size = bytes?.length;
+        Object.assign(row, harBody(bytes, mime));
+      }
+      record(ctx, ctl, row);
+    } finally {
+      await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
+    }
   }
 
   private async serveRoute(p: any, route: import('../../types.ts').NetRoute, s: CdpSession): Promise<void> {
@@ -1246,16 +1362,30 @@ export class PageDriver {
 
   /** Lightpanda: documents are paused at the response too (downloads, 204: see onResponse) */
   private withResponses(patterns: readonly import('./intercept.ts').FetchPattern[]): import('./intercept.ts').FetchPattern[] {
-    return this.opts.lightpanda ? [...patterns, DOCUMENT_RESPONSES] : [...patterns];
+    if (this.opts.lightpanda) return [...patterns, DOCUMENT_RESPONSES];
+    return this.ctx?.net?.har?.update ? [...patterns, ALL_RESPONSES] : [...patterns];
   }
 
-  /** The network log as a HAR 1.2 document (the requests since this page loaded). */
-  har(): { text: string; count: number } {
-    const rows: HarRow[] = [...this.netLog.values()].map((r) => ({
-      method: r.method, url: r.url, type: r.type, status: r.status, failed: r.failed, wall: r.wall, ms: r.ms,
-      reqHeaders: r.reqHeaders, resHeaders: r.resHeaders, mime: r.mime, statusText: r.statusText, protocol: r.protocol, size: r.size, post: r.post,
-    }));
-    return { text: buildHar(this.url, '', rows), count: rows.length };
+  /**
+   * The network log as a HAR 1.2 document (the requests since this page loaded), credentials masked; `bodies`: with what
+   * the browser still has of the answers.
+   */
+  async har(bodies = false): Promise<{ text: string; count: number }> {
+    const redact = (t: string) => this.ctx?.guard.redact(t) ?? t;
+    const rows: HarRow[] = [];
+    for (const [id, r] of this.netLog) {
+      const row: HarRow = {
+        method: r.method, url: r.final ?? r.url, type: r.type, status: r.status, failed: r.failed, wall: r.wall, ms: r.ms,
+        reqHeaders: r.reqHeaders, resHeaders: r.resHeaders, mime: r.mime, statusText: r.statusText, protocol: r.protocol, size: r.size, post: r.post,
+      };
+      for (const h of r.hops ?? []) rows.push(maskRow({ ...row, url: h.url, status: h.status, statusText: '', failed: '', resHeaders: h.headers, mime: '', size: 0 }, redact));
+      if (bodies && r.status && !r.failed && /^https?:/i.test(r.url)) {
+        const b = await this.s.send<{ body: string; base64Encoded: boolean }>('Network.getResponseBody', { requestId: id }, 5000).catch(() => undefined);
+        Object.assign(row, b ? harBody(Buffer.from(b.body, b.base64Encoded ? 'base64' : 'utf8'), r.mime ?? '') : { note: 'body left out: the browser no longer had it' });
+      }
+      rows.push(maskRow(row, redact));
+    }
+    return { text: buildHar(maskUrl(this.url), '', rows, VERSION), count: rows.length };
   }
 
   /** What the open document has asked the network for, for perf(): requests and bytes by type. */
@@ -2202,6 +2332,12 @@ export function uaMetadata(ua: string, fullVersion?: string): Record<string, unk
 }
 
 const release = (): string => osRelease().split('-')[0];
+
+/** The body a paused request carries: '' for none, undefined when it has one the browser did not hand over (a file, a large one). */
+function postOf(req: any): string | undefined {
+  if (typeof req?.postData === 'string') return req.postData;
+  return req?.hasPostData ? undefined : '';
+}
 
 function headerOf(h: Record<string, string> | undefined, name: string): string | undefined {
   if (!h) return undefined;

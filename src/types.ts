@@ -272,6 +272,8 @@ export interface NetRoute {
   /** only this share (0 to 1) of the matching requests, picked by a sequence that `seed` fixes */
   rate?: number;
   seed?: number;
+  /** only the Nth matching request (from 1) */
+  nth?: number;
   /** names this route in routeCounts (src/netcontrol.ts), which count on between calls */
   id?: string;
   /** requests this route was applied to */
@@ -291,6 +293,23 @@ export interface NetControl {
   authOrigins?: string[];
   /** scripts run on every new document before the page's own */
   init?: string[];
+  /** route(har=…): requests are answered from this file, or recorded to it (src/har.ts) */
+  har?: {
+    file: string;
+    /** names this use of the file: how far each address's answers have been served is counted under it */
+    id: string;
+    update?: boolean;
+    /** what is not in the file goes to the network (default: refused) */
+    missing?: 'pass';
+    /** 'url': request bodies need not match; 'path': nor the query */
+    match?: 'url' | 'path';
+    /** glob: only these addresses */
+    only?: string;
+    /** the test this recording belongs to: its own entries go first */
+    scope?: string;
+    /** answers served so far, by a hash of the request */
+    at?: Record<string, number>;
+  };
   /** route()/init() pinned the session to chrome (the agent had not chosen an engine); lifted when they are removed */
   pinned?: boolean;
 }
@@ -336,7 +355,7 @@ export type Action =
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }
-  | { do: 'har'; name: string };
+  | { do: 'har'; name: string; bodies?: boolean };
 
 export interface CookieData {
   name: string;
@@ -606,6 +625,8 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /** the result also carries what the program's last js() gave (the test runner's as=) */
+  value?: boolean;
 }
 
 export interface RunStats {
@@ -623,6 +644,8 @@ export interface RunResult {
   ok: boolean;
   text: string;
   images?: { mime: string; data: string }[];
+  /** RunOptions.value: the last js() value whole (secrets masked), a string as it is */
+  value?: string;
   stats: RunStats;
 }
 

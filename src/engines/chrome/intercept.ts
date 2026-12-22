@@ -23,6 +23,9 @@ export const ALL_REQUESTS: readonly FetchPattern[] = [{ urlPattern: '*', request
  */
 export const DOCUMENT_RESPONSES: FetchPattern = { resourceType: 'Document', requestStage: 'Response' };
 
+/** Every response is paused once its headers are in: route(har=…, update=1) reads its body there. */
+export const ALL_RESPONSES: FetchPattern = { urlPattern: '*', requestStage: 'Response' };
+
 /**
  * A guard that enforces anything. Only the guard object permissiveGuard() made (marked, src/types.ts isPermissive)
  * does not; an unknown guard, or a wrapper around a permissive one, is assumed to enforce.
@@ -34,7 +37,7 @@ export function guardChecksSubresources(guard: Guard | undefined): boolean {
 export interface InterceptNeeds {
   guard: Guard | undefined;
   images: boolean;
-  net: Pick<NetControl, 'routes' | 'auth'> | undefined;
+  net: Pick<NetControl, 'routes' | 'auth' | 'har'> | undefined;
   /** tracker hosts the browser-side block list cannot express (they need the in-Node check on every request) */
   exoticTrackers?: boolean;
   /** the tracker host list (plain domain names): their subdomains are paused and matched by host in Node */
@@ -44,10 +47,10 @@ export interface InterceptNeeds {
 /**
  * Every request must be paused when the guard has to vet each origin a page talks to (SSRF, deny lists: a verdict
  * needs DNS, so it cannot be a static list), when a route() mock may match any URL, or when auth() may need
- * answering. Otherwise only documents (navigation guard, POST reshaping) and the dropped resource types.
+ * answering, and when a HAR file answers or records. Otherwise only documents (navigation guard, POST reshaping) and the dropped resource types.
  */
 export function interceptAll(n: InterceptNeeds): boolean {
-  return guardChecksSubresources(n.guard) || !!n.net?.routes?.length || !!n.net?.auth || !!n.exoticTrackers;
+  return guardChecksSubresources(n.guard) || !!n.net?.routes?.length || !!n.net?.auth || !!n.net?.har || !!n.exoticTrackers;
 }
 
 export function fetchPatterns(n: InterceptNeeds): FetchPattern[] {
