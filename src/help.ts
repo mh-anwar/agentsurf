@@ -31,13 +31,21 @@ emulate(motion='reduce', contrast='more', forced_colors=1) · emulate(permission
 emulate() resets. These need the real browser and move the page there.`,
   },
   network: {
-    about: 'mock or block requests, extra headers, HTTP basic auth, init scripts, console and network logs, HAR',
+    about: 'mock or block requests, fail, record or replay them, extra headers, HTTP basic auth, init scripts, console and network logs, HAR',
     text: `route('*/api/cart*', status=500, body='boom') · route('*/api/user', json='{"name":"x"}') · route('*.png', abort=1) · route('*/api/*', off=1) · route(off=1) · routes()
 Failures that come and go: route('*/api/*', status=503, times=2) fails the first two, then lets requests through (does the page retry?) · route('*/api/*', abort=1, rate=0.3) fails 30%, the same ones each run (seed=7 for others) · route('*/api/*', delay=2000) alone: the real answer, 2 s late
+route('*/api/*', status=503, nth=2) fails the second one only · abort='timedout' | 'connectionrefused' | 'namenotresolved' | 'networkchanged' … names the error
+Record: route(har='trace.har', update=1), then open() and the rest; route(har='trace.har', off=1) saves it (bodies too; passwords, cookies and tokens masked). Replay: route(har='trace.har') answers requests from the file; what is not in it is refused, or let through with missing='pass'. route('*/api/*', har='api.har') only those; match='url' ignores request bodies, match='path' the query too. Your own route() mocks go first. Works on plain HTTP pages, ghost and Chrome.
 headers('X-Debug: 1', 'Accept-Language: fr') · headers(off=1) · auth('user', 'pass') (HTTP basic; the password may be a {{secret:name}})
 init('window.__TEST__ = true') runs before the page's own scripts on every load · init(off=1)
-console() · console('words', errors=1) · network('words', failed=1) · network('api', body=1) · network(har='name') saves a HAR file
+console() · console('words', errors=1) · network('words', failed=1) · network('api', body=1) · network(har='name') saves the page's log as a HAR file, body=1 with the answers
 Routes and init scripts need the real browser; headers and auth work everywhere.`,
+  },
+  js: {
+    about: 'run JavaScript in the page (also written eval): what it prints; links and their URLs without it',
+    text: `js('document.title') · js('return [...document.querySelectorAll("h2")].map(e => e.innerText)') · js('const r = await fetch("/api/me"); return await r.json()') - an expression, statements with return, or an arrow function; await works. eval('…') is the same step.
+A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
+links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
   },
   tabs: {
     about: 'several pages open at once; the user\'s own browser',
@@ -105,7 +113,7 @@ engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engi
   ## cart starts empty
   open('/cart'); expect('Your cart is empty'); expect(url='/cart'); expect(not='Error')
 Run: agentsurf test [files] [--engine chrome] [--verbose] [--json]. A pass is one line; a failure is the step, the error and a few lines of the page.
-snapshot('name') compares the page's text with a saved baseline (--update accepts). screenshot('name', widths='375,768') does the same with pictures. # console: clean fails any test whose pages logged errors. expect(overflow=0) and expect(audit=0): see help('checks'). exec('cmd', as='otp') runs a command and keeps its output as \${otp} (test files only).
+snapshot('name') compares the page's text with a saved baseline (--update accepts). screenshot('name', widths='375,768') does the same with pictures. # har: shop.har answers a test's requests from a recording, so it does not need the site (agentsurf test --har-update records it, --har FILE is the same for every test). # console: clean fails any test whose pages logged errors. expect(overflow=0) and expect(audit=0): see help('checks'). exec('cmd', as='otp') runs a command and keeps its output as \${otp} (test files only).
 Many pages, one body: # each: path in /home, /help  then  ## \${path} loads / open('\${path}'). # soft: on (or expect(…, soft=1)) reports every failed expect of a test together. # expect-timeout: 5 is the wait of one assertion.
 Bad conditions: # emulate: slow3g cpu=4 device='iPhone 15' for a whole test; # conditions: fast; slow3g cpu=4; offline runs it once under each (offline: from the first open() on). For every test: --throttle slow3g --cpu 4 --device 'iPhone 15', or --matrix 'fast; slow3g cpu=4; offline'.
 More assertions: expect(role='heading', level=1) · expect(axe=0, tags='wcag2a,wcag2aa', impact='serious') · expect(requests=0, allow_status='401') · expect(same='menu', of='nav a') equal across the run's tests.
@@ -119,10 +127,11 @@ agentsurf test --record out.aw "program" saves a passing program as a test. agen
 };
 
 const ALIASES: Record<string, string> = {
+  eval: 'js', evaluate: 'js', javascript: 'js', script: 'js', links: 'js', urls: 'js',
   click: 'input', drag: 'input', dialog: 'input', keys: 'input', upload: 'input', hover: 'input', scroll: 'input',
   expect: 'wait', waiting: 'wait',
   device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',
-  route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network',
+  route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network', replay: 'network', fault: 'network', abort: 'network',
   tab: 'tabs', mine: 'tabs', browser: 'tabs', extension: 'tabs',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', data: 'extract', read: 'extract', outline: 'extract',
