@@ -250,6 +250,8 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       light,
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
+      // AGENTSURF_REPEATS=allow: a request is sent again without a stop also when the first answer was unclear
+      stopRepeats: !/^(?:allow|0|off|false|no)$/i.test(env.AGENTSURF_REPEATS ?? ''),
       browser,
       userBrowser,
       // drop() reads files from the downloads folder, AGENTSURF_FILES (a path list) and the working directory

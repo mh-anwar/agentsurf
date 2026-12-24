@@ -113,6 +113,8 @@ export interface RuntimeOptions {
   secretNames?: string[];
   /** secret name -> the origins it is bound to (never the value): where login('name') may go */
   secretOrigins?: Record<string, string[]>;
+  /** an agent's step that would repeat a request whose answer was unclear is stopped once (src/writes) */
+  stopRepeats?: boolean;
   /** the real browser automatic escalation ends at (default chrome) */
   browser?: BrowserTier;
   /** browser pages of every session open in the user's own browser, where a person can see and use them */
@@ -3270,6 +3272,7 @@ export class RuntimeImpl implements Runtime {
       sessionTtlSec: o.sessionTtlSec ?? 86400,
       secretNames: o.secretNames ?? [],
       secretOrigins: o.secretOrigins ?? {},
+      stopRepeats: o.stopRepeats ?? true,
       defaultEngine: o.defaultEngine,
       emulate: o.emulate,
       fileRoots: o.fileRoots,

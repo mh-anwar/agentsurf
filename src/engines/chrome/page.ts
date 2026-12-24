@@ -856,7 +856,13 @@ export class PageDriver {
         if (route?.delay) await sleep(route.delay);
         if (har && (await this.serveHar(p, har, s, mainDoc))) return;
         const o = this.navOverride;
-        await this.leaves(p, s, redirect ? undefined : o);
+        if (!(await this.leaves(p, s, redirect ? undefined : o))) {
+          this.navOverride = undefined;
+          // the page stays as it is (Lightpanda: see above)
+          if (this.opts.lightpanda) await s.send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' }).catch(noop);
+          else await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
+          return;
+        }
         if (o && !redirect) {
           this.navOverride = undefined;
           const headers: Record<string, string> = { ...(p.request?.headers ?? {}) };
@@ -897,7 +903,10 @@ export class PageDriver {
       }
       if (route?.delay) await sleep(route.delay);
       if (har && (await this.serveHar(p, har, s, mainDoc))) return;
-      await this.leaves(p, s);
+      if (!(await this.leaves(p, s))) {
+        await fail();
+        return;
+      }
       await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
     } catch (e) {
       // A guard that throws has not said yes.
@@ -906,20 +915,23 @@ export class PageDriver {
     }
   }
 
-  /** A paused request is about to go to the site: one that changes something is entered in the session's ledger. */
-  private async leaves(p: any, s: CdpSession, o?: NavOverride): Promise<void> {
+  /** A paused request is about to go to the site: one that changes something is entered in the session's ledger. False: do not send it. */
+  private async leaves(p: any, s: CdpSession, o?: NavOverride): Promise<boolean> {
     const q = p.request ?? {};
     const method = o?.method ?? String(q.method ?? 'GET');
     const net = String(p.networkId ?? '');
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
-    if (!this.ctx?.writes || !isWrite(method) || this.writeIds.has(net)) return;
+    if (!this.ctx?.writes || !isWrite(method) || this.writeIds.has(net)) return true;
     const w: import('../../writes/index.ts').Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
     if (o) w.body = o.body;
     else Object.assign(w, await this.bodyOf(p, s));
     const id = this.ctx.writes.leaving(w, this.ctx.id);
-    if (!net) return;
-    if (this.writeIds.size > 200) this.writeIds.clear();
-    this.writeIds.set(net, id);
+    if (id === 'stop') return false;
+    if (net) {
+      if (this.writeIds.size > 200) this.writeIds.clear();
+      this.writeIds.set(net, id);
+    }
+    return true;
   }
 
   /** The body of a paused request; `opaque` when part of it is a file, or it was not handed over. */

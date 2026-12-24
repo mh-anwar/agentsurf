@@ -3,7 +3,7 @@
 // receipts. Kept with the session: method, address without query, status, time and a keyed hash. Never a field value.
 
 import { randomBytes } from 'node:crypto';
-import { fieldsOf, isNoise, isWrite, requestKey, shownPath, type Leaving } from './request.ts';
+import { fieldsOf, isNoise, isSignIn, isWrite, requestKey, safePath, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
@@ -20,6 +20,18 @@ export interface Entry {
   failed?: string;
   /** what the agent was last told of it */
   told?: string;
+  /** the page it was sent from (path), and the step that did it (hashed) */
+  from?: string;
+  by?: string;
+  /** the agent knows that it may have gone through: it was stopped once, or has looked at a page that would show it */
+  settled?: true;
+}
+
+/** A request that was not sent. The step that caused it ends with this. */
+export interface Stop {
+  kind: 'repeat';
+  text: string;
+  hint?: string;
 }
 
 export interface LedgerState {
@@ -40,6 +52,13 @@ export function outcomeOf(e: Pick<Entry, 'status' | 'failed'>): Outcome {
   return e.failed && UNSENT.test(e.failed) ? 'unsent' : 'unclear';
 }
 
+/** pages that would show whether something went through… */
+const SHOWS = /\b(?:orders?|bookings?|reservations?|purchases?|history|account|activity|transactions?|payments?|transfers?|messages?|sent|outbox|subscriptions?|basket|cart|posts?|comments?|dashboard|requests?|tickets?|appointments?)\b/i;
+/** …and pages that make another one */
+const MAKES = /\b(?:checkout|new|create|add|edit|compose|pay|place|submit|confirm|book now|continue)\b/i;
+/** Would this page or link show what the session has sent? */
+export const showsWrites = (words: string): boolean => SHOWS.test(words.replace(/[/_\-.]+/g, ' ')) && !MAKES.test(words.replace(/[/_\-.]+/g, ' '));
+
 const MAX_ENTRIES = 20;
 /** how long after a step what the page sends is still that step's doing; a script may have set a timer */
 const TAIL_MS = 5000;
@@ -58,6 +77,10 @@ export class Ledger {
   private page?: string;
   /** what pages send without being asked, by address: a poll does not become the agent's because a step is running */
   private byItself = new Map<string, number>();
+  private by?: string;
+  private stopped?: Stop;
+  /** stop a request that repeats one with an unclear answer (an agent's calls; AGENTSURF_REPEATS) */
+  stopRepeats = false;
 
   constructor(st?: LedgerState) {
     this.secret = st?.k ?? randomBytes(12).toString('base64url');
@@ -80,8 +103,10 @@ export class Ledger {
 
   // ── the runtime's side ──
 
-  begin(pageId: string, page: string | undefined): void {
+  begin(pageId: string, page: string | undefined, by?: string): void {
     this.step++;
+    this.by = by;
+    this.stopped = undefined;
     this.until = Infinity;
     this.pageId = pageId;
     this.page = page;
@@ -89,6 +114,34 @@ export class Ledger {
 
   end(script = false): void {
     this.until = Date.now() + (script ? SCRIPT_TAIL_MS : TAIL_MS);
+  }
+
+  /** What was not sent during the step, handed over once. */
+  takeStop(): Stop | undefined {
+    const s = this.stopped;
+    this.stopped = undefined;
+    return s;
+  }
+
+  /** The agent is on this page now, after a step that was not itself the sending: does it show what was sent? */
+  saw(url: string, title: string): void {
+    const path = safePath(url);
+    if (!this.entries.some((e) => !e.settled && outcomeOf(e) === 'unclear') || !showsWrites(`${path} ${title}`)) return;
+    for (const e of this.entries) {
+      // (the page the request was made on, and the site's answer to it, show nothing new)
+      if (e.settled || outcomeOf(e) !== 'unclear' || e.from === path || e.path.endsWith(path)) continue;
+      e.settled = true;
+      this.rev++;
+    }
+  }
+
+  /** The last request of this very step, when its answer was unclear and the agent has not looked since. */
+  unclearBy(by: string): string | undefined {
+    const e = this.entries.findLast((x) => x.by === by);
+    if (!e || e.settled || outcomeOf(e) !== 'unclear') return undefined;
+    e.settled = true;
+    this.rev++;
+    return `${e.method} ${e.path} got ${said(e)}`;
   }
 
   /** What there is to say since the last time: one line, or ''. */
@@ -115,8 +168,11 @@ export class Ledger {
 
   // ── the engines' side ──
 
-  /** A request is about to leave the page `pageId`. The number to report its answer under, or undefined when it does not count. */
-  leaving(w: Leaving, pageId: string): number | undefined {
+  /**
+   * A request is about to leave the page `pageId`. The number to report its answer under, undefined when it does not
+   * count, or 'stop': do not send it (takeStop() says why).
+   */
+  leaving(w: Leaving, pageId: string): number | undefined | 'stop' {
     if (!isWrite(w.method)) return undefined;
     const { fields } = fieldsOf(w);
     if (isNoise(w, fields)) return undefined;
@@ -128,7 +184,17 @@ export class Ledger {
       return undefined;
     }
     if (!w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
-    const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key: requestKey(w, this.secret, now), at: now };
+    const key = requestKey(w, this.secret, now);
+    // (a page that tries again by itself within the step has its own reasons)
+    const before = key === undefined ? undefined : this.entries.findLast((e) => e.key === key);
+    if (this.stopRepeats && before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' && !isSignIn(w, fields)) {
+      before.settled = true;
+      this.rev++;
+      const got = before.status !== undefined ? `got ${before.status}` : `got ${said(before)}`;
+      this.stopped = { kind: 'repeat', text: `not sent again: the same ${before.method} ${before.path} went out ${ago(now - before.at)} ago and ${got}, so it may have gone through already` };
+      return 'stop';
+    }
+    const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key, at: now, ...(this.page ? { from: safePath(this.page) } : {}), ...(this.by ? { by: this.by } : {}) };
     this.entries.push(e);
     if (this.entries.length > MAX_ENTRIES) this.entries.shift();
     this.rev++;
@@ -136,7 +202,7 @@ export class Ledger {
   }
 
   /** The status line came. A redirect that repeats the request (307) reports again. */
-  answered(id: number | undefined, status: number): void {
+  answered(id: number | undefined | 'stop', status: number): void {
     const e = this.entry(id);
     if (!e || !status) return;
     e.status = status;
@@ -145,17 +211,19 @@ export class Ledger {
   }
 
   /** It ended without an answer. */
-  failed(id: number | undefined, why: string): void {
+  failed(id: number | undefined | 'stop', why: string): void {
     const e = this.entry(id);
     if (!e || e.status !== undefined) return;
     e.failed = why.replace(/^net::/, '').slice(0, 40);
     this.rev++;
   }
 
-  private entry(id: number | undefined): Entry | undefined {
+  private entry(id: number | undefined | 'stop'): Entry | undefined {
     return id === undefined ? undefined : this.entries.find((e) => e.id === id);
   }
 }
+
+const ago = (ms: number): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
 /** an answer in a word or two */
 function said(e: Entry): string {

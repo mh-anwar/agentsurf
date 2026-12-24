@@ -44,6 +44,13 @@ export function graphql(fields: Map<string, string>, url: string): { name: strin
   return { name: op || m?.[1] || '', mutation };
 }
 
+/** A sign-in may be tried again freely: it buys and sends nothing. */
+export function isSignIn(w: Leaving, fields: Map<string, string>): boolean {
+  if (parts(w.url).some((x) => /^(?:log[-_]?in|sign[-_]?in|sessions?|oauth2?|auth(?:enticate)?|token|sso|saml2?|logout|sign[-_]?out)$/i.test(x))) return true;
+  const names = [...fields.keys()];
+  return names.length <= 6 && names.some((n) => /passw(?:or)?d|passcode/i.test(n)) && !names.some((n) => /confirm|repeat|new|card/i.test(n));
+}
+
 const parts = (url: string): string[] => {
   try {
     return new URL(url).pathname.split('/').filter(Boolean).map(decode);
