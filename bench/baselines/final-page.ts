@@ -27,9 +27,12 @@ export const ASK: Record<string, { tool: string; args: Record<string, unknown>; 
   'browser-use': { tool: 'browser_exec', args: { code: 'print(page_info())' }, read: (t) => pair(t.match(/'url': '([^']+)', 'title': (['"])(.*?)\2,/)?.slice(0) as RegExpMatchArray | undefined, 3, 1) },
 };
 
-/** What the wrapper left, waiting for it a little: it writes just after claude has gone. */
+const startedMark = (out: string) => `${out}.started`;
+
+/** What the wrapper left, waiting for it a little: it writes just after claude has gone. No wait when it was never started. */
 export async function readFinalPage(path: string, waitMs = 10_000): Promise<FinalPage | undefined> {
   for (const until = Date.now() + waitMs; !existsSync(path); ) {
+    if (!existsSync(startedMark(path))) return undefined;
     if (Date.now() > until) return undefined;
     await new Promise((r) => setTimeout(r, 50));
   }
@@ -88,6 +91,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     delete process.env.AW_FINAL_PAGE_INNER;
     await wrap(out, how, command, args);
   } else {
+    writeFileSync(startedMark(out), '');
     const inner = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', detached: true, env: { ...process.env, AW_FINAL_PAGE_INNER: '1' } });
     inner.on('close', (code) => process.exit(code ?? 1));
   }

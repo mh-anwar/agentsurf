@@ -132,13 +132,14 @@ describe('the page at the end', () => {
     const dir = mkdtempSync(join(tmpdir(), 'aw-final-page-'));
     const server = join(dir, 'server.mjs');
     writeFileSync(server, `import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
-writeFileSync(${JSON.stringify(join(dir, 'pid'))}, String(process.pid)); let calls = 0;
+writeFileSync(process.argv[2], String(process.pid)); let calls = 0;
 createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); calls++;
   console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params?.name === 'web' ? '* tab 1: T - https://x.org/' + calls : 'echo ' + m.id }] } })); });
 setInterval(() => {}, 1000);`); // does not leave by itself
-    for (const kill of [false, true]) {
+    await Promise.all([false, true].map(async (kill) => {
+      const pidFile = join(dir, `pid-${kill}`);
       const out = join(dir, `out-${kill}.json`);
-      const child = spawn(process.execPath, [new URL('../bench/baselines/final-page.ts', import.meta.url).pathname, out, 'agentsurf', '--', process.execPath, server], { stdio: ['pipe', 'pipe', 'inherit'] });
+      const child = spawn(process.execPath, [new URL('../bench/baselines/final-page.ts', import.meta.url).pathname, out, 'agentsurf', '--', process.execPath, server, pidFile], { stdio: ['pipe', 'pipe', 'inherit'] });
       let said = '';
       const reply = new Promise<void>((resolve) => child.stdout.on('data', (c) => { said += c; if (said.includes('\n')) resolve(); }));
       child.stdin.write('{"jsonrpc":"2.0","id":7,"method":"x"}\n');
@@ -147,10 +148,10 @@ setInterval(() => {}, 1000);`); // does not leave by itself
       child.stdin.end();
       assert.deepEqual(await readFinalPage(out), { url: 'https://x.org/2', title: 'T' });
       assert.equal(said.trim(), '{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"echo 7"}]}}');
-      const pid = Number(readFileSync(join(dir, 'pid'), 'utf8'));
+      const pid = Number(readFileSync(pidFile, 'utf8'));
       for (let i = 0; i < 160 && existsSync(`/proc/${pid}`); i++) await new Promise((r) => setTimeout(r, 50));
       assert.equal(existsSync(`/proc/${pid}`), false);
-    }
+    }));
     rmSync(dir, { recursive: true });
   });
 });
