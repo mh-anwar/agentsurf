@@ -1,8 +1,12 @@
 # Fewer turns: looking ahead, and the page around a thin answer
 
-An agent needs 5.4 turns for a task of the development set. The idea to be tested: when `find()` misses, agentsurf itself
-reads the most promising linked pages and answers from them. Measured first, it would save too little, and was not built.
-The classification showed a larger group of turns, and `src/around.ts` goes after that one.
+An agent needs 5.4 turns for a task of the development set. Two ideas to save some were measured on 2026-12-24, and **neither is
+in the code**:
+
+- **Look ahead**: when `find()` misses, read the most promising linked pages and answer from them. Replayed, it would save about
+  0.07 turns a run, 0.26 with perfect picking. Not built.
+- **The page around a thin answer**: when `find()` says little, show the page it came from in the same reply. Built (commit
+  `71a2618`), tried twice on 16 tasks, no gain that could come from it, removed. The full run was not made; the reasons are below.
 
 ## Why agents take another turn
 
@@ -68,11 +72,11 @@ page, up to a limit, have held them?
 Starting at the page's title did better than starting at the best match (64%) or half and half (59%). Cutting long lines
 changed nothing.
 
-What was built (`src/around.ts`): when an agent's call ends in a `find()` and the reply is under 400 tokens, the page
+What was built first (`src/around.ts` in `06883c6`, since removed): when an agent's call ends in a `find()` and the reply is under 400 tokens, the page
 follows from its title on, up to 900 tokens, within the call's budget. The same for `records()` and `links()` that found
 nothing; when they list something, the other rows under the list would blur which ones match. Once per page, and not when
 60% of the page's text has been shown. `read()` goes on where it stopped. Nothing is fetched; page, history and numbers
-stay. Not in test runs. `AGENTSURF_AROUND=0` turns it off.
+stay. Not in test runs.
 
 **What to expect.** At most 36 first returns in 108 runs, 0.33 turns a run, for about 770 more tokens a run. That is an
 upper bound from recorded behaviour, itself below 0.4: an agent may come back all the same.
@@ -108,11 +112,39 @@ One repeat, latveria, load 55 to 70 on 8 cores, no timeouts. These choose a size
 | Version | Turns old / new | Calls | Input tokens | Passed | Pages added | Final answer next | Same page again next |
 |:--|--:|--:|--:|--:|--:|--:|--:|
 | 900 tokens, after answers and misses | 5.75 / 6.06 | 4.75 / 5.06 | 49,403 / 66,598 | 14 / 13 | 23 | 4 | 2 |
+| 500 tokens, only after answers (`71a2618`) | 6.13 / 5.44 | 5.13 / 4.44 | 65,257 / 51,653 | 11 / 14 | 10 | 3 | 2 |
 
-Waste dominates, and looks back at the same page did not fall (old 8, new 12). The saved pages say the same when split:
-after a miss the page covered 2 of 5 returns for 65 pages shown; after an answer, 500 tokens covered 10 of 17 for 72 shown, 900
-covered 15 of 17. So the second version adds 500 tokens and only after answers. The most it can save is then about 0.09 turns a run.
+**First version.** Waste dominates, and calls that only look at the same page again did not fall (old 8, new 12). The saved pages
+say the same when split: after a miss the page covered 2 of 5 returns for 65 pages shown; after an answer, 500 tokens covered 10
+of 17 for 72 shown, 900 covered 15 of 17. So the second version adds 500 tokens and only after answers. The most it can save is
+then about 0.09 turns a run.
 
-### Result
+**Second version.** Load up to 85 on 8 cores, no timeouts. The totals look better, but no difference is shown (turns p = 0.38, tokens
+p = 0.19), and the gain is not where the feature is:
 
-Not run yet.
+| Tasks of the second trial | Tasks | Turns, new less old | Input tokens, new less old |
+|:--|--:|--:|--:|
+| the new build added a page | 8 | -0.12 | -6,484 |
+| it added none, so both builds behave the same | 8 | -1.25 | -20,725 |
+
+In the first group one task (-8 turns) carries the mean; of the other seven, five got longer and two stayed the same. Looks at the
+same page again did not fall here either (old 10, new 11). The old build alone needed 49,403 tokens a run in one trial and 65,257 in
+the other, on the same 16 tasks: that is the size of the noise.
+
+### Result: removed, without the full run
+
+The plan's full run of 70 tasks was **not made**. Two reasons:
+
+- It could hardly have met the condition for keeping the code. The most to be saved is about 0.09 turns a run, while the interval on
+  16 tasks was 2.5 turns wide; 70 tasks narrow that to about 1.2.
+- The five-hour limit of the subscription, shared by all agents of the owner, stood at 82%, with no extra usage allowed.
+
+So this is "no gain shown", not "shown to be useless". Whoever wants the number can run the plan above on `71a2618`.
+
+## What is left to try
+
+- **An answer, then another page** is the largest group (1.20 turns a run): a list, then one item of it. The agent chooses, so only
+  something that makes the choice unnecessary helps, such as the matching lines of the top items in the same reply. Not measured.
+- **Failed steps** (0.45) cost the most context per turn. Not looked into here.
+- Agents come back to a page to check or complete an answer even when they have been shown the page. A saving that relies on them not
+  doing so has to be measured on agents, not on saved pages: the simulation promised more than the trials gave.

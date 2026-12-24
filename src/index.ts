@@ -271,7 +271,6 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./docs/index.ts')).register(rt);
   (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
   if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
-  (await import('./around.ts')).register(rt, env);
   return rt;
 }
 
