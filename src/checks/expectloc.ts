@@ -207,7 +207,7 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   }
   const textOnly2 = textOnly && !spec.text;
   if (!spec.role && !spec.label && !spec.testid && !spec.css && !spec.text && spec.name === undefined && !spec.within) throw new AwError('bad_request', "expect needs something to find: role='button', name='Save', label='Email', testid='…' or css='…'");
-  const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+  const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
   const inScope = textOnly2 && !!spec.within;
   const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
   let r = await locate(rc, look);
@@ -258,6 +258,20 @@ async function within(rc: RunCtx, step: Step): Promise<void> {
   if (r.noScope) throw new AwError('bad_request', r.noScope);
   rec.within = scope;
   rc.note(`later steps act inside ${scope} (within() ends it)`);
+}
+
+/**
+ * Something on the page that is no control, by the text it shows: a file name whose menu opens on hover, the heading of
+ * a column a card is dropped on. The error of the search for a control stands when no element, or more than one, shows it.
+ */
+export async function textTarget(rc: RunCtx, target: unknown, miss: unknown): Promise<number> {
+  if (typeof target !== 'string' || !(miss instanceof AwError) || miss.code !== 'bad_request' || !/^nothing /.test(miss.message)) throw miss;
+  const r = await locate(rc, { text: target, within: (rc.rec as { within?: string }).within }).catch(() => undefined);
+  const seen = (r?.matches ?? []).filter((m) => m.visible);
+  const exact = seen.filter((m) => squash(m.text).toLowerCase() === squash(target).toLowerCase());
+  const pool = exact.length ? exact : seen;
+  if (pool.length !== 1) throw miss;
+  return pool[0].n;
 }
 
 const NOT_FILLABLE = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'group', 'region', 'dialog', 'img', 'heading']);

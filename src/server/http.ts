@@ -1,8 +1,10 @@
 // HTTP surfaces: MCP Streamable HTTP (/mcp), REST (/v1/*), health, metrics, run-event SSE.
 //
 // Stateless by design: an MCP session id is a signed token (see token.ts), so any worker that
-// shares the secret can serve any request. Tenancy comes from bearer keys; every runtime session
-// id is `${tenant}/${scope}/${name}` where scope is the MCP session's random id or `rest`.
+// shares the secret can serve any request. Clients of revision 2026-07-28 have no session id: their
+// sessions are names this server mints and the agent passes back. Tenancy comes from bearer keys;
+// every runtime session id is `${tenant}/${scope}/${name}` where scope is the MCP session's random
+// id, `m` (minted names) or `rest`.
 //
 // What one tenant sees of others: nothing. /v1/events streams only the runs of the caller's own
 // tenant. Without keys there is one anonymous tenant, and /v1/events and /metrics (unless a
@@ -19,6 +21,7 @@ import { AwError } from '../types.ts';
 import type { RunEvent, RunOptions, RunResult, Runtime, Store, ToolSpec } from '../types.ts';
 import { McpCore, ServerError, SUPPORTED_PROTOCOL_VERSIONS, negotiateVersion, parseToolArgs, raceAbort } from './mcp.ts';
 import type { CallContext, JsonRpcResponse, McpOptions } from './mcp.ts';
+import { headerMismatch, isModern, readEnvelope } from './modern.ts';
 import { SessionTokens, secretBytes } from './token.ts';
 import type { SessionClaims } from './token.ts';
 import { Limiter } from './limits.ts';
@@ -73,6 +76,8 @@ export interface HttpServer {
 const ANON = 'anon';
 const TENANT_RE = /^[A-Za-z0-9._:@+~-]{1,64}$/;
 const REVOKED_NS = 'aw:mcp-revoked';
+/** a session name minted for a client of revision 2026-07-28: 96 random bits, so nobody comes upon another's */
+const HANDLE_RE = /~[A-Za-z0-9_-]{16}/;
 const ROUTES = new Set(['/', '/mcp', '/v1/run', '/v1/tool', '/v1/events', '/healthz', '/metrics']);
 
 export function createHttpServer(runtime: Runtime, opts: HttpOptions = {}): HttpServer {
@@ -181,6 +186,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
   const runs = new Set<Promise<unknown>>();
   const controllers = new Set<AbortController>();
   let inflightRuns = 0;
+  let modernSeq = 0;
   let draining = false;
   let loopback = true;
   let server: http.Server | undefined;
@@ -516,6 +522,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     } catch {
       return rpcErr(rq, res, 400, 'Parse error: body is not valid JSON', undefined, -32700);
     }
+    if (modernPostOf(payload, req)) return mcpModern(rq, req, res, tenant, payload as Record<string, unknown>);
     const msgs = Array.isArray(payload) ? payload : [payload];
     const init = msgs.find((m) => m && typeof m === 'object' && (m as { method?: unknown }).method === 'initialize' && 'id' in m) as
       | { id: unknown; params?: { protocolVersion?: unknown } }
@@ -567,6 +574,50 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
       return send(rq, res, 200, `event: message\ndata: ${JSON.stringify(out)}\n\n`, 'text/event-stream', extra);
     }
     json(rq, res, 200, out, extra);
+  }
+
+  /** Revision 2026-07-28: by its envelope, or (a notification, a broken request) by a version header no older client sends. */
+  function modernPostOf(payload: unknown, req: IncomingMessage): boolean {
+    if (isModern(payload)) return true;
+    const pv = headerStr(req, 'mcp-protocol-version');
+    const init = !!payload && typeof payload === 'object' && (payload as { method?: unknown }).method === 'initialize';
+    return pv !== undefined && !SUPPORTED_PROTOCOL_VERSIONS.includes(pv) && !init && !headerStr(req, 'mcp-session-id');
+  }
+
+  /** One request of revision 2026-07-28: no session header, no handshake; the headers must repeat what the body says. */
+  async function mcpModern(rq: Rq, req: IncomingMessage, res: ServerResponse, tenant: string, msg: Record<string, unknown>) {
+    const id = typeof msg.id === 'string' || typeof msg.id === 'number' ? msg.id : null;
+    const refuse = (error: { code: number; message: string; data?: unknown }) => json(rq, res, 400, { jsonrpc: '2.0', id, error });
+    if (Array.isArray(msg)) return refuse({ code: -32600, message: 'Invalid Request: this protocol version has no batches; send one message at a time' });
+    if (msg.jsonrpc === '2.0' && typeof msg.method === 'string') {
+      // the only notification of this version is for stdio: over HTTP, closing the connection cancels
+      if (!('id' in msg)) return send(rq, res, 202, '', 'text/plain');
+      const mismatch = headerMismatch(msg, (h) => headerStr(req, h));
+      if (mismatch) return refuse(mismatch);
+      const e = readEnvelope((msg.params ?? {}) as Record<string, unknown>);
+      if (!e.ok) return refuse(e.error);
+    }
+    const sig = McpCore.countCalls(msg) ? requestSignal(res) : undefined;
+    let out: JsonRpcResponse | JsonRpcResponse[] | undefined;
+    try {
+      out = await core.handle(msg, {
+        tenant,
+        // cancelling goes by connection here, so request ids of different clients never meet
+        conn: `m${++modernSeq}`,
+        mint: (name) => (HANDLE_RE.test(name) ? undefined : `${name.slice(0, 90)}~${randomBytes(12).toString('base64url')}`),
+        sessionId: (name) => `${tenant}/m/${name}`,
+        forkId: (ref) => forkRef(tenant, 'm', ref),
+        // several workers: the answer may arrive at another one than the run is waiting in
+        holds: nWorkers === 1,
+        signal: sig?.signal,
+        run: (s, p, o) => gated(tenant, 'mcp', s, p, o),
+      });
+    } finally {
+      sig?.cleanup();
+    }
+    if (out === undefined) return send(rq, res, 202, '', 'text/plain');
+    const code = !Array.isArray(out) && 'error' in out ? out.error.code : 0;
+    json(rq, res, code === -32601 ? 404 : code === -32600 ? 400 : 200, out);
   }
 
   async function mcpSession(rq: Rq, req: IncomingMessage, res: ServerResponse, tenant: string): Promise<SessionClaims | undefined> {
@@ -749,6 +800,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (closing) return closing;
     closing = (async () => {
       draining = true;
+      void core.hangUp();
       if (ourWorker) process.off('message', onIpc);
       const closed = server ? new Promise<void>((r) => server!.close(() => r())) : Promise.resolve();
       server?.closeIdleConnections();

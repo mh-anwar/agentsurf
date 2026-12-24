@@ -41,6 +41,7 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
     tenant: opts.tenant,
     sessionId: (name) => name,
     forkId: (ref) => ref,
+    peer: { send: (m) => write(m) },
   };
 
   let pending: Buffer[] = [];
@@ -49,6 +50,7 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
   let inflight = 0;
   let ended = false;
   let outOk = true;
+  let hungUp: Promise<void> = Promise.resolve();
   let lastWrite: Promise<void> = Promise.resolve();
   let resolveDone!: () => void;
   const done = new Promise<void>((r) => (resolveDone = r));
@@ -67,7 +69,7 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
   };
 
   const maybeFinish = () => {
-    if (ended && inflight === 0) lastWrite.then(() => resolveDone());
+    if (ended && inflight === 0) hungUp.then(() => lastWrite).then(() => resolveDone());
   };
 
   const onLine = (buf: Buffer) => {
@@ -141,6 +143,8 @@ export function serveStdio(runtime: Runtime, opts: StdioOptions = {}): StdioServ
       onLine(line);
     }
     ended = true;
+    // whoever could have answered a question is gone
+    hungUp = core.hangUp();
     stdin.off('data', onData);
     stdin.off('end', onEnd);
     stdin.off('close', onEnd);

@@ -10,13 +10,14 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
 import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
+import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
@@ -26,19 +27,21 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
-import { readFileSync } from 'node:fs';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, entryRange, nearestPart, sectionRange, terms, titleText } from './render.ts';
+import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
-import { detectBotWall } from './net/botwall.ts';
+import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
+import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
-import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
+import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -83,7 +86,8 @@ export interface RuntimeDeps {
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
   createJar(data?: CookieData[]): CookieJar;
-  createGuard(state: unknown, sessionId: string): Guard;
+  /** `ask`: puts a consequential step to the person (src/guard/ask.ts) */
+  createGuard(state: unknown, sessionId: string, ask?: AskPerson): Guard;
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
@@ -217,7 +221,16 @@ const LEASE_NS = 'lease';
 /** An agent's plain pause in Chrome ends once nothing has been loading or changing for this long. */
 const PAUSE_QUIET_MS = 1000;
 
-/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
+/**
+ * An agent's call is answered within this long, however long a wait() in it was asked to be. Codex, Cursor's command
+ * line and every client on the MCP TypeScript SDK's default give a tool call 60 s and then drop it with its answer
+ * (Claude Code, Gemini CLI and opencode give more); the rest of the minute is for reading the page.
+ */
+export const CALL_MS = 50_000;
+/** …and a test step's longest wait */
+const STEP_WAIT_MS = 60_000;
+
+/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500), as asked (wait() caps it). */
 export function pauseMs(step: Step): number | undefined {
   const a = step.args[0];
   const o = step.opts;
@@ -227,7 +240,7 @@ export function pauseMs(step: Step): number | undefined {
   else if (n(o.ms) !== undefined || n(o.timeoutms) !== undefined) ms = n(o.ms) ?? n(o.timeoutms);
   else if (n(o.seconds) !== undefined || n(o.s) !== undefined) ms = (n(o.seconds) ?? n(o.s))! * 1000;
   else if (n(o.timeout) !== undefined) ms = n(o.timeout)! < 1000 ? n(o.timeout)! * 1000 : n(o.timeout);
-  return ms === undefined ? undefined : Math.min(ms, 30_000);
+  return ms;
 }
 
 /** sleep that ends early when the run is cancelled */
@@ -248,7 +261,7 @@ const LATE_TARGET_MS = 1200;
 /** steps after which a page may still be bringing something in */
 const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
 /** steps that only look: they are still worth running after one of them, or a wait, found nothing */
-const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies']);
+const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies', 'url', 'html']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -277,6 +290,9 @@ function originOf(url: string): string {
 }
 
 /** One run of one program. Extension verbs receive this. */
+/** A title without its counters, clocks and marks: "(3) Inbox •" is "inbox". */
+const titleWords = (t: string): string => t.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+
 export class RunCtx {
   rt: RuntimeImpl;
   rec: SessionRecord;
@@ -298,6 +314,8 @@ export class RunCtx {
   fetches = 0;
   /** what the last navigate() ended on if it was a bot wall (vendor or reason), else undefined */
   wallSeen?: string;
+  /** pages this run opened that were the site's refusal: address -> what was said of it */
+  refused = new Map<string, string>();
   /** the page changed (or was never shown) since the agent last saw something of it */
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
@@ -310,6 +328,8 @@ export class RunCtx {
   label = '';
   /** the last js() value whole (RunOptions.value) */
   value?: string;
+  /** the caller reads files here (RunOptions.files): pictures are saved, and with 'only' not returned */
+  files?: 'also' | 'only';
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -329,7 +349,12 @@ export class RunCtx {
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
   liveOk?: string;
 
-  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
+  /** when the call came in (it may have waited for another one on its session) */
+  since = Date.now();
+  /** a wait() ran past the time one engine call gets by default: the steps after it have what is left of the call */
+  waited = false;
+
+  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal, ask?: AskPerson) {
     this.rt = rt;
     this.rec = rec;
     this.refs = new SessionRefs(rec.refs, (rec.refPages ??= []));
@@ -338,7 +363,7 @@ export class RunCtx {
       return p && p.method === 'GET' && /^https?:/.test(p.url) ? p.url : undefined;
     };
     this.jar = rt.deps.createJar(rec.cookies);
-    this.guard = rt.deps.createGuard(rec.guard, rec.id);
+    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask);
     this.budget = budget;
     this.ctx = {
       id: liveId(rec),
@@ -360,11 +385,62 @@ export class RunCtx {
     if (!this.rec.page) throw new AwError('bad_request', 'no page is open', "start with open('url') or search('query')");
     return this.rec.page;
   }
+  /** how long a call may take before it must be answered (CALL_MS, less where the run itself has less) */
+  get callMs(): number {
+    return this.interactive ? Math.min(CALL_MS, Math.max(1000, this.rt.opts.runTimeoutMs - 3000)) : STEP_WAIT_MS;
+  }
+  /** the longest a wait may still take in this call; a test step has STEP_WAIT_MS each time */
+  waitLeft(): number {
+    return this.interactive ? Math.max(0, this.since + this.callMs - Date.now()) : STEP_WAIT_MS;
+  }
+  /** live() for a wait of `ms`: the engine gets that long, and the time to read the page after it */
+  async liveFor(ms: number, action: Action): Promise<Loaded> {
+    const was = this.ctx.timeoutMs;
+    if (ms > was) this.waited = true;
+    this.ctx.timeoutMs = Math.max(was, ms + 3000);
+    try {
+      return await this.live(action);
+    } finally {
+      this.ctx.timeoutMs = was;
+    }
+  }
   get remaining(): number {
     return Math.max(160, this.budget - this.used);
   }
   note(s: string) {
     if (!this.notes.includes(s)) this.notes.push(s);
+  }
+
+  /** This page is the site's refusal (a bot check, a 402, 403 or 429), not what was asked for: the line that says so. */
+  refusedBy(p = this.rec.page): { kind: 'check' | 'refused' | 'limited'; line: string } | undefined {
+    if (!p || !/^https?:/.test(p.url) || (p.status < 400 && p.kind !== 'html')) return undefined;
+    const w = this.rec.wall;
+    const text = p.blocks.filter((b) => b.r === 'main' || b.r === 'other' || b.r === 'dialog').map(blockText).join(' ');
+    const form = p.forms.some((f) => f.fields.some((x) => x.type === 'password' || x.type === 'email') || f.fields.filter((x) => x.type === 'text' || x.type === 'textarea').length > 1);
+    // (a live page that has passed the check keeps its address, not its title)
+    const kind = refusal({ status: p.status, title: p.title, text, acts: p.stats.acts, form }, w && w.url === p.url && w.title === p.title ? w.why : undefined);
+    return kind && { kind, line: blockedLine(kind, p.status) };
+  }
+
+  /** The one thing to do next about a refusal that can work. Never a way around a check: a person, another source, or time. */
+  async refusalNext(kind: 'check' | 'refused' | 'limited'): Promise<string> {
+    const p = this.page;
+    if (kind === 'limited') return 'next: leave this site alone for a while, then open the page again; more requests now make it longer';
+    if (kind === 'check') {
+      if (this.rec.own || this.rt.opts.userBrowser) return "next: handoff('Please complete the check on this page') asks the user, whose browser this is, and waits";
+      // set up on this machine before, so it is likely to be there
+      const { bridgeStateFile } = await import('./bridge/hub.ts');
+      if (this.rt.deps.engines.chrome && existsSync(bridgeStateFile())) return `next: engine('mine'); open('${p.url.replace(/'/g, '%27')}') opens it in the user's own browser`;
+    }
+    const u = new URL(this.rec.opened?.url ?? p.url);
+    let path = u.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // not UTF-8: as it is written
+    }
+    const words = path.split('/').map((x) => x.replace(/\.\w+$/, '')).flatMap((x) => x.split(/[^\p{L}\p{N}]+/u)).filter((x) => /\p{L}{3}/u.test(x));
+    return `next: search('${[u.hostname.replace(/^www\./, ''), ...words.slice(-6)].join(' ')}', site='web') looks for another source`;
   }
 
   /** Show text to the agent: redacted, counted against the budget, recorded for data-flow tracking. */
@@ -757,14 +833,16 @@ export class RunCtx {
       page.notes.push(tier === 'wire' && !(await this.nextTier('wire')) ? `${why}; no script engine is available (install Chrome or set AGENTSURF_CHROME)` : why);
       break;
     }
-    if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
+    this.rec.wall = this.wallSeen ? { url: page.url, title: page.title, why: this.wallSeen } : undefined;
+    if (this.interactive) {
+      // the reply starts with it when the call ends on this page (runLocked); a call that goes on elsewhere keeps the note
+      const why = method === 'GET' ? this.refusedBy(page) : undefined;
+      if (why) this.refused.set(page.url, why.line);
+    } else if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
       if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page, and opening it again gives the same answer. search() may find the information elsewhere');
       else {
         this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
-        page.notes.push(
-          `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-            "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
-        );
+        page.notes.push(`this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. It may open in the user's own browser (engine('mine')); search('...') can still find the information elsewhere`);
       }
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
@@ -833,6 +911,7 @@ export class RunCtx {
     this.lastBytes = loaded.bytes;
     this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
+    for (const w of loaded.warn ?? []) this.note(w);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
       this.rt.rememberPrePage(this.ctx.id, p);
@@ -850,9 +929,13 @@ export class RunCtx {
   /**
    * A click that took a single-page app somewhere else (new title or path) while the page still shows what it showed
    * before: the new view is on its way (a place in a map's result list, a slow route). At most 4 s, for an agent.
+   * A title that only counts ("(3) Inbox") is no new place, and an address where a new title brought nothing once is
+   * not waited on for its title again.
    */
   async outlastRoute(was: Page): Promise<void> {
-    const moved = () => this.page.title !== was.title || pathOf(this.page.url) !== pathOf(was.url);
+    const place = pathOf(was.url);
+    const elsewhere = () => pathOf(this.page.url) !== place;
+    const moved = () => elsewhere() || (titleWords(this.page.title) !== titleWords(was.title) && this.rec.retitles !== place);
     if (!this.interactive || !this.isLive() || !moved()) return;
     const old = new Set(was.blocks.map((b) => b.hx));
     // three new lines, or most of the old ones gone (a one-line "Thank you" page)
@@ -865,6 +948,7 @@ export class RunCtx {
       await waitForChange(this, { intervalMs: 300, attempt: i, end });
       await this.reread();
     }
+    if (!arrived() && !elsewhere() && Date.now() >= end) this.rec.retitles = place;
   }
 
   /**
@@ -902,8 +986,15 @@ export class RunCtx {
     if (!info) return;
     const key = JSON.stringify(info);
     if (this.liveOk === key) return;
-    const v = await this.guard.checkStep(info);
+    const v: AskVerdict = await this.guard.checkStep(info);
     if (!v.ok) throw new AwError('policy', v.reason);
+    if (v.asked && 'do' in action) {
+      // they said yes to what they were shown: minutes may have passed, and a page can put something else under the button
+      const field = this.rec.lastField;
+      await this.reread();
+      this.rec.lastField = field;
+      if (JSON.stringify(liveStep(this.page, action, field)) !== key) throw new AwError('policy', 'the page changed while the user was deciding, so this is no longer what they approved, and it was not done', 'look at the page and do the step again if it is still right: they are asked again');
+    }
     if (v.warn) this.note(v.warn);
     this.liveOk = key;
   }
@@ -1152,9 +1243,10 @@ export class RunCtx {
     this.note(`page re-opened with the ${this.page.tier} engine because ${reason}`);
   }
 
-  outflow(text: string, dest: string) {
+  async outflow(text: string, dest: string): Promise<void> {
     if (!text || !dest) return;
-    const v = this.guard.checkOutflow(text, dest);
+    let v: AskVerdict = this.guard.checkOutflow(text, dest);
+    if (!v.ok && v.ask) v = await v.ask();
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.warn) this.note(v.warn);
   }
@@ -1435,7 +1527,7 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   const id = `${rc.ctx.id}~search`;
   rc.fetches++;
   try {
-    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
   } finally {
     await eng.release(id).catch(() => {});
   }
@@ -1480,7 +1572,7 @@ function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
   if (p.method !== 'GET' || p.status >= 400 || p.url !== o.final || (url !== o.url && url !== o.final)) return false;
   if (Date.now() - o.at > KEEP_OPEN_MS || rc.rec.lazy || rc.rec.lastField || Object.keys(rc.rec.dirty ?? {}).length) return false;
   // a page that came back walled or incomplete is worth fetching again
-  return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
+  return !p.shell && !rc.refusedBy(p) && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
 }
 
 /**
@@ -1623,7 +1715,7 @@ async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boo
   if (!known || known.from !== fromKey(url)) return false;
   const to = fillTemplate(known.t, q);
   try {
-    rc.outflow(q, originOf(to));
+    await rc.outflow(q, originOf(to));
     await rc.navigate({ url: to });
   } catch (e) {
     if (e instanceof AwError && e.code === 'policy') throw e;
@@ -1706,7 +1798,7 @@ async function searchHere(rc: RunCtx, q: string): Promise<boolean> {
   const said = rc.interactive ? await published(rc, from) : undefined;
   if (said && said !== form) {
     const back = rc.page.url;
-    rc.outflow(q, originOf(said));
+    await rc.outflow(q, originOf(said));
     await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
       if (e instanceof AwError && e.code === 'policy') throw e;
     });
@@ -1958,7 +2050,7 @@ const VERBS: Record<string, VerbHandler> = {
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
-    rc.outflow(u.pathname + u.search + u.hash, u.origin);
+    await rc.outflow(u.pathname + u.search + u.hash, u.origin);
     if (keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
       const o = rc.rec.opened;
@@ -2094,10 +2186,17 @@ const VERBS: Record<string, VerbHandler> = {
   async read(rc, step) {
     const arg = step.args.length ? str(step.args[0]) : '';
     const links = step.opts.links === true || step.opts.links === 'true';
+    // fs.readFile is an entry of the page that is open before it is an address
+    const entry = rc.rec.page && /^[\w$]+(?:\.[\w$]+)+$/.test(arg) ? entryRange(rc.rec.page, arg) : undefined;
+    if (entry) {
+      rc.note(`'${arg}' is an entry on this page; as an address it is read('https://${arg}')`);
+      rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: entry.from, to: entry.to, links }).text);
+      return;
+    }
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
-      rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin);
       await rc.navigate({ url, read: true });
       rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: 0, links }).text);
       return;
@@ -2246,7 +2345,7 @@ const VERBS: Record<string, VerbHandler> = {
       heading = { level: o.level !== undefined ? Number(o.level) : undefined };
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
-    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
     // on a script engine the page may still be rendering: look again until it holds or the time is up.
     // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
     // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
@@ -2338,7 +2437,7 @@ const VERBS: Record<string, VerbHandler> = {
     const page = rc.page;
     if (act.k === 'link' && act.href) {
       const u = new URL(act.href);
-      rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin);
       return rc.navigate({ url: act.href, referer: /^https?:/.test(page.url) ? page.url : undefined });
     }
     if ((act.k === 'check' || act.k === 'radio') && !act.js) {
@@ -2366,7 +2465,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
       const f = fieldOf(rc.page, act);
       if (f && !act.js) {
-        rc.outflow(value, originOf(rc.page.forms[act.form!].action));
+        await rc.outflow(value, originOf(rc.page.forms[act.form!].action));
         f.value = value;
         act.val = displayValue(value, act.type) || undefined;
         rehash(block);
@@ -2379,7 +2478,7 @@ const VERBS: Record<string, VerbHandler> = {
       step = retarget(step, act);
     }
     const origin = originOf(rc.page.url);
-    rc.outflow(value, origin);
+    await rc.outflow(value, origin);
     const actual = rc.guard.reveal(value, origin);
     let fp = '';
     const keys = truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined;
@@ -2504,10 +2603,11 @@ const VERBS: Record<string, VerbHandler> = {
 
   async hover(rc, step) {
     if (!rc.isLive()) await rc.escalate('hover needs a script engine');
-    await rc.liveOn(step, (n) => ({ do: 'hover', n }));
+    await rc.liveOn(step, (n) => ({ do: 'hover', n })).catch(async (e) => rc.live({ do: 'hover', n: await textTarget(rc, step.args[0], e) }));
   },
 
   async scroll(rc, step) {
+    if (step.opts.until !== undefined) return scrollUntil(rc, step, () => VERBS.scroll(rc, { ...step, args: ['bottom'], opts: {} }));
     // scroll(dy=600): turn the mouse wheel (down is positive), at x=, y= or the middle of the view; for pages that scroll in a canvas
     if (step.opts.dy !== undefined) {
       const dy = Number(step.opts.dy);
@@ -2524,6 +2624,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.escalate('scrolling loads more on this page');
     }
     const a = step.args[0];
+    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, `find('words') needs no scrolling; a list that loads more as it is scrolled: scroll(until='${a}')`);
     await rc.ensureLive();
     await rc.live({ do: 'scroll', to: typeof a === 'number' ? a : lc(str(a)) === 'top' ? 'top' : 'bottom' });
   },
@@ -2532,8 +2633,11 @@ const VERBS: Record<string, VerbHandler> = {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
     const text = typeof a === 'string' ? a : undefined;
-    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
-    const ms = text ? undefined : pauseMs(step);
+    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause
+    const asked = text ? undefined : pauseMs(step);
+    const ms = asked === undefined ? undefined : Math.min(asked, rc.waitLeft());
+    if (ms !== undefined && ms > rc.ctx.timeoutMs) rc.waited = true;
+    if (ms !== undefined && asked! - ms >= 500) rc.note(`paused ${Math.round(ms / 1000)} s of ${Math.round(asked! / 1000)} (limit ${rc.callMs / 1000} s a call): run wait(timeout=${Math.ceil((asked! - ms) / 1000)}) for the rest`);
     if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
       await rc.escalate("only the page's scripts change it while it is open");
     }
@@ -2568,7 +2672,9 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) {
       await rc.ensureLive();
       // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
-      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(e));
+      const t0 = Date.now();
+      const left = rc.waitLeft();
+      await rc.live({ do: 'wait', ms: ms ?? (left < rc.ctx.timeoutMs ? left : undefined), text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(waitMissed(rc, step, e, { t0 })));
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -2591,10 +2697,10 @@ const VERBS: Record<string, VerbHandler> = {
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
   },
 
-  /** shot() · shot(12) one element · shot(full=1) whole page · shot(pdf=1) · shot(save=1) also keep the file */
+  /** shot() · shot('name.png') saved · shot(12) one element · shot(full=1) whole page · shot(pdf=1) */
   async shot(rc, step) {
-    // shot(widths='375,768', save=1) and shot(annotate=1) are in src/checks
-    const more = step.opts.widths !== undefined || truthy(step.opts.annotate) ? rc.rt.verbHandler('shot_more') : undefined;
+    // files, widths= and annotate= are in src/checks/shot.ts; without that pack only the picture itself
+    const more = rc.rt.verbHandler('shot_more');
     if (more) return more(rc, step);
     const n = typeof step.args[0] === 'number' || typeof step.args[0] === 'string';
     const pdf = truthy(step.opts.pdf);
@@ -2605,7 +2711,7 @@ const VERBS: Record<string, VerbHandler> = {
       if ('portable' in r) throw new AwError('bad_request', `${r.n} is from an earlier page`);
       target = r.act.n;
     }
-    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf, save: truthy(step.opts.save) });
+    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf });
     if (res.value) rc.note(res.value);
     if (!pdf) rc.note('screenshot attached');
   },
@@ -2817,7 +2923,15 @@ const VERBS: Record<string, VerbHandler> = {
     if (step.args.length < 2) throw new AwError('bad_request', "drag needs two targets: drag('item', 'Done column')");
     await rc.escalate('dragging needs a script engine');
     const toStep: Step = { ...step, verb: 'drag', args: [step.args[1]], opts: {} };
+    await rc.ensureLive();
+    let to: number | undefined; // a drop target is seldom a control: the text it shows will do
+    try {
+      rc.resolve(toStep);
+    } catch (e) {
+      to = await textTarget(rc, step.args[1], e);
+    }
     await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => {
+      if (to !== undefined) return { do: 'drag', n, to };
       const r = rc.resolve(toStep);
       if ('portable' in r || r.act.n === undefined) throw new AwError('stale', 'the drop target is not on the live page');
       return { do: 'drag', n, to: r.act.n };
@@ -3114,11 +3228,13 @@ async function showTab(rc: RunCtx): Promise<void> {
 }
 
 // A consequential step was refused with "confirm <token>": confirm('token') approves exactly that
-// step once. Hosts that want a human in the loop should not let the model write this themselves.
+// step once. Only where the client cannot ask the person (src/guard/ask.ts): the model can write this by itself.
 VERBS.confirm = async (rc, step) => {
   const token = str(step.args[0]).replace(/^confirm\s+/i, '').trim();
-  const g = rc.guard as { confirm?: (t: string) => boolean };
+  const g = rc.guard as { confirm?: (t: string) => boolean; asks?: boolean };
   if (!token) throw new AwError('bad_request', "confirm needs the token from the refusal: confirm('1a2b3c4d')");
+  // the user decides here: a token the model passes on approves nothing
+  if (g.asks) return rc.note('confirm() is not needed here and approves nothing: agentsurf asks the user itself');
   if (!g.confirm) throw new AwError('unsupported', 'this guard has no confirmations');
   if (!g.confirm(token)) throw new AwError('policy', `'${token}' is not a pending confirmation for this session`);
   rc.note('confirmed: the refused step may now run once; repeat it');
@@ -3155,7 +3271,7 @@ async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number
       return;
     case 'fill': {
       const origin = originOf(rc.page.url);
-      rc.outflow(str(value), origin);
+      await rc.outflow(str(value), origin);
       if (str(value).includes('{{secret:')) rc.signedIn();
       await rc.live({ do: 'fill', n, value: rc.guard.reveal(str(value), origin), keys: truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined });
       return;
@@ -3196,6 +3312,9 @@ function setChecked(rc: RunCtx, act: Act, block: Block, on: boolean) {
 }
 
 // ───────────────────────────── runtime ─────────────────────────────
+
+/** Which save of a session a record is. */
+const stampOf = (rec: SessionRecord): string => `${rec.created}.${rec.view.seq}`;
 
 export class RuntimeImpl implements Runtime {
   deps: RuntimeDeps;
@@ -3302,6 +3421,8 @@ export class RuntimeImpl implements Runtime {
       const e = this.deps.engines[tier];
       p = e ? e.available().catch(() => false) : Promise.resolve(false);
       this.avail.set(tier, p);
+      // a browser installed later is found by a process that lives on
+      void p.then((ok) => ok || setTimeout(() => this.avail.delete(tier), 5000).unref());
     }
     return p;
   }
@@ -3346,11 +3467,40 @@ export class RuntimeImpl implements Runtime {
     return next;
   }
 
-  run(session: string, program: string, opts?: RunOptions): Promise<RunResult> {
-    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {})));
+  run(session: string, program: string, opts?: AskingRunOptions): Promise<RunResult> {
+    const since = Date.now();
+    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
   }
 
-  private readonly leaseOwner = Math.random().toString(36).slice(2);
+  readonly leaseOwner = Math.random().toString(36).slice(2);
+
+  /** Free a session whose run died with its process (the caller knows that `owner` is gone), rather than wait for the lease to run out. */
+  async dropLease(session: string, owner: string): Promise<void> {
+    const cur = await this.deps.store.get<{ o: string }>(LEASE_NS, session);
+    if (cur?.o === owner) await this.deps.store.cas?.(LEASE_NS, session, cur, undefined);
+  }
+
+  /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
+  private readonly held = new Map<string, { stamp: string; ids: string[] }>();
+
+  private hold(rec: SessionRecord): void {
+    this.held.delete(rec.id);
+    this.held.set(rec.id, { stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
+    if (this.held.size > 5000) this.held.delete(this.held.keys().next().value!);
+  }
+
+  /** The sessions with pages open in this process, least recently used first. */
+  openPages(): { session: string; pages: number; busy: boolean }[] {
+    const engines = Object.values(this.deps.engines);
+    return [...this.held].map(([session, h]) => ({ session, pages: h.ids.filter((id) => engines.some((e) => e?.live?.(id))).length, busy: this.locks.has(session) })).filter((x) => x.pages);
+  }
+
+  /** Close the session's pages here. Its record stays: the next run opens the page again from it. */
+  async letGo(session: string): Promise<void> {
+    const ids = this.held.get(session)?.ids ?? [];
+    this.held.delete(session);
+    for (const id of ids) for (const e of Object.values(this.deps.engines)) if (e?.live?.(id)) await e.release(id).catch(() => {});
+  }
 
   /**
    * Runs on one session also take turns across workers and processes that share the store (two writers of one session
@@ -3486,7 +3636,7 @@ export class RuntimeImpl implements Runtime {
     return n;
   }
 
-  private async runLocked(session: string, program: string, opts: RunOptions): Promise<RunResult> {
+  private async runLocked(session: string, program: string, opts: AskingRunOptions, since: number): Promise<RunResult> {
     const t0 = performance.now();
     const budget = Math.min(Math.max(opts.budget ?? this.opts.budget, 200), 30000);
     this.count('runs');
@@ -3500,17 +3650,27 @@ export class RuntimeImpl implements Runtime {
       return { ok: false, text, stats: { steps: 0, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: 0 } };
     }
 
-    const timeout = AbortSignal.timeout(this.opts.runTimeoutMs);
-    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    const clock = new RunClock(this.opts.runTimeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, clock.signal]) : clock.signal;
+    let current: RunCtx | undefined;
+    // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
+    const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
     const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
+    // another process ran this session since: the page still open here is not the one the record describes
+    const held = this.held.get(session);
+    if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
-    const rc = new RunCtx(this, rec, budget, signal);
+    const rc = new RunCtx(this, rec, budget, signal, ask);
     rc.program = program;
+    rc.since = since;
+    current = rc;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
+    rc.ctx.pictures = wantsPictures(steps);
     rc.tenant = opts.tenant;
+    rc.files = opts.files;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
@@ -3518,6 +3678,10 @@ export class RuntimeImpl implements Runtime {
     for (const step of steps) {
       if (signal.aborted) {
         failed = { step, err: new AwError('timeout', 'the run was cancelled or timed out') };
+        break;
+      }
+      if (rc.interactive && rc.waited && !rc.waitLeft()) {
+        failed = { step, err: new AwError('timeout', `not started: the waiting used up this call (limit ${rc.callMs / 1000} s)`, 'the page stays open: run the rest in the next call') };
         break;
       }
       try {
@@ -3573,12 +3737,16 @@ export class RuntimeImpl implements Runtime {
     }
 
     const head: string[] = [];
+    // an agent's call that ends on the site's refusal did not get what it asked for, whatever its steps did there
+    const refused = rc.interactive ? rc.refusedBy() : undefined;
+    if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
+    for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
       head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
       if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
-    } else if (steps.length > 1) {
+    } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
@@ -3593,12 +3761,14 @@ export class RuntimeImpl implements Runtime {
     const text = parts.join('\n');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
-    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
+    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
 
+    if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
+      this.hold(rec);
     } catch (e) {
       this.count('errors');
       return { ok: false, text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };
@@ -3608,14 +3778,14 @@ export class RuntimeImpl implements Runtime {
     this.count('fetches', rc.fetches);
     this.count('tokens_out', tokens);
     const result: RunResult = {
-      ok: !failed,
+      ok: !failed && !refused,
       text,
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
     if (rc.images.length) result.images = rc.images;
     if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
-      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
+      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600), logId: rec.logId };
       for (const fn of this.subs) {
         try {
           fn(ev);
@@ -3623,6 +3793,45 @@ export class RuntimeImpl implements Runtime {
       }
     }
     return result;
+  }
+}
+
+/** A run's time limit. It stands still while a person is deciding: their minutes are not the program's. */
+class RunClock {
+  readonly #ac = new AbortController();
+  #left: number;
+  #since = 0;
+  #timer?: NodeJS.Timeout;
+
+  constructor(ms: number) {
+    this.#left = ms;
+    this.#go();
+  }
+  get signal(): AbortSignal {
+    return this.#ac.signal;
+  }
+  #go() {
+    this.#since = performance.now();
+    this.#timer = setTimeout(() => this.#ac.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), this.#left).unref();
+  }
+  /** The same `ask`, one question at a time and off the clock. */
+  around(ask: AskPerson, took: (ms: number) => void): AskPerson {
+    let last: Promise<unknown> = Promise.resolve();
+    return (q) => {
+      const next = last.then(async () => {
+        clearTimeout(this.#timer);
+        this.#left = Math.max(0, this.#left - (performance.now() - this.#since));
+        const t0 = Date.now();
+        try {
+          return await ask(q);
+        } finally {
+          took(Date.now() - t0);
+          this.#go();
+        }
+      });
+      last = next.catch(() => {});
+      return next;
+    };
   }
 }
 

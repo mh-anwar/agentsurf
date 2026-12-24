@@ -19,6 +19,7 @@ import { beginPulse, readPulse } from './pulse.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
 import type { PageData } from '../../pagedata/source.ts';
+import { MEASURE_JS, PICTURE_JS } from '../pictures.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -95,6 +96,7 @@ const HTML_MIME = /^(text\/html|application\/xhtml\+xml)$/;
 /** actions that only edit a field: the page reacts within a frame or two, so a short settle is enough */
 interface Out {
   value?: string;
+  file?: Loaded['file'];
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
@@ -112,6 +114,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
+    localPictures: opts.images !== false,
+    proxied: !!opts.proxy || !!opts.shared,
     isTracker: hostMatcher(hosts),
     trackerHosts: hosts,
     probe: opts.listenerProbe !== false,
@@ -231,7 +235,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     // after a wait or a script that only looked: the page as the session has it is not read once more
     if (passive && !image && (await d.asRead(ctx.url))) {
       await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
-      return { ...out, value, ms: Math.round(performance.now() - t0) };
+      return { ...out, value, warn: d.takeWarnings(), ms: Math.round(performance.now() - t0) };
     }
     let isDoc = true;
     if (!HTML_MIME.test(mime) && /^https?:/i.test(d.url)) {
@@ -264,6 +268,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     const tools = out.doc ? await span('webmcp', () => d.pageTools()) : '';
     if (tools) events.unshift(`this page offers tools: ${tools.length > 700 ? tools.slice(0, 700) + '… (tools() lists all)' : tools}. call('name', param='value') runs one`);
     if (events.length) out.events = events;
+    const warn = d.takeWarnings();
+    if (warn.length) out.warn = warn;
     out.bytes = Math.max(0, Math.round(d.bytes - bytes0));
     out.ms = Math.round(performance.now() - t0);
     return out;
@@ -640,7 +646,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       ].filter(Boolean).join(' and ');
       const quiet = a.idleMs && end - Date.now() > 0 ? '; nothing more is on its way' : '';
       const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
-      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
+      // (a wait that ran its time is told how to go on by the runtime, which knows what the call has left: waitMissed)
+      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, quiet ? `read() shows the page; ${again} waits the full time` : 'read() shows the page');
     }
     if (!a.text) {
       if (!a.ms) return;
@@ -743,45 +750,105 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (a.pdf) need('pdf', 'a PDF of the page');
     else need('pixels', 'a screenshot');
     if (a.pdf) {
-      const r = await d.s.send<{ data: string }>('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, 30_000);
-      out.value = 'saved PDF: ' + keep(d, Buffer.from(r.data, 'base64'), 'page', 'pdf');
+      let r: { data: string };
+      try {
+        d.tellPictures(await d.showPictures({ css: true }));
+        r = await d.s.send<{ data: string }>('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, 30_000);
+      } finally {
+        await d.restorePictures();
+      }
+      out.file = { mime: 'application/pdf', data: r.data };
       return undefined;
     }
     const MAX_W = 1024;
-    // a picture at a given viewport width (shot(widths=…)) is kept at full size: it is a file, not a message
     if (a.w !== undefined) await relayout(d);
+    const at = a.full ? await d.run<number[]>('[scrollX,scrollY]') : undefined;
+    try {
+      return await capture(d, a, out, MAX_W);
+    } finally {
+      await d.restorePictures();
+      if (at && tallWindows.delete(d)) {
+        await tallWindow(d, d.viewport.height);
+        tallWindows.delete(d);
+        await d.run(`scrollTo({left:${at[0]},top:${at[1]},behavior:'instant'})`);
+      }
+    }
+  }
+
+  /**
+   * A page longer than this is captured whole in a window as tall as the picture: asked for what lies beyond the window, the
+   * browser never answers on some long pages (Wikipedia's), and the page is lost.
+   */
+  const LONG_PAGE = 16_000;
+  const tallWindows = new WeakSet<PageDriver>();
+  async function tallWindow(d: PageDriver, height: number): Promise<void> {
+    const e = d.ctx?.emulate;
+    tallWindows.add(d);
+    await d.s.send('Emulation.setDeviceMetricsOverride', { width: d.viewport.width, height, deviceScaleFactor: e?.dpr ?? 1, mobile: !!e?.mobile });
+    await d.run("scrollTo({left:0,top:0,behavior:'instant'})");
+    await relayout(d);
+  }
+
+  async function capture(d: PageDriver, a: Extract<Action, { do: 'shot' }>, out: Out, MAX_W: number): Promise<Loaded['image'] | undefined> {
     let clipRect: { x: number; y: number; width: number; height: number; scale: number } | undefined;
+    // only for what reaches past the visible part: on some long pages (Wikipedia's) the browser never answers that request
     let beyond = false;
+    const view = async (): Promise<{ pageX: number; pageY: number }> => {
+      const m = await d.s.send<any>('Page.getLayoutMetrics');
+      const v = m.cssVisualViewport ?? m.visualViewport;
+      return { pageX: v?.pageX ?? 0, pageY: v?.pageY ?? 0 };
+    };
+    // the pictures this one shows come first: they decide where everything else is
+    const see = async (box: { x: number; y: number; w: number; h: number }) => d.tellPictures(await d.showPictures({ box, css: true }));
     if (a.n !== undefined) {
+      await see(await d.call<any>('rect', a.n));
       const r = await d.call<any>('rect', a.n);
       if (r.w < 1 || r.h < 1) throw new AwError('bad_request', 'that element has no visible box to capture');
       clipRect = { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.w, height: Math.min(r.h, 6000), scale: Math.min(1, MAX_W / r.w) };
-      beyond = true;
+      const at = await view();
+      beyond = r.x < at.pageX || r.y < at.pageY || r.x + r.w > at.pageX + d.viewport.width || r.y + clipRect.height > at.pageY + d.viewport.height;
     } else if (a.full) {
-      const m = await d.s.send<any>('Page.getLayoutMetrics');
-      const size = m.cssContentSize ?? m.contentSize;
+      const content = async (): Promise<{ width: number; height: number }> => {
+        const m = await d.s.send<any>('Page.getLayoutMetrics');
+        return m.cssContentSize ?? m.contentSize;
+      };
+      const long = (await content()).height > LONG_PAGE;
+      if (long) await tallWindow(d, 8000);
+      await see({ x: 0, y: 0, w: 20_000, h: 8000 });
+      const size = await content();
       const height = Math.min(size.height, 8000);
       if (size.height > height) d.note(`the page is ${Math.round(size.height)} px tall; the screenshot shows the first ${height} px`);
       clipRect = { x: 0, y: 0, width: size.width, height, scale: Math.min(1, MAX_W / size.width) };
-      beyond = true;
+      beyond = !long;
     } else {
       const v = d.viewport;
-      const m = await d.s.send<any>('Page.getLayoutMetrics');
-      const vv = m.cssVisualViewport ?? m.visualViewport ?? { pageX: 0, pageY: 0 };
-      clipRect = { x: vv.pageX ?? 0, y: vv.pageY ?? 0, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
-      beyond = true;
+      const at = await view();
+      await see({ x: at.pageX, y: at.pageY, w: v.width, h: v.height });
+      const vv = await view();
+      clipRect = { x: vv.pageX, y: vv.pageY, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
     }
-    if (a.w !== undefined) clipRect.scale = 1;
-    let r: { data: string };
+    // a file is full size; so is a picture at a width of its own (shot(widths=…)) that is not also a file
+    const small = a.w !== undefined && !a.file ? 1 : clipRect.scale;
+    const take = (format: string, quality: number | undefined, scale: number) =>
+      d.s.send<{ data: string }>('Page.captureScreenshot', { format, ...(format === 'png' ? {} : { quality: quality ?? 80 }), clip: { ...clipRect, scale }, captureBeyondViewport: beyond, optimizeForSpeed: true });
+    let r: { data: string } | undefined;
     try {
       // element numbers are drawn for this picture only and taken off again before anything else happens
       if (a.labels?.length) await labelsOn(d, a.labels, { x: clipRect.x, y: clipRect.y, w: clipRect.width, h: clipRect.height });
-      r = await d.s.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: clipRect, captureBeyondViewport: beyond, optimizeForSpeed: true });
+      if (a.file) out.file = { mime: `image/${a.file.type}`, data: (await take(a.file.type, a.file.quality, 1)).data };
+      if (!a.quiet) r = await take('jpeg', 60, small);
     } finally {
       if (a.labels?.length) await labelsOff(d);
     }
-    if (a.save) out.value = 'saved screenshot: ' + keep(d, Buffer.from(r.data, 'base64'), a.w !== undefined ? `shot-w${a.w}` : 'shot', 'jpg');
-    return a.quiet && a.save ? undefined : { mime: 'image/jpeg', data: r.data };
+    return r && { mime: 'image/jpeg', data: r.data };
+  }
+
+  /** js() that reads a picture gets the real one; js() that measures is told when a picture has the blank one's size. */
+  async function picturesForJs(d: PageDriver, code: string): Promise<void> {
+    if (!d.picturesBlocked) return;
+    if (PICTURE_JS.test(code)) return void (await d.showPictures({ max: 100 }));
+    const n = MEASURE_JS.test(code) ? await d.blankSized() : 0;
+    if (n) d.warn(`${n} picture${n === 1 ? ' on this page is' : 's on this page are'} not loaded and measure${n === 1 ? 's' : ''} 24x24; shot() loads the ones in view, then measure again`);
   }
 
   async function perform(slot: Slot<PageDriver>, action: Action, deadline: number, out: Out): Promise<Loaded['image'] | undefined> {
@@ -797,6 +864,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'js':
         if (!action.ro) slot.committed = true;
+        await picturesForJs(d, action.code);
         out.value = await d.evalJs(action.code);
         return;
       case 'log':
@@ -891,12 +959,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       case 'shot':
         return shot(d, action, out);
       case 'probe':
-        if (action.what === 'overflow' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
+        if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
+        // a layout without its pictures is another layout
+        if ((action.what === 'overflow' || action.what === 'audit') && d.picturesBlocked) await d.showPictures();
         out.value = await runCheck(d, action);
         return;
       case 'record':
         need('pixels', 'recording the screen');
+        if (action.op === 'start' && d.picturesBlocked) await d.showPictures();
         out.value = action.op === 'start' ? await recordStart(d, action.name) : await recordStop(d);
         return;
       default:
@@ -962,6 +1033,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const have = !reshape && !driverOpts.shared && !driverOpts.lightpanda && !ctx.net ? req.have : undefined;
         d.expect(req.url, reshape, have);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
+        if (req.enough && (await d.parsed(settleBy(deadline)))) {
+          const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
+          if (early?.doc && req.enough(early.doc)) return early;
+        }
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
         return finish(d, ctx, t0, bytes0, deadline);
       });
@@ -993,7 +1068,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // anything happened, and must not wait)
           if (d.pending && !(action.do === 'probe' && action.what === 'activity')) await d.land(settleBy(deadline));
           await span(action.do === 'js' ? 'act' : action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
-          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value };
+          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value, warn: d.takeWarnings() };
         }
         d.setActing(true);
         const since = Date.now();
@@ -1034,6 +1109,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const p = watched ? await readPulse(d, d.eventCount()) : {};
         if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
         const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value, passive);
+        if (out.file) done.file = out.file;
         return p.idle ? { ...done, idle: true } : done;
       });
     },

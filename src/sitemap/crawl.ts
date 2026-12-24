@@ -5,6 +5,7 @@
 import { compareCollection, type CollectionSnapshot } from '../extract/compare.ts';
 import { bestLines } from '../extract/index.ts';
 import type { CollectedRow, Selector } from '../extract/collect.ts';
+import { printCollected, rowCost, takeResult, wantsEvidence } from '../extract/shape.ts';
 import type { Step } from '../dsl.ts';
 import { terms, titleText } from '../render.ts';
 import { flagInjections, type RunCtx, type VerbHandler } from '../runtime.ts';
@@ -131,8 +132,8 @@ interface PageResult {
 const CRAWL_MS = 60_000;
 
 /**
- * Run the ordinary collect() on each mapped URL in turn, take each page's result out of the output,
- * and report one merged result. Using collect itself keeps the field rules, evidence, money parsing
+ * Run the ordinary collect() on each mapped URL in turn, take each page's result (not its text), and report one
+ * merged result. Using collect itself keeps the field rules, evidence, money parsing
  * and redaction identical to the single-page form.
  */
 export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler): Promise<void> {
@@ -148,6 +149,8 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
   const skipped: Reasons = {};
   if (map.urls.length > visit.length) skipped.limit = map.urls.length - visit.length;
 
+  const full = wantsEvidence(step);
+  const print = () => printCollected(result, full, (s) => rc.guard.redact(s));
   const rows: CollectedRow[] = [];
   const seen = new Set<string>();
   const sources: { url: string; records: number }[] = [];
@@ -176,15 +179,9 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
       bump(skipped, e instanceof AwError && e.code === 'policy' ? 'policy' : 'error');
       continue;
     }
-    const mark = rc.out.length;
-    const used = rc.used;
-    await collect(rc, { ...step, args: [], opts: { ...opts, pages: num(opts.pages, 1) } });
-    const emitted = rc.out.splice(mark).join('');
-    rc.used = used;
-    let r: PageResult;
-    try {
-      r = JSON.parse(emitted.slice(emitted.indexOf('{"schema"')));
-    } catch {
+    let r: PageResult | undefined;
+    await collect(rc, takeResult({ ...step, args: [], opts: { ...opts, pages: num(opts.pages, 1) } }, (x) => (r = x as PageResult)));
+    if (!r) {
       bump(skipped, 'error');
       continue;
     }
@@ -209,7 +206,7 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
         continue;
       }
       seen.add(id);
-      const cost = estimateTokens(JSON.stringify(row)) + 2;
+      const cost = rowCost(row, full);
       if (cost > left) {
         omitted++;
         continue;
@@ -245,7 +242,7 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
       ...(sources.length > 10 ? { sourcesOmitted: sources.length - 10 } : {}),
     },
   };
-  while (estimateTokens(JSON.stringify(result)) > rc.remaining && rows.length) {
+  while (estimateTokens(print()) > rc.remaining && rows.length) {
     rows.pop();
     (result.coverage.returned as number) = rows.length;
     (result.coverage.omitted as number)++;
@@ -262,7 +259,7 @@ export async function collectCrawl(rc: RunCtx, step: Step, collect: VerbHandler)
       snapshot = compared.snapshot;
     }
   }
-  const output = JSON.stringify(result, (_k, v) => (typeof v === 'string' ? rc.guard.redact(v) : v));
+  const output = print();
   if (estimateTokens(output) > rc.remaining) throw new AwError('bad_request', 'collection coverage exceeds the output budget; raise budget');
   rc.emit(output);
   if (snapshot && typeof diff === 'string') {

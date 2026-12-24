@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { search, SearchState } from '../src/search/search.ts';
 import { dropStrays, offTopic, topicWords } from '../src/search/relevance.ts';
-import type { SearchProvider, SearchResult } from '../src/types.ts';
+import type { Fetcher, SearchProvider, SearchResult } from '../src/types.ts';
 
 const Q = 'Celtics 126-105 Lakers Dec 5 2025 final score ESPN';
 const r = (title: string, url = 'https://x.example/' + title.replace(/\W+/g, '-'), snippet = ''): SearchResult => ({ title, url, snippet, source: 't' });
@@ -47,10 +47,12 @@ describe('results about something else', () => {
 
   it('with no honest answer, an engine is asked in the browser; with one, it is not', async () => {
     let asked = 0;
-    const inBrowser = { ...engine('bing-html', GOOD), search: async (_q: string, o: { fetch: unknown }) => (asked++, assert.equal(o.fetch, browse), GOOD) } as unknown as SearchProvider;
-    const browse = none;
+    const inBrowser = { ...engine('bing-html', GOOD), search: async (_q: string, o: { fetch: Fetcher }) => (asked++, await o.fetch({ url: 'https://b.example/' }).catch(() => {}), GOOD) } as unknown as SearchProvider;
+    let browsed = 0;
+    const browse: Fetcher = () => (browsed++, none());
     const out = await search(Q, { fetch: async () => none(), browse, browseProviders: [inBrowser], providers: [engine('decoy', HYDRO)], state: new SearchState() });
     assert.equal(asked, 1);
+    assert.equal(browsed, 1);
     assert.deepEqual(out.used, ['bing-html (browser)']);
     assert.match(out.results[0].title, /Final Score/);
     await search(Q, { fetch: none, browse, browseProviders: [inBrowser], providers: [engine('honest', GOOD)], state: new SearchState() });

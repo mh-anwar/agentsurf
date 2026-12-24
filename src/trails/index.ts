@@ -118,6 +118,8 @@ function openPage(rc: RunCtx, w: Walk): { page: Page; origin: string } | undefin
   const origin = normOrigin(page.url);
   if (!origin) return undefined;
   if (rc.rec.signedIn || rc.rec.own || rc.rec.net?.auth || rc.rec.net?.har || rc.rt.opts.userBrowser) return undefined;
+  // the site's refusal is not its page: nothing done there worked
+  if (rc.refusedBy(page)) return undefined;
   if (isPersonal(page)) w.secret.add(origin);
   return w.secret.has(origin) ? undefined : { page, origin };
 }

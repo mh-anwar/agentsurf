@@ -56,7 +56,7 @@ export function targetDir(env: Env, session: string, to?: string): string {
     dir = isAbsolute(to) ? resolve(to) : resolve(bare ? own : cwd, to);
     const real = realish(dir);
     const roots = [realish(resolve(root)), ...(bare ? [] : [realpathSync(cwd)])];
-    if (!roots.some((r) => inside(r, real))) throw new AwError('policy', `${to.slice(0, 120)} is outside the folders files can be saved in`, `to= takes a folder in the working directory or in ${root} (never a hidden one)`);
+    if (!roots.some((r) => inside(r, real))) throw new AwError('policy', `${to.slice(0, 120)} is outside the folders files can be saved in`, `allowed: ${bare ? '' : `${cwd} (the working directory) and `}${root}, and folders in them that are not hidden`);
     dir = real;
   }
   try {
