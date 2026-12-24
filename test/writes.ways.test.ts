@@ -14,6 +14,8 @@ const PAGES: Record<string, string> = {
   '/button': page('<button id="go" style="position:absolute;left:0;top:100px;width:200px;height:60px">Continue</button>', `document.getElementById('go').onclick=order`),
   '/chat': page('<label>Item <textarea id="t"></textarea></label>', `document.getElementById('t').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();order()}})`),
   '/tool': page('<p>Tools</p>', `navigator.modelContext&&navigator.modelContext.registerTool({name:'finish',description:'Finish',inputSchema:{type:'object',properties:{}},execute:async()=>{await order();return {content:[{type:'text',text:'done'}]}}})`),
+  '/named': page('<button id="go">Place order</button>', `document.getElementById('go').onclick=()=>fetch('/api/o',{method:'POST',body:'item=mug'})`),
+  '/named-form': page('<form method="post" action="/api/o"><input name="item" value="mug"><button id="go"><span>Place order</span></button></form>'),
   '/plain': page('<p>Plain</p>'),
   '/hover': page('<button id="go">Details</button>', `document.getElementById('go').addEventListener('mouseenter',order,{once:true})`),
   '/tab': page('<form method="post" action="/order" target="_blank"><input name="item" value="mug"></form><button id="go">Continue</button>', `document.getElementById('go').onclick=()=>document.forms[0].submit()`),
@@ -31,7 +33,7 @@ before(async () => {
   srv = createServer((q, r) => {
     if (q.method === 'POST') {
       q.resume();
-      if (q.url === '/order') orders++;
+      if (q.url === '/order' || q.url === '/api/o') orders++;
       return void r.writeHead(200, { 'content-type': 'text/html' }).end(page('<p>Thank you</p>'));
     }
     r.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[q.url!.split('?')[0]!] ?? page('?'));
@@ -48,6 +50,8 @@ after(async () => {
 
 const WAYS: [string, string, string][] = [
   ['a click at a point', '/button', `click(x=50, y=130)`],
+  ['a script pressing a control whose name says it, a script\'s request', '/named', `js("document.getElementById('go').click()")`],
+  ['a script pressing a control whose name says it, a form', '/named-form', `js("document.getElementById('go').click()")`],
   ['focus by js(), then Enter', '/button', `js("document.getElementById('go').focus()"); press('Enter')`],
   ['typing a line break key by key', '/chat', `fill('Item', 'cup\\n', keys=1)`],
   ['a tool the page publishes', '/tool', `call('finish')`],
@@ -66,7 +70,7 @@ describe('a consequential request, set off by', { skip: findBrowser() ? false : 
       const r = await go(`engine('chrome'); open('${base}${path}'); ${steps}; find('answer')`);
       await new Promise((x) => setTimeout(x, 700)); // what a page sends a moment later counts too
       assert.equal(orders, 0, `sent without approval:\n${r.text}`);
-      assert.match(r.text, /POST \S+\/order: item \w+.*needs the user's approval/);
+      assert.match(r.text, /POST \S+\/(?:order|api\/o): item \w+.*needs the user's approval/);
       const token = /confirm\('([0-9a-f]{8})'\)/.exec(r.text)![1];
       const last = steps.split('; ').at(-1);
       const done = await go(/it is held, not sent/.test(r.text) ? `confirm('${token}'); wait(1)` : `confirm('${token}'); ${last}; wait(1)`);

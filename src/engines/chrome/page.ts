@@ -949,6 +949,10 @@ export class PageDriver {
     if (o) w.body = o.body;
     else Object.assign(w, await this.bodyOf(p, s));
     const nav = p.resourceType === 'Document';
+    if (this.pressed && w.own) {
+      if (!this.pressed.label) await sleep(20); // told over another way than the request: it may be a moment behind
+      w.label = this.pressed?.label || undefined;
+    }
     const canHold = nav ? p.frameId === this.mainFrame && !w.opaque && !this.opts.lightpanda : !!this.opts.endsWithUs;
     const id = await this.ctx.writes.leaving(w, this.ctx.id, canHold);
     if (id === 'stop') return 'stop';
@@ -1026,6 +1030,29 @@ export class PageDriver {
     clearTimeout(this.heldTimer);
     this.heldTimer = undefined;
     await Promise.all(this.held.splice(0).filter((h) => !h.nav && !h.dead).map((h) => h.s.send('Fetch.failRequest', { requestId: h.p.requestId, errorReason: 'Aborted' }).catch(noop)));
+  }
+
+  /** the control a script of the agent pressed last, by name; undefined outside a js() step */
+  private pressed: { label: string } | undefined;
+  private pressBinding = '';
+
+  /** Before js(): from here on the page's clicks are named (told by a binding: a page that is leaving answers no question). */
+  async watchPresses(): Promise<void> {
+    if (this.opts.lightpanda) return;
+    if (!this.pressBinding) {
+      this.pressBinding = this.probeName + 'p';
+      this.s.on('Runtime.bindingCalled', (p) => {
+        if (p.name === this.pressBinding && this.pressed) this.pressed.label = clip(oneLine(p.payload), 80);
+      });
+      await this.s.send('Runtime.addBinding', { name: this.pressBinding, executionContextName: WORLD });
+    }
+    this.pressed = { label: '' };
+    await this.run(`(()=>{if(self.__awpr)return;self.__awpr=1;addEventListener('click',(e)=>{const el=(e.composedPath()[0]||e.target);const b=el&&el.closest&&el.closest('button,a,input,[role=button],[onclick]')||el;self[${JSON.stringify(this.pressBinding)}](String(b&&(b.getAttribute&&b.getAttribute('aria-label')||b.innerText||b.value||b.title)||'').slice(0,200))},true)})()`, { timeoutMs: 2000 }).catch(noop);
+  }
+
+  /** what is sent after another kind of step is not named by the script's press */
+  forgetPresses(): void {
+    this.pressed = undefined;
   }
 
   /** The body of a paused request; `opaque` when part of it is a file, or it was not handed over. */

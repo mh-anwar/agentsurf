@@ -145,6 +145,9 @@ export function classifyRequest(s: StepInfo): { kind: Consequence; why: string }
   if (names.some((n) => /\b(?:apply|check) (?:coupon|promo|discount|voucher|gift)/.test(n))) return null;
   if (names.some((n) => CARD_FIELD.test(n) || PAY_FIELD.test(n))) return { kind: 'payment', why: `${at} with payment details` };
   if (names.some((n) => AMOUNT_FIELD.test(n)) && names.some((n) => PAYEE_FIELD.test(n))) return { kind: 'transfer', why: `${at} with an amount and a payee` };
+  // a script pressed a control with a name: the rules by name, as for a click
+  const label = squash((s.label ?? '').toLowerCase());
+  if (label && !cart && !BENIGN.some((re) => re.test(label))) for (const [re, kind] of LABEL_RULES) if (re.test(label)) return { kind, why: `"${clip(s.label!)}", ${at}` };
   return null;
 }
 

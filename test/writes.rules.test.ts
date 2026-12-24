@@ -17,6 +17,15 @@ it('orders, payments, transfers, deletions, messages and cancellations', () => {
   for (const [m, p, want, more] of cases) assert.equal(kind(m, p, more), want, `${m} ${p} ${more?.does ?? ''}`);
 });
 
+it('the name of a control that a script pressed counts, unless the request is a small thing', () => {
+  const by = (label: string, path: string) => classifyRequest({ verb: 'request', http: 'POST', method: 'POST', dest: 'https://shop.example' + path, label })?.kind;
+  assert.equal(by('Place order', '/api/o'), 'purchase');
+  assert.equal(by('Delete account', '/api/a'), 'deletion');
+  assert.equal(by('Continue', '/api/o'), undefined);
+  assert.equal(by('Add to cart', '/api/o'), undefined);
+  assert.equal(by('Remove', '/cart/3'), undefined);
+});
+
 it('small things on the way are not', () => {
   const cases: [string, string, { does?: string; fields?: string[] }?][] = [
     ['POST', '/cart/add'], ['POST', '/cart/remove'], ['DELETE', '/cart/3'], ['DELETE', '/api/wishlist/3'], ['POST', '/checkout/shipping-method'], ['POST', '/checkout/address'], ['POST', '/orders/7/coupon'],

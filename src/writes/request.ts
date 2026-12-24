@@ -16,6 +16,8 @@ export interface Leaving {
   own?: boolean;
   /** navigator.sendBeacon and the like */
   beacon?: boolean;
+  /** the control a script of the agent pressed just before */
+  label?: string;
   /** it has a body that could not be read whole (a file) */
   opaque?: boolean;
 }

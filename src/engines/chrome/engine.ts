@@ -808,6 +808,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'js':
         if (!action.ro) slot.committed = true;
+        await d.watchPresses();
         // (a script that waits for its own request, held for approval, would wait for the user)
         out.value = await d.untilHeld(() => d.evalJs(action.code));
         return;
@@ -1002,7 +1003,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // a navigation that failed left the browser's error page here; the agent was shown the page before it
           if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
         }
-        if (!LOOKING[action.do]) d.actDoc = d.docSeq;
+        if (!LOOKING[action.do]) {
+          d.actDoc = d.docSeq;
+          if (action.do !== 'held') d.forgetPresses();
+        }
         if (action.do === 'held' && action.op === 'drop') {
           await d.dropHeld();
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: 0 };

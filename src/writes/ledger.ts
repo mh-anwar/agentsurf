@@ -278,6 +278,7 @@ export class Ledger {
       text: key ?? 'unread',
       fields: isSignIn(w, fields) ? [] : [...fields.keys()],
       does: doesWhat(w, fields),
+      label: w.label,
     });
     if (v && !v.ok && !(v.ask && (this.approved.has('*') || this.approved.has(family(v.ask.kind))))) {
       // (one question at a time: what else the step sends waits behind it, or is stopped with it)
