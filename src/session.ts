@@ -87,6 +87,8 @@ export interface SessionRecord {
   data?: { said?: string; looked?: string };
   /** what site memory needs to know of this session (src/sitemem) */
   mem?: import('./sitemem/index.ts').MemState;
+  /** what the agent's steps sent and what came back (src/writes): addresses, statuses and hashes, no field values */
+  writes?: import('./writes/index.ts').LedgerState;
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */

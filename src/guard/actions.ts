@@ -90,6 +90,7 @@ const NON_MUTATING = new Set(['open', 'goto', 'go', 'nav', 'navigate', 'back', '
 export function isMutating(s: StepInfo): boolean {
   const verb = s.verb.toLowerCase();
   if (s.method === 'POST') return true;
+  if (verb === 'request') return false;
   if (verb === 'submit' || verb === 'upload') return true;
   // a click with a destination is a link (GET); without one it is a script-driven control
   if (verb === 'click' || verb === 'tap' || verb === 'press') return !s.dest;
@@ -106,8 +107,53 @@ function pathOf(dest?: string): string {
   }
 }
 
+// ── the request itself (src/writes): what a script sends has no button, so its address, method and fields decide ──
+
+/** `/api/placeOrder` → `/api/place-order` */
+const kebab = (s: string) => s.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+/** The last part of an address that only prepares, or concerns a detail: a delivery option, a coupon, a like, a code to sign in with. */
+const DETAIL = /(?:^|[/_\-.])(?:address(?:es)?|shipping|delivery|shipping[_\-]?(?:methods?|options?|rates?)|coupons?|promo(?:[_\-]?codes?)?|vouchers?|discounts?|gift[_\-]?cards?|(?:un)?likes?|votes?|reactions?|(?:un)?follow|bookmarks?|seen|read|drafts?|notes?|preferences|settings|sort|otp|codes?|verif(?:y|ication)|magic[_\-]?links?|password[_\-]?reset|reset|session|intent|init(?:iate)?|start)$/;
+const MAILING = /(?:newsletters?|mailing|notifications?|push|waitlist|alerts?|topics?|channels?)/;
+const PAY_FIELD = /\b(?:payment ?(?:method|token|source|intent|nonce)(?: ?(?:id|nonce|token))?|(?:card|stripe|source) ?token|card ?nonce)\b/;
+
+/**
+ * Classify a request by what it says itself. The same path and field rules as for a form's submit, plus the method and
+ * the name of what it asks for; addresses that scripts call for small things on the way (a delivery option, a like, a
+ * sign-in code) are left out, since these are asked about by script far more often than by a form.
+ */
+export function classifyRequest(s: StepInfo): { kind: Consequence; why: string } | null {
+  const http = (s.http ?? s.method ?? 'POST').toUpperCase();
+  if (http === 'GET') return classifyStep({ verb: 'open', method: 'GET', dest: s.dest });
+  let path = '';
+  try {
+    path = kebab(decodeURI(new URL(s.dest ?? '').pathname)).replace(/\/+$/, '');
+  } catch {
+    path = kebab(pathOf(s.dest).split('?')[0]);
+  }
+  const does = kebab(s.does ?? '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const at = `${http} to ${shortPath(path)}`;
+  if (does && !BENIGN.some((re) => re.test(does)) && !/\b(?:cart|basket|bag|wishlist|coupon|promo|filter|draft|address)\b/.test(does)) {
+    const asPath = '/' + does.replace(/ /g, '-');
+    for (const [re, kind] of [...LABEL_RULES, ...PATH_RULES]) if (re.test(does) || re.test(asPath)) return { kind, why: `${at} ("${clip(s.does!, 40)}")` };
+  }
+  const cart = CART_PATH.test(path) && !/(?:checkout|order|pay|purchase|buy)/.test(path);
+  if (!cart && !DETAIL.test(path)) {
+    for (const [re, kind] of PATH_RULES) if (re.test(path) && !(kind === 'purchase' && /subscri/.test(path) && MAILING.test(path))) return { kind, why: at };
+    if (http === 'DELETE') return { kind: 'deletion', why: at };
+  }
+  const names = (s.fields ?? []).map(fieldWords);
+  if (names.some((n) => /\b(?:apply|check) (?:coupon|promo|discount|voucher|gift)/.test(n))) return null;
+  if (names.some((n) => CARD_FIELD.test(n) || PAY_FIELD.test(n))) return { kind: 'payment', why: `${at} with payment details` };
+  if (names.some((n) => AMOUNT_FIELD.test(n)) && names.some((n) => PAYEE_FIELD.test(n))) return { kind: 'transfer', why: `${at} with an amount and a payee` };
+  // a script pressed a control with a name: the rules by name, as for a click
+  const label = squash((s.label ?? '').toLowerCase());
+  if (label && !cart && !BENIGN.some((re) => re.test(label))) for (const [re, kind] of LABEL_RULES) if (re.test(label)) return { kind, why: `"${clip(s.label!)}", ${at}` };
+  return null;
+}
+
 /** Classify a step as consequential, with a short human reason, or null. */
 export function classifyStep(s: StepInfo): { kind: Consequence; why: string } | null {
+  if (s.verb === 'request') return classifyRequest(s);
   const mutating = isMutating(s);
   const path = pathOf(s.dest);
   if (!mutating) {
@@ -325,6 +371,7 @@ export class StepGate {
     if (this.consume(s)) return { ok: true, warn: `confirmed ${c.kind}: ${c.why}${where}` };
     return {
       ok: false,
+      needs: { token: this.token(s), kind: c.kind, why: `${c.why}${where}` },
       reason: `${c.why}${where} looks like a ${c.kind} step and needs the user's approval. If the user approves, run it again preceded by confirm('${this.token(s)}'), then the same step${LOOPBACK.test(s.origin ?? '') ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : ''}`,
     };
   }

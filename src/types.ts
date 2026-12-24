@@ -392,6 +392,8 @@ export type Action =
       labels?: { n: number; num: number }[];
     }
   /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
+  /** a request held for approval (src/writes): send that very request, or drop it */
+  | { do: 'held'; op: 'send' | 'drop' | 'keep' }
   | { do: 'probe'; what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
@@ -448,6 +450,8 @@ export interface SessionCtx {
   pictures?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
+  /** the session's ledger of writes: engines report each request that changes something as it leaves, and its answer */
+  writes?: import('./writes/index.ts').Ledger;
 }
 
 export interface Engine {
@@ -517,7 +521,7 @@ export class AwError extends Error {
 
 // ───────────────────────────── guard ─────────────────────────────
 
-export type Verdict = { ok: true; warn?: string } | { ok: false; reason: string };
+export type Verdict = { ok: true; warn?: string } | { ok: false; reason: string; /** the user can approve it: the token, what it is, and what says so */ needs?: { token: string; kind: string; why: string } };
 
 export interface StepInfo {
   verb: string;
@@ -532,6 +536,12 @@ export interface StepInfo {
   text?: string;
   /** names and labels of the fields the step sends (a form's, or a live page's filled inputs): card details make it a payment */
   fields?: string[];
+  /** verb 'request', a request as it leaves the browser (src/writes): its HTTP method, and what its body says it does (a GraphQL mutation, action=…) */
+  http?: string;
+  does?: string;
+  /** for the question to the person: the fields with their values, secrets masked; and what agentsurf knows of an earlier try */
+  shown?: string[];
+  said?: string;
 }
 
 /**

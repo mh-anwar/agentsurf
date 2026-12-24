@@ -92,7 +92,11 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
       const need = ask && gate.forPerson(info);
       if (!need) return gate.check(info);
       const from = info.origin;
-      return put({ kind: need.kind, to: info.dest ?? from ?? '', from, label: info.label, fields: info.fields }, `${need.why}${from ? ` on ${from}` : ''} looks like a ${need.kind} step`);
+      const what = `${need.why}${from ? ` on ${from}` : ''} looks like a ${need.kind} step`;
+      const q: Question = { kind: need.kind, to: info.dest ?? from ?? '', from, label: info.label, fields: info.shown ?? info.fields, said: info.said };
+      // a request on its way out of the browser: the page may stand still until it is decided, so whoever holds it asks when it can
+      if (info.verb === 'request') return { ok: false, reason: what, needs: { token: gate.token(info), kind: need.kind, why: what }, ask: () => put(q, what) };
+      return put(q, what);
     },
 
     reveal(text: string, origin: string): string {

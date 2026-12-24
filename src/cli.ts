@@ -190,7 +190,7 @@ async function main() {
     const h = (globalThis as { __agentsurfRun?: Handed }).__agentsurfRun ?? (await quickRun(argv));
     if (h.done) return;
     const session = typeof f.session === 'string' ? f.session : 'cli';
-    const rt = await createAgentsurf(config(f));
+    const rt = await createAgentsurf({ ...config(f), oneCall: true });
     attachUsageLog(rt, 'shell');
     try {
       if (h.lost?.owner) await rt.dropLease(session, h.lost.owner);

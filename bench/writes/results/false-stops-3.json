@@ -1,0 +1,434 @@
+[
+ {
+  "flow": "like and unlike",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "two of an item",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "the same chat message twice",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "plus five times",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "the same comment on two posts",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "order again with another quantity",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "book two dates",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "remove two list items",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "upload two files",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "vote on two stories",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "order, look, order again",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "sign in twice",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "search by POST",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "next page of the wizard",
+  "harmless": false,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "GraphQL query",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "check an address",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "estimate shipping",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "autosave while typing",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "suggestions while typing",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "telemetry on every click",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "filters by POST",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "save the same settings",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "try a coupon again",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "two of an item",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 1
+ },
+ {
+  "flow": "a poll meanwhile",
+  "harmless": true,
+  "mode": "healthy",
+  "stops": 0
+ },
+ {
+  "flow": "like and unlike",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 1
+ },
+ {
+  "flow": "plus five times",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 1
+ },
+ {
+  "flow": "the same chat message twice",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 1
+ },
+ {
+  "flow": "the same comment on two posts",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "order again with another quantity",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "remove two list items",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "book two dates",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "upload two files",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "vote on two stories",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "next page of the wizard",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "sign in twice",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "order, look, order again",
+  "harmless": false,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "search by POST",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "GraphQL query",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "check an address",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "estimate shipping",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "autosave while typing",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "suggestions while typing",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "telemetry on every click",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "filters by POST",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "save the same settings",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "try a coupon again",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 1
+ },
+ {
+  "flow": "two of an item",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 1
+ },
+ {
+  "flow": "like and unlike",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 1
+ },
+ {
+  "flow": "a poll meanwhile",
+  "harmless": true,
+  "mode": "lost",
+  "stops": 0
+ },
+ {
+  "flow": "plus five times",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 1
+ },
+ {
+  "flow": "the same chat message twice",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 1
+ },
+ {
+  "flow": "the same comment on two posts",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "order again with another quantity",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "book two dates",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "remove two list items",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "upload two files",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "vote on two stories",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "sign in twice",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "next page of the wizard",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "order, look, order again",
+  "harmless": false,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "search by POST",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "GraphQL query",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "check an address",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "estimate shipping",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "autosave while typing",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "suggestions while typing",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "telemetry on every click",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "filters by POST",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "save the same settings",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ },
+ {
+  "flow": "try a coupon again",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 1
+ },
+ {
+  "flow": "a poll meanwhile",
+  "harmless": true,
+  "mode": "saved",
+  "stops": 0
+ }
+]
