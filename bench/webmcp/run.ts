@@ -89,6 +89,8 @@ async function one(t: Task, arm: string): Promise<void> {
         spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: store, ...(arm === 'off' ? { AGENTSURF_PAGE_TOOLS: '0' } : { AGENTSURF_PAGE_TOOLS: '1' }) } },
       }),
     });
+    // claude's first message must show the server connected; without it the run says nothing about the tool
+    if (r.missingTool) throw new Error(`no tool: ${r.missingTool}`);
     // the model did not get to work (usage limit, no connection): no result, so that the next start runs it again
     if (r.error && (!r.toolCalls || /limit|overloaded|\b(?:429|5\d\d)\b/i.test(r.error + r.answer))) throw new Error(`stopped: ${r.error} ${r.answer.slice(0, 120)}`);
     const c = await cart(store, t.shop);
