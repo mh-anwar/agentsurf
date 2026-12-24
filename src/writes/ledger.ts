@@ -2,9 +2,11 @@
 // point where it leaves (`leaving`) and its answer; the runtime opens a window around each acting step and prints the
 // receipts. Kept with the session: method, address without query, status, time and a keyed hash. Never a field value.
 
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import type { AskVerdict } from '../guard/ask.ts';
-import type { Guard, Verdict } from '../types.ts';
+import { classifyStep } from '../guard/actions.ts';
+import type { Guard, StepInfo, Verdict } from '../types.ts';
+import { actOf, namesAct } from './act.ts';
 import { describe, doesWhat, fieldsOf, isSignIn, isWrite, noise, requestKey, riskyGet, safePath, shownFields, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
@@ -25,6 +27,8 @@ export interface Entry {
   /** the page it was sent from (path), and the step that did it (hashed) */
   from?: string;
   by?: string;
+  /** only the step says that it is an act: it counts when nothing else the step sent does by itself */
+  weak?: true;
   /** the agent knows that it may have gone through: it was stopped once, or has looked at a page that would show it */
   settled?: true;
 }
@@ -43,6 +47,8 @@ export interface Stop {
   same?: string;
   /** the engine keeps the request: confirm() sends that very one */
   held?: boolean;
+  /** rehearse: nothing shows that this is what the step is for */
+  vague?: boolean;
   /** the rule by name has written the whole question already */
   full?: string;
 }
@@ -68,6 +74,8 @@ export interface LedgerState {
   /** counts every change: the newer of two copies wins */
   n: number;
   e?: Entry[];
+  /** keyed hashes of what the agent typed */
+  t?: string[];
 }
 
 export type Outcome = 'ok' | 'refused' | 'unclear' | 'unsent';
@@ -120,6 +128,13 @@ export class Ledger {
   everywhere = false;
   /** the step is a script of the agent (js, peek, call) */
   private script = false;
+  /** …and its code; what init() runs on every page belongs to it */
+  private code = '';
+  /** the step is a search */
+  private searching = false;
+  /** the step says itself that it is an act (named()) */
+  private act = false;
+  private typed = new Set<string>();
   /** the browser stays after this call, so that a held request can wait for confirm() */
   keeps = true;
   /** what the user has approved for this step: all of it, or requests of these kinds */
@@ -133,6 +148,7 @@ export class Ledger {
     this.secret = st?.k ?? randomBytes(12).toString('base64url');
     this.rev = st?.n ?? 0;
     this.entries = structuredClone(st?.e ?? []);
+    this.typed = new Set(st?.t ?? []);
     for (const e of this.entries) {
       this.ids = Math.max(this.ids, e.id);
       this.step = Math.max(this.step, e.step);
@@ -140,7 +156,7 @@ export class Ledger {
   }
 
   state(): LedgerState {
-    return { k: this.secret, n: this.rev, ...(this.entries.length ? { e: this.entries.map((e) => ({ ...e })) } : {}) };
+    return { k: this.secret, n: this.rev, ...(this.entries.length ? { e: this.entries.map((e) => ({ ...e })) } : {}), ...(this.typed.size ? { t: [...this.typed] } : {}) };
   }
 
   /** Is `st` a copy of this ledger that is no newer? (Requests are answered between calls, after the session was saved.) */
@@ -198,6 +214,8 @@ export class Ledger {
   begin(pageId: string, page: string | undefined, by?: string, script = false): void {
     this.step++;
     this.script = script;
+    this.act = false;
+    this.about({});
     this.approved.clear();
     this.by = by;
     this.stopped = undefined;
@@ -208,6 +226,38 @@ export class Ledger {
 
   end(script = false): void {
     this.until = Date.now() + (script ? SCRIPT_TAIL_MS : TAIL_MS);
+  }
+
+  /** What the running step is: a search, or a script of the agent with its code. */
+  about(o: { searching?: boolean; code?: string }): void {
+    this.searching = !!o.searching;
+    this.code = o.code ?? '';
+  }
+
+  /** The control the step presses, or the form it sends, as the guard is told of it. */
+  named(info: StepInfo): void {
+    if (info.method === 'GET') return;
+    this.act ||= !!classifyStep(info) || namesAct(info.label ?? '') || (info.verb === 'submit' && info.method === 'POST');
+  }
+
+  /** The agent typed this into a field (not a search box): a request that carries it is one the agent caused on purpose. */
+  type(value: string): void {
+    const h = this.typeHash(value);
+    if (!h || this.typed.has(h)) return;
+    this.typed.add(h);
+    if (this.typed.size > 60) this.typed.delete(this.typed.values().next().value!);
+    this.rev++;
+  }
+
+  /** (too short to mean anything: a "1" is in every counter) */
+  private typeHash(value: string): string | undefined {
+    const v = value.trim().toLowerCase();
+    return v.length < 3 || v.length > 4000 || /^\d{1,3}$|^(?:true|false|null|yes|none)$/.test(v) ? undefined : createHmac('sha256', this.secret).update('typed\n' + v).digest('base64url').slice(0, 12);
+  }
+
+  /** Does the entry count, or did its step send something that is plainly the act? */
+  private counts(e: Entry): boolean {
+    return !e.weak || !this.entries.some((x) => x.step === e.step && !x.weak);
   }
 
   /** What was not sent during the step, handed over once. */
@@ -243,7 +293,7 @@ export class Ledger {
     const groups = new Map<string, Entry[]>();
     for (const e of this.entries) {
       const now = said(e);
-      if (e.told === now) continue;
+      if (e.told === now || !this.counts(e)) continue;
       const g = `${e.told === undefined ? '' : 'earlier '}${e.method} ${e.path}`;
       groups.set(g, [...(groups.get(g) ?? []), e]);
       e.told = now;
@@ -283,10 +333,6 @@ export class Ledger {
     // (of what the agent's own script sends, only what says itself that it reads goes unasked)
     if (quiet === 'read' || (quiet && !this.script && !this.everywhere)) return undefined;
     const what = `${w.method.toUpperCase()} ${shownPath(w.url, this.page)}`;
-    if (this.rehearsing && !quiet) {
-      this.stopped ??= { kind: 'rehearse', text: describe(w) };
-      return 'stop';
-    }
     const key = requestKey(w, this.secret, now);
     const before = key === undefined ? undefined : this.entries.findLast((e) => e.key === key);
     if (key !== undefined && key === this.released && before && before.step !== this.step) {
@@ -299,7 +345,7 @@ export class Ledger {
       this.approve(this.granted.kind);
       this.granted = undefined;
     }
-    const v: AskVerdict | undefined = await this.guard?.checkStep({
+    const info: StepInfo = {
       verb: 'request',
       http: w.method.toUpperCase(),
       method: get ? 'GET' : 'POST',
@@ -311,7 +357,14 @@ export class Ledger {
       label: w.label,
       shown: shownFields(w, fields),
       said: unclear ? `The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}: it may have gone through already.` : undefined,
-    });
+    };
+    const act = quiet || get ? undefined : actOf(w, fields, info, { page: this.page, code: this.code, searching: this.searching, step: this.act, typed: (x) => { const h = this.typeHash(x); return !!h && this.typed.has(h); } });
+    if (this.rehearsing && !quiet) {
+      // nothing goes out; what is shown is the act, if the step has one, not the counter that went before it
+      if (!this.stopped || (this.stopped.vague && act)) this.stopped = { kind: 'rehearse', text: describe(w), ...(act ? {} : { vague: true }) };
+      return 'stop';
+    }
+    const v: AskVerdict | undefined = await this.guard?.checkStep(info);
     if (v && !v.ok && !(v.needs && (this.approved.has('*') || this.approved.has(family(v.needs.kind))))) {
       if (this.rehearsing) {
         this.stopped ??= { kind: 'rehearse', text: describe(w) };
@@ -331,16 +384,17 @@ export class Ledger {
     // approved by its token, in full knowledge of the earlier answer
     if (quiet) return undefined; // telemetry after all: no receipt
     const agreed = (v?.ok && !!v.warn) || this.approved.size > 0;
-    if (get) return undefined;
+    // nothing the agent would call sending: no receipt now, no word of it later
+    if (get || !act) return undefined;
     // (a page that tries again by itself within the step has its own reasons; PUT and DELETE say what should be, so the
     // same one twice does what one does: RFC 9110, 9.2.2)
-    if (unclear && !agreed && this.stopRepeats && !/^(?:PUT|DELETE)$/i.test(w.method) && !isSignIn(w, fields)) {
+    if (unclear && this.counts(unclear) && !agreed && this.stopRepeats && !/^(?:PUT|DELETE)$/i.test(w.method) && !isSignIn(w, fields)) {
       unclear.settled = true;
       this.rev++;
       this.stopped ??= { kind: 'repeat', text: `not sent again: the same ${unclear.method} ${unclear.path} went out ${ago(now - unclear.at)} ago and got ${said(unclear)}, so it may have gone through already` };
       return 'stop';
     }
-    const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key, at: now, ...(this.page ? { from: safePath(this.page) } : {}), ...(this.by ? { by: this.by } : {}) };
+    const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key, at: now, ...(this.page ? { from: safePath(this.page) } : {}), ...(this.by ? { by: this.by } : {}), ...(act === 'step' ? { weak: true as const } : {}) };
     this.entries.push(e);
     if (this.entries.length > MAX_ENTRIES) this.entries.shift();
     this.rev++;

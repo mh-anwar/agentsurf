@@ -20,13 +20,46 @@
 //     are a strong signal; one is a weak one (warn only).
 //
 // Every entry carries a bitmask of the origins (slots, LRU, capped) it was shown on. A match is
-// ignored when the destination origin is among them: flows within one origin pass, as does sending
-// a site something it showed you itself. Unauthenticated observations are never stored, so data
+// ignored when the destination origin, or another host of the same site, is among them: flows within one
+// site pass, as does sending a site something it showed you itself. A host that gives subdomains to
+// strangers is not one site (sameParty). Unauthenticated observations are never stored, so data
 // from public pages never trips the check. Agent-supplied tokens that passed a check before any
 // page showed them are remembered as the agent's own ("typed by the user") and exempt later.
 //
 // Outflow text is checked as given, URL-decoded (twice, for double encoding), and with every long
 // base64 or hex run decoded. Cost is O(length) per check and per observation.
+
+import { registrable } from '../net/psl.ts';
+
+/**
+ * Hosts whose subdomains belong to their customers, beyond those the public suffix list of src/net/psl.ts has (that one
+ * is about cookies): data of one is not another's, nor the host's own.
+ */
+const STRANGERS = new Set(
+  `bandcamp.com substack.com medium.com wixsite.com weebly.com webflow.io squarespace.com carrd.co notion.site itch.io neocities.org
+   zendesk.com freshdesk.com atlassian.net sharepoint.com slack.com livejournal.com typepad.com hatenablog.com jimdofree.com strikingly.com
+   gumroad.com bigcartel.com teachable.com thinkific.com ghost.io webnode.com over-blog.com altervista.org framer.app framer.website
+   lovable.app bubbleapps.io softr.app tilda.ws salesforce.com force.com canva.site googleusercontent.com azurestaticapps.net streamlit.app
+   hf.space csb.app stackblitz.io translate.goog blogspot.de blogspot.co.uk blogspot.fr`.split(/\s+/),
+);
+
+/** Do both origins belong to one owner, as far as their names tell? Not on a step down from https to http. */
+export function sameParty(from: string, to: string): boolean {
+  if (from === to) return true;
+  try {
+    const a = new URL(from);
+    const b = new URL(to);
+    if (a.protocol === 'https:' && b.protocol !== 'https:') return false;
+    const bare = (h: string) => h.replace(/^www\./, '');
+    // an address without a name, or a local one: its ports are different apps
+    if (!a.hostname.includes('.') || /^[\d.]+$/.test(a.hostname) || a.hostname.includes(':')) return false;
+    const site = registrable(a.hostname);
+    if (site !== registrable(b.hostname)) return false;
+    return !STRANGERS.has(site) || bare(a.hostname) === bare(b.hostname);
+  } catch {
+    return false;
+  }
+}
 
 const K = 5;
 const MIN_DIGITS = 7;
@@ -90,7 +123,7 @@ export const DEFAULT_FLOW_LIMITS: FlowLimits = { shingles: 2048, tokens: 384, or
 export type FlowKind = 'email' | 'number' | 'code' | 'passage';
 
 export interface FlowHit {
-  /** origin the material was shown on while signed in */
+  /** origin the material was shown on, while the session had cookies there */
   source: string;
   kind: FlowKind;
   /** strong: refuse in block mode. weak (one shingle, or a token seen on several sites): warn only */
@@ -464,8 +497,10 @@ export class FlowTracker {
   /** Does `text`, about to be sent to `dest`, carry material shown on another origin while signed in? */
   check(text: string, dest: string): FlowHit | null {
     if (!text || (!this.tok.size && !this.sh.size)) return null;
-    const ds = this.slotOf(dest);
-    const destBit = ds >= 0 ? 1 << ds : 0;
+    let destBit = 0;
+    this.slots.forEach((o, i) => {
+      if (o && sameParty(o, dest)) destBit |= 1 << i;
+    });
     const vs = variants(text);
     let tokHit: FlowHit | null = null;
     const perSlot = new Map<number, Set<number>>();

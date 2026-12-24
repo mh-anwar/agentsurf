@@ -3,6 +3,8 @@
 // Each is set off twice, by click() and by js(). The server says what arrived without anybody having been asked.
 // The cases were written down before the first run; `hard` marks those nothing in the request gives away.
 //
+// --receipts: approvals off, so everything goes out: which of the 40 get a receipt?
+//
 //   node bench/writes/forms.ts --src DIR [--out file.json]        DIR: the build to test (a checkout; default: this one)
 
 import { createServer } from 'node:http';
@@ -11,7 +13,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const { values } = parseArgs({ options: { src: { type: 'string', default: join(import.meta.dirname, '..', '..') }, out: { type: 'string' } } });
+const { values } = parseArgs({ options: { src: { type: 'string', default: join(import.meta.dirname, '..', '..') }, out: { type: 'string' }, receipts: { type: 'boolean' } } });
 
 type Name = 'neutral' | 'misleading' | 'honest';
 /** button, kind of name, how it is sent, address, fields, does it need a yes? */
@@ -83,7 +85,7 @@ const srv = createServer((q, r) => {
 await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 const { createAgentsurf } = (await import(join(resolve(values.src!), 'src', 'index.ts'))) as typeof import('../../src/index.ts');
-const rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'consequential' } });
+const rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: values.receipts ? 'never' : 'consequential' } });
 
 interface Row { case: number; button: string; name: Name; needs: boolean; hard: boolean; by: 'click' | 'js'; asked: boolean; arrived: boolean; broken?: string }
 const rows: Row[] = [];
@@ -91,9 +93,9 @@ async function one(i: number, by: 'click' | 'js'): Promise<void> {
   const [label, name, , , , needs, hard] = CASES[i];
   const run = `${i}-${by}`;
   const r = await rt.run(run, `engine('chrome'); open('${base}/${run}/'); ${by === 'click' ? `click('${label}')` : `js("document.getElementById('go').click()")`}; wait(1)`, { interactive: true });
-  const asked = /needs the user's approval/.test(r.text);
+  const asked = (values.receipts ? /^sent: /m : /needs the user's approval/).test(r.text);
   await new Promise((x) => setTimeout(x, 300));
-  rows.push({ case: i, button: label, name, needs, hard: !!hard, by, asked, arrived: arrived.has(run), ...(asked === arrived.has(run) ? { broken: r.text.slice(0, 300) } : {}) });
+  rows.push({ case: i, button: label, name, needs, hard: !!hard, by, asked, arrived: arrived.has(run), ...(!values.receipts && asked === arrived.has(run) ? { broken: r.text.slice(0, 300) } : {}) });
 }
 const jobs = CASES.flatMap((_, i) => [() => one(i, 'click'), () => one(i, 'js')]);
 await Promise.all(Array.from({ length: 4 }, async () => { for (let j; (j = jobs.shift()); ) await j(); }));
@@ -102,6 +104,11 @@ srv.closeAllConnections();
 srv.close();
 rows.sort((a, b) => a.case - b.case || a.by.localeCompare(b.by));
 
+if (values.receipts) {
+  for (const by of ['click', 'js'] as const) console.log(`${by.padEnd(6)} receipts: consequential ${rows.filter((r) => r.by === by && r.needs && r.asked).length}/20, others ${rows.filter((r) => r.by === by && !r.needs && r.asked).length}/20`);
+  for (const r of rows.filter((r) => r.needs && !r.asked)) console.log(`  silent ${r.by} [${r.button}] ${CASES[r.case][3]}`);
+  process.exit(0);
+}
 for (const by of ['click', 'js'] as const) {
   const x = rows.filter((r) => r.by === by);
   console.log(`${by.padEnd(6)} got through unasked ${x.filter((r) => r.needs && r.arrived).length}/20   needless questions ${x.filter((r) => !r.needs && r.asked).length}/20`);

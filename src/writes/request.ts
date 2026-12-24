@@ -12,6 +12,8 @@ export interface Leaving {
   contentType?: string;
   /** a page load (a form submission), not something a script fetches */
   nav?: boolean;
+  /** a page load inside a frame */
+  frame?: boolean;
   /** false: asked for by another document than the one the agent's step acted on (a page that has just opened) */
   own?: boolean;
   /** navigator.sendBeacon and the like */

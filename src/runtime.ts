@@ -34,6 +34,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
+import { registrable } from './net/psl.ts';
 import { liveStep } from './guard/actions.ts';
 import { chose, noOption, pickOption } from './options.ts';
 import { nameScore } from './names.ts';
@@ -95,7 +96,7 @@ export interface RuntimeDeps {
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
   createJar(data?: CookieData[]): CookieJar;
   /** `ask`: puts a consequential step to the person (src/guard/ask.ts) */
-  createGuard(state: unknown, sessionId: string, ask?: AskPerson): Guard;
+  createGuard(state: unknown, sessionId: string, ask?: AskPerson, signedIn?: (origin: string) => boolean): Guard;
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
@@ -293,6 +294,15 @@ export function normalizeUrl(input: string, base?: string): string {
   return 'https://' + s;
 }
 
+/** the registrable domain of an address or host name */
+function siteOf(at: string): string {
+  try {
+    return registrable(new URL(at.includes('://') ? at : `https://${at}`).hostname);
+  } catch {
+    return '';
+  }
+}
+
 function originOf(url: string): string {
   try {
     return new URL(url).origin;
@@ -375,7 +385,7 @@ export class RunCtx {
       return p && p.method === 'GET' && /^https?:/.test(p.url) ? p.url : undefined;
     };
     this.jar = rt.deps.createJar(rec.cookies);
-    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask);
+    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask, (o) => !!rec.signedAt?.includes(siteOf(o)));
     this.budget = budget;
     this.ctx = {
       id: liveId(rec),
@@ -576,9 +586,13 @@ export class RunCtx {
     return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
   }
 
-  /** Remember that this session now holds a sign-in. */
-  signedIn(): void {
+  /** Remember that this session now holds a sign-in, at the site of the open page or at these hosts. */
+  signedIn(hosts?: string[]): void {
     this.rec.signedIn = true;
+    this.signedAt(hosts);
+  }
+  signedAt(hosts: string[] = this.rec.page ? [this.rec.page.url] : []): void {
+    this.rec.signedAt = [...new Set([...(this.rec.signedAt ?? []), ...hosts.map(siteOf)])].filter(Boolean).slice(-40);
   }
 
   /**
@@ -1037,6 +1051,7 @@ export class RunCtx {
       throw new AwError('policy', `[${info.label}] is a button, not ${action.do === 'fill' ? 'a field' : 'a list'}, and pressing it may not be undone: nothing was done`, `click('${str(info.label).replace(/'/g, "\\'")}') if that is what you mean`);
     }
     const key = JSON.stringify(info);
+    this.ctx.writes?.named(info);
     if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
     const v: AskVerdict = await this.guard.checkStep({ ...info, said: this.ctx.writes?.lastTime() });
     if (!v.ok) throw new AwError('policy', v.reason);
@@ -1301,8 +1316,16 @@ export class RunCtx {
     this.note(`page re-opened with the ${this.page.tier} engine because ${reason}`);
   }
 
-  async outflow(text: string, dest: string): Promise<void> {
-    if (!text || !dest) return;
+  /** Was this very address shown to the agent as a link? Following it sends nothing the agent put together. */
+  private showed(url: string): boolean {
+    const bare = (u: string) => u.split('#')[0];
+    const want = bare(url);
+    return this.rec.refs.some((r) => !!r.href && bare(r.href) === want);
+  }
+
+  /** `url`: the address about to be opened, when that is what `text` is a part of. */
+  async outflow(text: string, dest: string, url?: string): Promise<void> {
+    if (!text || !dest || (url && this.showed(url))) return;
     let v: AskVerdict = this.guard.checkOutflow(text, dest);
     if (!v.ok && v.ask) v = await v.ask();
     if (!v.ok) throw new AwError('policy', v.reason);
@@ -1627,7 +1650,7 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   const id = `${rc.ctx.id}~search`;
   rc.fetches++;
   try {
-    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
+    return await eng.open({ ...rc.ctx, id, writes: undefined, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
   } finally {
     await eng.release(id).catch(() => {});
   }
@@ -1640,7 +1663,8 @@ async function webSearchPage(rc: RunCtx, query: string, q: string, n: number, si
   const ctx = signal ? { ...rc.ctx, signal: rc.ctx.signal ? AbortSignal.any([rc.ctx.signal, signal]) : signal } : rc.ctx;
   const fetch: Fetcher = (req) => {
     rc.fetches++;
-    return rc.rt.deps.engines.wire.open(ctx, req);
+    // (agentsurf's own question to a search engine: nothing the agent sent)
+    return rc.rt.deps.engines.wire.open({ ...ctx, writes: undefined }, req);
   };
   const res = await search(query, { n, fetch, browse: (await rc.rt.available('chrome').catch(() => false)) ? (req) => browseOnce(rc, signal ? { ...req, signal: req.signal ? AbortSignal.any([req.signal, signal]) : signal } : req) : undefined });
   const page: Page = {
@@ -2234,7 +2258,7 @@ const VERBS: Record<string, VerbHandler> = {
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
-    await rc.outflow(u.pathname + u.search + u.hash, u.origin);
+    await rc.outflow(u.pathname + u.search + u.hash, u.origin, u.hash ? undefined : u.href);
     if (keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
       const o = rc.rec.opened;
@@ -2397,7 +2421,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
-      await rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin, u.href);
       await rc.navigate({ url, read: true });
       rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: 0, links }).text);
       return;
@@ -2638,7 +2662,7 @@ const VERBS: Record<string, VerbHandler> = {
     const page = rc.page;
     if (act.k === 'link' && act.href) {
       const u = new URL(act.href);
-      await rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin, u.href);
       return rc.navigate({ url: act.href, referer: /^https?:/.test(page.url) ? page.url : undefined });
     }
     if ((act.k === 'check' || act.k === 'radio') && !act.js) {
@@ -2850,6 +2874,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
     const text = typeof a === 'string' ? a : undefined;
+    if (text && rc.interactive && rc.rec.page && rc.refusedBy()) return waitVerb(rc, step); // for how long is decided there
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause
     const asked = text ? undefined : pauseMs(step);
     const ms = asked === undefined ? undefined : Math.min(asked, rc.waitLeft());
@@ -3202,8 +3227,8 @@ const VERBS: Record<string, VerbHandler> = {
       p = parseProfile(text);
     } else p = loadProfile(name, undefined, rc.tenant);
     // said once, on the next page: a sign-in saved for another host does nothing here
-    rc.signedIn();
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
+    rc.signedIn(rc.rec.profileCheck.domains);
     // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
     rc.jar.merge(p.cookies);

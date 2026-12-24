@@ -8,6 +8,7 @@ import { onlyReads } from '../jsvalue.ts';
 import { hash } from '../tree.ts';
 import { AwError, type Guard, type SessionCtx, type Verdict } from '../types.ts';
 import { Ledger, showsWrites, type Stop } from './ledger.ts';
+import { looksFor } from './act.ts';
 import { isWrite, riskyGet, type Leaving } from './request.ts';
 
 export { Ledger, outcomeOf, showsWrites, type Entry, type LedgerState, type Outcome } from './ledger.ts';
@@ -94,6 +95,8 @@ export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void
   // a browser that ends with this call holds nothing for the next one; a question to the person is answered within the call
   l.keeps = !rc.rt.opts.oneCall || !!(rc.guard as { asks?: boolean }).asks;
   l.begin(rc.ctx.id, from, by, SCRIPT.has(step.verb));
+  l.about({ searching: step.verb === 'search', code: [SCRIPT.has(step.verb) ? String(step.args[0] ?? '') : '', ...(rc.rec.net?.init ?? [])].join('\n') });
+  typedBy(rc, l, step);
   let failed: unknown;
   try {
     await run();
@@ -110,6 +113,21 @@ export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void
   const p = rc.rec.page;
   // a link followed to the orders page is a look too; the answer to the request itself is not
   if (p && p.url !== from && p.method === 'GET' && p.status < 400) l.saw(p.url, p.title);
+}
+
+/** What the agent types is remembered (hashed), except search words: a list asked for by POST is no act. */
+function typedBy(rc: RunCtx, l: Ledger, step: Step): void {
+  if (step.verb === 'call') for (const v of Object.values(step.opts)) l.type(String(v));
+  if (step.verb !== 'fill' || step.args.length < 2) return;
+  const t = step.args[0];
+  const f = typeof t === 'number' ? rc.refs.get(t)?.f : undefined;
+  const want = String(t).toLowerCase().trim();
+  const act = rc.rec.page && allActs(rc.rec.page).find(({ act: a }) => (f ? a.f === f : a.l.toLowerCase().trim() === want || a.al?.some((x) => x.toLowerCase().trim() === want)))?.act;
+  // (a password is never kept, not even hashed; it says that this may be a sign-in from here on)
+  if (act?.type === 'password' || String(step.args[1]).includes('{{secret:')) return rc.signedAt();
+  const field = act?.form !== undefined && act.fi !== undefined ? rc.rec.page?.forms[act.form]?.fields[act.fi]?.name : undefined;
+  if (act?.type === 'search' || [String(t), act?.l, field, ...(act?.al ?? [])].some((x) => x && looksFor(x))) return;
+  l.type(String(step.args[1]));
 }
 
 /** The rule by name refused the step before anything was sent: the same question, with what is known of the last time. */

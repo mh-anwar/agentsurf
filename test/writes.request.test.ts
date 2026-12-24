@@ -133,3 +133,53 @@ it('what a script of the agent sends is judged also when its address reads like 
   }
   for (const w of [json('/orders/search', {}), json('/graphql', { operationName: 'Orders', query: 'query Orders { orders { id } }' })]) assert.equal((await send(true, w)).asked, false, 'it says itself that it reads');
 });
+
+it('a receipt is for an act: consequential, a form, what was typed, or an address that names one', async () => {
+  const page = 'https://www.shop.example/x';
+  const given = async (w: Leaving, o: { typed?: string; code?: string; searching?: boolean; button?: string } = {}) => {
+    const l = new Ledger();
+    l.begin('p', page, 'x', !!o.code);
+    l.about(o);
+    if (o.typed) l.type(o.typed);
+    if (o.button) l.named({ verb: 'click', label: o.button });
+    l.answered((await l.leaving(w, 'p')) as number, 200);
+    return l.receipt() !== '';
+  };
+  const own = (path: string, body: object = { a: 1 }) => ({ ...json(path, body), url: 'https://www.shop.example' + path });
+  const other = (path: string, body: object = { a: 1 }) => ({ ...json(path, body), url: 'https://api.elsewhere.example' + path });
+  // what real pages send all day
+  for (const w of [own('/counter'), own('/api/stats/atr'), own('/restapi/riskcontrol/cdid/v5/b'), own('/youtubei/v1/next'), own('/m/i18n/ReportRecentUsedKey.html'), own('/api/discover/1/discover_web'), other('/v2.0/batch/events'), other('/bf'), other('/$rpc/x/GenerateIT'), other('/cart/add'), own('/graphql', { operationName: 'TrackView', query: 'mutation TrackView { x }' })]) assert.equal(await given(w), false, w.url);
+  // acts
+  for (const w of [own('/cart/add'), own('/api/addToCart'), own('/posts/3/like'), own('/order'), other('/v1/orders'), own('/graphql', { operationName: 'AddToCart', query: 'mutation AddToCart { x }' }), own('/session', { user: 'a', password: 'b' }), { ...own('/x'), nav: true }, { ...own('/things/7'), method: 'DELETE' }]) assert.equal(await given(w), true, w.url);
+  // what the agent typed, wherever it goes; search words and a "1" are no sign
+  assert.equal(await given(other('/f', { deep: { who: 'Ada Lovelace' } }), { typed: 'ada lovelace' }), true);
+  assert.equal(await given(other('/f', { query: 'usb hub' }), { typed: 'usb hub' }), false);
+  assert.equal(await given(own('/count', { n: '1' }), { typed: '1' }), false);
+  // the agent's own script, a step whose button says it, a search
+  assert.equal(await given(other('/api/x'), { code: "fetch('https://api.elsewhere.example/api/x',{method:'POST'})" }), true);
+  assert.equal(await given(own('/api/x'), { button: 'Save changes' }), true);
+  assert.equal(await given(other('/api/x'), { button: 'Save changes' }), false);
+  assert.equal(await given(own('/api/x'), { button: 'Show more' }), false);
+  assert.equal(await given({ ...own('/results'), nav: true }, { searching: true }), false);
+  assert.equal(await given({ ...own('/results', { q: 'usb' }), nav: true }), false);
+});
+
+it('beside the act itself, what else the step sent is not listed, nor mentioned later', async () => {
+  const l = new Ledger();
+  l.begin('p', at + '/x');
+  l.named({ verb: 'click', label: 'Place order' });
+  const counter = await l.leaving(json('/counter', { a: 1 }), 'p');
+  const order = await l.leaving(json('/order', { a: 1 }), 'p');
+  l.answered(order as number, 201);
+  assert.equal(l.receipt(), 'sent: POST /order → 201');
+  l.failed(counter as number, 'TIMED_OUT');
+  assert.equal(l.receipt(), '');
+});
+
+it('approval still sees every request, also those without a receipt', async () => {
+  const seen: string[] = [];
+  const l = new Ledger().fresh({ checkStep: async (i: { dest?: string }) => (seen.push(new URL(i.dest!).pathname), { ok: true }) } as never);
+  l.begin('p', at + '/x');
+  for (const p of ['/counter', '/api/x', '/order']) await l.leaving(json(p, { a: 1 }), 'p');
+  assert.deepEqual(seen, ['/counter', '/api/x', '/order']);
+});

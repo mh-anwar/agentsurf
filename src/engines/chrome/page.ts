@@ -999,7 +999,7 @@ export class PageDriver {
     const net = String(p.networkId ?? '');
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
     if (!this.ctx?.writes || !(isWrite(method) || (riskyGet(String(q.url)) && !p.redirectedRequestId)) || this.writeIds.has(net)) return 'go';
-    const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
+    const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', frame: p.resourceType === 'Document' && p.frameId !== this.mainFrame, own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
     if (o) w.body = o.body;
     else Object.assign(w, await this.bodyOf(p, s));
     const nav = p.resourceType === 'Document';

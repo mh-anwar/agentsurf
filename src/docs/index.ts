@@ -129,7 +129,7 @@ async function readVerb(rc: RunCtx, step: Step, read: (rc: RunCtx, step: Step) =
     if (arg) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
-      await rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin, u.href);
       await rc.navigate({ url, read: true });
     }
     rc.emit(renderSizedOutline(rc.page, rc.remaining));

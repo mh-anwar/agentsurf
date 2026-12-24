@@ -170,6 +170,7 @@ capability profile (`LIGHTPANDA_CAPS`: no `pixels`, `layout`, `coords`, `downloa
 - **Engines report, the ledger decides.** Every engine that sees requests before they leave calls `leaving()` (wire and ghost through `sending()`, chrome and lightpanda
   in `PageDriver.leaves()`), then `answered()` or `failed()`. `leaving()` answers with a number, `stop` or `hold`. This is the one exception to "engines never decide policy":
   they carry the answer out, they do not make it.
+- **A receipt needs a sign of an act** (`actOf()` in `src/writes/act.ts`), and so does the stop before a repeat. Approval does not: the guard sees every request.
 - **The runtime opens the window.** `aroundStep()` wraps every step in `execStep`: what the acted-on document sends during it, and shortly after, is that step's.
 - **Rules live in the guard.** `checkStep({ verb: 'request', … })` classifies a request by address, method, fields and what its body names (`classifyRequest`). The rules by
   button name run before it, unchanged; an approval given there covers the request.
