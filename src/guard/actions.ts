@@ -189,6 +189,12 @@ export function liveStep(page: Page, action: Action, focus?: string): StepInfo |
     }
     return named(a, { verb: 'click', origin, fields: f ? fieldsOf(f) : filled() });
   };
+  /** The click a step makes to open what it is after, when that click is consequential; a button that says it opens a list goes by its name. */
+  const opens = (a: Act): StepInfo | undefined => {
+    if (a.k !== 'button' && a.k !== 'click' && a.k !== 'link') return undefined;
+    const s = a.pop ? named(a, { verb: 'click', origin }) : click(a);
+    return s && classifyStep(s) ? s : undefined;
+  };
   switch (action.do) {
     case 'click': {
       const a = acts.find((x) => x.n === action.n);
@@ -200,7 +206,16 @@ export function liveStep(page: Page, action: Action, focus?: string): StepInfo |
       if (!a) return { verb: 'press', origin, fields: filled() };
       return a.k === 'button' || a.k === 'click' || a.k === 'link' ? click(a) : press(a);
     }
+    case 'fill': {
+      // a button filled in is pressed, for the field it may open
+      const a = acts.find((x) => x.n === action.n);
+      return a && opens(a);
+    }
     case 'select': {
+      // a list that is no <select> is opened by a click, whatever that click does
+      const at = acts.find((x) => x.n === action.n);
+      const pressed = at && opens(at);
+      if (pressed) return pressed;
       // a choice that acts at once (a menu of account actions) is named by the option; one inside a plain form waits for its submit
       const a = acts.find((x) => x.n === action.n);
       const f = a && formOf(a);

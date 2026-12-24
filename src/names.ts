@@ -51,6 +51,9 @@ export function nameScore(name: string, want: string): number {
   const lw = loose(want);
   // "log in" and "Login"
   if (lw && (ll === lw || ll.replace(/ /g, '') === lw.replace(/ /g, ''))) return 97;
+  // "Cart (2)": how many there are is not part of what it is called
+  const counted = /^(.*\S)\s*[([]\s*\d[\d.,]*\s*[km]?\+?\s*[)\]]$/is.exec(name);
+  if (counted && lw && loose(counted[1]) === lw) return 96;
   const words = lw.split(' ').filter((x, i, all) => !ARTICLE.test(x) || all.length === 1);
   const have = ll.split(' ').filter((x) => !ARTICLE.test(x));
   const plain = have.map(single).join(' ');

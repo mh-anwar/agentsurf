@@ -415,7 +415,7 @@ export function installHelpers(win: any): void {
         const max = Number(e.getAttribute('aria-valuemax') ?? e.max ?? 100) || 100;
         if (!(at >= max) && shown(e)) return true;
       }
-      const line = /^(?:loading|please wait|processing|computing|calculating|searching|fetching|working|signing in|submitting|one moment|just a moment|hang tight|thinking|generating)\b.{0,60}$/i;
+      const line = /^(?:loading|please wait|wait(?:ing)?|processing|computing|calculating|searching|fetching|working|signing in|submitting|one moment|just a moment|hang tight|thinking|generating)\b.{0,60}$/i;
       const text = String((doc.body && doc.body.innerText) || '');
       return text.length < 400_000 && text.split('\n').some((l) => l.length < 80 && line.test(l.trim()) && /…|\.\.\.|^\s*(?:loading|please wait)\s*$/i.test(l));
     },
@@ -716,8 +716,8 @@ export function installHelpers(win: any): void {
       return { value: readValue(el) };
     },
 
-    /** choose an option by label, then by value, ignoring case and surrounding space */
-    select(id: number, wanted: string): any {
+    /** choose an option by label, then by value, ignoring case and surrounding space; `at`: the one with this index. None so named: all of them, to choose from. */
+    select(id: number, wanted: string, at?: number): any {
       let el = node(id);
       if (!el) return STALE;
       // one of its options, or a label or wrapper around it, stands for the list
@@ -730,13 +730,13 @@ export function installHelpers(win: any): void {
       if (isDisabled(el)) return { err: 'bad_request', msg: 'that select is disabled' };
       const opts = el.options;
       const want = norm(wanted);
-      let hit: any = null;
-      for (let i = 0; i < opts.length && !hit; i++) if (norm(opts[i].label || opts[i].textContent || '') === want) hit = opts[i];
+      const labelOf = (o: any): string => String(o.label || o.textContent || '').replace(/\s+/g, ' ').trim();
+      let hit: any = at === undefined ? null : opts[at] || null;
+      for (let i = 0; i < opts.length && !hit; i++) if (norm(labelOf(opts[i])) === want) hit = opts[i];
       for (let i = 0; i < opts.length && !hit; i++) if (norm(opts[i].value) === want) hit = opts[i];
       if (!hit) {
-        const have: string[] = [];
-        for (let i = 0; i < opts.length && have.length < 12; i++) have.push(String(opts[i].label || opts[i].textContent || '').replace(/\s+/g, ' ').trim());
-        return { err: 'bad_request', msg: `no option "${String(wanted).slice(0, 60)}"`, hint: `options: ${have.join(' | ')}${opts.length > 12 ? ' | …' : ''}` };
+        const all = Array.prototype.slice.call(opts, 0, 2000);
+        return { none: true, names: all.map(labelOf), values: all.map((o: any) => String(o.value)) };
       }
       if (hit.disabled) return { err: 'bad_request', msg: `option "${String(wanted).slice(0, 60)}" is disabled` };
       try {
@@ -771,10 +771,11 @@ export function installHelpers(win: any): void {
       const tag = tagOf(t);
       const a = t.closest ? t.closest('a[href]') : null;
       const leaves = !!a && !t.matches(sel) && !/^(#|javascript:|$)/i.test(a.getAttribute('href') || '');
-      return { leaves, t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input: tag === 'input' || tag === 'textarea', disabled: dis, tag: tagOf(el) };
+      const input = tag === 'input' || tag === 'textarea';
+      return { leaves, t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input, value: input ? String(t.value) : '', disabled: dis, tag: tagOf(el) };
     },
 
-    /** the options on offer now, and the one that answers to `wanted` (exact, then ignoring case, then a substring) */
+    /** the options on offer now, and the one with the name `wanted` (exact, then ignoring case, then its value) */
     findOptions(id: number, wanted: string): any {
       const t = node(id);
       if (!t) return STALE;
@@ -812,9 +813,8 @@ export function installHelpers(win: any): void {
       let at = names.findIndex((x) => x === w);
       if (at < 0) at = names.findIndex((x) => x.toLowerCase() === wl);
       if (at < 0) at = opts.findIndex((e: any) => String(e.getAttribute('data-value') || e.getAttribute('value') || '').toLowerCase() === wl);
-      if (at < 0) at = names.findIndex((x) => x.toLowerCase().includes(wl));
       const disabled = at >= 0 && (opts[at].getAttribute('aria-disabled') === 'true' || opts[at].hasAttribute('data-disabled'));
-      return { count: opts.length, names: names.slice(0, 12), n: at >= 0 ? regId(opts[at]) : 0, label: at >= 0 ? names[at] : '', disabled };
+      return { count: opts.length, names: names.slice(0, 500), n: at >= 0 ? regId(opts[at]) : 0, label: at >= 0 ? names[at] : '', disabled };
     },
 
     /** after the option was clicked: does the control show it (or the option say it is chosen)? */
