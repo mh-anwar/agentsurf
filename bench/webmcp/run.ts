@@ -1,7 +1,7 @@
 // Do a shop's own tools (WebMCP) help an agent? The same shopping task twice, once with the line that names the page's
 // tools and once without it (AGENTSURF_PAGE_TOOLS=0), by `claude -p` isolated as in bench/baselines/run-agent.ts.
 //
-//   node bench/webmcp/run.ts [--n 2] [--out bench/out/webmcp/rows.jsonl] [--only id,id] [--arms on,off] [--rep 1]
+//   node bench/webmcp/run.ts [--n 1] [--out bench/out/webmcp/rows.jsonl] [--only id,id] [--arms on,off] [--rep 1]
 //
 // Tasks (tasks.json): find a product in one variant, say its price, put one in the cart, stop. Nothing is bought and no
 // personal data is typed. Success is read from the shop itself: the cart that belongs to the session's cookies holds
@@ -89,6 +89,8 @@ async function one(t: Task, arm: string): Promise<void> {
         spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: store, ...(arm === 'off' ? { AGENTSURF_PAGE_TOOLS: '0' } : { AGENTSURF_PAGE_TOOLS: '1' }) } },
       }),
     });
+    // the model did not get to work (usage limit, no connection): no result, so that the next start runs it again
+    if (r.error && (!r.toolCalls || /limit|overloaded|\b(?:429|5\d\d)\b/i.test(r.error + r.answer))) throw new Error(`stopped: ${r.error} ${r.answer.slice(0, 120)}`);
     const c = await cart(store, t.shop);
     const said = /\{[^{}]*"price"[^{}]*\}/.exec(r.answer)?.[0] ?? '';
     const price = Number(/"price"\s*:\s*"?\$?([\d.,]+)/.exec(said)?.[1]?.replace(/,/g, '') ?? NaN);
@@ -118,7 +120,7 @@ const done = new Set(existsSync(out) ? readFileSync(out, 'utf8').split('\n').fil
 const queue = tasks.flatMap((t, i) => (i % 2 ? [...arms].reverse() : arms).map((arm) => ({ t, arm }))).filter((x) => !done.has(`${x.t.id} ${x.arm} ${rep}`));
 const busy = new Set<string>();
 await Promise.all(
-  Array.from({ length: Number(arg('n', '2')) }, async () => {
+  Array.from({ length: Number(arg('n', '1')) }, async () => {
     while (queue.length) {
       const i = queue.findIndex((x) => !busy.has(x.t.shop));
       if (i < 0) {
@@ -131,6 +133,7 @@ await Promise.all(
         await one(x.t, x.arm);
       } catch (e) {
         console.log(`${x.t.id} ${x.arm} NOT RUN: ${String(e).slice(0, 200)}`);
+        if (/stopped:/.test(String(e))) queue.length = 0;
       }
       await sleep(3000);
       busy.delete(x.t.shop);

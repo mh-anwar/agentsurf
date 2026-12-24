@@ -7,6 +7,7 @@
 
 import { adapterExpr, LOOK_ASKED_MS } from './engines/chrome/webmcp.ts';
 import { classifyStep } from './guard/actions.ts';
+import type { AskVerdict } from './guard/ask.ts';
 import { scoreInjection } from './guard/inject.ts';
 import { afterJs, jsString, rawText } from './jsvalue.ts';
 import { needChrome, type RunCtx } from './runtime.ts';
@@ -339,8 +340,8 @@ export function callStep(t: PageTool, args: Record<string, unknown>, origin: str
   const marked = t.hints?.consequentialHint === true || t.hints?.destructiveHint === true || t.hints?.effectHint === 'consequential';
   if (!(marked || BINDING.test(label)) || classifyStep(step)) return step;
   const named = { ...step, label: `purchase or other binding step: ${label}` };
-  // a name the guard knows as harmless ("add to cart …") must not speak for a tool marked as binding
-  return classifyStep(named) ? named : { ...step, label: 'purchase or other binding step' };
+  // a name the guard knows as harmless ("add to cart …") must not speak for a tool marked as binding: it goes with what is sent
+  return classifyStep(named) ? named : { ...step, label: 'purchase or other binding step', fields: [`tool ${label}`, ...fields] };
 }
 
 // ───────────────────────────── call(): the answer ─────────────────────────────
@@ -385,12 +386,17 @@ export async function callVerb(rc: RunCtx, step: Step): Promise<void> {
   const lacks = missing(args, t.schema);
   if (lacks.length) throw new AwError('bad_request', rawText(`${t.name} needs ${lacks.slice(0, 6).join(', ')}: ${signature(t, 400)}`));
 
-  const origin = originOf(rc.page.url);
-  const sent = JSON.stringify(args);
-  for (const v of [await rc.guard.checkStep(callStep(t, args, origin)), rc.guard.checkOutflow(sent, origin)]) {
-    if (!v.ok) throw new AwError('policy', v.reason);
-    if (v.warn) rc.note(v.warn);
+  const url = rc.page.url;
+  const origin = originOf(url);
+  await rc.outflow(JSON.stringify(args), origin);
+  const v: AskVerdict = await rc.guard.checkStep(callStep(t, args, origin));
+  if (!v.ok) throw new AwError('policy', v.reason);
+  if (v.asked) {
+    // they said yes to this tool: minutes may have passed, and a page can put another one under the name
+    const now = (await readTools(rc, name)).find((x) => x.name === name);
+    if (rc.page.url !== url || JSON.stringify(now) !== JSON.stringify(t)) throw new AwError('policy', `the page or its tool ${name} changed while the user was deciding, so this is no longer what they approved, and it was not done`, 'look at tools() and call it again if it is still right: they are asked again');
   }
+  if (v.warn) rc.note(v.warn);
 
   const before = rc.page;
   const due = rc.stale;
