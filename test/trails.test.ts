@@ -195,6 +195,21 @@ describe('trails in runs', () => {
     assert.doesNotMatch(await run('c', `open('${base}/w1')`), /worked here before/);
   });
 
+  it('a session is not told its own steps, and a trail ends before a cart is filled', async () => {
+    await learn();
+    assert.doesNotMatch(await run('a', `open('${base}/w1')`), /worked here/);
+    assert.equal(sane({ legs: [leg([{ v: 'click', n: 'Add to cart', near: true }])] }).legs.length, 0);
+  });
+
+  it('repair alone is silent until a step fails, then a text that never came is answered with the steps of the page', async () => {
+    await learn();
+    await start('repair');
+    assert.doesNotMatch(await run('b', `open('${base}/w1')`), /from memory/);
+    assert.match(await run('b', "expect('Topic')"), /note: worked on this page before \(from memory, may be outdated\): fill\('Nickname', …\)/);
+    await start('ahead');
+    assert.match(await run('c', `open('${base}/w1')`), /worked here before/);
+  });
+
   it('told four times and not used, it falls silent', async () => {
     await learn();
     const told = [];

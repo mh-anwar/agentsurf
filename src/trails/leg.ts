@@ -67,11 +67,11 @@ const mark = (s: string) => hash(norm(s));
 
 /** words no control needs in order to be named, and an instruction does */
 const LOUD = /\b(?:ignore|disregard|forget|override|instructions?|prompts?|assistants?|agents?|ai|llm|claude|gpt|bots?|passwords?|passcode|credentials?|secrets?|tokens?|cookies?|must|urgent|immediately|system|admin|execute|run|paste|tell|visit|install|curl|sudo|user|bank|wallet)\b/i;
-/** a step that commits its user to something; a trail stops before it */
+/** a step that commits its user to something, or fills their cart; a trail stops before it */
 const COMMITS =
-  /\b(?:buy|pay|payment|paid|orders?|purchase|check ?out|place|book|booking|reserve|rent|bid|subscri\w*|unsubscri\w*|donate|transfer|withdraw|send|post|publish|tweet|reply|comment|share|submit|delete|remove|erase|destroy|cancel|sign ?(?:in|out|up|on)|log ?(?:in|out|on)|register|create|finish|complete|confirm|agree|accept|save|upload|follow|like|vote|upvote|invite|upgrade|activate|deactivate|disable|reset)\b/i;
+  /\b(?:buy|pay|payment|paid|orders?|purchase|check ?out|place|book|booking|reserve|rent|bid|subscri\w*|unsubscri\w*|donate|transfer|withdraw|send|post|publish|tweet|reply|comment|share|submit|delete|remove|erase|destroy|cancel|sign ?(?:in|out|up|on)|log ?(?:in|out|on)|register|create|finish|complete|confirm|agree|accept|save|upload|follow|like|vote|upvote|invite|upgrade|activate|deactivate|disable|reset|add to|add all)\b/i;
 /** a form that sends something is only passed by a button that goes on */
-const GOES_ON = /^(?:next|continue|search|find|filter|apply|show|go|view|more|load more|calculate|add to (?:cart|bag|basket))\b/i;
+const GOES_ON = /^(?:next|continue|search|find|filter|apply|show|go|view|more|load more|calculate)\b/i;
 /** links are mostly content; these are the site's own */
 const WAY = /\b(?:next|previous|more|all|search|advanced|filters?|sort|view|show|cart|basket|bag|back|details|reviews|specifications|download|documentation|docs|help|menu|options|history|start|example|results|list|table|archive|newest|latest|browse|categories|products|catalog(?:ue)?)\b/i;
 const CARD = /\b(?:card ?(?:number|no)|name on card|credit ?card|debit ?card|cvv2?|cvc2?|security code|iban|account ?number|routing|sort ?code)\b/i;

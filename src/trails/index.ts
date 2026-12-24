@@ -58,6 +58,8 @@ interface Walk {
   /** sites this session is somebody's on */
   secret: Set<string>;
   told: Map<string, { lines: number; legs: Set<string>; names: Map<string, string> }>;
+  /** legs this session walked itself: no news to it */
+  mine: Set<string>;
   start?: string;
   pre?: { page: Page; hit?: Resolved; url: string };
 }
@@ -74,7 +76,7 @@ const pathOf = (url: string) => {
 const linesOf = (p: Page) => p.blocks.map((b) => b.hx).join(' ');
 const complaints = (p: Page) => new Set(p.blocks.filter((b) => b.r === 'dialog' && COMPLAINT.test(blockText(b))).map((b) => b.hx));
 
-/** `AGENTSURF_TRAILS`: off, `repair` (after a failed step), `ahead` (on arriving), or both. */
+/** `AGENTSURF_TRAILS`: off, `repair` (told after a step that failed), `ahead` (told on arriving at a page), or both. */
 export function modeOf(env: Record<string, string | undefined>): { repair: boolean; ahead: boolean } {
   const v = lc(env.AGENTSURF_TRAILS);
   const both = /^(?:1|on|true|yes|all)$/.test(v);
@@ -96,7 +98,7 @@ export function register(rt: RuntimeImpl, env: Record<string, string | undefined
   const walks = new Map<string, Walk>();
   const walkOf = (rc: RunCtx): Walk => {
     const key = `${rc.tenant ?? ''}\n${rc.rec.id}`;
-    const w = walks.get(key) ?? { origin: '', legs: [], lost: true, fixes: [], typed: new Set(), secret: new Set(), told: new Map() };
+    const w = walks.get(key) ?? { origin: '', legs: [], lost: true, fixes: [], typed: new Set(), secret: new Set(), told: new Map(), mine: new Set() };
     walks.delete(key);
     walks.set(key, w);
     if (walks.size > MAX_SESSIONS) walks.delete(walks.keys().next().value!);
@@ -281,6 +283,7 @@ function learn(rc: RunCtx, w: Walk, origin: string, trails: Trails): void {
       if (!proven) return;
       const after = legs[i + 1];
       const next = after?.proven ? after.leg.id : undefined;
+      w.mine.add(leg.id);
       // the leg went on in a later call: the longer one takes the place of the shorter
       if (kept && kept !== leg.id) s.legs = s.legs.flatMap((l) => (l.id !== kept ? l : l.ok > 1 ? { ...l, ok: l.ok - 1 } : []));
       const old = s.legs.find((l) => l.id === leg.id);
@@ -333,8 +336,11 @@ function end(rc: RunCtx, ok: boolean, failed: { step: Step; err: AwError } | und
       }
     }
   }
-  if (mode.ahead) arrive(rc, page, origin, told, trails, !ok);
+  if (ok ? mode.ahead : mode.repair && failed && stuck(failed.step, failed.err)) arrive(rc, w, page, origin, told, trails, !ok);
 }
+
+/** The agent stands before a page that did not do what it expected: a control or a text that is not there. */
+const stuck = (step: Step, err: AwError): boolean => missed(step, err) || (/^(?:wait|expect)$/.test(step.verb) && (err.code === 'timeout' || err.code === 'bad_request'));
 
 /** What stood in for this very step on this kind of page, or the steps after which the control it names was there. */
 function repair(rc: RunCtx, page: Page, step: Step, mark: string, site: Site): { text: string } | undefined {
@@ -365,11 +371,11 @@ function repair(rc: RunCtx, page: Page, step: Step, mark: string, site: Site): {
   return undefined;
 }
 
-function arrive(rc: RunCtx, page: Page, origin: string, told: { lines: number; legs: Set<string>; names: Map<string, string> }, trails: Trails, failed: boolean): void {
+function arrive(rc: RunCtx, w: Walk, page: Page, origin: string, told: { lines: number; legs: Set<string>; names: Map<string, string> }, trails: Trails, failed: boolean): void {
   if (told.lines >= MAX_LINES || page.status >= 400) return;
   const { legs } = trails.load(rc.tenant, origin);
   const good = legs
-    .filter((l) => !told.legs.has(l.id) && l.ok > 0 && l.told < MAX_TOLD && fits(l, page))
+    .filter((l) => !told.legs.has(l.id) && !w.mine.has(l.id) && l.ok > 0 && l.told < MAX_TOLD && fits(l, page))
     .map((l) => ({ l, chain: chainFrom(l, legs) }))
     // names on this page are in the reply already: only what lies behind it is news
     .filter(({ chain }) => chain.slice(failed ? 0 : 1).some((x) => x.steps.some((s) => s.n)))
@@ -377,7 +383,7 @@ function arrive(rc: RunCtx, page: Page, origin: string, told: { lines: number; l
   const first = good[0];
   const text = first && sayChain(first.chain);
   if (!text) return;
-  rc.note(`worked here before (from memory, may be outdated): ${text}`);
+  rc.note(`worked ${failed ? 'on this page' : 'here'} before (from memory, may be outdated): ${text}`);
   told.lines++;
   for (const l of first.chain) {
     told.legs.add(l.id);

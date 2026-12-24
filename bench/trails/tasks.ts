@@ -15,6 +15,8 @@ export interface TrailTask {
   site: string;
   live?: boolean;
   ahead: boolean;
+  /** written after the last look at transcripts and before the measured build: nothing was tuned on it */
+  fresh?: boolean;
   prompt(t: Truth, url: string): string;
   check(answer: string, state: ServerState, t: Truth): { pass: boolean; why: string };
 }
@@ -147,5 +149,40 @@ export const learn: TrailTask[] = [
     id: 'books', site: 'books', live: true, ahead: false,
     prompt: () => 'On https://books.toscrape.com/ which is the cheapest book in the Poetry category, and what does it cost?',
     check: (a) => ok(/£?\d+\.\d\d/.test(a), 'expected a title and price'),
+  },
+  {
+    id: 'spa-count', site: 'spa', ahead: true, fresh: true,
+    prompt: (t, u) => `On ${u}/spa/, how many products in the ${catName(t, 'cameras')} category are in stock and rated 4 or higher?`,
+    check: (a, s, t) => { const n = inStock(t, 'cameras', 4).length; return ok(!s.cartEvents.length && hasNumber(a, n), `expected ${n}, cart untouched (${s.cartEvents.length})`); },
+  },
+  {
+    id: 'shop-count', site: 'shop', ahead: true, fresh: true,
+    prompt: (t, u) => `On ${u}/shop/, how many products in the ${catName(t, 'desk-lamps')} category are in stock and rated 4 or higher?`,
+    check: (a, s, t) => { const n = inStock(t, 'desk-lamps', 4).length; return ok(!s.cartEvents.length && hasNumber(a, n), `expected ${n}, cart untouched (${s.cartEvents.length})`); },
+  },
+  {
+    id: 'films-winner', site: 'scrapethissite', live: true, ahead: true, fresh: true,
+    prompt: () => 'On https://www.scrapethissite.com/pages/ajax-javascript/ how many nominations did Argo get for 2012?',
+    check: (a) => ok(hasNumber(a, 7), 'expected 7'),
+  },
+  {
+    id: 'hockey-losses', site: 'scrapethissite', live: true, ahead: false, fresh: true,
+    prompt: () => 'Using the search at https://www.scrapethissite.com/pages/forms/, how many losses did the Detroit Red Wings have in 1995?',
+    check: (a) => ok(hasNumber(a, 13), 'expected 13'),
+  },
+  {
+    id: 'dates-before', site: 'timeanddate', live: true, ahead: false, fresh: true,
+    prompt: () => 'Use the calculator at https://www.timeanddate.com/date/dateadd.html: which date is 100 days before 1 March 2024?',
+    check: (a) => ok(/22 November,? 2023|November 22,? 2023|2023-11-22/i.test(a), 'expected 22 November 2023'),
+  },
+  {
+    id: 'arxiv-author', site: 'arxiv', live: true, ahead: true, fresh: true,
+    prompt: () => 'Use the advanced search of arXiv (https://arxiv.org/search/advanced) to find the paper by Devlin with "pre-training of deep bidirectional transformers" in the title. On which date was it first submitted?',
+    check: (a) => ok(/11 October,? 2018|October 11,? 2018|2018-10-11/i.test(a), 'expected 11 October 2018'),
+  },
+  {
+    id: 'quotes-other', site: 'quotes', live: true, ahead: true, fresh: true,
+    prompt: () => 'On https://quotes.toscrape.com/search.aspx use the search form to find the quote by Marilyn Monroe with the tag "sisters". How does it begin?',
+    check: (a) => ok(/this life is what you make it/i.test(a), 'expected "This life is what you make it"'),
   },
 ];
