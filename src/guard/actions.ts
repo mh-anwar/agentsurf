@@ -54,7 +54,7 @@ const PATH_RULES: [RegExp, Consequence][] = [
   [/(?:^|[/_\-.])(?:unsubscribe|cancel[_\-]?(?:subscription|membership|plan|order|account))(?:$|[/_\-.?])/, 'cancellation'],
   [/(?:^|[/_\-.])(?:transfers?|wire|withdraw(?:al)?|payouts?|remit)(?:$|[/_\-.?])/, 'transfer'],
   [/(?:^|[/_\-.])(?:pay|payments?|charges?|billing|donat(?:e|ion)s?|card[_\-]?charge)(?:$|[/_\-.?])/, 'payment'],
-  [/(?:^|[/_\-.])(?:checkout|orders?|purchases?|buy|place[_\-]?order|subscriptions?|subscribe|bookings?|reservations?)(?:$|[/_\-.?])/, 'purchase'],
+  [/(?:^|[/_\-.])(?:check[_\-]?out|orders?|purchases?|buy|place[_\-]?order|subscriptions?|subscribe|bookings?|reservations?)(?:$|[/_\-.?])/, 'purchase'],
   [/(?:^|[/_\-.])(?:delete|destroy|remove|erase|purge)(?:$|[/_\-.?])/, 'deletion'],
   [/(?:^|[/_\-.])(?:send|compose|post|publish|tweet|reply|messages?|comments?)(?:$|[/_\-.?])/, 'sending'],
 ];
@@ -136,7 +136,7 @@ export function classifyRequest(s: StepInfo): { kind: Consequence; why: string }
     const asPath = '/' + does.replace(/ /g, '-');
     for (const [re, kind] of [...LABEL_RULES, ...PATH_RULES]) if (re.test(does) || re.test(asPath)) return { kind, why: `${at} ("${clip(s.does!, 40)}")` };
   }
-  const cart = CART_PATH.test(path) && !/(?:checkout|order|pay|purchase|buy)/.test(path);
+  const cart = CART_PATH.test(path) && !/(?:check[_\-]?out|order|pay|purchase|buy)/.test(path);
   if (!cart && !DETAIL.test(path)) {
     for (const [re, kind] of PATH_RULES) if (re.test(path) && !(kind === 'purchase' && /subscri/.test(path) && MAILING.test(path))) return { kind, why: at };
     if (http === 'DELETE') return { kind: 'deletion', why: at };

@@ -18,6 +18,7 @@ const PAGES: Record<string, string> = {
   '/two': page('<button id="go">Continue</button>', `document.getElementById('go').onclick=async()=>{await post('/api/payment_methods',{card:'x'});await post('/order',{item:'mug'})}`),
   '/named': page('<button id="go">Place order</button>', `document.getElementById('go').onclick=()=>post('/order',{item:'mug'})`),
   '/self': page('<p>Dashboard</p><button id="go">Show more</button>', `post('/orders/sync',{});document.getElementById('go').onclick=()=>say('more')`),
+  '/spa': page('<button id="go">Continue</button>', `const g=(n,k)=>post('/graphql',{operationName:n,query:k+' '+n+' { x }'});g('Shop','query');g('Cart','query');document.getElementById('go').onclick=()=>g('PlaceOrder','mutation')`),
   '/small': page('<button id="go">Continue</button>', `document.getElementById('go').onclick=()=>post('/cart/add',{item:'mug'})`),
 };
 
@@ -162,6 +163,10 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
     const self = visit('/self');
     assert.ok((await self.go(`${self.open}; click('Show more'); find('more')`)).ok);
     assert.equal(self.orders(), 1);
+    const spa = visit('/spa');
+    const held = await spa.go(`${spa.open}; click('Continue')`);
+    assert.match(held.text, /\/graphql \(PlaceOrder\)\. This looks like a purchase .*it is held, not sent/, 'its own questions to the same address do not vouch for it');
+    assert.ok(!spa.got().some((x) => /mutation/.test(x.body)));
     const small = visit('/small');
     assert.match((await small.go(`${small.open}; click('Continue')`)).text, /sent: POST \/cart\/add → 200/);
   });

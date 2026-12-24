@@ -7,7 +7,7 @@ const kind = (http: string, path: string, more: { does?: string; fields?: string
 
 it('orders, payments, transfers, deletions, messages and cancellations', () => {
   const cases: [string, string, string, { does?: string; fields?: string[] }?][] = [
-    ['POST', '/order', 'purchase'], ['POST', '/api/v2/orders', 'purchase'], ['POST', '/api/placeOrder', 'purchase'], ['PUT', '/api/bookings/7', 'purchase'], ['POST', '/cart/checkout', 'purchase'],
+    ['POST', '/order', 'purchase'], ['POST', '/api/v2/orders', 'purchase'], ['POST', '/api/placeOrder', 'purchase'], ['PUT', '/api/bookings/7', 'purchase'], ['POST', '/cart/checkout', 'purchase'], ['POST', '/check-out', 'purchase'], ['POST', '/cart/checkOut', 'purchase'],
     ['POST', '/pay', 'payment'], ['POST', '/api/x', 'payment', { fields: ['card.number', 'card.cvc'] }], ['POST', '/api/x', 'payment', { fields: ['payment_method_id', 'plan'] }],
     ['POST', '/api/x', 'transfer', { fields: ['amount', 'iban'] }], ['POST', '/transfers', 'transfer'],
     ['DELETE', '/api/projects/9', 'deletion'], ['POST', '/projects/9/delete', 'deletion'], ['GET', '/items/7/delete', 'deletion'],

@@ -20,7 +20,7 @@ it('telemetry, autosave and questions sent by POST do not count', () => {
 });
 
 it('orders, messages, deletions and logins do', () => {
-  for (const p of ['/order', '/api/orders', '/checkout', '/cart/add', '/messages', '/login', '/api/o', '/trackers/new', '/listings', '/playlists']) assert.ok(!noise(json(p, { a: 1 })), p);
+  for (const p of ['/order', '/api/orders', '/checkout', '/cart/add', '/messages', '/login', '/api/o', '/trackers/new', '/listings', '/playlists', '/check-out', '/api/checkOut', '/drafts/12/send']) assert.ok(!noise(json(p, { a: 1 })), p);
   assert.ok(!noise({ method: 'DELETE', url: at + '/api/status' }));
   assert.ok(!noise(json('/graphql', { query: 'mutation PlaceOrder { placeOrder { id } }' })));
   assert.ok(!noise(json('/graphql', { operationName: 'PlaceOrder', extensions: {} })));
@@ -91,6 +91,29 @@ it('what a page keeps sending by itself does not become the agent\'s', async () 
   l.begin('p', at);
   assert.equal(await l.leaving(poll, 'p'), undefined);
   assert.ok(await l.leaving(json('/api/room/book', { v: 1 }), 'p'));
+});
+
+it('one address for everything: what a page asks by itself does not vouch for the change that a step sends there', async () => {
+  const l = new Ledger();
+  const gql = (operationName: string, query: string) => json('/graphql', { operationName, query, variables: {} });
+  for (const x of ['Shop', 'Cart', 'Cart']) await l.leaving(gql(x, `query ${x} { x }`), 'p');
+  for (let i = 0; i < 2; i++) await l.leaving(json('/rpc', { method: 'getCart', id: i }), 'p');
+  l.begin('p', at);
+  assert.ok(await l.leaving(gql('PlaceOrder', 'mutation PlaceOrder { placeOrder { id } }'), 'p'));
+  assert.ok(await l.leaving(json('/rpc', { method: 'placeOrder', id: 7 }), 'p'));
+  assert.equal(await l.leaving(gql('Cart', 'query Cart { x }'), 'p'), undefined);
+});
+
+it('a GraphQL batch and an operation without a name are known by the change they make', async () => {
+  const seen: (string | undefined)[] = [];
+  const l = new Ledger();
+  l.fresh({ checkStep: async (i: { does?: string }) => (seen.push(i.does), { ok: true }) } as never);
+  l.begin('p', at);
+  const q = { operationName: 'Cart', query: 'query Cart { cart { id } }' };
+  await l.leaving(json('/graphql', [q, { operationName: 'Seen', query: 'mutation Seen { seen }' }, { operationName: 'PlaceOrder', query: 'mutation PlaceOrder { placeOrder { id } }' }]), 'p');
+  await l.leaving(json('/graphql', { query: 'mutation { order: placeOrder(id: 1) { id } }' }), 'p');
+  await l.leaving(json('/graphql', [q, q]), 'p');
+  assert.deepEqual(seen, ['PlaceOrder', 'placeOrder']);
 });
 
 it('the ledger stops a repeat only where a repeat can do harm', async () => {

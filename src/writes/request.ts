@@ -32,23 +32,41 @@ const tracker = hostMatcher(TRACKER_HOSTS);
 const NOISE_HOST = /(?:^|\.)(?:sentry\.io|bugsnag\.com|rollbar\.com|datadoghq\.(?:com|eu)|newrelic\.com|logrocket\.(?:io|com)|posthog\.com|intake\.[\w.-]+|(?:analytics|telemetry|metrics|stats|beacon|collector|rum|tracking)\.[\w-]+\.[\w.-]+)$/i;
 /** a path part that is telemetry, or keeps a draft or a presence: nothing a person would call sending */
 const NOISE_PART = /^(?:collect|analytics|telemetry|tracking|track|beacons?|metrics?|rum|pixel|impressions?|pageviews?|client[-_]?(?:logs?|errors?|events?)|log[-_]?events?|error[-_]?reports?|envelope|csp[-_]?reports?|web[-_]?vitals|auto[-_]?saves?|drafts?|heart[-_]?beats?|keep[-_]?alive|ping|presence|typing|mark[-_]?(?:as[-_]?)?(?:read|seen)|seen|activity[-_]?log)$/i;
+/** …but not when the last part sends the draft */
+const SENDS_PART = /^(?:send|publish|submit|post)$/i;
 /** the last path part names a question, not an act: getOrders, search, rates:calculate (but not "checkout") */
-const READ_PART = /^(?:get|list|search|query|find|fetch|read|load|lookup|count|filter|suggest(?:ions?)?|auto[-_]?complete|typeahead|validate|validation|verify[-_]?address|check|preview|estimates?|calculate|quotes?|status|facets|options)(?=$|[A-Z_\-.:])/;
+const READ_PART = /^(?:get|list|search|query|find|fetch|read|load|lookup|count|filter|suggest(?:ions?)?|auto[-_]?complete|typeahead|validate|validation|verify[-_]?address|check(?![-_]?[oO]ut)|preview|estimates?|calculate|quotes?|status|facets|options)(?=$|[A-Z_\-.:])/;
 const reads = (name: string): boolean => READ_PART.test(name.slice(0, 1).toLowerCase() + name.slice(1));
 
 /** A GET worth a look: an address that unsubscribes or deletes (the guard's own rules for links decide). */
 export const riskyGet = (url: string): boolean => /unsubscribe|delete|destroy/i.test(url);
 
-/** GraphQL: the operation and whether it changes anything; undefined when the body is not GraphQL. */
-export function graphql(fields: Map<string, string>, url: string): { name: string; mutation: boolean } | undefined {
-  const q = fields.get('query') ?? fields.get('0.query');
-  const op = fields.get('operationName') ?? fields.get('0.operationName') ?? '';
+/** GraphQL: the operation and whether it changes anything; undefined when the body is not GraphQL. `all`: every one that does, of a batch too. */
+export function graphql(fields: Map<string, string>, url: string): { name: string; mutation: boolean; all: string[] } | undefined {
+  const one = operation(fields, url, '');
+  if (one) return { ...one, all: one.mutation ? [one.name] : [] };
+  const ops: { name: string; mutation: boolean }[] = [];
+  for (let i = 0; fields.has(`${i}.query`) || fields.has(`${i}.operationName`); i++) {
+    const op = operation(fields, url, `${i}.`);
+    if (op) ops.push(op);
+  }
+  if (!ops.length) return undefined;
+  const all = ops.filter((o) => o.mutation).map((o) => o.name);
+  return { name: all.length ? all.filter(Boolean).join(' + ') : ops[0].name, mutation: all.length > 0, all };
+}
+
+function operation(fields: Map<string, string>, url: string, at: string): { name: string; mutation: boolean } | undefined {
+  const q = fields.get(`${at}query`);
+  const op = fields.get(`${at}operationName`) ?? '';
   const looks = q !== undefined && /^\s*(?:#[^\n]*\n\s*)*(?:query|mutation|subscription|fragment|\{)/.test(q);
   if (!looks && !(op && /graphql|gql/i.test(url))) return undefined;
-  const m = q === undefined ? null : /\bmutation\b\s*(\w+)?/.exec(q.replace(/"(?:\\.|[^"\\])*"/g, '""'));
+  const bare = q?.replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const m = bare === undefined ? null : /\bmutation\b\s*(\w+)?/.exec(bare);
+  // without a name of its own it is called by what it asks for: mutation { placeOrder(…) }
+  const root = m && !m[1] ? /\bmutation\b[^{]*\{\s*(?:\w+\s*:\s*)?(\w+)/.exec(bare!)?.[1] : undefined;
   // a stored query is sent by name only: the name has to tell
   const mutation = q !== undefined ? !!m : !reads(op) && !/(?:Query|List|Page)$/.test(op);
-  return { name: op || m?.[1] || '', mutation };
+  return { name: op || m?.[1] || root || '', mutation };
 }
 
 /** A sign-in may be tried again freely: it buys and sends nothing. */
@@ -87,7 +105,7 @@ export function noise(w: Leaving, fields: Map<string, string>): 'read' | 'likely
     return 'likely';
   }
   if (!w.nav && (tracker(host) || NOISE_HOST.test(host))) return 'likely';
-  if (!w.nav && p.some((x) => NOISE_PART.test(x))) return 'likely';
+  if (!w.nav && p.some((x) => NOISE_PART.test(x) && !(/^drafts?$/i.test(x) && SENDS_PART.test(end)))) return 'likely';
   return !/^DELETE$/i.test(w.method) && reads(end) ? 'likely' : undefined;
 }
 
@@ -240,6 +258,12 @@ export function shownValue(name: string, value: string): string {
   return clip(value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim(), 40);
 }
 
+/** What kind of request it is, without its values: what a page keeps sending by itself is known by this, not by its address alone. */
+export function shapeOf(w: Leaving, fields: Map<string, string>): string {
+  const g = graphql(fields, w.url);
+  return JSON.stringify([w.method, w.url.split(/[?#]/)[0], g?.mutation, g?.name ?? doesWhat(w, fields), [...fields.keys()].sort()]);
+}
+
 /** What the body says it does: the GraphQL mutation, or the value of a field like action=place_order. */
 export function doesWhat(w: Leaving, fields: Map<string, string>): string | undefined {
   const g = graphql(fields, w.url);
@@ -256,8 +280,8 @@ export function doesWhat(w: Leaving, fields: Map<string, string>): string | unde
 export function shownFields(w: Leaving, fields: Map<string, string>): string[] {
   const g = graphql(fields, w.url);
   const rows = lasting(fields)
-    .filter(([k]) => !g || !/^(?:0\.)?(?:query|operationName|extensions\b)/.test(k))
-    .map(([k, v]) => `${clip(k.replace(/^(?:0\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40)} ${shownValue(k, v)}`);
+    .filter(([k]) => !g || !/^(?:\d+\.)?(?:query|operationName|extensions\b)/.test(k))
+    .map(([k, v]) => `${clip(k.replace(/^(?:\d+\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40)} ${shownValue(k, v)}`);
   return g?.name ? [g.name, ...rows] : rows;
 }
 
@@ -265,8 +289,8 @@ export function shownFields(w: Leaving, fields: Map<string, string>): string[] {
 export function describe(w: Leaving): string {
   const { fields, whole } = fieldsOf(w);
   const g = graphql(fields, w.url);
-  const kept = lasting(fields).filter(([k]) => !g || !/^(?:0\.)?(?:query|operationName|extensions\b)/.test(k));
-  const name = (k: string) => clip(k.replace(/^(?:0\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40);
+  const kept = lasting(fields).filter(([k]) => !g || !/^(?:\d+\.)?(?:query|operationName|extensions\b)/.test(k));
+  const name = (k: string) => clip(k.replace(/^(?:\d+\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40);
   const rows = kept.slice(0, 8).map(([k, v]) => `${name(k)} ${shownValue(k, v)}`);
   const more = kept.slice(8).map(([k]) => name(k));
   const technical = fields.size - kept.length;

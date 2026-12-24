@@ -10,8 +10,8 @@ A request counts when all three hold:
 - **It can change something:** any method but GET, HEAD and OPTIONS. (A GET a step causes is checked against the existing
   GET rules, `/unsubscribe` and `/delete`, and gets no receipt.)
 - **A step of the agent caused it:** the document the step acted on asked for it, during the step or shortly after (5 s; 30 s
-  after `js()`), or it is the form submission itself. What a newly opened page sends by itself, and an address the page
-  already calls on its own (polling), do not count.
+  after `js()`), or it is the form submission itself. What a newly opened page sends by itself, and a kind of
+  request the page already makes on its own (polling: the same address, operation and fields), do not count.
 - **It is not background noise:** beacons, tracker hosts, telemetry, autosave, presence, and reads sent as POST (search,
   suggestions, GraphQL queries). For what the agent's own script sends (`js`, `peek`, `call`, `init`) only a request that says itself
   that it reads, a GraphQL query or `…/search`, goes unasked; an address that merely sounds like telemetry or a question does not.

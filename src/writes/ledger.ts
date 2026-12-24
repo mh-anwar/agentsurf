@@ -7,7 +7,7 @@ import type { AskVerdict } from '../guard/ask.ts';
 import { classifyStep } from '../guard/actions.ts';
 import type { Guard, StepInfo, Verdict } from '../types.ts';
 import { actOf, namesAct } from './act.ts';
-import { describe, doesWhat, fieldsOf, isSignIn, isWrite, noise, requestKey, riskyGet, safePath, shownFields, shownPath, type Leaving } from './request.ts';
+import { describe, doesWhat, fieldsOf, graphql, isSignIn, isWrite, noise, requestKey, riskyGet, safePath, shapeOf, shownFields, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
@@ -111,7 +111,7 @@ export class Ledger {
   private pageId = '';
   /** the address of the page the step ran on, for showing paths */
   private page?: string;
-  /** what pages send without being asked, by address: a poll does not become the agent's because a step is running */
+  /** what pages send without being asked, by address and kind (shapeOf): a poll does not become the agent's because a step is running */
   private byItself = new Map<string, number>();
   private by?: string;
   private stopped?: Stop;
@@ -323,13 +323,13 @@ export class Ledger {
     const { fields } = fieldsOf(w);
     const quiet = get ? undefined : noise(w, fields);
     const now = Date.now();
-    const address = `${w.method} ${w.url.split(/[?#]/)[0]}`;
+    const shape = shapeOf(w, fields);
     if (!this.everywhere && (now >= this.until || pageId !== this.pageId || w.own === false)) {
       if (this.byItself.size > 50) this.byItself.clear();
-      this.byItself.set(address, (this.byItself.get(address) ?? 0) + 1);
+      this.byItself.set(shape, (this.byItself.get(shape) ?? 0) + 1);
       return undefined;
     }
-    if (!this.everywhere && !w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
+    if (!this.everywhere && !w.nav && (this.byItself.get(shape) ?? 0) >= 2) return undefined;
     // (of what the agent's own script sends, only what says itself that it reads goes unasked)
     if (quiet === 'read' || (quiet && !this.script && !this.everywhere)) return undefined;
     const what = `${w.method.toUpperCase()} ${shownPath(w.url, this.page)}`;
@@ -358,6 +358,9 @@ export class Ledger {
       shown: shownFields(w, fields),
       said: unclear ? `The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}: it may have gone through already.` : undefined,
     };
+    // several GraphQL operations in one request: the one that needs approval speaks for it
+    const ops = graphql(fields, w.url)?.all ?? [];
+    if (ops.length > 1) info.does = ops.find((does) => classifyStep({ ...info, does })) ?? ops[0];
     const act = quiet || get ? undefined : actOf(w, fields, info, { page: this.page, code: this.code, searching: this.searching, step: this.act, typed: (x) => { const h = this.typeHash(x); return !!h && this.typed.has(h); } });
     if (this.rehearsing && !quiet) {
       // nothing goes out; what is shown is the act, if the step has one, not the counter that went before it
