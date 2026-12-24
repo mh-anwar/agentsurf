@@ -5,6 +5,7 @@
 import { blockHash, blockText } from './blocks.ts';
 import type { Arg } from './dsl.ts';
 import type { Refs, ViewState } from './render.ts';
+import { cutShort, anyField, likeness, loose, nameScore, norm, PART, pasted, withoutRole } from './names.ts';
 import { AwError, type Act, type ActKind, type Block, type CookieData, type Page, type Store, type Tier } from './types.ts';
 
 export interface RefEntry {
@@ -259,8 +260,6 @@ function fieldName(page: Page, a: Act): string {
   return page.forms[a.form]?.fields[a.fi]?.name ?? '';
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/[\s_\-]+/g, ' ').trim();
-
 function context(r: Resolved, a: Act): string {
   let t = blockText({ i: r.block.i.filter((x) => x !== a) }).replace(/^[\s|]+|[\s|]+$/g, '');
   if (t.length > 70) t = t.slice(0, 69) + '…';
@@ -300,6 +299,10 @@ export interface ResolveOpts {
   wide?: boolean;
   /** the form the agent filled in last: among several matches, its submit button is meant */
   form?: number;
+  /** an agent's step, not a test's: a name nothing has exactly may still find the one control it can only mean */
+  agent?: boolean;
+  /** told what was taken when the name was not the control's own */
+  say?: (what: string) => void;
 }
 
 /** query parameters that only track how a link was reached, never which page it opens */
@@ -384,6 +387,13 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     if (e.href && (o.verb === 'click' || o.verb === 'open')) return { portable: e, n: target };
     throw new AwError('bad_request', `${target} ([${e.l}]) is not on this page any more`, "use the visible text, or view() for the current numbers");
   }
+  // [Label]12, copied from the page view: the number, if it is that control's; else the label
+  const copied = pasted(target as string);
+  if (copied && !allActs(page).some((r) => norm(r.act.l) === norm(target as string))) {
+    const e = copied.n !== undefined ? refs.get(copied.n) : undefined;
+    const same = (a: string, b: string) => nameScore(a, b) >= 66 || nameScore(b, a) >= 66 || cutShort(a, b);
+    return resolveTarget(page, refs, e && same(e.l, copied.name) ? copied.n! : copied.name, o);
+  }
   const want = norm(String(target));
   if (!want) throw new AwError('bad_request', `${o.verb} needs a target: a number from the page or the visible text`);
   const pool = allActs(page).filter((r) => !kinds || kinds.has(r.act.k) || (o.verb === 'select' && r.act.pop) || (!o.role && o.verb === 'fill' && FILLABLE.has(r.act.k)));
@@ -397,16 +407,15 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   let best = 0;
   const scored: { r: Resolved; s: number }[] = [];
   for (const r of pool) {
-    const score = (l: string) => (l === want ? 100 : l.startsWith(want) ? 70 : l.includes(want) ? 50 : want.split(' ').every((w) => l.includes(w)) ? 35 : 0);
-    let s = score(norm(r.act.l));
-    for (const alt of r.act.al ?? []) s = Math.max(s, score(norm(alt)));
+    let s = nameScore(r.act.l, target as string);
+    for (const alt of r.act.al ?? []) s = Math.max(s, nameScore(alt, target as string));
     // a test id is an exact name the page's author gave the control
     if (r.act.tid && (o.testid ? r.act.tid === o.testid : norm(r.act.tid) === want)) s = Math.max(s, 95);
     else if (o.testid) continue;
     const fname = norm(fieldName(page, r.act));
     if (fname && fname === want) s = Math.max(s, 90);
-    if (r.act.href && want.length > 5 && r.act.href.toLowerCase().includes(String(target).toLowerCase().trim())) s = Math.max(s, 60);
-    if (!s) continue;
+    if (r.act.href && want.length > 5) s = Math.max(s, addressScore(r.act.href, String(target)));
+    if (!s || (o.agent && s <= PART)) continue;
     if (r.act.dis) s -= 20;
     scored.push({ r, s });
     if (s > best) best = s;
@@ -433,17 +442,26 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
       if (e instanceof AwError && !/^nothing /.test(e.message)) throw e;
     }
   }
+  if (!scored.length && o.agent && !o.testid && !o.role) {
+    const r = meant(page, refs, pool, target as string, o);
+    if (r) return r;
+  }
   if (!scored.length) {
     const sugg = suggestions(pool, want, refs);
     throw new AwError('bad_request', `nothing ${o.verb === 'fill' ? 'fillable' : 'clickable'} matches '${target}'` + (sugg ? `. Closest: ${sugg}` : ''), "find('words') searches the page; view() shows all of it");
   }
+  // fill() types: a box to type in goes before a list to choose from
+  if (o.verb === 'fill' && scored.some((x) => x.s === best && x.r.act.k !== 'select')) for (const x of scored) if (x.r.act.k === 'select') x.s = 0;
+  // one word that starts one name and stands in others ("History": "History of lighthouses", "View history") tells them
+  // apart no better than chance
+  const word = o.agent && best >= 64 && best <= 70 && !/\s/.test(want);
   // distinct candidates at the best score
   const top: Resolved[] = [];
   const seen = new Set<string>();
-  for (const x of scored) {
-    if (x.s !== best) continue;
+  for (const x of word ? [...scored].sort((a, b) => b.s - a.s) : scored) {
+    if (x.s !== best && !(word && (x.s === 70 || x.s === 50 || (best < 70 && x.s >= 46)))) continue;
     // links that lead to the same page (a listing and its sponsored copy, tracking parameters aside) are one target
-    const key = x.r.act.k === 'link' && x.r.act.href ? 'L' + destKey(x.r.act.href) : x.r.act.f;
+    const key = sameAs(page, x.r);
     if (seen.has(key)) continue;
     seen.add(key);
     top.push(x.r);
@@ -488,9 +506,61 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   // the agent has just filled in
   const inForm = top.filter((r) => r.act.form !== undefined && r.act.k === 'button' && (o.form === undefined || r.act.form === o.form));
   if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === top.length ? sameSubmit(page, inForm) : o.form !== undefined)) return inForm[0];
-  const main = primaryControl(page, top);
+  const main = o.agent && new Set(top.map((r) => loose(r.act.l))).size > 1 ? undefined : primaryControl(page, top);
   if (main) return main;
   throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs, page));
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+}
+
+/** Controls with one key are one target: links to one page, and a search box shown twice (above and below the page). */
+function sameAs(page: Page, r: Resolved): string {
+  if (r.act.k === 'link' && r.act.href) return 'L' + destKey(r.act.href);
+  const f = r.act.form !== undefined ? page.forms[r.act.form] : undefined;
+  const name = fieldName(page, r.act);
+  if (r.act.k !== 'input' || !f || f.js || f.method !== 'GET' || !name || f.fields.filter((x) => !/^(hidden|submit|button)$/.test(x.type)).length !== 1) return r.act.f;
+  return `F${f.action} ${name}`;
+}
+
+/**
+ * A target written as an address or a piece of one ('/dp/B01', 'example.org/x', the last part of the path). Not words that
+ * happen to be in an address: on a page of search results every link carries the words searched for.
+ */
+function addressScore(href: string, target: string): number {
+  const t = target.toLowerCase().trim();
+  if (/\s/.test(t)) return 0;
+  const h = href.toLowerCase();
+  if (/[/?=]/.test(t) || /\.[a-z]{2,}$/.test(t)) return h.includes(t) ? 60 : 0;
+  return h.split(/[?#]/)[0].split('/').slice(3).includes(t) ? 45 : 0;
+}
+
+/** Nothing has the name an agent wrote. The one control it can only mean, or nothing: never one of several. */
+function meant(page: Page, refs: SessionRefs, pool: Resolved[], target: string, o: ResolveOpts): Resolved | undefined {
+  const one = (rs: Resolved[]): Resolved | undefined => (new Set(rs.map((r) => sameAs(page, r))).size === 1 ? rs[0] : undefined);
+  const took = (r: Resolved | undefined): Resolved | undefined => {
+    if (r) o.say?.(`took [${r.act.l.length > 80 ? r.act.l.slice(0, 79) + '…' : r.act.l}]${refs.of(r.act)} for '${target.length > 60 ? target.slice(0, 59) + '…' : target}'`);
+    return r;
+  };
+  const bare = withoutRole(target);
+  if (bare) {
+    const named = pool.filter((r) => nameScore(r.act.l, bare) >= 97 || r.act.al?.some((a) => nameScore(a, bare) >= 97));
+    if (one(named)) return one(named);
+  }
+  // a name cut short: links only, a button is pressed by its own name
+  const cut = one(pool.filter((r) => r.act.k === 'link' && cutShort(r.act.l, target)));
+  if (cut) return took(cut);
+  if (o.verb === 'fill' && anyField(target, hostOf(page.url))) {
+    const fields = pool.filter((r) => (r.act.k === 'input' || r.act.k === 'textarea') && !r.act.dis && (r.act.type === undefined || /^(text|search|url)$/.test(r.act.type)));
+    const search = fields.filter((r) => r.act.type === 'search' || /search|query|keyword|\bfind\b/.test(norm([r.act.l, ...(r.act.al ?? []), fieldName(page, r.act)].join(' '))));
+    return took(one(search) ?? (fields.length === 1 ? fields[0] : undefined));
+  }
+  return undefined;
 }
 
 /** Every word of `near` is somewhere on the page (its title counts): loose on wording, not on what is there. */
@@ -530,31 +600,51 @@ function primaryControl(page: Page, top: Resolved[]): Resolved | undefined {
   return inside[0];
 }
 
+/** The candidates, each with what tells it from the others: its line, else the heading above it, else where it leads. */
 function listCandidates(top: Resolved[], refs: SessionRefs, page: Page): string {
-  const said = top.slice(0, 8).map((r) => context(r, r.act));
-  // lines that say the same of each tell nothing apart: the heading each stands under does
-  const same = new Set(said).size < said.length;
+  const shown = top.slice(0, 8);
   const under = (r: Resolved): string => {
     for (let i = r.index; i >= 0; i--) if (page.blocks[i].k === 'h') return blockText({ i: page.blocks[i].i.filter((x) => typeof x === 'string') }) || blockText(page.blocks[i]);
     return '';
   };
-  const lines = top.slice(0, 8).map((r, i) => `[${r.act.l}]${refs.of(r.act)}` + (same && under(r) ? ` under "${under(r).slice(0, 60)}"` : said[i] ? ` in "${said[i]}"` : ''));
+  const leads = (r: Resolved): string => {
+    if (r.act.k !== 'link' || !r.act.href) return '';
+    try {
+      const u = new URL(destKey(r.act.href));
+      const own = shown.every((x) => x.act.href?.startsWith(u.origin + '/')) ? '' : u.host;
+      const s = own + u.pathname + u.search;
+      return s.length > 60 ? '…' + s.slice(-59) : s;
+    } catch {
+      return '';
+    }
+  };
+  const region = (r: Resolved): string => (r.block.r === 'main' || r.block.r === 'other' || shown.every((x) => x.block.r === r.block.r) ? '' : ` (${r.block.r})`);
+  // several of them on one line (rows run together): the words just before each
+  const before = (r: Resolved): string => {
+    if (!shown.some((x) => x !== r && x.block === r.block)) return '';
+    const at = r.block.i.indexOf(r.act);
+    const t = at > 0 ? r.block.i[at - 1] : '';
+    return (typeof t === 'string' ? t : t.l).replace(/^[\s|·]+|[\s|·]+$/g, '').slice(-60);
+  };
+  const said: string[] = shown.map(() => '');
+  for (const tell of [(r: Resolved) => (before(r) ? `after "${before(r)}"` : context(r, r.act) ? `in "${context(r, r.act)}"` : ''), (r: Resolved) => (under(r) ? `under "${under(r).slice(0, 60)}"` : ''), (r: Resolved) => (leads(r) ? `→ ${leads(r)}` : '')]) {
+    const whole = shown.map((r, i) => r.act.l + region(r) + said[i]);
+    if (said.every(Boolean) && new Set(whole).size === whole.length) break;
+    const next = shown.map(tell);
+    // what says the same of all of them says nothing
+    if (new Set(next).size > 1 || !said.some(Boolean)) next.forEach((x, i) => whole.filter((w) => w === whole[i]).length > 1 || !said[i] ? (said[i] = x || said[i]) : 0);
+  }
+  const lines = shown.map((r, i) => `[${r.act.l}]${refs.of(r.act)}${region(r)}${said[i] ? ' ' + said[i] : ''}`);
   if (top.length > 8) lines.push(`… +${top.length - 8} more`);
   return lines.join('\n');
 }
 
 function suggestions(pool: Resolved[], want: string, refs: SessionRefs): string {
-  const ws = want.split(' ').filter((w) => w.length > 2);
-  if (!ws.length) return '';
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const r of pool) {
-    const l = norm(r.act.l);
-    if (!ws.some((w) => l.includes(w) || (w.length > 4 && l.includes(w.slice(0, 4))))) continue;
-    if (seen.has(r.act.f)) continue;
-    seen.add(r.act.f);
-    out.push(`[${r.act.l}]${refs.of(r.act)}`);
-    if (out.length >= 5) break;
-  }
-  return out.join(' ');
+  const names = new Map<string, Resolved>();
+  for (const r of pool) if (!names.has(loose(r.act.l))) names.set(loose(r.act.l), r);
+  const seen = new Map<string, number>();
+  for (const l of names.keys()) for (const w of new Set(l.split(' '))) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const rare = (w: string): number => Math.log(2 + names.size / (1 + (seen.get(w) ?? 0)));
+  const best = [...names.values()].map((r) => ({ r, s: likeness(r.act.l, want, rare) })).filter((x) => x.s >= 0.25).sort((a, b) => b.s - a.s);
+  return best.slice(0, 4).filter((x) => x.s >= best[0].s * 0.6).map(({ r }) => `[${r.act.l}]${refs.of(r.act)}`).join(' ');
 }
