@@ -32,14 +32,14 @@ export function readJsonl<T>(path: string): { rows: T[]; torn: number } {
   return { rows, torn };
 }
 
-/** Append one line with a single write, on a line of its own even after a cut-off one, and flush it. */
-export function appendLine(path: string, value: unknown): void {
+/** Append lines with a single write, on lines of their own even after a cut-off one, and flush them. */
+export function appendLines(path: string, ...values: unknown[]): void {
   const fd = openSync(path, 'a+');
   try {
     const size = fstatSync(fd).size;
     const last = Buffer.alloc(1);
     const cut = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10;
-    const buf = Buffer.from(`${cut ? '\n' : ''}${JSON.stringify(value)}\n`);
+    const buf = Buffer.from((cut ? '\n' : '') + values.map((v) => `${JSON.stringify(v)}\n`).join(''));
     for (let at = 0; at < buf.length; ) at += writeSync(fd, buf, at);
     fsyncSync(fd);
   } finally {
@@ -202,21 +202,25 @@ export class ResultsStore {
     return this.keys.has(key);
   }
 
-  append(row: Row): void {
-    const key = cellKey(row);
-    if (this.has(key)) throw new Error(`${key} already has a result in ${this.path}; finished rows are never overwritten`);
-    if (isEmptyRow(row)) throw new Error(`${key}: an empty row records no run and is not a result`);
-    appendLine(this.path, row);
-    this.keys.add(key);
+  /** Rows that belong together (a task's pair) are written together, all or, if any is refused, none. */
+  append(...rows: Row[]): void {
+    const keys = rows.map(cellKey);
+    for (const [i, row] of rows.entries()) {
+      const key = keys[i]!;
+      if (this.has(key) || keys.indexOf(key) !== i) throw new Error(`${key} already has a result in ${this.path}; finished rows are never overwritten`);
+      if (isEmptyRow(row)) throw new Error(`${key}: an empty row records no run and is not a result`);
+    }
+    appendLines(this.path, ...rows);
+    for (const key of keys) this.keys.add(key);
     this.size = statSync(this.path).size;
   }
 
   failure(row: { tool: string; task: string; repeat: number; reason: string; at: string }): void {
-    appendLine(join(this.dir, 'failures.jsonl'), row);
+    appendLines(join(this.dir, 'failures.jsonl'), row);
   }
 
   rejudge(key: string, judge: Verdict, lastPage?: string): void {
-    appendLine(join(this.dir, 'rejudge.jsonl'), { key, judge, lastPage, at: new Date().toISOString() } satisfies Rejudge);
+    appendLines(join(this.dir, 'rejudge.jsonl'), { key, judge, lastPage, at: new Date().toISOString() } satisfies Rejudge);
   }
 
   close(): void {

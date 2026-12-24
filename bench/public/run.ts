@@ -392,8 +392,8 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
       }
       failedInARow = 0;
       await Promise.all(group.map(judgeRow));
+      store.append(...group);
       for (const row of group) {
-        store.append(row);
         console.error(`${row.judge!.verdict.padEnd(7)} ${row.tool.padEnd(18)} ${task.id.padEnd(26)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} ${(row.durationMs / 1000).toFixed(0)}s tool=${row.toolMs === undefined ? '?' : (row.toolMs / 1000).toFixed(0)}s${row.error ? ' ERR ' + row.error.slice(0, 60) : ''}${sealed ? '' : ' | ' + row.judge!.reason.slice(0, 100)}`);
       }
     }

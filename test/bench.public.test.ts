@@ -124,6 +124,9 @@ describe('results store', () => {
     const empty = { answer: '', rawAnswer: '', toolCalls: 0, totalInputTokens: 0 };
     assert.throws(() => store.append(row(empty)), /never overwritten/);
     assert.throws(() => store.append(row({ ...empty, task: 't2' })), /empty row/);
+    // a pair with one refused row saves neither
+    assert.throws(() => store.append(row({ task: 't4' }), row()), /never overwritten/);
+    assert.throws(() => store.append(row({ task: 't4' }), row({ task: 't4' })), /never overwritten/);
     assert.equal(readFileSync(store.path, 'utf8'), before);
     // written behind the store's back still counts
     appendFileSync(store.path, JSON.stringify(row({ task: 't3' })) + '\n');
