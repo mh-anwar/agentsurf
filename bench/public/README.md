@@ -27,6 +27,7 @@ is an unmodified copy, its licence is `data/LICENSE-WebBench.txt`. Why this set,
 | `sample-v2.json` | The second sample, none of v1's tasks: 130 tasks, 70 `dev-v2`, 60 `sealed-v2` |
 | `sample-v3.json` | The third sample, from WebBench: 60 `dev-v3`, 80 `sealed-v3`, one task per site, no site in both. Ids only, no task text |
 | `webbench.ts`, `SAMPLE-V3.md` | How v3 was split, filtered, probed and drawn |
+| `agreement.ts`, `LABELS-V3.md` | How runs are labelled by hand, and how well the judge agrees |
 | `power.ts` | How many tasks and repeats a difference of a given size needs |
 | `run.ts` | Runner CLI |
 | `builds.ts` | `--builds`: checks each build of agentsurf and runs it as its own tool |

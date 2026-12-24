@@ -11,6 +11,7 @@ import { blind, judgePrompt, type JudgeInput } from '../bench/public/judge.ts';
 import { loadSample, sampleTasks } from '../bench/public/sample.ts';
 import { differences, parts, SECONDS, simulatedPower, tasksNeeded, varianceWith } from '../bench/public/power.ts';
 import type { Row } from '../bench/public/summary.ts';
+import { agreement } from '../bench/public/agreement.ts';
 import { siteGroup } from '../bench/public/shards.ts';
 import { readJsonl } from '../bench/public/store.ts';
 import { draw, filterResult, parseCsv, SAMPLE_V3_PATH, siteCode, siteDrops, splitSites, webBenchTasks, type Look, type SampleV3, type WebBenchTask } from '../bench/public/webbench.ts';
@@ -91,6 +92,14 @@ describe('power', () => {
     assert.equal(n, 150);
     assert.ok(Math.abs(simulatedPower(n, 0.2, 0.1) - 0.8) < 0.08);
   });
+});
+
+test('agreement and kappa', () => {
+  const pairs = (n: number, a: boolean, b: boolean) => Array.from({ length: n }, () => [a, b] as [boolean, boolean]);
+  // the textbook table: 20 and 15 agreed, 5 and 10 not, of 50: kappa 0.4
+  const r = agreement([...pairs(20, true, true), ...pairs(5, true, false), ...pairs(10, false, true), ...pairs(15, false, false)]);
+  assert.deepEqual([r.n, r.agree, r.tooKind, r.tooStrict, r.kappa.toFixed(2)], [50, 35, 10, 5, '0.40']);
+  assert.equal(agreement(pairs(3, true, true)).kappa, 1);
 });
 
 describe('judge', () => {
