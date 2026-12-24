@@ -224,7 +224,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   /** leave room after settling to read the page and sync state */
   const settleBy = (deadline: number) => deadline - Math.min(1500, Math.max(200, (deadline - Date.now()) * 0.15));
 
-  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false): Promise<Loaded> {
+  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false, opened = false): Promise<Loaded> {
     await d.finishDownloads(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
@@ -241,6 +241,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
       return { ...out, value, warn: d.takeWarnings(), ms: Math.round(performance.now() - t0) };
     }
+    // what the page offers agents to call directly (WebMCP): asked while the page is read, so that a page without tools waits for nothing
+    const offered = HTML_MIME.test(mime) ? span('webmcp', () => d.pageTools(opened)) : '';
     let isDoc = true;
     if (!HTML_MIME.test(mime) && /^https?:/i.test(d.url)) {
       // JSON, XML, plain text, an image: hand the bytes to a reader instead of Chromium's viewer DOM
@@ -268,9 +270,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (image) out.image = image;
     if (value !== undefined) out.value = value;
     const events = d.takeEvents();
-    // what the page offers agents to call directly (WebMCP), ahead of the other notes
-    const tools = out.doc ? await span('webmcp', () => d.pageTools()) : '';
-    if (tools) events.unshift(`this page offers tools: ${tools.length > 700 ? tools.slice(0, 700) + '… (tools() lists all)' : tools}. call('name', param='value') runs one`);
+    const tools = out.doc ? await offered : '';
+    if (tools) events.unshift(tools);
     if (events.length) out.events = events;
     const warn = d.takeWarnings();
     if (warn.length) out.warn = warn;
@@ -1099,7 +1100,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           if (early?.doc && req.enough(early.doc)) return early;
         }
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
-        return finish(d, ctx, t0, bytes0, deadline);
+        return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });
     },
 

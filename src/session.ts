@@ -59,6 +59,8 @@ export interface SessionRecord {
   /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the
    *  current document's, so only expect(console=…, all=1) and expect(requests=…, all=1) count them */
   earlier?: import('./engines/chrome/page.ts').Problem[];
+  /** the site whose published tools (WebMCP) this session was told of */
+  toldTools?: string;
   /** a sign-in was just loaded: the next page says so if none of its cookies are for that page's host */
   profileCheck?: { name: string; domains: string[] };
   /** pages left by back(), most recent last, for forward() */
