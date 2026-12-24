@@ -7,13 +7,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ASK, readFinalPage } from '../bench/baselines/final-page.ts';
+import { missingTool } from '../bench/baselines/run-agent.ts';
 import { blind, judgePrompt, type JudgeInput } from '../bench/public/judge.ts';
 import { loadSample, sampleTasks } from '../bench/public/sample.ts';
 import { differences, parts, SECONDS, simulatedPower, tasksNeeded, varianceWith } from '../bench/public/power.ts';
 import type { Row } from '../bench/public/summary.ts';
 import { agreement } from '../bench/public/agreement.ts';
 import { siteGroup } from '../bench/public/shards.ts';
-import { readJsonl } from '../bench/public/store.ts';
+import { infraReason, readJsonl } from '../bench/public/store.ts';
 import { draw, filterResult, parseCsv, SAMPLE_V3_PATH, siteCode, siteDrops, splitSites, webBenchTasks, type Look, type SampleV3, type WebBenchTask } from '../bench/public/webbench.ts';
 
 const data = (name: string) => new URL(`../bench/public/data/${name}`, import.meta.url).pathname;
@@ -123,6 +124,20 @@ describe('judge', () => {
   });
 });
 
+test('a run whose tool was not there says nothing about the tool, whichever tool it is', () => {
+  const init = (status: string | undefined, tools: string[]) => ({ toolsOffered: tools, mcpServers: status ? [{ name: 'other', status: 'connected' }, { name: 'playwright', status }] : [] });
+  assert.equal(missingTool(init('connected', ['mcp__playwright__browser_click']), 'playwright'), undefined);
+  assert.match(missingTool(init('pending', ['mcp__playwright__browser_click']), 'playwright')!, /was pending/);
+  assert.match(missingTool(init('failed', []), 'playwright')!, /was failed/);
+  assert.match(missingTool(init(undefined, []), 'playwright')!, /not listed/);
+  assert.match(missingTool(init('connected', ['mcp__other__x']), 'playwright')!, /offered no tools/);
+  assert.equal(missingTool({ toolsOffered: ['Bash', 'Read'], mcpServers: [] }, undefined), undefined);
+  assert.match(missingTool({ toolsOffered: [], mcpServers: [] }, undefined)!, /shell/);
+  const run = { answer: 'from memory', toolCalls: 0, totalInputTokens: 900 };
+  assert.equal(infraReason({ ...run, error: 'timeout after 300000 ms', missingTool: 'no browser' }), 'no browser');
+  assert.equal(infraReason({ ...run, error: 'timeout after 300000 ms' }), undefined);
+});
+
 describe('the page at the end', () => {
   test('every tool\'s own way of saying it is read', () => {
     const read = (how: string, text: string) => ASK[how]!.read(text);
@@ -189,6 +204,7 @@ if (args.includes('--input-format') || args[args.indexOf('--output-format') + 1]
     console.log(JSON.stringify({ type: 'result', result: '{"reason":"THE-REASON","verdict":"SUCCESS"}', total_cost_usd: 0 })); });
 } else {
   const say = (o) => console.log(JSON.stringify({ timestamp: new Date().toISOString(), ...o }));
+  say({ type: 'system', subtype: 'init', tools: ['mcp__agentsurf__web'], mcp_servers: [{ name: 'agentsurf', status: 'connected' }] });
   say({ type: 'assistant', message: { id: 'm', usage: { input_tokens: 5 }, content: [{ type: 'tool_use', id: 'u', name: 'mcp__agentsurf__web' }] } });
   say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'u', content: [{ type: 'text', text: 'agentsurf page' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'UElD' } }] }] } });
   say({ type: 'result', subtype: 'success', result: 'ANSWER: 42', num_turns: 2, usage: { input_tokens: 5 }, total_cost_usd: 0 });

@@ -8,7 +8,7 @@
 //
 // Order is task-major: for each task, every tool runs back to back (tool order rotated per task and repeat),
 // so live-site drift hits all tools alike. Tasks are interleaved across sites so --limit N covers many sites.
-// One runner is sequential; --shards runs several side by side, each with its own sites. Wrap in `box heavy --`.
+// One runner is sequential; --shards runs several side by side, each with its own sites. Not under `heavy` (README.md).
 //
 // Results append to <out>/results.jsonl and are never rewritten (store.ts); finished (tool, task, repeat)
 // triples are skipped on resume. A task's runs are saved together once every tool has one, then judged

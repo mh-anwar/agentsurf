@@ -65,9 +65,13 @@ needs to be installed for this mode.
 ## Running
 
 ```
-box heavy -- node bench/public/run.ts --tools agentsurf,playwright-mcp,agent-browser,browser-use \
+node bench/public/run.ts --tools agentsurf,playwright-mcp,agent-browser,browser-use \
   --split dev --limit 50 --out bench/out/public-dev50
 ```
+
+Do not start it under treehouse's `heavy`: that counts every server and browser the harness starts as a job of its own and pauses them until a slot
+is free, so agents run without a browser (2026-12-24, 27 rows void). For a memory limit:
+`systemd-run --user --scope -p MemoryMax=12G node bench/public/run.ts …`.
 
 Options: `--tools a,b` (any of `agentsurf, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
 chrome-devtools-mcp-slim, agent-browser-mcp, lightpanda-mcp, agent-browser, playwright-cli, browser-use`),
@@ -88,7 +92,8 @@ command. A changed sample, model, turn limit, timeout, judge model or build is r
 - `results.jsonl` is only ever appended to. A finished cell cannot be written again, and a row that records
   no run at all is refused.
 - `runner.lock` refuses a second runner on the same directory. A lock left by a dead process is taken over.
-- An attempt that says nothing about the tool (usage limit, API error, sign-in, a crashed harness) goes to
+- An attempt that says nothing about the tool (usage limit, API error, sign-in, a crashed harness, a tool that was not connected when the agent
+  started) goes to
   `failures.jsonl`, not to the results, and runs again next time. Timeouts and running out of turns are
   results. Five such failures in a row stop the run.
 - A task's tools are saved together: if one attempt fails that way, the others of that task and repeat are

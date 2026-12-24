@@ -250,6 +250,7 @@ if (args[args.indexOf('--output-format') + 1] === 'json') {
   const t = Date.now();
   const at = (ms) => new Date(t + ms).toISOString();
   const usage = { input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 3 };
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: ['mcp__agentsurf__browse'], mcp_servers: [{ name: 'agentsurf', status: process.env.FAKE_STATUS ?? 'connected' }] }));
   console.log(JSON.stringify({ type: 'assistant', timestamp: at(0), message: { id: 'm1', usage, content: [{ type: 'tool_use', id: 'u1', name: 'mcp__agentsurf__browse' }] } }));
   console.log(JSON.stringify({ type: 'user', timestamp: at(2), message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'page' }] } }));
   console.log(JSON.stringify(process.env.FAKE_LIMIT
@@ -300,6 +301,12 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.equal(readFileSync(join(out, 'results.jsonl'), 'utf8'), bytes);
     assert.equal(lines(join(out, 'failures.jsonl')).length, 2);
     assert.match(readFileSync(join(out, 'summary.md'), 'utf8'), /### new against old/);
+
+    // a server that is not connected when the agent starts: the answer it gave without a browser is no result
+    const pending = run(['--limit', '2', '--repeats', '3', '--out', out], { FAKE_STATUS: 'pending' });
+    assert.equal(pending.status, 1, pending.stderr);
+    assert.equal(readFileSync(join(out, 'results.jsonl'), 'utf8'), bytes);
+    assert.deepEqual(lines(join(out, 'failures.jsonl')).slice(2).map((f) => f.reason), Array(2).fill('the agentsurf server was pending when the agent started'));
 
     const release = lockDir(out);
     const second = run(['--limit', '2', '--repeats', '3', '--out', out]);

@@ -123,6 +123,8 @@ export interface AgentTaskResult {
   transcriptPath: string;
   /** Where the time went (timing.ts). Unset when the transcript has no timestamps. */
   time?: TimeSplit;
+  /** Why the agent did not have its tool when it started; unset when it did (missingTool()). */
+  missingTool?: string;
   /** Only with `finalPage`; unset when the tool could not say. */
   finalPage?: FinalPage;
 }
@@ -133,6 +135,8 @@ interface Prepared {
   args: string[];
   env: Record<string, string>;
   cleanup: () => Promise<void>;
+  /** The MCP server the agent must have; unset for a command line tool. */
+  server?: string;
   /** Awaited before claude starts (e.g. a browser the tool attaches to must be accepting connections). */
   ready?: Promise<void>;
   /** With `finalPage`: read where the tool ended up. Called after claude has gone, before cleanup. */
@@ -201,6 +205,7 @@ async function prepareBrowserUse(common: string[], root: string, finalPage = fal
     env: {},
     ready,
     finalPage: asked?.finalPage,
+    server: 'browser-use',
     cleanup: async () => {
       try {
         process.kill(-chrome.pid!, 'SIGKILL');
@@ -281,6 +286,7 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
       args: [...common, '--mcp-config', cfgPath, '--tools', '', '--allowedTools', `mcp__${v.server}`],
       env,
       finalPage: asked?.finalPage,
+      server: v.server,
       cleanup,
     };
   }
@@ -383,6 +389,17 @@ function runQuiet(cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd: stri
       resolve();
     });
   });
+}
+
+/**
+ * Why a run says nothing about its tool: claude's first message must show the server under test connected and offering a tool (for a
+ * command line tool, the shell). Without that the model answered with no browser. Undefined when all is well.
+ */
+export function missingTool(r: { toolsOffered: string[]; mcpServers: unknown }, server: string | undefined): string | undefined {
+  if (!server) return r.toolsOffered.includes('Bash') ? undefined : 'the agent was not offered a shell';
+  const status = Array.isArray(r.mcpServers) ? (r.mcpServers as { name?: string; status?: string }[]).find((s) => s.name === server)?.status : undefined;
+  if (status !== 'connected') return `the ${server} server was ${status ?? 'not listed'} when the agent started`;
+  return r.toolsOffered.some((t) => t.startsWith(`mcp__${server}__`)) ? undefined : `the ${server} server offered no tools`;
 }
 
 /** What a command prints, or '' when it fails or takes longer than 10 s. */
@@ -562,6 +579,7 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
   rmSync(root, { recursive: true, force: true });
 
   const parsed = parseStream(lines);
+  const missing = input.tool === 'none' && !input.mcp ? undefined : missingTool(parsed, prep.server);
   let error = parsed.error;
   if (timedOut) error = `timeout after ${input.timeoutMs ?? 300_000} ms` + (error ? ` (${error})` : '');
   else if (spawnError) error = spawnError;
@@ -572,7 +590,7 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
       if (tail) error += `: ${tail.slice(0, 300)}`;
     } catch {}
   }
-  return { ...parsed, durationMs: wall, error, transcriptPath, time: timeSplit(lines, wall, ended), ...(finalPage ? { finalPage } : {}) };
+  return { ...parsed, durationMs: wall, error, transcriptPath, time: timeSplit(lines, wall, ended), ...(finalPage ? { finalPage } : {}), ...(missing ? { missingTool: missing } : {}) };
 }
 
 function killGroup(pid: number | undefined, sig: NodeJS.Signals): void {
