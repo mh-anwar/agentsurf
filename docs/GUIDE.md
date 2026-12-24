@@ -117,7 +117,8 @@ what changed.
   sliding panel; at most 0.3 s), then presses its centre, checking that the element is what is at that point. When something
   covers it, the click is scripted and says so.
 * **Canvas and map UIs.** `click(x=420, y=310)` presses that point of the visible page (CSS pixels; `double=1`, `button='right'`
-  work); `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
+  work); `scroll(until='Event 97')` loads a list that grows as it is scrolled until the text shows; it stops the program when the list ends
+  without it, after `max=` scrolls (50, at most 200) or when the time of the call (or `timeout=` seconds) is up, and says which; `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 

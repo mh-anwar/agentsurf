@@ -11,7 +11,7 @@ By role, when a text names several kinds of control: click(role='button', name='
 click(t, double=1) · click(t, button='right') · hover(t) · drag(a, b) (for hover and the drop, any text on the page will do) · press('Control+A') · press('Enter', 12)
 upload(t, 'path/to/file') · drop(t, 'path/to/file') (drop a file onto an element)
 dialog('accept') / dialog('dismiss') / dialog('accept', 'text for a prompt') - set BEFORE the step that opens the alert/confirm
-scroll('bottom') / scroll('top') / scroll(600); a list that loads as it is scrolled: scroll('bottom'); scroll('bottom'); find('words') · forward() · reload()
+scroll('bottom') / scroll('top') / scroll(600) · scroll(until='Event 97') - load a list that grows as it is scrolled until the text shows (max=50 scrolls, timeout=20); says so when the list ends first · forward() · reload()
 Canvas UIs (maps, editors) have nothing to number: click(x=420, y=310) presses that point of the visible page; scroll(dy=600, x=420, y=310) turns the mouse wheel there (negative dy goes up; x, y default to the middle). shot() shows the coordinates.
 select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Radix, MUI, React-Select …): it opens the list, clicks the option with that name and says what it chose. fill(t, 'text', keys=1) types key by key for autocomplete boxes (a role=combobox field is typed that way by itself).`,
   },

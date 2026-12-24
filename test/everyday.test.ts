@@ -99,7 +99,7 @@ describe('in a browser', { skip: findBrowser() ? false : 'no Chromium' }, () => 
   });
 
   it('scroll with words is refused with the steps that do it', async () => {
-    assert.match((await run('/toast', "click('Save draft'); scroll('Event 97')")).text, /scroll takes 'bottom', 'top' or a number of pixels, not 'Event 97'\n.*scroll\('bottom'\); find/);
+    assert.match((await run('/toast', "click('Save draft'); scroll('Event 97')")).text, /scroll takes 'bottom', 'top' or a number of pixels, not 'Event 97'\n.*scroll\(until='Event 97'\)/);
   });
 
   it('a click whose result came later is not reported as a click without one', async () => {

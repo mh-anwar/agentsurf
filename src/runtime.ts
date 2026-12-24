@@ -17,6 +17,7 @@ import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
+import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
@@ -2577,6 +2578,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async scroll(rc, step) {
+    if (step.opts.until !== undefined) return scrollUntil(rc, step, () => VERBS.scroll(rc, { ...step, args: ['bottom'], opts: {} }));
     // scroll(dy=600): turn the mouse wheel (down is positive), at x=, y= or the middle of the view; for pages that scroll in a canvas
     if (step.opts.dy !== undefined) {
       const dy = Number(step.opts.dy);
@@ -2593,7 +2595,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.escalate('scrolling loads more on this page');
     }
     const a = step.args[0];
-    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, "find('words') needs no scrolling; a list that loads more as it is scrolled: scroll('bottom'); scroll('bottom'); find('words')");
+    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, `find('words') needs no scrolling; a list that loads more as it is scrolled: scroll(until='${a}')`);
     await rc.ensureLive();
     await rc.live({ do: 'scroll', to: typeof a === 'number' ? a : lc(str(a)) === 'top' ? 'top' : 'bottom' });
   },
