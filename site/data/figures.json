@@ -1,0 +1,186 @@
+{
+  "version": "0.1.2",
+  "tasks": {
+    "source": "bench/reports/webvoyager-sealed-2026-12-22",
+    "date": "2026-12-22",
+    "model": "claude-haiku-5-5",
+    "of": 41,
+    "sites": 14,
+    "repeats": 1,
+    "nobody": 5,
+    "beatenOn": {
+      "browser-use": 8,
+      "lightpanda-mcp": 2,
+      "playwright-mcp": 2,
+      "chrome-devtools-mcp": 1,
+      "agent-browser": 1
+    },
+    "tools": {
+      "agentsurf": {
+        "version": "4c85174",
+        "passed": 29,
+        "of": 41,
+        "low": 56,
+        "high": 82,
+        "tokens": 40023,
+        "tokensAll": 2977763,
+        "calls": 4,
+        "seconds": 19.408,
+        "cost": 0.0031476700000000004
+      },
+      "playwright-mcp": {
+        "version": "0.0.88",
+        "passed": 28,
+        "of": 41,
+        "low": 53,
+        "high": 80,
+        "tokens": 108585,
+        "tokensAll": 6855153,
+        "calls": 8,
+        "seconds": 16.427,
+        "cost": 0.00494491
+      },
+      "chrome-devtools-mcp": {
+        "version": "1.17.0",
+        "passed": 29,
+        "of": 41,
+        "low": 56,
+        "high": 82,
+        "tokens": 185204,
+        "tokensAll": 11860115,
+        "calls": 9,
+        "seconds": 18.693,
+        "cost": 0.0071255400000000005
+      },
+      "agent-browser": {
+        "version": "0.45.1",
+        "passed": 27,
+        "of": 41,
+        "low": 51,
+        "high": 78,
+        "tokens": 152350,
+        "tokensAll": 9749815,
+        "calls": 9,
+        "seconds": 28.95,
+        "cost": 0.0065474899999999996
+      },
+      "browser-use": {
+        "version": "1.0.12",
+        "passed": 28,
+        "of": 41,
+        "low": 53,
+        "high": 80,
+        "tokens": 57621,
+        "tokensAll": 4064808,
+        "calls": 6,
+        "seconds": 24.31,
+        "cost": 0.0033730100000000005
+      },
+      "lightpanda-mcp": {
+        "version": "1.0.10",
+        "passed": 27,
+        "of": 41,
+        "low": 51,
+        "high": 78,
+        "tokens": 158329,
+        "tokensAll": 7634489,
+        "calls": 6,
+        "seconds": 12.73,
+        "cost": 0.00542744
+      }
+    }
+  },
+  "pages": {
+    "source": "bench/reports/page-view-2026-12-24",
+    "date": "2026-12-24",
+    "of": 10,
+    "tokenizer": "o200k_base via gpt-tokenizer (proxy for Claude tokenizer)",
+    "versions": {
+      "@playwright/mcp": "0.0.88",
+      "chrome-devtools-mcp": "1.17.0",
+      "agent-browser": "0.45.1",
+      "@playwright/cli": "0.1.27",
+      "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.67.0-alpha-2026-12-17",
+      "@mozilla/readability": "0.6.0",
+      "turndown": "7.2.5",
+      "jsdom": "31.0.0",
+      "gpt-tokenizer": "4.1.0",
+      "lightpanda": "not installed"
+    },
+    "tools": {
+      "playwright-mcp": {
+        "tokens": 10007,
+        "pages": 10
+      },
+      "chrome-devtools-mcp": {
+        "tokens": 7642,
+        "pages": 10
+      },
+      "agent-browser": {
+        "tokens": 6944.5,
+        "pages": 10
+      },
+      "agent-browser-i": {
+        "tokens": 4767,
+        "pages": 10
+      },
+      "agentsurf": {
+        "tokens": 1010,
+        "pages": 10
+      }
+    },
+    "definitions": {
+      "playwright-mcp": {
+        "tokens": 4071,
+        "tools": 25
+      },
+      "chrome-devtools-mcp": {
+        "tokens": 7932,
+        "tools": 38
+      },
+      "agent-browser-mcp": {
+        "tokens": 7083,
+        "tools": 36
+      },
+      "agentsurf": {
+        "tokens": 836,
+        "tools": 1
+      }
+    }
+  },
+  "demo": {
+    "source": "bench/reports/demo-2026-12-24",
+    "date": "2026-12-24",
+    "task": "On https://books.toscrape.com, which book in the Poetry category is the cheapest, what does it cost, and how many copies are in stock?",
+    "model": "claude-haiku-5-5",
+    "repeats": 5,
+    "versions": {
+      "agentsurf": "0.1.2+03963f4",
+      "@playwright/mcp": "0.0.88"
+    },
+    "tools": {
+      "agentsurf": {
+        "run": 4,
+        "tokens": 29170,
+        "calls": 3,
+        "turns": 4,
+        "seconds": 16.266,
+        "cost": 0.0020691900000000003,
+        "low": 19512,
+        "high": 37607,
+        "medianSeconds": 22.264
+      },
+      "playwright-mcp": {
+        "run": 2,
+        "tokens": 63699,
+        "calls": 6,
+        "turns": 5,
+        "seconds": 14.841,
+        "cost": 0.0025295400000000003,
+        "low": 54079,
+        "high": 66137,
+        "medianSeconds": 14.365
+      }
+    }
+  }
+}

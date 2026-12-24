@@ -1,0 +1,12 @@
+{
+  "at": "2026-12-24",
+  "task": "On https://books.toscrape.com, which book in the Poetry category is the cheapest, what does it cost, and how many copies are in stock?",
+  "repeats": 5,
+  "order": "alternating",
+  "model": "claude-haiku-5-5",
+  "replyTokenizer": "o200k_base via gpt-tokenizer (proxy for Claude tokenizer)",
+  "versions": {
+    "agentsurf": "0.1.2+03963f4",
+    "@playwright/mcp": "0.0.88"
+  }
+}

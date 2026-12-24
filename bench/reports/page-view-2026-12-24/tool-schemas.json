@@ -1,0 +1,682 @@
+{
+  "measuredAt": "2026-12-24T08:01:13.769Z",
+  "tokenizer": "o200k_base via gpt-tokenizer (proxy for Claude tokenizer)",
+  "method": "Per MCP tool: JSON.stringify({name, description, input_schema}) as a client sends it to the model. Claude Code prefixes names with mcp__<server>__ and adds its own wrapping; the measured Claude delta includes that.",
+  "versions": {
+    "@playwright/mcp": "0.0.88",
+    "chrome-devtools-mcp": "1.17.0",
+    "agent-browser": "0.45.1",
+    "@playwright/cli": "0.1.27",
+    "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.67.0-alpha-2026-12-17",
+    "@mozilla/readability": "0.6.0",
+    "turndown": "7.2.5",
+    "jsdom": "31.0.0",
+    "gpt-tokenizer": "4.1.0",
+    "lightpanda": "not installed"
+  },
+  "entries": [
+    {
+      "id": "playwright-mcp",
+      "label": "Playwright MCP (default)",
+      "kind": "mcp",
+      "server": {
+        "name": "Playwright",
+        "version": "1.67.0-alpha-2026-12-17",
+        "protocolVersion": "2025-06-18"
+      },
+      "toolCount": 25,
+      "bytes": 19161,
+      "tokens": 4071,
+      "rawListBytes": 21857,
+      "instructionsBytes": 0,
+      "instructionsTokens": 0,
+      "largest": [
+        {
+          "name": "browser_take_screenshot",
+          "bytes": 1873,
+          "tokens": 372
+        },
+        {
+          "name": "browser_emulate_media",
+          "bytes": 1084,
+          "tokens": 254
+        },
+        {
+          "name": "browser_find",
+          "bytes": 1233,
+          "tokens": 250
+        },
+        {
+          "name": "browser_evaluate",
+          "bytes": 1144,
+          "tokens": 236
+        },
+        {
+          "name": "browser_fill_form",
+          "bytes": 1054,
+          "tokens": 230
+        }
+      ],
+      "perTool": [
+        {
+          "name": "browser_close",
+          "bytes": 212,
+          "tokens": 49
+        },
+        {
+          "name": "browser_resize",
+          "bytes": 373,
+          "tokens": 81
+        },
+        {
+          "name": "browser_console_messages",
+          "bytes": 851,
+          "tokens": 174
+        },
+        {
+          "name": "browser_handle_dialog",
+          "bytes": 392,
+          "tokens": 86
+        },
+        {
+          "name": "browser_emulate_media",
+          "bytes": 1084,
+          "tokens": 254
+        },
+        {
+          "name": "browser_evaluate",
+          "bytes": 1144,
+          "tokens": 236
+        },
+        {
+          "name": "browser_file_upload",
+          "bytes": 396,
+          "tokens": 86
+        },
+        {
+          "name": "browser_drop",
+          "bytes": 961,
+          "tokens": 213
+        },
+        {
+          "name": "browser_find",
+          "bytes": 1233,
+          "tokens": 250
+        },
+        {
+          "name": "browser_fill_form",
+          "bytes": 1054,
+          "tokens": 230
+        },
+        {
+          "name": "browser_press_key",
+          "bytes": 345,
+          "tokens": 84
+        },
+        {
+          "name": "browser_type",
+          "bytes": 839,
+          "tokens": 173
+        },
+        {
+          "name": "browser_navigate",
+          "bytes": 277,
+          "tokens": 65
+        },
+        {
+          "name": "browser_navigate_back",
+          "bytes": 227,
+          "tokens": 53
+        },
+        {
+          "name": "browser_network_requests",
+          "bytes": 1033,
+          "tokens": 213
+        },
+        {
+          "name": "browser_network_request",
+          "bytes": 876,
+          "tokens": 191
+        },
+        {
+          "name": "browser_run_code_unsafe",
+          "bytes": 829,
+          "tokens": 182
+        },
+        {
+          "name": "browser_take_screenshot",
+          "bytes": 1873,
+          "tokens": 372
+        },
+        {
+          "name": "browser_snapshot",
+          "bytes": 840,
+          "tokens": 169
+        },
+        {
+          "name": "browser_click",
+          "bytes": 854,
+          "tokens": 181
+        },
+        {
+          "name": "browser_drag",
+          "bytes": 815,
+          "tokens": 158
+        },
+        {
+          "name": "browser_hover",
+          "bytes": 484,
+          "tokens": 97
+        },
+        {
+          "name": "browser_select_option",
+          "bytes": 663,
+          "tokens": 137
+        },
+        {
+          "name": "browser_tabs",
+          "bytes": 860,
+          "tokens": 191
+        },
+        {
+          "name": "browser_wait_for",
+          "bytes": 646,
+          "tokens": 146
+        }
+      ]
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "label": "Chrome DevTools MCP (default)",
+      "kind": "mcp",
+      "server": {
+        "name": "chrome_devtools",
+        "title": "Chrome DevTools MCP server",
+        "version": "1.17.0",
+        "protocolVersion": "2025-06-18"
+      },
+      "toolCount": 38,
+      "bytes": 35840,
+      "tokens": 7932,
+      "rawListBytes": 38292,
+      "instructionsBytes": 0,
+      "instructionsTokens": 0,
+      "largest": [
+        {
+          "name": "emulate",
+          "bytes": 2423,
+          "tokens": 577
+        },
+        {
+          "name": "get_css_styles",
+          "bytes": 2111,
+          "tokens": 459
+        },
+        {
+          "name": "set_logpoints",
+          "bytes": 2099,
+          "tokens": 449
+        },
+        {
+          "name": "evaluate_script",
+          "bytes": 2011,
+          "tokens": 431
+        },
+        {
+          "name": "performance_analyze_custom_track",
+          "bytes": 1447,
+          "tokens": 315
+        }
+      ],
+      "perTool": [
+        {
+          "name": "click",
+          "bytes": 617,
+          "tokens": 136
+        },
+        {
+          "name": "close_page",
+          "bytes": 363,
+          "tokens": 87
+        },
+        {
+          "name": "drag",
+          "bytes": 591,
+          "tokens": 134
+        },
+        {
+          "name": "emulate",
+          "bytes": 2423,
+          "tokens": 577
+        },
+        {
+          "name": "evaluate_script",
+          "bytes": 2011,
+          "tokens": 431
+        },
+        {
+          "name": "fill",
+          "bytes": 720,
+          "tokens": 166
+        },
+        {
+          "name": "fill_form",
+          "bytes": 1121,
+          "tokens": 249
+        },
+        {
+          "name": "get_console_message",
+          "bytes": 495,
+          "tokens": 111
+        },
+        {
+          "name": "get_css_styles",
+          "bytes": 2111,
+          "tokens": 459
+        },
+        {
+          "name": "get_devtools_comments",
+          "bytes": 1036,
+          "tokens": 222
+        },
+        {
+          "name": "get_network_request",
+          "bytes": 1041,
+          "tokens": 219
+        },
+        {
+          "name": "handle_dialog",
+          "bytes": 546,
+          "tokens": 121
+        },
+        {
+          "name": "hover",
+          "bytes": 523,
+          "tokens": 115
+        },
+        {
+          "name": "lighthouse_audit",
+          "bytes": 897,
+          "tokens": 189
+        },
+        {
+          "name": "list_console_messages",
+          "bytes": 1414,
+          "tokens": 313
+        },
+        {
+          "name": "list_network_requests",
+          "bytes": 1256,
+          "tokens": 278
+        },
+        {
+          "name": "list_pages",
+          "bytes": 213,
+          "tokens": 51
+        },
+        {
+          "name": "navigate_page",
+          "bytes": 1168,
+          "tokens": 263
+        },
+        {
+          "name": "new_page",
+          "bytes": 986,
+          "tokens": 217
+        },
+        {
+          "name": "open_devtools",
+          "bytes": 316,
+          "tokens": 74
+        },
+        {
+          "name": "performance_analyze_custom_track",
+          "bytes": 1447,
+          "tokens": 315
+        },
+        {
+          "name": "performance_analyze_insight",
+          "bytes": 762,
+          "tokens": 169
+        },
+        {
+          "name": "performance_start_trace",
+          "bytes": 1288,
+          "tokens": 276
+        },
+        {
+          "name": "performance_stop_trace",
+          "bytes": 571,
+          "tokens": 124
+        },
+        {
+          "name": "press_key",
+          "bytes": 884,
+          "tokens": 207
+        },
+        {
+          "name": "resize_page",
+          "bytes": 644,
+          "tokens": 144
+        },
+        {
+          "name": "resolve_devtools_comment",
+          "bytes": 623,
+          "tokens": 138
+        },
+        {
+          "name": "reveal_in_devtools",
+          "bytes": 756,
+          "tokens": 166
+        },
+        {
+          "name": "screencast_start",
+          "bytes": 927,
+          "tokens": 204
+        },
+        {
+          "name": "screencast_stop",
+          "bytes": 330,
+          "tokens": 78
+        },
+        {
+          "name": "select_page",
+          "bytes": 458,
+          "tokens": 105
+        },
+        {
+          "name": "set_logpoints",
+          "bytes": 2099,
+          "tokens": 449
+        },
+        {
+          "name": "take_heapsnapshot",
+          "bytes": 519,
+          "tokens": 118
+        },
+        {
+          "name": "take_screenshot",
+          "bytes": 1344,
+          "tokens": 290
+        },
+        {
+          "name": "take_snapshot",
+          "bytes": 897,
+          "tokens": 190
+        },
+        {
+          "name": "type_text",
+          "bytes": 507,
+          "tokens": 118
+        },
+        {
+          "name": "upload_file",
+          "bytes": 791,
+          "tokens": 177
+        },
+        {
+          "name": "wait_for",
+          "bytes": 1145,
+          "tokens": 252
+        }
+      ]
+    },
+    {
+      "id": "agent-browser-mcp",
+      "label": "agent-browser mcp",
+      "kind": "mcp",
+      "note": "agent-browser also ships an MCP server; its primary documented interface is the CLI + skill",
+      "server": {
+        "name": "agent-browser",
+        "title": "agent-browser",
+        "version": "0.45.1",
+        "protocolVersion": "2025-06-18"
+      },
+      "toolCount": 36,
+      "bytes": 33584,
+      "tokens": 7083,
+      "rawListBytes": 36483,
+      "instructionsBytes": 2710,
+      "instructionsTokens": 562,
+      "largest": [
+        {
+          "name": "agent_browser_open",
+          "bytes": 4132,
+          "tokens": 839
+        },
+        {
+          "name": "agent_browser_tab_new",
+          "bytes": 2002,
+          "tokens": 445
+        },
+        {
+          "name": "agent_browser_snapshot",
+          "bytes": 2009,
+          "tokens": 404
+        },
+        {
+          "name": "agent_browser_read",
+          "bytes": 1749,
+          "tokens": 381
+        },
+        {
+          "name": "agent_browser_flow_run",
+          "bytes": 1518,
+          "tokens": 322
+        }
+      ],
+      "perTool": [
+        {
+          "name": "agent_browser_tools_profiles",
+          "bytes": 285,
+          "tokens": 57
+        },
+        {
+          "name": "agent_browser_open",
+          "bytes": 4132,
+          "tokens": 839
+        },
+        {
+          "name": "agent_browser_flow_list",
+          "bytes": 403,
+          "tokens": 82
+        },
+        {
+          "name": "agent_browser_flow_run",
+          "bytes": 1518,
+          "tokens": 322
+        },
+        {
+          "name": "agent_browser_flow_steps",
+          "bytes": 418,
+          "tokens": 85
+        },
+        {
+          "name": "agent_browser_flow_save",
+          "bytes": 1145,
+          "tokens": 240
+        },
+        {
+          "name": "agent_browser_read",
+          "bytes": 1749,
+          "tokens": 381
+        },
+        {
+          "name": "agent_browser_snapshot",
+          "bytes": 2009,
+          "tokens": 404
+        },
+        {
+          "name": "agent_browser_click",
+          "bytes": 1464,
+          "tokens": 317
+        },
+        {
+          "name": "agent_browser_fill",
+          "bytes": 1062,
+          "tokens": 227
+        },
+        {
+          "name": "agent_browser_type",
+          "bytes": 1387,
+          "tokens": 304
+        },
+        {
+          "name": "agent_browser_press",
+          "bytes": 683,
+          "tokens": 145
+        },
+        {
+          "name": "agent_browser_check",
+          "bytes": 788,
+          "tokens": 163
+        },
+        {
+          "name": "agent_browser_uncheck",
+          "bytes": 809,
+          "tokens": 169
+        },
+        {
+          "name": "agent_browser_select",
+          "bytes": 1424,
+          "tokens": 300
+        },
+        {
+          "name": "agent_browser_scroll",
+          "bytes": 884,
+          "tokens": 184
+        },
+        {
+          "name": "agent_browser_wait_ms",
+          "bytes": 743,
+          "tokens": 162
+        },
+        {
+          "name": "agent_browser_wait_for_selector",
+          "bytes": 1200,
+          "tokens": 254
+        },
+        {
+          "name": "agent_browser_wait_for_text",
+          "bytes": 850,
+          "tokens": 182
+        },
+        {
+          "name": "agent_browser_wait_for_load",
+          "bytes": 1020,
+          "tokens": 218
+        },
+        {
+          "name": "agent_browser_screenshot",
+          "bytes": 1259,
+          "tokens": 260
+        },
+        {
+          "name": "agent_browser_get_text",
+          "bytes": 374,
+          "tokens": 78
+        },
+        {
+          "name": "agent_browser_get_url",
+          "bytes": 249,
+          "tokens": 52
+        },
+        {
+          "name": "agent_browser_get_title",
+          "bytes": 253,
+          "tokens": 52
+        },
+        {
+          "name": "agent_browser_eval",
+          "bytes": 839,
+          "tokens": 176
+        },
+        {
+          "name": "agent_browser_close",
+          "bytes": 340,
+          "tokens": 69
+        },
+        {
+          "name": "agent_browser_back",
+          "bytes": 879,
+          "tokens": 182
+        },
+        {
+          "name": "agent_browser_forward",
+          "bytes": 885,
+          "tokens": 182
+        },
+        {
+          "name": "agent_browser_reload",
+          "bytes": 682,
+          "tokens": 143
+        },
+        {
+          "name": "agent_browser_tab_new",
+          "bytes": 2002,
+          "tokens": 445
+        },
+        {
+          "name": "agent_browser_tab_list",
+          "bytes": 235,
+          "tokens": 49
+        },
+        {
+          "name": "agent_browser_tab_switch",
+          "bytes": 422,
+          "tokens": 101
+        },
+        {
+          "name": "agent_browser_tab_close",
+          "bytes": 383,
+          "tokens": 94
+        },
+        {
+          "name": "agent_browser_dialog_status",
+          "bytes": 268,
+          "tokens": 53
+        },
+        {
+          "name": "agent_browser_dialog_accept",
+          "bytes": 282,
+          "tokens": 59
+        },
+        {
+          "name": "agent_browser_dialog_dismiss",
+          "bytes": 259,
+          "tokens": 53
+        }
+      ]
+    },
+    {
+      "id": "agentsurf",
+      "label": "agentsurf",
+      "kind": "mcp",
+      "server": {
+        "name": "agentsurf",
+        "version": "0.1.2",
+        "protocolVersion": "2025-06-18"
+      },
+      "toolCount": 1,
+      "bytes": 3213,
+      "tokens": 836,
+      "rawListBytes": 3214,
+      "instructionsBytes": 0,
+      "instructionsTokens": 0,
+      "largest": [
+        {
+          "name": "web",
+          "bytes": 3213,
+          "tokens": 836
+        }
+      ],
+      "perTool": [
+        {
+          "name": "web",
+          "bytes": 3213,
+          "tokens": 836
+        }
+      ]
+    }
+  ]
+}

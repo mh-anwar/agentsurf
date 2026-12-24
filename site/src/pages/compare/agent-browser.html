@@ -1,0 +1,25 @@
+title: agentsurf or agent-browser: which one for your AI agent?
+description: agent-browser is a native command-line browser for agents with many back ends. Equal accuracy in our test; agentsurf read {{agentsurf.tokens}} tokens per task against {{agent-browser.tokens}}.
+---
+<section>
+<div class="wrap stack prose">
+<h1>agentsurf or agent-browser?</h1>
+<p>agent-browser, from Vercel Labs, is a command-line program: open a page, take a snapshot, click a reference, look again. agentsurf puts such steps into one call.</p>
+{{versus.agent-browser}}
+<p class="soft">One run per task with {{model}}; passes within two of each other are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/vercel-labs/agent-browser">agent-browser</a> {{agent-browser.version}}.</p>
+<h2>Choose agent-browser when</h2>
+<ul>
+<li>Your agent works in a shell and you want a native program that needs no Node to run.</li>
+<li>You need Safari in the iOS Simulator or a hosted browser from a cloud provider. agentsurf has neither.</li>
+<li>You want a live dashboard, a profiler or a look into React components.</li>
+</ul>
+<h2>Choose agentsurf when</h2>
+<ul>
+<li>You want fewer calls: {{agentsurf.calls}} per task in the median, against {{agent-browser.calls}}.</li>
+<li>You use an MCP client. agentsurf adds one tool of {{agentsurf.defs}} tokens; the MCP server of agent-browser adds {{agent-browser-mcp.tools}} tools of {{agent-browser-mcp.defs}} together.</li>
+<li>Many pages you visit do not need a browser. agentsurf reads those over plain HTTP by itself.</li>
+</ul>
+<p>In our test agent-browser ran as a command-line tool with its own skill, which is how its makers recommend it. Our setup refused 7 of its commands, which may have cost it calls. Its controls-only view, <code>snapshot -i</code>, is {{pages.compact}} tokens for the median page, less than its full view.</p>
+<p><a href="../../install/">Install agentsurf</a> or see the <a href="../">other comparisons</a>.</p>
+</div>
+</section>
