@@ -1,6 +1,7 @@
 {
   "name": "agentsurf",
   "version": "0.1.2",
+  "mcpName": "io.github.mh-anwar/agentsurf",
   "description": "A browser for agents, not people: one MCP tool, bounded token output, sessions that are data instead of processes.",
   "type": "module",
   "license": "MIT",
@@ -15,7 +16,7 @@
     "NOTICE"
   ],
   "engines": {
-    "node": ">=22.6"
+    "node": ">=22.15"
   },
   "scripts": {
     "dev": "node src/cli.ts",
@@ -26,6 +27,9 @@
     "test:webkit": "scripts/with-webkit.sh node --test test/xbrowser.*.test.ts",
     "bench": "node bench/run.ts",
     "test:live": "AGENTSURF_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts",
+    "smoke": "node scripts/smoke-package.mjs",
+    "mcpb": "node scripts/mcpb.mjs",
+    "version": "node scripts/set-version.mjs && git add -A src/version.ts server.json gemini-extension.json plugins",
     "prepublishOnly": "npm run typecheck && npm test"
   },
   "optionalDependencies": {
