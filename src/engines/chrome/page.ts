@@ -13,7 +13,7 @@ import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode
 import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
-import { wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
+import { fencedRules, wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
 import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
 import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, MAX_TOTAL, sameEndpoint, type PageData } from '../../pagedata/source.ts';
@@ -296,6 +296,11 @@ export class PageDriver {
   private wsEnforce = false;
   /** URLPatterns of the WebSocket origins the guard approved */
   private wsApproved = new Set<string>();
+  /** shared and service workers and the ones they start: their web requests are offline until approved (fencedRules) */
+  private fenced = new Set<string>();
+  private webApproved = new Set<string>();
+  /** approved, and on its way to the workers' rules */
+  private opening = new Map<string, Promise<void>>();
   /** the session's emulated network (emulate()), kept by the rules */
   private netCond: NetCond | undefined;
   /** the network rules this page and its workers have ('' = none of ours) */
@@ -922,6 +927,7 @@ export class PageDriver {
       }
       if (route?.delay) await sleep(route.delay);
       if (har && (await this.serveHar(p, har, s, mainDoc))) return;
+      if (this.fenced.has(s.id)) await this.letThrough(url, s);
       await s.send('Fetch.continueRequest', goOn).catch(noop);
     } catch (e) {
       // A guard that throws has not said yes.
@@ -1120,6 +1126,27 @@ export class PageDriver {
   }
 
 
+  private rulesFor(t: CdpSession, rules: import('./wsgate.ts').NetRule[]): import('./wsgate.ts').NetRule[] {
+    return this.fenced.has(t.id) ? fencedRules(rules, this.webApproved, this.netCond) : rules;
+  }
+
+  /** The guard approved this address for a fenced worker: its origin is reachable before the request goes on. */
+  private letThrough(url: string, w: CdpSession): Promise<void> | void {
+    const origin = originOf(url);
+    if (!origin) return;
+    const now = this.opening.get(origin);
+    if (now || this.webApproved.has(origin)) return now;
+    this.webApproved.add(origin);
+    const done = Promise.all([...this.fenced].map((id) => this.workers.get(id)).map((t) => t && this.workerNet(t).catch((e) => {
+      if (t.id === w.id) throw e;
+    }))).then(noop, (e) => {
+      this.webApproved.delete(origin);
+      throw e;
+    }).finally(() => this.opening.delete(origin));
+    this.opening.set(origin, done);
+    return done;
+  }
+
   /**
    * Chrome: the WebSocket rules of the page and its workers follow the guard and the approved origins. Without an
    * enforcing guard the page has no rules of ours and Network.emulateNetworkConditions alone sets its network.
@@ -1132,7 +1159,7 @@ export class PageDriver {
     const s = this.s;
     try {
       if (rules) {
-        await Promise.all([s, ...this.workers.values()].map((t) => t.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }).catch((e) => {
+        await Promise.all([s, ...this.workers.values()].map((t) => t.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: this.rulesFor(t, rules) }).catch((e) => {
           if (t === s) throw e;
         })));
       } else {
@@ -1177,6 +1204,7 @@ export class PageDriver {
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
     try {
       if (own) {
+        this.fenced.add(sid);
         this.intercept(w);
         await w.send('Fetch.enable', { patterns: this.withResponses(ALL_REQUESTS), handleAuthRequests: true }, 5000);
       }
@@ -1220,6 +1248,9 @@ export class PageDriver {
       throw new AwError('unsupported', `${kind} worker refused`);
     }
     this.workers.set(sid, w);
+    this.fenced.add(sid);
+    // what the page itself may load needs no second question
+    for (const [origin, verdict] of this.subVerdicts) if (/^https?:/.test(origin) && (await verdict).ok) this.webApproved.add(origin);
     this.intercept(w);
     w.on('Target.attachedToTarget', (q) => void this.onWorker(q, true));
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
@@ -1244,6 +1275,7 @@ export class PageDriver {
 
   /** a worker is gone: its session is forgotten */
   dropWorker(sid: string): void {
+    this.fenced.delete(sid);
     if (!sid || !this.workers.delete(sid)) return;
     this.cdp.dropSession(sid, 'worker gone');
   }
@@ -1686,7 +1718,7 @@ export class PageDriver {
   /** The page's network rules on one of its workers; without rules, the emulated network alone. */
   private async workerNet(w: CdpSession): Promise<void> {
     const rules = this.backstop ? this.currentRules() : null;
-    if (rules) return void (await w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: rules }, 5000));
+    if (rules) return void (await w.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: this.rulesFor(w, rules) }, 5000));
     const c = this.netCond;
     if (c) await w.send('Network.emulateNetworkConditions', { offline: c.offline, latency: c.latency, downloadThroughput: c.down, uploadThroughput: c.up }, 5000).catch(noop);
   }

@@ -83,6 +83,19 @@ export function wsRules(approved: Iterable<string>, cond?: NetCond): NetRule[] {
   return out;
 }
 
+/**
+ * The same list for a shared or service worker (and the workers it starts), with every web origin offline until the
+ * guard has approved it. Chrome may resume such a worker before its request interception has reached it; a first
+ * request that nobody asked about then ends here. `origins`: approved, as `https://host:port`.
+ */
+export function fencedRules(rules: NetRule[], origins: Iterable<string>, cond?: NetCond): NetRule[] {
+  const base = { latency: cond?.latency ?? 0, downloadThroughput: cond?.down ?? -1, uploadThroughput: cond?.up ?? -1 };
+  const out: NetRule[] = [];
+  for (const o of origins) out.push({ urlPattern: `${o.replace(/^(https?:\/\/)(.*?)(:\d+)?$/, (_, scheme, host, port) => scheme + (host.startsWith('[') ? host : host.replace(/[\\:*?+(){}]/g, '\\$&')) + (port ?? ''))}/*`, offline: !!cond?.offline, ...base });
+  for (const urlPattern of ['http://*:*/*', 'https://*:*/*']) out.push({ urlPattern, offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  return [...out, ...rules];
+}
+
 /** the gate's script for one document or worker: `path` is the page's secret check path, see wsGate */
 export function wsGateSource(path: string, failOpen: boolean, refuseWorkers: boolean): string {
   return `(()=>{var __name=(f)=>f;(${wsGate.toString()})(self,${JSON.stringify(path)},${failOpen ? 'true' : 'false'},${refuseWorkers ? 'true' : 'false'})})()`;
