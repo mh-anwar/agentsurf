@@ -33,7 +33,7 @@ export function register(rt: RuntimeImpl, env: Env = process.env): void {
   rt.register('images', images);
   rt.register('download', (rc, step) => download(rc, step, env));
   const shot = rt.verbHandler('shot');
-  if (shot) rt.register('shot', (rc, step) => (pictureOnly(rc, step) ? shotPicture(rc, step) : shot(rc, step)));
+  if (shot) rt.register('shot', (rc, step) => (pictureOnly(rc, step) ? shotPicture(rc, step, env) : shot(rc, step)));
 }
 
 // ───────────────────────────── images ─────────────────────────────
@@ -248,7 +248,7 @@ function viaWire(rc: RunCtx): void {
 
 async function allowed(rc: RunCtx, w: Want): Promise<void> {
   const u = new URL(w.url);
-  if (w.typed) rc.outflow(u.pathname + u.search, u.origin);
+  if (w.typed) await rc.outflow(u.pathname + u.search, u.origin);
   const v = await rc.guard.checkStep({ verb: 'open', origin: rc.rec.page && /^https?:/.test(rc.rec.page.url) ? new URL(rc.rec.page.url).origin : undefined, dest: w.url, method: 'GET' });
   if (!v.ok) throw new AwError('policy', v.reason);
   if (v.warn) rc.note(v.warn);
@@ -368,12 +368,17 @@ async function download(rc: RunCtx, step: Step, env: Env): Promise<void> {
 // ───────────────────────────── shot ─────────────────────────────
 
 const pictureOnly = (rc: RunCtx, step: Step): boolean =>
-  typeof step.args[0] === 'number' && !!rc.refs.get(step.args[0])?.pic && !['save', 'annotate', 'widths', 'pdf', 'full'].some((k) => truthy(step.opts[k]));
+  step.args.length === 1 && typeof step.args[0] === 'number' && !!rc.refs.get(step.args[0])?.pic && !['save', 'annotate', 'widths', 'pdf', 'full', 'path', 'file', 'to'].some((k) => truthy(step.opts[k]));
 
 /** shot(12) of a picture images() numbered: the file itself, since the browser is given a blank in its place */
-async function shotPicture(rc: RunCtx, step: Step): Promise<void> {
+async function shotPicture(rc: RunCtx, step: Step, env: Env): Promise<void> {
   viaWire(rc);
   const n = step.args[0] as number;
+  if (rc.files) {
+    const f = await fetchWant(rc, wantOf(rc, rc.refs.get(n)!, n), targetDir(env, rc.rec.id), await userAgent(rc));
+    rc.emit(`saved ${f.path}${f.w && f.h ? ` (${f.w}x${f.h})` : ''}`);
+    if (rc.files === 'only') return;
+  }
   const dir = mkdtempSync(join(tmpdir(), 'agentsurf-pic-'));
   try {
     const f = await fetchWant(rc, wantOf(rc, rc.refs.get(n)!, n), dir, await userAgent(rc), 5 * 1024 * 1024);

@@ -141,14 +141,14 @@ describe('what an agent is told about where it landed', () => {
 });
 
 describe('wait() as a pause', () => {
-  it('reads a bare number, timeout=, seconds= and ms= as a pause of at most 30 s', () => {
+  it('reads a bare number, timeout=, seconds= and ms= as a pause', () => {
     const st = (args: Step['args'], opts: Step['opts'] = {}): Step => ({ verb: 'wait', args, opts, src: 'wait()' });
     assert.equal(pauseMs(st([3])), 3000);
     assert.equal(pauseMs(st([1500])), 1500);
     assert.equal(pauseMs(st([], { timeout: 5 })), 5000);
     assert.equal(pauseMs(st([], { seconds: 2 })), 2000);
     assert.equal(pauseMs(st([], { ms: 400 })), 400);
-    assert.equal(pauseMs(st([], { timeout: 300 })), 30_000);
+    assert.equal(pauseMs(st([], { timeout: 300 })), 300_000);
     assert.equal(pauseMs(st([])), undefined);
   });
 

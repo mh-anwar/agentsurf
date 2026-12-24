@@ -18,7 +18,7 @@ select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Rad
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
     text: `wait('text') · wait(2) pauses up to 2 s, less once the page is quiet (timeout=2: the full 2 s; open and click already wait) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
-wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
+wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=40 (one call waits up to 50 s; run the same wait again to go on)
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)
 A negative assertion is expect(not='text'), or expect(css='#total', hidden=1) for an element. Playwright's expect(page.getByText('x')).not.toBeVisible() is read as that; a matcher with no form here is refused. Steps are separated by ';', a new line, or a comma between two calls; one step takes one call (quote a text with spaces, brackets or an apostrophe: fill('Name', "O'Brien")).`,
   },
@@ -42,9 +42,10 @@ console() · console('words', errors=1) · network('words', failed=1) · network
 Routes and init scripts need the real browser; headers and auth work everywhere.`,
   },
   js: {
-    about: 'run JavaScript in the page (also written eval): what it prints; links and their URLs without it',
+    about: 'run JavaScript in the page (also written eval): what it prints; without it: url(), html(part), links and their URLs, the passage around a match',
     text: `js('document.title') · js('return [...document.querySelectorAll("h2")].map(e => e.innerText)') · js('const r = await fetch("/api/me"); return await r.json()') - an expression, statements with return, or an arrow function; await works. eval('…') is the same step.
 A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
+url() prints the address and the title. html('#total') · html('Order summary') · html(12) prints one part's HTML, scripts and styles left out, at most about 1500 tokens. find('words', around=600) prints the passage around each match.
 links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
   },
   data: {
@@ -106,14 +107,16 @@ read('llms') opens the site's /llms.txt (read('llms-full') for the long one)`,
 schedule() - what the user's scheduled programs found last; schedule('name', n=3) for recent runs. Schedules are added by the user on the command line (agentsurf schedule add NAME "daily 09:00" "program"), never from here.`,
   },
   shots: {
-    about: 'screenshots at several widths, numbered screenshots, PDF, GIF recording',
-    text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot(save=1) keeps the file and prints its path · shot(pdf=1) / pdf() saves a PDF
-shot(widths='375,768,1280', save=1) one picture per width · shot(annotate=1) draws the element numbers of the text view on the picture
+    about: 'screenshots saved to a file, at several widths, numbered; PDF, GIF recording',
+    text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot('pics/home.png') also saves it, full size, and prints the path (.png .jpg .webp .pdf; a relative name is in the working directory; it never replaces a file) · shot(12, 'btn.png') · shot(save=1) picks a name in the downloads folder · shot(pdf=1) / pdf() saves a PDF
+The page's pictures are loaded for it; a note counts those still missing.
+shot('home.png', widths='375,768,1280') one picture per width: home-375.png … · shot(annotate=1) draws the element numbers of the text view on the picture
 record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path`,
   },
   checks: {
-    about: 'layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
-    text: `overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
+    about: 'look() checks a page in one step; layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
+    text: `look('localhost:3000', widths='390,1280') - one step to check a page (without an address: the open one): per width a saved picture and what overflows, is covered or cut off; then console errors and failed requests. full=1 whole page, path='home.png' names the files, allow='favicon' ignores matching lines
+overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
 audit() - a built-in WCAG 2.2 AA subset (not axe-core): alt, labels, names, lang, title, ids, headings, main, tabindex, contrast, target size, aria-hidden. audit('contrast,names') limits it; audit('target24') is the strict 24 px target rule (opt-in); audit(axe=1) runs axe-core if it is installed
 expect(overflow=0) · expect(audit=0) · expect(audit='names,alt') · expect(console=0) (console='warn' includes warnings) · expect(requests=0); allow='favicon,hot-update' ignores matching lines; all=1 covers every page of the session
 perf() - TTFB, FCP, LCP and its element, layout shift (CLS), blocking time (TBT), slowest interaction (INP), requests and KB of the open page; emulate(throttle='slow4g', cpu='mid') and reload() first for a phone's numbers
@@ -146,7 +149,7 @@ agentsurf test --record out.aw "program" saves a passing program as a test. agen
 };
 
 const ALIASES: Record<string, string> = {
-  eval: 'js', evaluate: 'js', javascript: 'js', script: 'js', links: 'js',
+  eval: 'js', evaluate: 'js', javascript: 'js', script: 'js', links: 'js', url: 'js', html: 'js', around: 'js', find: 'js',
   click: 'input', drag: 'input', dialog: 'input', keys: 'input', upload: 'input', hover: 'input', scroll: 'input',
   expect: 'wait', waiting: 'wait',
   device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',
@@ -158,7 +161,7 @@ const ALIASES: Record<string, string> = {
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
   shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
-  overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
+  look: 'checks', overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
   engine: 'engines', chrome: 'engines', firefox: 'engines', webkit: 'engines', safari: 'engines',
   test: 'testing', tests: 'testing', matrix: 'testing', conditions: 'testing',
   bugs: 'bug', report: 'bug',

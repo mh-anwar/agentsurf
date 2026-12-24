@@ -3,7 +3,7 @@
 import { renderAct, type Refs } from '../render.ts';
 import type { Act } from '../types.ts';
 import { AwError } from '../types.ts';
-import { OPT_IN_RULES, RULE_IDS, type AuditReport, type Hit, type OverflowReport } from './inpage.ts';
+import { OPT_IN_RULES, RULE_IDS, type AuditReport, type ControlsReport, type Hit, type OverflowReport } from './inpage.ts';
 
 /** The built-in rules: the WCAG 2.2 success criterion each one relates to. This is not axe-core. */
 export const RULES: Record<string, { sc: string; what: string }> = {
@@ -89,6 +89,15 @@ export function overflowLines(r: OverflowReport, acts: Map<number, Act>, refs: R
     }
   }
   return { lines, none };
+}
+
+/** The lines of a controls report; `cutText`: controls whose own text does not fit (from the overflow report). */
+export function controlLines(r: ControlsReport, cutText: Hit[], acts: Map<number, Act>, refs: Refs | null): string[] {
+  const lines = r.covered.map((c) => `covered: ${c.hits.map((h) => describeHit(h, acts, refs)).join(', ')}${c.total > c.hits.length ? ` and ${c.total - c.hits.length} more` : ''} by ${describeHit(c.by, acts, refs)}`);
+  for (const h of r.cut.hits) lines.push(`cut off: ${describeHit(h, acts, refs)} shows ${px(h.have ?? 0)} of ${px(h.need ?? 0)}`);
+  if (r.cut.total > r.cut.hits.length) lines.push(`cut off: ${r.cut.total - r.cut.hits.length} more`);
+  for (const h of cutText) lines.push(`cut off: the text of ${describeHit(h, acts, refs)} needs ${px(h.need ?? 0)}, its box is ${px(h.have ?? 0)}`);
+  return lines;
 }
 
 /** Total offending elements in an audit report. */

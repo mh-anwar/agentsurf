@@ -197,7 +197,7 @@ const farm = await startFarm({ seed: 7 });
 const fx = await fixtures();
 const home = mkdtempSync(join(tmpdir(), 'lp-verbs-'));
 const ctx: Ctx = { F: farm.url, X: fx.url, truth: farm.truth, state: () => farm.state() };
-const base = { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_DOWNLOADS: join(home, 'dl'), AGENTSURF_NO_SANDBOX: '1' };
+const base = { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_DOWNLOADS: join(home, 'dl'), AGENTSURF_NO_SANDBOX: '1' };
 delete (base as any).AGENTSURF_CDP;
 
 const cases = CASES.filter((x) => !only || only.has(x.id));

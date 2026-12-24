@@ -558,8 +558,8 @@ describe('record()', { concurrency: false }, () => {
 });
 
 describe('what agentsurf blocks itself is never the page\'s fault', { concurrency: false }, () => {
-  it('images and trackers that agentsurf refuses do not count; with AGENTSURF_IMAGES=1 a broken image does', async () => {
-    const plain = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+  it('images and trackers that agentsurf refuses do not count; a broken image it loads does', async () => {
+    const plain = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '0' } });
     try {
       const r = await plain.run('bl1', `open('${base}/imgs'); engine('chrome'); expect(console=0, requests=0)`);
       assert.equal(r.ok, true, r.text);
