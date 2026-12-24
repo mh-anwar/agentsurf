@@ -4,8 +4,7 @@
 
 const MARKS = /[\u0300-\u036f\u200b-\u200f\u2060\ufeff]/g;
 
-/** Lower case, one space between words, no accents, straight quotes and plain dashes. */
-export const norm = (s: string): string =>
+const spelled = (s: string): string =>
   s
     .normalize('NFD')
     .replace(MARKS, '')
@@ -13,8 +12,11 @@ export const norm = (s: string): string =>
     .toLowerCase()
     .replace(/[‘’‛′`´]/g, "'")
     .replace(/[“”„″]/g, '"')
-    .replace(/[\s_\-‐-―−]+/g, ' ')
+    .replace(/[\s_\-\u2010-\u2015\u2212]+/g, ' ')
     .trim();
+
+/** Lower case, one space between words, no accents, straight quotes and plain dashes. A name that is only a dash (the minus of a quantity) is "-". */
+export const norm = (s: string): string => spelled(s) || (/^\s*[-\u2010-\u2015\u2212]\s*$/.test(s) ? '-' : '');
 
 /** norm() without punctuation, "&" and "e-mail" written out: "Women's Fiction" and "Womens fiction" are one name. */
 export const loose = (s: string): string =>

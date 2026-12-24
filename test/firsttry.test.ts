@@ -22,6 +22,7 @@ const PAGES: Record<string, string> = {
   '/doc': `<title>Doc</title><main><h1>Guide</h1><p>Intro.</p><h2>Set-up &amp; first run</h2><p>Plug it in.</p><h2>Team Schedule 2025-26</h2><p>Mon: rest.</p>
     <h2>Notes</h2><p>Before.</p><p>Abstract: lamps are bright.</p><p>More on lamps.</p><h2>End</h2><p>Bye.</p></main>`,
   '/prices': `<title>Prices</title><main><h1>Prices</h1><ul>${[['Lamp', '£14.19'], ['Rug', '£20.00'], ['Kettle', '₹900'], ['Mug', '9.50€'], ['Gift card', 'free']].map(([a, b]) => `<li><a href="/i/${a}">${a}</a> <span>${b}</span></li>`).join('')}</ul></main>`,
+  '/qty': `<title>Qty</title><main><h1>Cart</h1><form method="get" action="/less"><button>\u2212</button></form><form method="get" action="/more"><button>+</button></form><p><a href="/x">Pre-order - now</a></p></main>`,
   '/form': `<title>Form</title><main><h1>Form</h1><form action="/find"><label>E-mail address <input name="mail" type="email"></label><label>Title type <select name="tt"><option>is<option>has</select></label>
     <label>Title query <input name="t"></label><label><input type="checkbox" name="n"> Newsletter</label></form></main>`,
 };
@@ -151,5 +152,15 @@ describe('looks', () => {
   it('a test step keeps to the letter', async () => {
     const r = await rt.run('f' + ++n, `open('${base}/doc'); read('Warranty'); find('Plug')`);
     assert.match(r.text, /not run: find/);
+  });
+});
+
+describe('buttons that are only a sign', () => {
+  it('finds the minus and the plus of a quantity, whichever dash is written', async () => {
+    for (const [sign, path] of [['\u2212', '/less'], ['-', '/less'], ['\u2013', '/less'], ['+', '/more']]) {
+      const r = await rt.run(`sign${n++}`, `open('${base}/qty'); click('${sign}')`, { interactive: true });
+      assert.ok(r.ok, r.text);
+      assert.match(r.text, new RegExp(`At GET ${path}`));
+    }
   });
 });

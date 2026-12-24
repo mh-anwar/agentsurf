@@ -1225,10 +1225,6 @@ async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<v
 /** layout and style reads: Lightpanda has no layout, so these return made-up values there */
 const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
 
-/**
- * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
- * there); everything else goes to chrome as before.
- */
 /** Does this parse as js() would run it: as it is, or as a function's body? Compiled only, never run. */
 function parses(code: string): boolean {
   for (const c of [code, `(async()=>{\n${code}\n})`]) {
@@ -1249,6 +1245,10 @@ function mendScript(code: string): string {
   return parses(less) ? less : code;
 }
 
+/**
+ * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
+ * there); everything else goes to chrome as before.
+ */
 async function scriptHere(rc: RunCtx, code: string, what: string): Promise<void> {
   if (rc.rec.page?.tier === 'lightpanda' && rc.isLive() && !LAYOUT_JS.test(code)) return void (await rc.ensureLive());
   await needChrome(rc, what);

@@ -857,7 +857,6 @@ export interface Hit {
   all?: boolean;
 }
 
-/** BM25 over the page's blocks, plus a bonus for the query appearing verbatim. No model involved. */
 /**
  * Does the word `w` of a page answer to the word `t` of a query? The same word; for a bare currency or percent sign any
  * amount with it ('£': "£14.19"); for a number the amount it is in ('14.19': "£14.19", "14.19€"; '359': "359.99").
@@ -869,6 +868,7 @@ export function sameWord(w: string, t: string): boolean {
   return w.replace(/^\p{Sc}+|[\p{Sc}%]+$/gu, '') === t || (w.includes('.') && w.split('.').includes(t));
 }
 
+/** BM25 over the page's blocks, plus a bonus for the query appearing verbatim. No model involved. */
 export function rank(page: Page, query: string): Hit[] {
   const q = [...new Set(terms(query))];
   if (!q.length) return [];
