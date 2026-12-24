@@ -102,7 +102,7 @@ control. But of 11 like misses without a memory, 9 were also put right in the ne
 tasks with such pages calls went 3.25 → 3.83 and failed steps 1.08 → 1.58 (p 0.38 both, too few to tell). No agent typed the month into the
 field it was wrongly pointed at; some looked again or repeated their mistake.
 
-**What this does not show.** One small model; tasks of 2 to 9 calls, on 7 live sites and one local farm; two teachers per task, where a site used for weeks
+**What this does not show.** One small model; tasks of 1 to 12 calls, on 7 live sites and one local farm; two teachers per task, where a site used for weeks
 would hold more; an effect under about a third of a call would not have been seen. The 18 first tasks had been looked at while building.
 
 **What would help instead**: the first failed call. `select('Add/Subtract', 'Subtract')` fails in the browser on an option called "(–) Subtract", though the

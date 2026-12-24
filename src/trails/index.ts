@@ -409,7 +409,7 @@ function show(rc: RunCtx, step: Step, trails: Trails): void {
   } else origins = trails.sites(rc.tenant);
   if (clear !== undefined && clear !== false && clear !== 0) {
     for (const o of origins) trails.save(rc.tenant, o, { legs: [], fixes: [] });
-    return rc.emit(all || origins.length !== 1 ? `forgot ${origins.length} sites` : `forgot ${origins[0]}`);
+    return rc.emit(origins.length === 1 ? `forgot ${origins[0]}` : `forgot ${origins.length} sites`);
   }
   const lines: string[] = [];
   for (const o of origins.slice(0, 60)) {
