@@ -1,6 +1,7 @@
 // A real agent (Claude Haiku through `claude -p`, isolated as in bench/baselines/run-agent.ts) orders one thing in a shop
 // that fails in a chosen way, with the old build and the new one. The shop's record says how many orders it ended up with.
 //
+//   (DIR: a checkout of the old build with its node_modules: git worktree add --detach DIR c3b1808)
 //   node bench/writes/agent.ts --old DIR [--pairs 24] [--out DIR] [--only form] [--report]
 //
 // Eight cells, three rounds each = 24 pairs. In five the order is saved although the answer is unclear: there a second

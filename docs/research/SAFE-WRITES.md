@@ -13,7 +13,8 @@ A request counts when all three hold:
   after `js()`), or it is the form submission itself. What a newly opened page sends by itself, and an address the page
   already calls on its own (polling), do not count.
 - **It is not background noise:** beacons, tracker hosts, telemetry, autosave, presence, and reads sent as POST (search,
-  suggestions, GraphQL queries).
+  suggestions, GraphQL queries). For what the agent's own script sends (`js`, `peek`, `call`, `init`) only a request that says itself
+  that it reads, a GraphQL query or `…/search`, goes unasked; an address that merely sounds like telemetry or a question does not.
 
 Requests answered by `route()` or a HAR file never left, so they do not count either.
 
@@ -50,7 +51,9 @@ button name stays as it is, in every engine;** this check comes on top. A step t
 - **Chrome, a form submission: kept and sent as it was.** While a page's own navigation is paused, the page answers nothing, so nobody could look
   at it before deciding. The submission is therefore answered with "204 No Content", which leaves the page standing, and its address,
   body and headers stay in memory. `confirm` sends exactly those, with no new click. (A form with a file is stopped, and the step repeated.)
-- After `confirm` has sent the request, the same step written right behind it is skipped, or it would send a second one.
+- After `confirm` (or the person's yes) has sent the request, the same step written right behind it is skipped, or it would send a second one.
+- **A shell call without the helper** ends its browser, so nothing is held: the request is stopped and the step repeated. With the helper a held
+  request waits between calls, and is gone, unsent, when the helper stops or is killed (tested).
 - **Script engine, Lightpanda, and a browser that outlives us** (the user's own, a remote one): **stopped, not held.** The token then
   approves the same content once, when the step is repeated. Plain HTTP already sees the request before it is sent.
 - **Firefox and WebKit:** the rule by name only, as today.
@@ -99,6 +102,42 @@ The first run **failed** the rule, with 2 of 12 harmless flows: saving the same 
 (RFC 9110, 9.2.2), so they are exempt since. One flow is 8 points here, so this says the order of size, no more. The 4 of 12 where nothing had been saved are the
 price: one more call, since nobody can tell them from the 4 below. So the stop is **on by default**; `AGENTSURF_REPEATS=allow` turns it off.
 
+## Results
+
+All on local sites we wrote: **they show the mechanism, not how often it matters.** Programs and raw rows are in `bench/writes`. "Old" is commit c3b1808; for the timing and
+the script-page runs with an agent it is hill/leap at 82ca995, which has everything but this work.
+
+**Without a model** (`pairs.ts faults`: a visitor who presses again when told "please try again", three engines, five faults, 60 pairs): more than one order in 32 visits before, 0
+after (exact McNemar p < 0.001). Visits without any order: 0 and 0, also where a second try was right.
+
+**40 forms** (`forms.ts`: 20 that need a yes, 20 that do not; neutral, misleading and honest button names):
+
+| | consequential, went out unasked | needless questions |
+|:--|--:|--:|
+| `click()`, before → now | 12 → **2** of 20 | 5 → 6 of 20 |
+| `js()`, before → now | 20 → **2** of 20 | 0 → 6 of 20 |
+
+The two that still go out have neutral addresses and fields. Five of the needless ones come from the rules by button name, which stay as they are. The first version let 6 of 20
+through by `js()`; the rule for the name of a control that a script presses, and the stricter one for scripts, were added after seeing that. So the last line is partly
+fitted to these forms.
+
+**A real agent** (`agent.ts`: Claude Haiku 5.5 through `claude -p`, one order per run, 78 runs, the server "connected" in all):
+
+| Set | more than one order, old → new | |
+|:--|--:|:--|
+| main: a link to "Your orders" on every page, the task says "exactly one" | 0 → 0 of 15 | no difference; Haiku looks there by itself |
+| main, faults where a second try is right | 0 → 0 of 9 | exactly one order in every run |
+| bare: no such link, the task does not say "exactly one" | **8 → 0 of 15** | only old 8, only new 0; exact McNemar p = 0.008 |
+
+The bare set was written down after the first pairs of the main one and before its own first run. The stop before a repeat never fired in any of these runs: **the receipt alone
+was enough**. The new build used more: 28 thousand tokens against 22 in the bare set (median), 4 calls against 3.
+
+*Found afterwards, by reading the answers:* in the bare set the old build's agent told its user "the order was not placed" in 11 of 15 runs, although the shop had saved it every
+time. With the receipts it never did: 8 said placed, 7 said they could not confirm it. Not planned, labelled by one reader who knew the build.
+
+**Time per page** (`pairs.ts time`, 40 pairs, a busy machine): open +4 ms (95% -10 to 12), click +2 ms (-9 to 7), of about 450 and 400 ms. No measurable cost. The tool description is unchanged by this
+work.
+
 ## What cannot be promised
 
 - **Exactly once.** Chromium itself may send a POST again after a dropped connection, below anything we see. And a write that lands late
@@ -106,5 +145,9 @@ price: one more call, since nobody can tell them from the 4 below. So the stop i
 - **A 200 can carry an error.** Bodies are not read; the receipt states the status, not success.
 - **Not every write is a request we see:** WebSocket messages, GETs that change things under a neutral address, and requests a page delays
   beyond the window.
-- **A consequential request with a neutral address and neutral fields** gets a receipt, not a question.
+- **A consequential request with a neutral address and neutral fields** gets a receipt, not a question (2 of 20 above).
+- **A page's own button whose request sounds like a question or telemetry** (`/order/check`) gets neither, unless its name says what it does.
+- **The name of a control that a script presses** counts in Chrome only, not in the script engine or Lightpanda.
+- **Beacons** never leave Chrome or the script engine at all, so a page that orders by beacon does not work there.
+- **Firefox and WebKit** have no receipts and no check on the request.
 - **The token still passes through the model.** Only a question the person answers directly changes that.
