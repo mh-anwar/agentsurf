@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
+import { elsewhere } from '../src/nextstep.ts';
 import { loadPolicy } from '../src/guard/index.ts';
 
 type Answer = string | ((q: IncomingMessage, s: ServerResponse) => void);
@@ -266,5 +267,38 @@ describe('a refusal over plain HTTP', () => {
     asked.length = 0;
     for (const p of ['/later', '/password']) await visit(p, '');
     assert.deepEqual(asked.filter((x) => /browser/.test(x)), []);
+  });
+});
+
+// ── 8. after a miss, the next thing to try ──
+const RESULTS = Array.from({ length: 12 }, (_, i) => `<li><a href="/item/${i}">Copper kettle ${i}</a> <p>In stock, sent today.</p></li>`).join('');
+pages['/results'] = page('Results', `<main><h1>Results</h1><ul>${RESULTS}</ul></main>`);
+pages['/catalogue'] = page('Catalogue', `<main><h1>Catalogue</h1><ul>${RESULTS}</ul><a href="/catalogue?page=2">Next</a></main>`);
+pages['/plain'] = page('Plain', '<main><h1>About us</h1><p>We sell kettles.</p></main>');
+pages['/with-search'] = page('Shop', '<header><form action="/results"><input type=search name=q placeholder="Search products"><button>Go</button></form></header><main><h1>About us</h1><p>We sell kettles.</p></main>');
+
+describe('after a miss', () => {
+  const last = async (path: string, step: string) => (await (await visit(path, 'wire')).go(step)).text;
+  it('results that were not opened, further pages, the site\'s own search', async () => {
+    assert.match(await last('/results?q=copper+kettle', "find('warranty')"), /\nnext: these are only the results; click\(\d+\) opens the first, "Copper kettle 0"$/);
+    assert.match(await last('/catalogue', "find('teapot')"), /\nnext: records\('teapot', pages=5\) also reads the further pages of this list$/);
+    assert.match(await last('/catalogue', "records('teapot')"), /\nnext: records\('teapot', pages=5\)/);
+    assert.match(await last('/with-search', "find('teapot')"), /\nnext: search\('teapot'\) asks this site's own search$/);
+  });
+  it('says nothing when nothing stands out, and nothing after a hit', async () => {
+    assert.doesNotMatch(await last('/plain', "find('teapot')"), /next:/);
+    assert.doesNotMatch(await last('/catalogue', "find('kettle')"), /next:/);
+    assert.doesNotMatch(await last('/catalogue', "records('teapot', pages=2)"), /pages=5/);
+  });
+  it('another country\'s version of the site', () => {
+    const e = (a: string, b: string) => elsewhere(a, b);
+    assert.deepEqual(e('https://www.shop.com/us/men', 'https://www.shop.com/ca/men'), { from: 'shop.com/us', country: 'Canada' });
+    assert.deepEqual(e('https://www.shop.com', 'https://www.shop.ca/'), { from: 'shop.com', country: 'Canada' });
+    assert.deepEqual(e('https://shop.com/', 'https://shop.com/en-ca/'), { from: 'shop.com', country: 'Canada' });
+    assert.equal(e('https://shop.com/', 'https://shop.com/de/'), undefined, 'a language');
+    assert.equal(e('https://www.shop.org/', 'https://de.shop.org/'), undefined, 'a language as well');
+    assert.deepEqual(e('https://www.shop.com/', 'https://ca.shop.com/'), { from: 'shop.com', country: 'Canada' });
+    assert.equal(e('https://shop.co.uk/', 'https://shop.co.uk/men'), undefined);
+    assert.equal(e('https://shop.com/', 'https://other.ca/'), undefined);
   });
 });
