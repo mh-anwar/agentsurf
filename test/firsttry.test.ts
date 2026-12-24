@@ -137,13 +137,15 @@ describe('looks', () => {
     assert.match(r, /not run: click\('End'\); find\('Bye'\)/);
   });
   it('records() reads a currency sign, and a number glued to one, as find() does', async () => {
+    // what matched; the page that follows a short answer (src/around.ts) has the other rows
+    const matched = async (program: string) => (await agent('/prices', program)).split(/\nThe (?:whole )?page:\n/)[0];
     for (const verb of ['records', 'find']) {
-      const pounds = await agent('/prices', `${verb}('£')`);
+      const pounds = await matched(`${verb}('£')`);
       assert.match(pounds, /Lamp[^]*£14\.19[^]*Rug/, verb);
       assert.doesNotMatch(pounds, /Kettle|Mug|Gift/, verb);
-      assert.match(await agent('/prices', `${verb}('₹')`), /Kettle/, verb);
+      assert.match(await matched(`${verb}('₹')`), /Kettle/, verb);
       for (const [q, name] of [['14.19', 'Lamp'], ['9.50', 'Mug']]) {
-        const one = await agent('/prices', `${verb}('${q}')`);
+        const one = await matched(`${verb}('${q}')`);
         assert.match(one, new RegExp(name), verb + q);
         assert.doesNotMatch(one, /Rug|Gift/, verb + q);
       }

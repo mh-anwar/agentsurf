@@ -34,6 +34,8 @@ export interface ViewState {
   cursor?: number;
   /** the block at `cursor` was too large for one read: how far into its line read() got (block hash, characters) */
   part?: { hx: string; at: number };
+  /** the page last shown around a thin answer (src/around.ts) */
+  around?: string;
 }
 
 export interface Rendered {
