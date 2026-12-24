@@ -1,6 +1,7 @@
 // summary.md for a public-benchmark results.jsonl.
 
 import type { Verdict } from './judge.ts';
+import { paired } from './stats.ts';
 
 export interface Row {
   tool: string;
@@ -26,6 +27,12 @@ export interface Row {
   toolResultTokens: number;
   costUsd: number;
   durationMs: number;
+  /** tool time (union of the tool_use to tool_result spans), the rest, and each call's span: baselines/timing.ts */
+  toolMs?: number;
+  modelMs?: number;
+  callMs?: number[];
+  /** the machine's 1-minute load average when the run started */
+  load?: number;
   permissionDenials: number;
   error?: string;
   transcript?: string;
@@ -67,7 +74,49 @@ function rate(rs: Row[]): string {
   return `${k}/${j.length} = ${pct(k / j.length)} [${pct(lo)}-${pct(hi)}]`;
 }
 
-export function summarize(rows: Row[], tools: string[], meta: { model: string; split: string; repeats: number }): string {
+const mp = (xs: number[]) => (xs.length ? `${med(xs).toFixed(1)} / ${p90(xs).toFixed(1)}` : '-');
+
+/** Where the time went, per tool: median and p90. */
+function timeTable(rows: Row[], tools: string[]): string[] {
+  const L = ['## Time, in seconds (median / p90)', '', '| Tool | Runs timed | Total | Tool | Model (the rest) | Per call | Load at start |', '|:--|--:|--:|--:|--:|--:|--:|'];
+  for (const t of tools) {
+    const rs = rows.filter((r) => r.tool === t && r.toolMs !== undefined);
+    const s = (f: (r: Row) => number) => mp(rs.map((r) => f(r) / 1000));
+    L.push(`| ${t} | ${rs.length} | ${s((r) => r.durationMs)} | ${s((r) => r.toolMs!)} | ${s((r) => r.modelMs!)} | ${mp(rs.flatMap((r) => r.callMs ?? []).map((ms) => ms / 1000))} | ${mp(rs.flatMap((r) => (r.load === undefined ? [] : [r.load])))} |`);
+  }
+  L.push('', 'Tool time is the union of the spans from each tool call to its result; model time is all the rest, claude\'s start-up included. "Per call" pools every call.', '');
+  return L;
+}
+
+/** Every later tool against the first, task by task. */
+function pairedTables(rows: Row[], tools: string[]): string[] {
+  if (tools.length < 2) return [];
+  const [base, ...others] = tools as [string, ...string[]];
+  const L = [`## Paired, task by task, against ${base}`, ''];
+  L.push('A task counts once (the mean of its repeats), over the repeats both tools ran. The difference is the other tool minus ' + base + '; the interval is a 95% bootstrap over tasks. "better" or "worse" needs the interval to leave out zero and a sign-flip test to give p < 0.05, which takes at least 6 tasks that differ. Five measures are tested, so expect a false verdict in one comparison now and then.', '');
+  for (const other of others) {
+    L.push(`### ${other} against ${base}`, '', `| Measure | Tasks | Runs each | ${base} | ${other} | Difference [95% interval] | p | Tasks higher / lower / same | ${other} is |`, '|:--|--:|--:|--:|--:|:--|--:|:--|:--|');
+    for (const m of paired(rows, base, other)) {
+      if (!m.tasks) {
+        L.push(`| ${m.name} | 0 | 0 | - | - | - | - | - | no difference shown |`);
+        continue;
+      }
+      const f = (x: number) => (m.name === 'pass' ? `${(100 * x).toFixed(0)}%` : m.name === 'input tokens' ? n0(x) : x.toFixed(1));
+      const d = (x: number) => (x > 0 ? '+' : '') + (m.name === 'pass' ? `${(100 * x).toFixed(0)} pts` : f(x));
+      const rel = m.name !== 'pass' && m.baseMean ? ` (${m.diff > 0 ? '+' : ''}${((100 * m.diff) / m.baseMean).toFixed(0)}%)` : '';
+      L.push(`| ${m.name} | ${m.tasks} | ${m.cells} | ${f(m.baseMean)} | ${f(m.otherMean)} | ${d(m.diff)}${rel} [${d(m.lo)}, ${d(m.hi)}] | ${m.p.toFixed(3)} | ${m.higher} / ${m.lower} / ${m.same} | **${m.verdict}** |`);
+    }
+    L.push('');
+  }
+  return L;
+}
+
+export function summarize(
+  rows: Row[],
+  tools: string[],
+  meta: { model: string; split: string; repeats: number },
+  extra: { failures?: { tool: string; reason: string }[]; torn?: number } = {},
+): string {
   const L: string[] = [];
   const tasks = [...new Set(rows.map((r) => r.task))];
   L.push(`# Public benchmark: WebVoyager sample (${new Date().toISOString().slice(0, 10)}, agent model ${meta.model}, split ${meta.split}, ${tasks.length} tasks, repeats ${meta.repeats})`, '');
@@ -80,6 +129,9 @@ export function summarize(rows: Row[], tools: string[], meta: { model: string; s
   }
   const judgeCost = sum(rows.map((r) => r.judge?.costUsd ?? 0));
   L.push('', `Agent cost is claude's total_cost_usd at list prices. Judge cost (not included above): $${judgeCost.toFixed(2)}. "Errors" are runs where claude reported a non-success result (max turns, API error, harness error) excluding timeouts; such runs are still judged on whatever answer exists.`, '');
+  if (extra.failures?.length) L.push(`Attempts not saved because the API or the harness failed (the cell runs again on resume): ${tools.map((t) => `${t} ${extra.failures!.filter((f) => f.tool === t).length}`).join(', ')}.`, '');
+  if (extra.torn) L.push(`${extra.torn} cut-off line(s) in results.jsonl were skipped.`, '');
+  L.push(...timeTable(rows, tools), ...pairedTables(rows, tools));
 
   const sites = [...new Set(rows.map((r) => r.site))].sort();
   L.push('## Pass by site', '', `| Site | ${tools.join(' | ')} |`, `|:--|${tools.map(() => '--:').join('|')}|`);
