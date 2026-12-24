@@ -289,6 +289,9 @@ function originOf(url: string): string {
 }
 
 /** One run of one program. Extension verbs receive this. */
+/** A title without its counters, clocks and marks: "(3) Inbox •" is "inbox". */
+const titleWords = (t: string): string => t.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+
 export class RunCtx {
   rt: RuntimeImpl;
   rec: SessionRecord;
@@ -925,9 +928,13 @@ export class RunCtx {
   /**
    * A click that took a single-page app somewhere else (new title or path) while the page still shows what it showed
    * before: the new view is on its way (a place in a map's result list, a slow route). At most 4 s, for an agent.
+   * A title that only counts ("(3) Inbox") is no new place, and an address where a new title brought nothing once is
+   * not waited on for its title again.
    */
   async outlastRoute(was: Page): Promise<void> {
-    const moved = () => this.page.title !== was.title || pathOf(this.page.url) !== pathOf(was.url);
+    const place = pathOf(was.url);
+    const elsewhere = () => pathOf(this.page.url) !== place;
+    const moved = () => elsewhere() || (titleWords(this.page.title) !== titleWords(was.title) && this.rec.retitles !== place);
     if (!this.interactive || !this.isLive() || !moved()) return;
     const old = new Set(was.blocks.map((b) => b.hx));
     // three new lines, or most of the old ones gone (a one-line "Thank you" page)
@@ -940,6 +947,7 @@ export class RunCtx {
       await waitForChange(this, { intervalMs: 300, attempt: i, end });
       await this.reread();
     }
+    if (!arrived() && !elsewhere() && Date.now() >= end) this.rec.retitles = place;
   }
 
   /**
