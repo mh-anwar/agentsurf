@@ -99,7 +99,7 @@ interface Out {
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
 /** actions that send nothing by themselves: what the page sends then is not theirs */
-const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot: true, har: true, dialog: true, hover: true, scroll: true, handoff: true };
+const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot: true, har: true, dialog: true, handoff: true };
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 

@@ -15,7 +15,7 @@ export { describe, fieldsOf, isNoise, isWrite, requestKey, riskyGet, safePath, t
 export type { Answer, Ask, Question } from './ask.ts';
 
 /** steps that can make a page send something; the others look, load or wait (handoff: what the person does is theirs) */
-const ACTING = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'drag', 'drop', 'upload', 'js', 'peek', 'call', 'login', 'search']);
+const ACTING = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'drag', 'drop', 'upload', 'js', 'peek', 'call', 'login', 'search', 'hover', 'scroll', 'back', 'forward']);
 const SCRIPT = new Set(['js', 'peek', 'call']);
 
 const ledgers = new WeakMap<object, Map<string, Ledger>>();
@@ -34,7 +34,7 @@ export function ledgerFor(rt: object, rec: SessionRecord, guard: Guard): Ledger 
 }
 
 /** steps that only look or wait: a held request stays held, and what the page sends is still the last step's doing */
-const LOOKING = new Set(['view', 'read', 'find', 'records', 'links', 'outline', 'shot', 'wait', 'expect', 'console', 'network', 'data', 'images', 'cookies', 'help', 'hover', 'scroll', 'tabs', 'tools', 'confirm', 'bug', 'rehearse']);
+const LOOKING = new Set(['view', 'read', 'find', 'records', 'links', 'outline', 'shot', 'wait', 'expect', 'console', 'network', 'data', 'images', 'cookies', 'help', 'tabs', 'tools', 'confirm', 'bug', 'rehearse']);
 const TOKEN = /^(?:confirm\s+)?([0-9a-f]{8})$/i;
 const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(?:0|no|false|off)$/i.test(String(v));
 
@@ -56,8 +56,12 @@ export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void
   // a timer of the page sent it after its step was over, and nobody has been told yet: that comes before anything else
   const late = LOOKING.has(step.verb) ? undefined : l.takeStop();
   if (late) await stopped(rc, step, late, async () => {});
-  if (!ACTING.has(step.verb)) {
-    if (LOOKING.has(step.verb)) {
+  // init(): the agent's own script runs on every page from its start, so whatever a page sends may be its doing
+  l.everywhere = !!rc.rec.net?.init?.length;
+  // (scrolling and pointing are part of looking while a request waits for approval)
+  const looks = LOOKING.has(step.verb) || (!!l.held && /^(?:hover|scroll)$/.test(step.verb));
+  if (looks || !(ACTING.has(step.verb) || l.everywhere)) {
+    if (looks) {
       let failed: unknown;
       await run().catch((e) => (failed = e));
       const stop = step.verb === 'confirm' ? undefined : l.takeStop();

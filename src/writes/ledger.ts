@@ -111,6 +111,8 @@ export class Ledger {
   /** the page has a socket open to its site: what goes over it cannot be held (engines say so) */
   socket = false;
   held?: Held;
+  /** a script of the agent runs on every page (init()): no request can be told to be the page's own */
+  everywhere = false;
   /** what the user has approved for this step: all of it, or requests of these kinds */
   private approved = new Set<string>();
   /** sent by confirm() in this call: the program that caused it is often written out once more behind it */
@@ -249,12 +251,12 @@ export class Ledger {
     if (!get && isNoise(w, fields)) return undefined;
     const now = Date.now();
     const address = `${w.method} ${w.url.split(/[?#]/)[0]}`;
-    if (now >= this.until || pageId !== this.pageId || w.own === false) {
+    if (!this.everywhere && (now >= this.until || pageId !== this.pageId || w.own === false)) {
       if (this.byItself.size > 50) this.byItself.clear();
       this.byItself.set(address, (this.byItself.get(address) ?? 0) + 1);
       return undefined;
     }
-    if (!w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
+    if (!this.everywhere && !w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
     const what = `${w.method.toUpperCase()} ${shownPath(w.url, this.page)}`;
     if (this.rehearsing) {
       this.stopped ??= { kind: 'rehearse', text: describe(w) };

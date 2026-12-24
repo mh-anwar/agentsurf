@@ -109,11 +109,15 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
     assert.match((await v.go(`confirm('${t}'); click('Continue')`)).text, /was not done again: confirm\(\) has sent the request/);
     assert.equal(v.orders(), 1);
     t = token((await v.go(`${v.open}; click('Continue')`)).text);
-    assert.match((await v.go(`confirm('${t}'); ${v.open}; click('Continue')`)).text, /not sent again: confirm\(\) has already sent this very POST \/order in this call/);
+    assert.match((await v.go(`confirm('${t}'); ${v.open}; click('Continue')`)).text, /was not done again: confirm\(\) has sent the request/);
     assert.equal(v.orders(), 2);
+    // the same order by another step: the request is recognised
+    t = token((await v.go(`${v.open}; click('Continue')`)).text);
+    assert.match((await v.go(`confirm('${t}'); reload(); js("document.getElementById('go').click()")`)).text, /not sent again: confirm\(\) has already sent this very POST \/order in this call/);
+    assert.equal(v.orders(), 3);
     t = token((await v.go(`${v.open}; click('Continue')`)).text);
     await v.go(`click('Continue', confirm='${t}')`);
-    assert.equal(v.orders(), 3);
+    assert.equal(v.orders(), 4);
   });
 
   it('is given up when the agent goes on, and a new step asks again', async () => {
