@@ -136,13 +136,6 @@ function speaker(q: string): (s: string) => boolean {
 
 const isField = (b: Block) => b.i.some((x) => typeof x !== 'string' && (x.k === 'input' || x.k === 'textarea'));
 
-/** Do the results speak of what was searched for? One of its words, or the start of a longer one, is on the page. */
-export function speaksOf(page: Page, q: string): boolean {
-  const seen = speaker(q);
-  // (a search box that holds the words again, and nothing else that does, is an empty results page or none at all)
-  return page.blocks.some((b) => (b.r === 'main' || b.r === 'other') && !isField(b) && seen(blockText(b)));
-}
-
 /**
  * What came of a search made from the pages `was`? 'results': lines about these words that were not there before; 'none':
  * the page says that nothing matches; 'echo': it only repeats the words; undefined: this is not an answer to the search

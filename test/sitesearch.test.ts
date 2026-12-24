@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { compile, createAgentsurf, parseHtml, type Runtime } from '../src/index.ts';
-import { actionTemplate, knowsSearch, openSearchTemplate, speaksOf, templateFrom } from '../src/sitesearch.ts';
+import { actionTemplate, knowsSearch, openSearchTemplate, templateFrom } from '../src/sitesearch.ts';
 
 const at = 'https://shop.example/';
 const page = (body: string, url = at) => compile(parseHtml(`<!doctype html><title>t</title>${body}`), url, { tier: 'wire' });
@@ -40,10 +40,6 @@ describe('where a site says its search is', () => {
     assert.equal(templateFrom('https://shop.example/search?query=shoes&sid=8f3aa91c77', 'shoes'), undefined);
     assert.equal(templateFrom('https://shop.example/u/19283746/search?query=shoes', 'shoes'), undefined);
     assert.equal(templateFrom('https://shop.example/results', 'shoes'), undefined);
-  });
-  it('results speak of the words; a search box that holds them does not count', () => {
-    assert.equal(speaksOf(page('<main><p>3 museums near you</p></main>'), 'museum in boston'), true);
-    assert.equal(speaksOf(page('<main><form><input name=q value="museum in boston"></form><p>Try again</p></main>'), 'museum in boston'), false);
   });
 });
 
