@@ -11,7 +11,7 @@
 // one step instead of scrolling and paging. What may be asked again, and how, is decided in source.ts and the engines.
 // find() and records() that miss say in one line when the answer is in this data.
 
-import { terms, renderLine } from '../render.ts';
+import { sameWord, terms, renderLine } from '../render.ts';
 import { isObj, JsonWriter, parseJson, type J, type JObj } from '../readers/json.ts';
 import { Emitter } from '../readers/util.ts';
 import { flagInjections, type RunCtx, type RuntimeImpl, type VerbHandler } from '../runtime.ts';
@@ -217,8 +217,8 @@ export function rowsWith(rows: JObj[], q: string): JObj[] {
   const want = [...new Set(terms(q))];
   if (!want.length) return rows;
   return rows.filter((r) => {
-    const have = new Set(terms(textOf(r)));
-    return want.every((w) => have.has(w));
+    const have = terms(textOf(r));
+    return want.every((w) => have.some((h) => sameWord(h, w)));
   });
 }
 

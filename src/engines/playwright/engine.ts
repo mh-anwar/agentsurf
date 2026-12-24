@@ -450,9 +450,12 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await d.page.keyboard.press(pwKey(parseChord(spec)));
   }
 
-  async function fill(d: PwDriver, id: number, value: string, keys = false): Promise<void> {
+  async function fill(d: PwDriver, id: number, value: string, keys = false, hop = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
+    // a wrapper or a label around the field
+    if (p.to && !hop) return fill(d, p.to, value, keys, true);
+    if (p.to || p.opens) throw new AwError('bad_request', 'that cannot be filled', 'click it, then fill the field it opens');
     if (p.kind === 'select') {
       await d.call('select', id, text);
       return;

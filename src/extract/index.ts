@@ -7,7 +7,7 @@
 
 import { collect } from './collect.ts';
 import { blockText } from '../blocks.ts';
-import { rank, renderLine, terms } from '../render.ts';
+import { rank, renderLine, sameWord, terms } from '../render.ts';
 import { flagInjections, normalizeUrl, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import type { Step } from '../dsl.ts';
 import type { Act, Block, Page } from '../types.ts';
@@ -74,8 +74,8 @@ export function rankedItems(recs: Block[]): Block[][] {
 
 export function matches(b: Block, q: string[]): boolean {
   if (!q.length) return true;
-  const t = new Set(terms(blockText(b)));
-  return q.every((w) => t.has(w));
+  const t = terms(blockText(b));
+  return q.every((w) => t.some((x) => sameWord(x, w)));
 }
 
 export function nextLink(page: Page): Act | undefined {
@@ -215,8 +215,8 @@ function pickLinks(page: Page, words: string, n: number): Act[] {
       if (seen.has(href) || href === page.url.split('#')[0]) continue;
       if (q.length) {
         // match the link's own text and URL, or the line it sits on (e.g. "Add to cart" rows)
-        const hay = new Set(terms(`${x.l} ${x.href} ${blockText(b)}`));
-        if (!q.every((w) => hay.has(w))) continue;
+        const hay = terms(`${x.l} ${x.href} ${blockText(b)}`);
+        if (!q.every((w) => hay.some((h) => sameWord(h, w)))) continue;
       }
       seen.add(href);
       out.push(x);

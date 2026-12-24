@@ -90,6 +90,18 @@ type Tok =
 const AFTER_QUOTE = ' \t\r\n,)]}.;:=|';
 
 /**
+ * The ' at `j`, inside a '…' value, is an apostrophe and not the closing quote: a letter follows it at once ('men's shoes'),
+ * which nothing may after a closing quote; or, within a call, it ends a plural and more words follow before the real
+ * closing quote ('runners' shoes').
+ */
+function apostrophe(src: string, j: number, inCall: boolean): boolean {
+  if (src[j] !== "'" || !/[\p{L}\p{N}]/u.test(src[j - 1] ?? '')) return false;
+  if (/\p{L}/u.test(src[j + 1] ?? '')) return src.indexOf("'", j + 1) > 0;
+  const rest = src.slice(j + 1, j + 400);
+  return inCall && /s/i.test(src[j - 1]) && /^ +[\p{L}\p{N}]/u.test(rest) && !/^ +\w+\s*[=:(]/.test(rest) && /^[^'",;()]*'\s*[,)]/.test(rest);
+}
+
+/**
  * `problems` collects quote mistakes (a quote never closed, text glued to a closing quote: 'O'Brien'); a caller that
  * reads the step as arguments reports them, one that keeps the text as code (js) ignores them.
  */
@@ -107,7 +119,8 @@ function tokenize(src: string, problems: string[] = []): Tok[] {
       const close = c === '“' ? '”' : c === '‘' ? '’' : c;
       let j = i + 1;
       let s = '';
-      while (j < n && src[j] !== close) {
+      const inCall = toks.some((t) => t.t === 'p' && t.v === '(');
+      while (j < n && (src[j] !== close || (c === "'" && apostrophe(src, j, inCall)))) {
         if (src[j] === '\\' && j + 1 < n) {
           const e = src[j + 1];
           // \n, \t, an escaped quote or backslash; any other escape keeps its backslash, so name='/^\d+ items$/' is a pattern
@@ -154,12 +167,12 @@ export function splitStatements(src: string): string[] {
     if (quote) {
       cur += c;
       if (c === '\\' && i + 1 < src.length) cur += src[++i];
-      else if (c === quote) quote = '';
+      else if (c === quote && !(c === "'" && !JS_HEAD.test(cur.trim()) && apostrophe(src, i, depth > 0))) quote = '';
       continue;
     }
     // an apostrophe inside a bare word (Don't, it's) opens nothing, as in the tokenizer
-    const apostrophe = c === "'" && i > 0 && /\w/.test(src[i - 1]) && /[A-Za-z]/.test(src[i + 1] ?? '');
-    if ((c === '"' || c === "'" || c === '`') && !apostrophe) {
+    const inWord = c === "'" && i > 0 && /\w/.test(src[i - 1]) && /[A-Za-z]/.test(src[i + 1] ?? '');
+    if ((c === '"' || c === "'" || c === '`') && !inWord) {
       quote = c;
       cur += c;
       continue;
@@ -401,6 +414,8 @@ export function cssOf(raw: string, fromLocator = false): string | undefined {
   if (!chars.test(s)) return undefined;
   if (/^#[A-Za-z_][\w-]*(?:[.#:\[>+~\s]|$)/.test(s)) return s;
   if (/^\.[A-Za-z_-][\w-]*(?:[.#:\[>+~\s]|$)/.test(s)) return s;
+  // [Grammar]4 and [Grammar] are copied from the page view; [required] and [data-id] are selectors
+  if (/^\[[^\]=]*\]\s*\d+$/.test(s) || (!fromLocator && /^\[[A-Z]\w*\]$/.test(s))) return undefined;
   if (/^\[[\w-]+(?:[*^$~|]?=[^\]]*)?\]/.test(s)) return s;
   if (new RegExp(`^${TAG}[#.\\[:]${SIMPLE}*(?:\\s.*)?$`).test(s)) return s;
   const part = `[\\w#.\\[\\]="'*:-]+`;
@@ -446,7 +461,7 @@ function withoutTrailingComment(s: string): string {
     const c = s[i];
     if (quote) {
       if (c === '\\') i++;
-      else if (c === quote) quote = '';
+      else if (c === quote && !(c === "'" && apostrophe(s, i, depth > 0))) quote = '';
     } else if (c === '"' || c === "'" || c === '`') {
       if (!(c === "'" && i > 0 && /\w/.test(s[i - 1]) && /[A-Za-z]/.test(s[i + 1] ?? ''))) quote = c;
     } else if (c === '(' || c === '[' || c === '{') depth++;

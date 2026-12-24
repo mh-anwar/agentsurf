@@ -117,6 +117,17 @@ what changed.
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
+When a name is not quite the page's. In an agent's call a target is the control it can only mean; anything else is refused
+with what is there:
+
+- Accents, quotes, dashes, `&`, a plural or an article do not matter. `[Sign in]12` copied from the page view, `'Sign in button'`
+  and `'Search box'` work. A long link name that was cut short is matched by its start, and a note says which link was taken;
+  that is for links only, never a button.
+- Words inside another word do not count (`Men` is not `Women`), nor do words that only stand in a link's address.
+- Several matches are listed with what tells them apart: the words before each, its heading, or where it leads.
+- `read('Section')` falls back to the closest heading or the line with those words, and says so. After a `wait`, `read` or
+  `find` that failed, the steps that only look still run, up to the first one that acts.
+
 What an action did not do. In an agent's call (never in `agentsurf test`), a step that passed but had no effect says so,
 because the rest of the program, and then the answer, would go on as if it had worked:
 
