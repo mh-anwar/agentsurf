@@ -18,7 +18,7 @@ import { actByFp, allActs, kindsFor, type Resolved } from '../session.ts';
 import { AwError, type Page } from '../types.ts';
 import { blockText } from '../blocks.ts';
 import { fileTrails, memoryTrails, type Trails } from './files.ts';
-import { addStep, chainFrom, fits, isPersonal, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sameKind, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
+import { addStep, alike, chainFrom, fits, isPersonal, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sameKind, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
 
 export { fileTrails, memoryTrails } from './files.ts';
 export * from './leg.ts';
@@ -291,7 +291,7 @@ function learn(rc: RunCtx, w: Walk, origin: string, trails: Trails): void {
     for (const f of w.fixes) {
       if (f.kept) continue;
       f.kept = true;
-      const old = s.fixes.find((x) => x.miss === f.fix.miss && sameKindOf(x.shape, f.fix.shape));
+      const old = s.fixes.find((x) => x.miss === f.fix.miss && alike(x.shape, f.fix.shape));
       if (old) Object.assign(old, f.fix, { ok: sayStep(old.to) === sayStep(f.fix.to) ? old.ok + 1 : 1, told: 0, at: now });
       else s.fixes.push({ ...f.fix, ok: 1, told: 0, at: now });
     }
@@ -299,7 +299,14 @@ function learn(rc: RunCtx, w: Walk, origin: string, trails: Trails): void {
   for (const l of w.legs) if (l.proven) l.kept = l.leg.id;
   if (o?.proven) o.kept = legId(o.steps);
 }
-const sameKindOf = (a: string[], b: string[]) => a.filter((x) => b.includes(x)).length >= Math.max(a.length, b.length) * 0.7;
+
+/** What a step calls its control: a number stands for the name it was given with. */
+function wordsOf(rc: RunCtx, step: Step): string {
+  const a = step.args[0];
+  const copied = typeof a === 'number' ? undefined : pasted(str(a));
+  if (copied) return copied.name;
+  return (typeof a === 'number' ? rc.refs.get(a)?.l : undefined) ?? (typeof a === 'number' ? '' : str(a));
+}
 
 /** Did the step fail because of the control it names? A refusal that asks the user, a page that did not load: no. */
 const missed = (step: Step, err: AwError): boolean => ACTS.has(step.verb) && step.args.length > 0 && err.code === 'bad_request' && !/confirm|approval|disabled|does not keep/i.test(err.message);
@@ -312,12 +319,12 @@ function end(rc: RunCtx, ok: boolean, failed: { step: Step; err: AwError } | und
   const told = w.told.get(origin) ?? { lines: 0, legs: new Set<string>(), names: new Map<string, string>() };
   w.told.set(origin, told);
   if (failed && missed(failed.step, failed.err)) {
-    const words = str(failed.step.args[0]);
+    const words = wordsOf(rc, failed.step);
     // a name we told that is not there: outdated
     const bad = told.names.get(lc(words));
     if (bad) change(trails, rc, origin, (s) => (s.legs = s.legs.filter((l) => l.id !== bad)));
     const mark = missMark(failed.step.verb, words);
-    w.miss = typeof failed.step.args[0] === 'number' ? undefined : { mark, path: pathOf(page.url), shape: shapeOf(page), verb: failed.step.verb, target: words };
+    w.miss = words ? { mark, path: pathOf(page.url), shape: shapeOf(page), verb: failed.step.verb, target: words } : undefined;
     if (mode.repair && w.miss) {
       const said = repair(rc, page, failed.step, mark, trails.load(rc.tenant, origin));
       if (said) {
@@ -346,7 +353,7 @@ function repair(rc: RunCtx, page: Page, step: Step, mark: string, site: Site): {
     if (hit) return { text: `in place of that step, ${to.v}(${rc.refs.of(hit.act)}${to.v === 'fill' || to.v === 'select' ? ', …' : ''}) on [${hit.act.l.slice(0, 60)}] worked here before (from memory)` };
   }
   // the right name, too early: it was on the page behind this one
-  const words = str(step.args[0]);
+  const words = wordsOf(rc, step);
   for (const leg of site.legs) {
     if (!fits(leg, page)) continue;
     const chain = chainFrom(leg, site.legs);

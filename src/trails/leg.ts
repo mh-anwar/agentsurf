@@ -79,7 +79,8 @@ const LEAVES = /^(?:sign|log) ?(?:out|off)$/i;
 
 /** A control's name as it may be kept, or undefined. `typed`: did the agent type this word in this session? */
 export function cleanName(label: string, typed: (w: string) => boolean = () => false): string | undefined {
-  const s = squash(label.normalize('NFKC')).replace(/[\s:*…]+$|\.{3}$/g, '').replace(/[‘’`´]/g, "'").trim();
+  // "Cart (2)" is Cart: a count is the page's, not the name's
+  const s = squash(label.normalize('NFKC')).replace(/\s*\(\d+\)$/, '').replace(/[\s:*…]+$|\.{3}$/g, '').replace(/[‘’`´]/g, "'").trim();
   if (!s || s.length > 40 || !/^[\p{L}\p{N}][\p{L}\p{N} '&/.,+()%?-]*$/u.test(s)) return undefined;
   const words = s.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (words.length > 6 || /\d{3,}|\d.*[a-z]\d|\w\.\w{2,}|\/\//i.test(s) || words.some((w) => w.length > 24)) return undefined;
@@ -167,11 +168,12 @@ export function shapeOf(page: Page): string[] {
 /** What stands on a page, to tell later whether a control was there: verb-independent. */
 export const labelsOf = (page: Page): Set<string> => new Set(allActs(page).map((x) => `${x.act.k}|${norm(x.act.l)}`));
 
-/** Is this the kind of page the marks were taken from? Most of its fields and buttons are here. */
-export function sameKind(shape: string[], page: Page): boolean {
-  const have = new Set(shapeOf(page));
-  return shape.filter((m) => have.has(m)).length >= shape.length * 0.7;
+/** Are these marks of the same kind of page? Most of the one are in the other, and the other has not much else. */
+export function alike(shape: string[], now: string[]): boolean {
+  const both = shape.filter((m) => now.includes(m)).length;
+  return both >= shape.length * 0.7 && both >= now.length * 0.6;
 }
+export const sameKind = (shape: string[], page: Page): boolean => alike(shape, shapeOf(page));
 
 export const missMark = (verb: string, target: unknown) => hash(`${verb}\n${norm(String(target ?? ''))}`);
 
@@ -191,7 +193,11 @@ export function fits(leg: Leg, page: Page): boolean {
   return firm >= 2;
 }
 
-export const legId = (steps: LegStep[]) => hash(steps.map((s) => [s.v, s.n ? norm(s.n) : s.one ? '*' : '', s.nth ?? ''].join('|')).join('\n'));
+/** Steps with the same names are one leg, whatever list they passed; a leg without any name is told by its list. */
+export const legId = (steps: LegStep[]) => {
+  const plain = !steps.some((s) => s.n);
+  return hash(steps.map((s) => [s.v, s.n ? norm(s.n) : s.one ? (plain ? s.one : '*') : '', s.nth ?? ''].join('|')).join('\n'));
+};
 
 /** Add a step to the ones made on a page: the same field again replaces, the same button again repeats. */
 export function addStep(steps: LegStep[], s: LegStep): void {

@@ -72,6 +72,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
+| `trails()` · `trails(clear=1)` | the steps remembered of this site, and forgetting them ([more](#steps-that-worked-trails)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
@@ -921,6 +922,24 @@ elsewhere, or where the next run finds nothing, is dropped: at once when it is y
 links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
 from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
 
+### Steps that worked (trails)
+
+Off by default; `AGENTSURF_TRAILS` turns it on: `repair`, `ahead`, or `1` for both ([measurements](research/TRAILS.md)).
+
+- `repair`: a step fails because of the control it names, and in an earlier session something else worked on that page in its place:
+  `note: in place of that step, click(14) on [2010] worked here before (from memory)`. The control is looked up on the page as it is now.
+- `ahead`: on arriving at a page, what lies behind it:
+  `note: worked here before (from memory, may be outdated): fill('Email', …); click('Next') → select('Topic', …); click('Continue')`.
+
+It is a memory, not an instruction, and nothing is ever run from it. `trails()` shows what is kept for this site (with no page
+open: for every site), `trails(clear=1)` forgets the site, `trails(clear='all')` everything.
+
+Kept are verbs, short names of controls the agent itself used, hashes that recognise a kind of page and the words of a step
+that failed, counts and dates; the site's origin names the file. Never what was typed or chosen, page text or paths, and nothing from a
+session that signed in, a page with a password or card field, or your own browser. A trail stops before a step that buys, pays,
+sends, deletes or publishes. The files are in `AGENTSURF_HOME/trails` on this machine whatever store the sessions use, readable only
+by you, apart for each tenant of a server: 200 sites, 30 days after the last use.
+
 ## Pictures and files
 
 ```
@@ -1074,6 +1093,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
+| `AGENTSURF_TRAILS` | `repair`, `ahead` or `1` (both): remember which steps worked on a site; `0`: off ([more](#steps-that-worked-trails)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
