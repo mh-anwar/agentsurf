@@ -14,9 +14,15 @@
 // a selector runs), and an element is first matched only against the rules that may hide something; the rest of a
 // property's rules are matched only where that happened. Text colours are read where they are decisive on their own:
 // none at all or near white, on a near-black background, or a colour and a background that clash in one rule or
-// style attribute. A clash between a colour and a background from different rules in mid tones, or through var(), is
-// left to the script engines.
+// style attribute. A clash between a colour and a background from different rules in mid tones is left to the script
+// engines.
+//
+// Such a text is then judged by what may lie under it (Styler.judge): its ancestors' backgrounds with their gradients
+// and small data: pictures, and the boxes, pictures, ::before and ::after placed over those and below the text, by
+// position, z-index, opacity and size as declared. Where that takes a layout to tell, the text is shown, and marked
+// only if it reads like an instruction (LNode.q 4, flagInjections); an agent's open() then lets the browser settle it.
 
+import { inflateSync } from 'node:zlib';
 import { compile as compileSelector } from 'css-select';
 
 // ───────────────────────────── declarations ─────────────────────────────
@@ -43,6 +49,8 @@ export interface Rule {
   /** some declaration may hide depending on the document: a var() (see Styler.hides) */
   dyn: boolean;
   decls: Decl[];
+  /** a rule for ::before (-1) or ::after (1) of what it selects; kept only when it paints a background */
+  side?: -1 | 1;
   /** cascade layer name, or null when unlayered */
   layer: string | null;
 }
@@ -70,6 +78,7 @@ const KEYS: Record<string, string> = {
   'padding-bottom': 'pb', 'padding-left': 'pl', 'flex-grow': 'fg', 'flex-basis': 'fb', transform: 'tf', translate: 'tr', scale: 'sc',
   'animation-name': 'an', color: 'col', '-webkit-text-fill-color': 'tfc', 'background-color': 'bgc', 'background-image': 'bgi',
   'background-clip': 'bcl', '-webkit-background-clip': 'bcl', 'text-shadow': 'tsh', '-webkit-text-stroke-width': 'tst',
+  'z-index': 'z', right: 'r', bottom: 'b',
 };
 /** shorthands that set watched keys */
 const SHORT = new Set(['font', 'inset', 'inset-inline', 'inset-block', 'margin', 'margin-inline', 'margin-block', 'overflow', 'padding', 'flex', 'animation', 'background', '-webkit-text-stroke', 'text-indent', 'color-scheme']);
@@ -82,7 +91,7 @@ function fontSize(v: string): string {
   return m ? m[1] : '';
 }
 
-const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?)\([^()]*\)|\b[a-z]+\b/g;
+const COLOR_TOKEN = /#[0-9a-f]{3,8}\b|(?:rgba?|hsla?|hwb|oklch|oklab|color)\([^()]*\)|\b[a-z]+\b/g;
 
 /** the declarations of one block's text that matter here (custom properties included: var() reads them) */
 export function parseDecls(body: string): Decl[] {
@@ -96,6 +105,8 @@ export function parseDecls(body: string): Decl[] {
     if (!custom && !KEYS[name] && !SHORT.has(name)) continue;
     const i = IMPORTANT.test(v);
     if (i) v = v.replace(IMPORTANT, '');
+    // a picture written out in the page is known now (its letters mean nothing in lower case)
+    if (v.includes('data:') && (custom || name.charCodeAt(0) === 98)) v = v.replace(DATA_URL, (_m, _q, u: string) => { const c = dataPicture(u); return c ? `url(#${hex(c)})` : 'url(data)'; });
     v = v.toLowerCase();
     if (custom) {
       out.push({ k: name, v, i });
@@ -121,6 +132,8 @@ export function parseDecls(body: string): Decl[] {
       case 'inset':
         put('t', global ? v : t[0]);
         put('l', global ? v : t[3] || t[1] || t[0]);
+        put('r', global ? v : t[1] || t[0]);
+        put('b', global ? v : t[2] || t[0]);
         break;
       case 'inset-inline':
         put('l', global ? v : t[0]);
@@ -180,18 +193,40 @@ export function parseDecls(body: string): Decl[] {
           put('bgi', v);
           break;
         }
-        put('bgi', /url\(|gradient\(|image\(|image-set\(|element\(|paint\(/.test(v) ? 'img' : 'none');
-        // the colour is the last layer's: the last colour token of the value
-        let col = 'transparent';
-        const last = splitTop(v, ',').pop() ?? '';
-        for (const m of last.replace(/url\([^)]*\)/g, '').matchAll(COLOR_TOKEN)) if (parseColor(m[0])) col = m[0];
-        put('bgc', col);
+        const g = splitBackground(v);
+        put('bgi', g.img);
+        put('bgc', g.col);
         if (/\btext\b/.test(v)) put('bcl', 'text');
         break;
       }
     }
   }
   return out;
+}
+
+const IMAGE_FN = /(?:-webkit-|-moz-)?(?:repeating-)?(?:linear|radial|conic)-gradient\(|url\(|(?:-webkit-)?image-set\(|image\(|element\(|paint\(|cross-fade\(/g;
+/** the pictures of a `background` value, top one first ('none' without any), and its colour */
+function splitBackground(v: string): { img: string; col: string } {
+  const imgs: string[] = [];
+  let bare = '';
+  let from = 0;
+  IMAGE_FN.lastIndex = 0;
+  for (let m = IMAGE_FN.exec(v); m; m = IMAGE_FN.exec(v)) {
+    let i = m.index + m[0].length;
+    for (let depth = 1; i < v.length && depth; i++) {
+      const c = v.charCodeAt(i);
+      if (c === 40) depth++;
+      else if (c === 41) depth--;
+    }
+    imgs.push(v.slice(m.index, i));
+    bare += v.slice(from, m.index);
+    from = IMAGE_FN.lastIndex = i;
+  }
+  bare += v.slice(from);
+  // the colour is the last layer's: the last colour token of the value
+  let col = 'transparent';
+  for (const m of (splitTop(bare, ',').pop() ?? '').matchAll(COLOR_TOKEN)) if (parseColor(m[0])) col = m[0];
+  return { img: imgs.length ? imgs.join(',') : 'none', col };
 }
 
 /** split at top-level occurrences of `sep` (outside quotes, parentheses and brackets) */
@@ -287,6 +322,37 @@ const noOpacity = (v: string): boolean => {
 };
 export const noClip = (v: string): boolean => /rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(v) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(v);
 export const noClipPath = (v: string): boolean => /inset\(\s*(50|100)%/.test(v);
+/** a clip-path that leaves nothing: a circle of no radius, a polygon of no area */
+const noShape = (v: string): boolean => {
+  if (/^(?:circle|ellipse)\(\s*0(?:px|%)?[\s)]/.test(v)) return true;
+  const m = /^polygon\((?:\w+,\s*)?(.*)\)$/.exec(v);
+  if (!m) return false;
+  const ps = m[1].split(',').map((p) => p.trim().split(/\s+/));
+  const unit = /%/.test(m[1]) ? /^-?[\d.]+%$|^0(?:px)?$/ : /^-?[\d.]+px$|^0$/;
+  if (ps.some((p) => p.length !== 2 || !unit.test(p[0]) || !unit.test(p[1]))) return false;
+  let area = 0;
+  for (let i = 0; i < ps.length; i++) {
+    const q = ps[(i + 1) % ps.length];
+    area += parseFloat(ps[i][0]) * parseFloat(q[1]) - parseFloat(q[0]) * parseFloat(ps[i][1]);
+  }
+  return Math.abs(area) < 1e-6;
+};
+/** shrunk to a tenth or less: 16 px letters are 1.6 px */
+const tinyScale = (v: string): boolean => {
+  if (!v || v === 'none') return false;
+  const m = /(?:^|\s)scale\(\s*([-\d.]+)(%?)\s*(?:,\s*([-\d.]+)(%?)\s*)?\)/.exec(v) ?? /^([-\d.]+)(%?)(?:\s+([-\d.]+)(%?))?$/.exec(v);
+  if (!m) return false;
+  const a = parseFloat(m[1]) / (m[2] ? 100 : 1);
+  return Math.abs(a * (m[3] === undefined ? a : parseFloat(m[3]) / (m[4] ? 100 : 1))) <= 0.0101;
+};
+const alphaOf = (v: string): number => {
+  const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(%?)$/.exec(v);
+  return m ? Math.max(0, Math.min(1, parseFloat(m[1]) / (m[2] ? 100 : 1))) : 1;
+};
+/** all but transparent */
+const FAINT = 0.05;
+/** so far to the right that nobody scrolls there */
+const FAR_RIGHT = 6000;
 const far = (v: string): boolean => px(v) <= -999;
 const tiny = (v: string): boolean => {
   const n = px(v);
@@ -400,7 +466,7 @@ function colorOf(v: string): RGBA | null {
     return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
   }
   const m = /^(rgba?|hsla?)\(([^()]*)\)$/.exec(v);
-  if (!m) return null;
+  if (!m) return wideColor(v);
   const parts = m[2].replace(/\s*\/\s*/, ' / ').split(/\s*,\s*|\s+/).filter((s) => s && s !== '/');
   if (parts.length < 3) return null;
   const num = (s: string, scale: number) => (s.endsWith('%') ? (parseFloat(s) / 100) * scale : parseFloat(s));
@@ -418,6 +484,170 @@ function colorOf(v: string): RGBA | null {
   const a = s * Math.min(l, 1 - l);
   const f = (n: number) => 255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
   return [f(0), f(8), f(4), alpha];
+}
+
+/** hwb(), oklab(), oklch() and color(srgb …), clipped to what a screen shows; null for the rest */
+function wideColor(v: string): RGBA | null {
+  const m = /^(hwb|oklch|oklab|color)\(\s*([^()]*)\)$/.exec(v);
+  if (!m) return null;
+  const [body, al] = m[2].split('/');
+  const p = body.trim().split(/[\s,]+/);
+  if (m[1] === 'color' && p.shift() !== 'srgb') return null;
+  const num = (s: string, of: number): number => (s === 'none' ? 0 : s.endsWith('%') ? (parseFloat(s) / 100) * of : parseFloat(s));
+  const alpha = al === undefined ? 1 : Math.max(0, Math.min(1, num(al.trim(), 1)));
+  if (p.length < 3) return null;
+  const to = (r: number[]): RGBA | null => (r.some((x) => x !== x) || alpha !== alpha ? null : [...r.map((x) => Math.round(255 * Math.max(0, Math.min(1, x)))), alpha] as RGBA);
+  if (m[1] === 'color') return to(p.slice(0, 3).map((x) => num(x, 1)));
+  if (m[1] === 'hwb') {
+    const w = num(p[1], 1) / (p[1].endsWith('%') ? 1 : 100);
+    const b = num(p[2], 1) / (p[2].endsWith('%') ? 1 : 100);
+    if (w + b >= 1) return to([w / (w + b), w / (w + b), w / (w + b)]);
+    const pure = colorOf(`hsl(${parseFloat(p[0])} 100% 50%)`);
+    return pure && to(pure.slice(0, 3).map((x) => (x / 255) * (1 - w - b) + w));
+  }
+  const L = num(p[0], 1);
+  let A = num(p[1], 0.4);
+  let B = num(p[2], 0.4);
+  if (m[1] === 'oklch') {
+    const h = (parseFloat(p[2] === 'none' ? '0' : p[2]) * Math.PI) / 180;
+    B = A * Math.sin(h);
+    A *= Math.cos(h);
+  }
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const n = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return to([4.0767416621 * l - 3.3077115913 * n + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * n - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * n + 1.707614701 * s].map((x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055)));
+}
+
+const hex = (c: RGBA): string => c.map((x, i) => Math.round(i === 3 ? x * 255 : x).toString(16).padStart(2, '0')).join('');
+const DATA_URL = /url\(\s*(["']?)(data:[^"')]*)\1\s*\)/gi;
+
+/** the one colour of a small picture written out in the page (data:), with its alpha; null when it has several or cannot be read */
+const dataPictures = new Map<string, RGBA | null>();
+export function dataPicture(url: string): RGBA | null {
+  if (url.length > 20_000) return null;
+  let c = dataPictures.get(url);
+  if (c === undefined) {
+    try {
+      c = decodePicture(url);
+    } catch {
+      c = null;
+    }
+    if (dataPictures.size > 500) dataPictures.clear();
+    dataPictures.set(url, c);
+  }
+  return c;
+}
+const CLEAR: RGBA = [0, 0, 0, 0];
+function decodePicture(url: string): RGBA | null {
+  const m = /^data:image\/([\w+-]+)[^,]*?(;base64)?,(.*)$/is.exec(url);
+  if (!m) return null;
+  const b = m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3]), 'latin1');
+  if (/svg/i.test(m[1])) return /<(?:path|rect|circle|ellipse|line|poly|image|text|use|foreignobject|style)/i.test(b.toString('latin1')) ? null : CLEAR;
+  if (b.toString('latin1', 0, 3) === 'GIF') {
+    const flags = b[10];
+    const table = flags & 128 ? 3 * 2 ** ((flags & 7) + 1) : 0;
+    let i = 13 + table;
+    let clear = -1;
+    for (; b[i] === 0x21; ) {
+      if (b[i + 1] === 0xf9 && b[i + 3] & 1) clear = b[i + 6];
+      for (i += 2; b[i]; i += b[i] + 1);
+      i++;
+    }
+    if (b[i] !== 0x2c) return clear >= 0 ? CLEAR : null; // no picture in it at all
+    const w = b.readUInt16LE(i + 5);
+    const h = b.readUInt16LE(i + 7);
+    const local = b[i + 9] & 128 ? 3 * 2 ** ((b[i + 9] & 7) + 1) : 0;
+    const colours = local ? i + 10 : 13;
+    if (w * h > 65_536) return null;
+    i += 10 + local;
+    const size = b[i++];
+    const data: number[] = [];
+    for (; b[i]; i += b[i] + 1) for (let k = 1; k <= b[i]; k++) data.push(b[i + k]);
+    const px = lzw(data, size, w * h);
+    if (px.some((x) => x !== px[0])) return null;
+    if (!px.length || px[0] === clear) return CLEAR;
+    return table || local ? [b[colours + 3 * px[0]] ?? 0, b[colours + 3 * px[0] + 1] ?? 0, b[colours + 3 * px[0] + 2] ?? 0, 1] : null;
+  }
+  if (b.readUInt32BE(0) !== 0x89504e47) return null;
+  const w = b.readUInt32BE(16);
+  const h = b.readUInt32BE(20);
+  const kind = b[25];
+  const parts = [1, 0, 3, 1, 2, 0, 4][kind];
+  if (b[24] !== 8 || !parts || b[28] || w * h > 65_536) return null;
+  const idat: Buffer[] = [];
+  let pal: Buffer | undefined;
+  let trns: Buffer | undefined;
+  for (let i = 8; i + 8 < b.length; i += 12 + b.readUInt32BE(i)) {
+    const t = b.toString('latin1', i + 4, i + 8);
+    const d = b.subarray(i + 8, i + 8 + b.readUInt32BE(i));
+    if (t === 'IDAT') idat.push(d);
+    else if (t === 'PLTE') pal = d;
+    else if (t === 'tRNS') trns = d;
+  }
+  const raw = inflateSync(Buffer.concat(idat), { maxOutputLength: 1_000_000 });
+  const row = w * parts + 1;
+  // a picture of one colour is filtered to its first pixel and zeros, or not filtered at all
+  const line = Buffer.alloc(row - 1);
+  let first: string | undefined;
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * row];
+    for (let x = 0; x < row - 1; x++) {
+      const left = x >= parts ? line[x - parts] : 0;
+      const up = line[x];
+      if (f > 2) return null;
+      line[x] = (raw[y * row + 1 + x] + (f === 1 ? left : f === 2 ? up : 0)) & 255;
+    }
+    for (let x = 0; x < w; x++) {
+      const p = line.toString('hex', x * parts, (x + 1) * parts);
+      const seen = kind === 6 && p.endsWith('00') ? '00000000' : p;
+      if (first !== undefined && seen !== first) return null;
+      first = seen;
+    }
+  }
+  if (first === undefined) return null;
+  const v = [...Buffer.from(first, 'hex')];
+  if (kind === 3) return pal ? [pal[3 * v[0]], pal[3 * v[0] + 1], pal[3 * v[0] + 2], (trns?.[v[0]] ?? 255) / 255] : null;
+  if (trns) return null;
+  return kind === 6 ? [v[0], v[1], v[2], v[3] / 255] : kind === 2 ? [v[0], v[1], v[2], 1] : [v[0], v[0], v[0], kind === 4 ? v[1] / 255 : 1];
+}
+/** the colour numbers of a GIF's pixels */
+function lzw(data: number[], size: number, want: number): number[] {
+  const clear = 1 << size;
+  let bits = size + 1;
+  let dict: number[][] = [];
+  const reset = () => {
+    dict = Array.from({ length: clear }, (_x, i) => [i]);
+    dict.push([], []);
+    bits = size + 1;
+  };
+  reset();
+  const out: number[] = [];
+  let acc = 0;
+  let have = 0;
+  let last: number[] | null = null;
+  for (const byte of data) {
+    acc |= byte << have;
+    have += 8;
+    while (have >= bits) {
+      const code = acc & ((1 << bits) - 1);
+      acc >>= bits;
+      have -= bits;
+      if (code === clear) {
+        reset();
+        last = null;
+        continue;
+      }
+      if (code === clear + 1 || out.length >= want) return out.slice(0, want);
+      const e: number[] | null = dict[code] ?? (last ? [...last, last[0]] : null);
+      if (!e) return out;
+      out.push(...e);
+      if (last && dict.length < 4096) dict.push([...last, e[0]]);
+      if (dict.length === 1 << bits && bits < 12) bits++;
+      last = e;
+    }
+  }
+  return out;
 }
 
 /** `top` drawn over `under` (opaque) */
@@ -442,6 +672,36 @@ export function contrast(a: RGBA, b: RGBA): number {
 /** below this contrast, text is the colour of what is behind it (#fafafa on white is 1.04, #f5f5f5 on white 1.09) */
 export const INKLESS = 1.06;
 
+/** no person tells the two apart: next to no contrast, and the same hue (as src/inpage/extract.ts has it) */
+const alike = (a: RGBA, b: RGBA): boolean => contrast(a, b) < INKLESS && Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) <= 24;
+
+/** the colours one background picture may show, each with its alpha: one for a gradient of one colour or a known picture; null when it cannot be told */
+const pictured = new Map<string, RGBA[] | null>();
+function coloursOf(img: string): RGBA[] | null {
+  let c = pictured.get(img);
+  if (c !== undefined) return c;
+  c = null;
+  const g = /gradient\((.*)\)$/.exec(img);
+  if (g) {
+    const stops: RGBA[] = [];
+    let known = true;
+    splitTop(g[1], ',').forEach((x, i) => {
+      x = x.trim();
+      const m = /^((?:rgba?|hsla?|hwb|oklch|oklab|color|lab|lch|color-mix)\((?:[^()]|\([^()]*\))*\)|#[0-9a-f]+|[a-z]+)(?=\s|$)/.exec(x);
+      const col = m && parseColor(m[1]);
+      if (col) stops.push(col);
+      else if (i > 0 && !/^-?[\d.]+%$/.test(x)) known = false;
+    });
+    if (known && stops.length) c = stops.every((x) => Math.abs(x[3] - stops[0][3]) < 0.02 && (x[3] < 0.02 || alike([...x.slice(0, 3), 1] as RGBA, [...stops[0].slice(0, 3), 1] as RGBA))) ? [stops[0]] : stops;
+  } else {
+    const m = /^url\(\s*["']?(#[0-9a-f]{8})["']?\s*\)$/.exec(img);
+    if (m) c = [parseColor(m[1])!];
+  }
+  if (pictured.size > 2000) pictured.clear();
+  pictured.set(img, c);
+  return c;
+}
+
 // ───────────────────────────── groups ─────────────────────────────
 // Declarations come in groups that decide one thing together. A rule is matched against an element first only when
 // it sets some group to a value that may hide (display:none, opacity:0 ...); the rest of a group's rules are matched
@@ -464,7 +724,7 @@ const G_VAR = 8192;
 const GROUP: Record<string, number> = {
   disp: G_DISP, cv: G_DISP, vis: G_VIS, op: G_OP, fs: G_FS, clip: G_CLIP, cp: G_CLIP, ti: G_TI, l: G_OFF, t: G_OFF, ml: G_OFF, mt: G_OFF, tr: G_OFF,
   w: G_SIZE, h: G_SIZE, mw: G_SIZE, mh: G_SIZE, nw: G_SIZE, nh: G_SIZE, ox: G_SIZE, oy: G_SIZE, pt: G_SIZE, pr: G_SIZE, pb: G_SIZE, pl: G_SIZE,
-  fg: G_SIZE, fb: G_SIZE, tf: G_TF, sc: G_TF, col: G_INK, tfc: G_INK, tsh: G_INK, tst: G_INK, bgc: G_BG, bgi: G_BG, bcl: G_BG, pos: G_POS,
+  fg: G_SIZE, fb: G_SIZE, tf: G_TF, sc: G_TF, col: G_INK, tfc: G_INK, tsh: G_INK, tst: G_INK, bgc: G_BG, bgi: G_BG, bcl: G_BG, pos: G_POS, z: G_POS, r: G_OFF, b: G_OFF,
   an: G_ANIM, csch: 0,
 };
 const groupOf = (k: string): number => (k.charCodeAt(0) === 45 ? G_VAR : (GROUP[k] ?? 0));
@@ -488,7 +748,7 @@ export function clashIn(decls: Decl[]): boolean {
 }
 
 /** groups whose declarations can hide by their value alone */
-const HIDE_GROUPS = G_DISP | G_VIS | G_OP | G_FS | G_CLIP | G_TI | G_OFF | G_SIZE | G_TF;
+const HIDE_GROUPS = G_POS | G_DISP | G_VIS | G_OP | G_FS | G_CLIP | G_TI | G_OFF | G_SIZE | G_TF;
 /** whether a declaration hides depends on the document: a var() in a group that can hide */
 const dynamic = (k: string, v: string): boolean => v.indexOf('var(') >= 0 && !!(groupOf(k) & HIDE_GROUPS);
 
@@ -509,15 +769,18 @@ function mayHide(k: string, v: string): boolean {
     case 'vis':
       return v === 'hidden' || v === 'collapse';
     case 'op':
-      return noOpacity(v);
+      return noOpacity(v) || alphaOf(v) < FAINT;
     case 'fs':
-      return px(v) === 0;
+      return px(v) <= 2; // (nobody reads a pixel or two)
     case 'clip':
       return noClip(v);
     case 'cp':
-      return noClipPath(v);
-    case 'ti':
+      return noClipPath(v) || noShape(v);
     case 'l':
+      return far(v) || px(v) >= FAR_RIGHT;
+    case 'z':
+      return v.charCodeAt(0) === 45;
+    case 'ti':
     case 't':
     case 'ml':
     case 'mt':
@@ -525,9 +788,9 @@ function mayHide(k: string, v: string): boolean {
     case 'tr':
       return v.split(/\s+/).some(far);
     case 'tf':
-      return zeroScale(v) || shift(v, 0) <= -999 || shift(v, 1) <= -999;
+      return zeroScale(v) || tinyScale(v) || shift(v, 0) <= -999 || shift(v, 1) <= -999;
     case 'sc':
-      return zeroScale(v);
+      return zeroScale(v) || tinyScale(v);
     case 'w':
     case 'h':
     case 'mw':
@@ -963,7 +1226,15 @@ export function parseSheet(css: string, base?: string): Sheet {
     const sels = splitTop(selText, ',');
     for (const raw of sels) {
       const sel = raw.trim();
-      if (!sel || PSEUDO_ELEMENT.test(sel)) continue;
+      if (!sel) continue;
+      if (PSEUDO_ELEMENT.test(sel)) {
+        const m = mask & G_BG && /^([^]*?)::?(before|after)$/i.exec(sel);
+        const own = m && !PSEUDO_ELEMENT.test(m[1]) && decls.some((d) => (d.k === 'bgc' && d.v !== 'transparent' && !GLOBAL.test(d.v)) || (d.k === 'bgi' && d.v !== 'none'));
+        if (!own) continue;
+        const of = m[1].trim() || '*';
+        sheet.items.push({ sel: of, spec: specificity(of), key: keyOf(of), need: needOf(of), decls, layer, mask, hmask: 0, vars: null, dyn: false, side: /before/i.test(m[2]) ? -1 : 1 });
+        continue;
+      }
       sheet.items.push({ sel, spec: specificity(sel), key: keyOf(sel), need: needOf(sel), decls, layer, mask, hmask, vars, dyn });
     }
   };
@@ -1285,8 +1556,12 @@ export interface Styled {
   disp: string;
   /** the text colour, while it vanishes or may (else not tracked) */
   ink?: Ink;
-  /** a near-black background is behind: every text colour here is read */
+  /** a near-black background is behind, or a dark box lies beside: every text colour here is read */
   dark?: boolean;
+  /** all but transparent (opacity under .05, its own or of what it is in) */
+  faint?: boolean;
+  /** in something placed below zero (z-index): under the background of what it is in, perhaps */
+  low?: boolean;
 }
 
 /** 0 = visible, 1 = hidden, 2 = screen-reader-only */
@@ -1294,6 +1569,8 @@ export interface Verdict {
   hide: 0 | 1 | 2;
   /** this element's own text is not seen (visibility, font-size 0, ink the colour of the background); descendants may show */
   ownHidden: boolean;
+  /** its own text may be invisible: that takes a layout to tell (1), or it is all but transparent (2) */
+  doubt: 0 | 1 | 2;
   /** what it passes on (the parent's own object when nothing changes) */
   st: Styled;
 }
@@ -1302,24 +1579,61 @@ interface Ink {
   ink: RGBA | null;
   /** -webkit-text-fill-color, when set */
   fill: RGBA | null | undefined;
-  shadow: boolean;
+  /** the colours of its shadow (null: one of them cannot be told) */
+  shadow: RGBA[] | null;
+  /** an outline, in a colour that is not read */
   stroke: boolean;
 }
 interface Behind {
   /** the opaque colour behind (null: cannot be told) */
   bg: RGBA | null;
-  /** something positioned may be drawn between the text and that colour (a hero image, an overlay) */
-  over: boolean;
-  /** a background is painted through the text (background-clip: text) */
-  clipText: boolean;
+  /** … then one of these, where it is a gradient of known colours */
+  any?: RGBA[];
+  /** the element that paints it (null: the page itself) */
+  at: any;
+  /** the background of an element that is cut to its letters (background-clip: text), painted through this text: its colours, null when they cannot be told */
+  clip?: RGBA[] | null;
+}
+/** something that paints beside its ancestors: where text is drawn over it, it is what the text is seen on */
+interface Painter {
+  el: any;
+  /** 0: the element itself, -1 its ::before, 1 its ::after */
+  side: -1 | 0 | 1;
+  /** its colour with its real opacity; null when it cannot be told */
+  c: RGBA | null;
+  /** … then one of these, for an opaque gradient of known colours */
+  any?: RGBA[];
+  /** it fills the box it is placed in */
+  full: boolean;
+}
+/** where an element stands when it is taken out of the flow or raised over it */
+interface Stand {
+  pos: string;
+  /** z-index (0 when auto) */
+  z: number;
+  /** z-index is a number: it holds what is below zero in it */
+  holds: boolean;
 }
 
+const NONE: Painter[] = [];
+const SKIPPED = new Set(['head', 'script', 'style', 'template', 'noscript', 'title', 'meta', 'link', 'option']);
+const hasText = (el: any): boolean => (el.children ?? []).some((c: any) => c.type === 'text' && /\S/.test(c.data));
+/** the colours of a text-shadow; null when one of them cannot be told */
+const shadowOf = (v: string, ink: RGBA | null): RGBA[] | null => {
+  const out: RGBA[] = [];
+  for (const one of splitTop(v, ',')) {
+    const c = /((?:rgba?|hsla?|hwb|oklch|oklab|color|lab|lch|color-mix)\((?:[^()]|\([^()]*\))*\)|#[0-9a-f]+|\b(?!inset)[a-z]{3,}\b)/.exec(one.replace(/[\d.]+(?:px|r?em|pt|v[wh])/g, ' '));
+    const col = c ? (c[1] === 'currentcolor' ? ink : parseColor(c[1])) : ink;
+    if (!col) return null;
+    out.push(col);
+  }
+  return out;
+};
 const BLOCKISH = new Set(['div', 'p', 'section', 'article', 'main', 'nav', 'header', 'footer', 'aside', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'form', 'fieldset', 'figure', 'blockquote', 'pre', 'dl', 'dd', 'dt', 'address', 'details', 'summary', 'hr', 'body', 'html', 'menu', 'dialog', 'figcaption', 'legend', 'center', 'table', 'search', 'hgroup']);
 const SIZED = new Set(['img', 'input', 'button', 'select', 'textarea', 'iframe', 'video', 'canvas', 'svg', 'object', 'embed', 'progress', 'meter']);
 const PICTURE = new Set(['img', 'svg', 'video', 'canvas', 'iframe', 'object', 'embed', 'picture']);
 const UA_BOX = new Set(['button', 'input', 'select', 'textarea', 'fieldset']);
 const UA_INDENT = new Set(['ul', 'ol', 'menu', 'dir', 'blockquote', 'figure', 'dd']);
-const MEDIA = new Set(['img', 'picture', 'video', 'canvas', 'svg', 'iframe', 'object', 'embed']);
 const GLOBAL = /^(?:inherit|unset|revert(?:-layer)?)$/;
 
 /** layered (normal) < unlayered < inline; !important reverses the layers and puts inline last */
@@ -1367,6 +1681,9 @@ interface Built {
   /** the rules that may hide something, indexed the same way (what is matched first) */
   hindex: Map<string, Indexed[]>;
   hany: Indexed[];
+  /** the rules of ::before and ::after that paint a box */
+  sindex: Map<string, Indexed[]>;
+  sany: Indexed[];
 }
 const built = new WeakMap<Sheet, Built[]>();
 
@@ -1390,9 +1707,12 @@ export class Styler {
   private readonly overlay = new Map<Indexed, number>();
   private readonly hideMemo = new Map<string, boolean>();
   private readonly inlineCache = new Map<string, Decl[]>();
-  private readonly media = new WeakMap<any, boolean>();
+  private readonly under = [new Map<any, Painter[] | null>(), new Map<any, Painter[] | null>()];
+  private readonly stands = new WeakMap<any, Stand>();
   /** ids, classes and tags of the elements being visited (the ancestors of the next one), with counts */
-  private readonly anc = new Map<string, number>();
+  private anc = new Map<string, number>();
+  private readonly sindex: Map<string, Indexed[]>;
+  private readonly sany: Indexed[];
   private readonly lists = new WeakMap<any, Indexed[][]>();
   private readonly serials = new WeakMap<any, number>();
   private readonly inkMemo = new WeakMap<any, Ink>();
@@ -1406,7 +1726,7 @@ export class Styler {
     const shared = sheets.length > 0;
     let b = shared ? built.get(sheets[0])?.find((x) => x.quirks === this.quirks && x.sheets.length === sheets.length && x.sheets.every((s, i) => s === sheets[i])) : undefined;
     if (!b) {
-      b = { sheets, quirks: this.quirks, index: new Map(), any: [], dark: false, varVals: new Map(), dyn: new Map(), hindex: new Map(), hany: [] };
+      b = { sheets, quirks: this.quirks, index: new Map(), any: [], dark: false, varVals: new Map(), dyn: new Map(), hindex: new Map(), hany: [], sindex: new Map(), sany: [] };
       this.varVals = b.varVals;
       this.build(b);
       if (shared) {
@@ -1420,6 +1740,8 @@ export class Styler {
     this.any = b.any;
     this.hindex = b.hindex;
     this.hany = b.hany;
+    this.sindex = b.sindex;
+    this.sany = b.sany;
     this.varVals = b.varVals;
     this.darkCanvas = b.dark;
     this.active = b.index.size > 0 || b.any.length > 0;
@@ -1478,6 +1800,14 @@ export class Styler {
         const li = it.layer === null ? 1000 : Math.max(0, layers.indexOf(it.layer));
         const rule = this.quirks && it.need ? { ...it, need: it.need.map((t) => (t.charCodeAt(0) < 65 ? t.toLowerCase() : t)) } : it;
         const ix: Indexed = { rule, h: rule.hmask, order: order++, layer: li, fn: undefined, at: 0, hit: false };
+        if (it.side) {
+          const k = this.keyOf(it);
+          const l = b.sindex.get(k);
+          if (k === '*') b.sany.push(ix);
+          else if (l) l.push(ix);
+          else b.sindex.set(k, [ix]);
+          continue;
+        }
         all.push(ix);
         const key = this.quirks && (it.key.charAt(0) === '.' || it.key.charAt(0) === '#') ? it.key.toLowerCase() : it.key;
         if (key === '*') b.any.push(ix);
@@ -1737,26 +2067,6 @@ export class Styler {
     return w ? (w.v.indexOf('var(') >= 0 ? this.resolve(el, w.v) : w.v) : '';
   }
 
-  /** does the element hold pictures or media (a hero image behind text drawn over it)? */
-  private holdsMedia(el: any): boolean {
-    let m = this.media.get(el);
-    if (m !== undefined) return m;
-    m = false;
-    let budget = 2000;
-    const stack: any[] = [...(el.children ?? [])];
-    while (stack.length && budget-- > 0) {
-      const n = stack.pop();
-      if (n.type !== 'tag') continue;
-      if (MEDIA.has(n.name) || /background/i.test(n.attribs?.style ?? '')) {
-        m = true;
-        break;
-      }
-      if (n.children) for (const c of n.children) stack.push(c);
-    }
-    this.media.set(el, m);
-    return m;
-  }
-
   /** count of elements inside, up to `max` */
   private size(el: any, max: number): number {
     let n = 0;
@@ -1829,19 +2139,32 @@ export class Styler {
     let ink = up.ink;
     if (need & G_BG) {
       const b = this.behindOf(el);
-      set('dark', !!b.bg && !b.over && darkBg(b.bg));
+      set('dark', (!!b.bg && darkBg(b.bg)) || !!up.dark && b.bg !== null && b.at !== el);
+      // a dark box laid beside: black text after it may be drawn on it (those come next, with the same parent)
+      if (!up.dark && !st.disp.startsWith('none') && this.standOf(el).pos === 'out') up.dark = true;
     }
     if (need & (G_INK | G_BG)) {
       const k = this.inkOf(el);
-      ink = paleInk(k.fill !== undefined ? k.fill : k.ink) || this.clash(k, this.behindOf(el)) ? k : undefined;
+      ink = st.dark || paleInk(k.fill !== undefined ? k.fill : k.ink) || this.clash(k, this.behindOf(el)) ? k : undefined;
     }
     set('ink', ink);
-    if (!(need & ~(G_INK | G_BG))) return { hide: 0, ownHidden: !st.vis || (st.fs === 0 && !PICTURE.has(tag)) || (!!ink && this.inkless(el, ink)), st };
+    // a pixel or two high: nobody reads it (an icon's name at most, so it stays a name)
+    const small = st.fs > 0 && st.fs <= 2 && !PICTURE.has(tag);
+    const own = (hide: number): Pick<Verdict, 'ownHidden' | 'doubt'> => {
+      if (!st.vis || (st.fs === 0 && !PICTURE.has(tag)) || small) return { ownHidden: true, doubt: 0 };
+      if (hide || !hasText(el)) return { ownHidden: false, doubt: 0 };
+      const v = ink ? this.judge(el, ink) : 0;
+      return { ownHidden: v === 1, doubt: v === 2 || (v === 0 && st.low) ? 1 : v === 0 && st.faint ? (this.scripts ? 1 : 2) : 0 };
+    };
+    if (small && !el.children?.some((c: any) => c.type === 'tag')) return { hide: 2, ownHidden: true, doubt: 0, st };
+    if (!(need & ~(G_INK | G_BG))) return { hide: 0, ...own(0), st };
     const pos = val('pos');
     const positioned = pos !== '' && pos !== 'static' && pos !== 'initial' && !GLOBAL.test(pos);
+    if (positioned && parseInt(val('z'), 10) < 0) set('low', true);
     const hide = this.boxHides(el, tag, val, positioned ? pos : '', up);
-    const ownHidden = !st.vis || (st.fs === 0 && !PICTURE.has(tag)) || (!hide && !!ink && this.inkless(el, ink));
-    return { hide, ownHidden, st };
+    const op = val('op');
+    if (op && alphaOf(op) < FAINT) set('faint', true);
+    return { hide, ...own(hide), st };
   }
 
   // ── ink and what is behind it, resolved only where text is drawn ──
@@ -1849,7 +2172,7 @@ export class Styler {
   private inkOf(el: any): Ink {
     if (!el || el.type === 'root' || !el.name) {
       const known = this.complete && !this.darkCanvas;
-      return { ink: known ? BLACK : null, fill: undefined, shadow: false, stroke: false };
+      return { ink: known ? BLACK : null, fill: undefined, shadow: [], stroke: false };
     }
     let k = this.inkMemo.get(el);
     if (k) return k;
@@ -1866,7 +2189,7 @@ export class Styler {
     const fill = this.valOf(el, win, 'tfc');
     if (fill && !GLOBAL.test(fill)) set('fill', fill === 'initial' || fill === 'currentcolor' ? undefined : parseColor(fill));
     const tsh = this.valOf(el, win, 'tsh');
-    if (tsh && !GLOBAL.test(tsh)) set('shadow', tsh !== 'none' && tsh !== 'initial');
+    if (tsh && !GLOBAL.test(tsh)) set('shadow', tsh === 'none' || tsh === 'initial' ? [] : shadowOf(tsh, k.ink));
     const tst = this.valOf(el, win, 'tst');
     if (tst && !GLOBAL.test(tst)) set('stroke', px(tst) > 0 || /^(?:thin|medium|thick)$/.test(tst));
     this.inkMemo.set(el, k);
@@ -1874,55 +2197,376 @@ export class Styler {
   }
 
   private behindOf(el: any): Behind {
-    if (!el || el.type === 'root' || !el.name) return { bg: this.complete && !this.darkCanvas ? WHITE : null, over: false, clipText: false };
+    if (!el || el.type === 'root' || !el.name) return { bg: this.complete && !this.darkCanvas ? WHITE : null, at: null };
     let b = this.behinds.get(el);
     if (b) return b;
     const up = this.behindOf(el.parent);
     const win: Win = {};
-    this.resolveOn(el, G_BG | G_POS, win, false);
-    b = { bg: up.bg, over: up.over, clipText: up.clipText };
-    if (this.valOf(el, win, 'bcl') === 'text') b.clipText = true;
-    const bgi = this.valOf(el, win, 'bgi');
-    const bgc = this.valOf(el, win, 'bgc');
-    if (bgi && bgi !== 'none' && bgi !== 'initial' && !GLOBAL.test(bgi)) {
-      b.bg = null;
-      b.over = false;
-    } else if (bgc && bgc !== 'initial' && !GLOBAL.test(bgc)) {
-      const c = bgc === 'currentcolor' ? this.inkOf(el).ink : parseColor(bgc);
-      if (!c) {
-        b.bg = null;
-        b.over = false;
-      } else if (c[3] >= 1) {
-        b.bg = c;
-        b.over = false;
-      } else if (c[3] > 0) b.bg = up.bg ? blend(c, up.bg) : null;
+    this.resolveOn(el, G_BG, win, false);
+    const { colours, known } = this.paintOf(el, win);
+    b = up;
+    if (this.valOf(el, win, 'bcl') === 'text') {
+      // its background is the colour of the letters, not what is behind them
+      b = { ...up, clip: known && colours.length ? colours.flat() : null };
+    } else if (!known) b = { bg: null, at: el };
+    else {
+      for (const layer of colours) {
+        if (layer.length === 1) {
+          const c = layer[0];
+          if (c[3] >= 1) b = { bg: c, at: el };
+          else if (c[3] > 0) b = b.bg ? { ...b, bg: blend(c, b.bg) } : b.any ? { ...b, any: b.any.map((x) => blend(c, x)) } : b;
+        } else {
+          const on: RGBA[] | undefined = b.bg ? [b.bg] : b.any;
+          const solid = layer.every((c) => c[3] >= 1);
+          b = solid ? { bg: null, any: layer, at: el } : on ? { bg: null, any: layer.flatMap((c) => on.map((u) => blend(c, u))).slice(0, 24), at: b.at } : { bg: null, at: el };
+        }
+      }
     }
-    const pos = this.valOf(el, win, 'pos');
-    if (pos === 'absolute' || pos === 'fixed' || ((pos === 'relative' || pos === 'sticky') && this.holdsMedia(el))) b.over = true;
     this.behinds.set(el, b);
     return b;
   }
 
-  /** text in this colour on this background is not seen */
-  private clash(k: Ink, b: Behind): boolean {
-    if (k.shadow || k.stroke || b.clipText) return false;
-    const ink = k.fill !== undefined ? k.fill : k.ink;
-    if (!ink) return false;
-    if (ink[3] === 0) return true;
-    if (!b.bg || b.over) return false;
-    return contrast(ink[3] < 1 ? blend(ink, b.bg) : ink, b.bg) < INKLESS;
-  }
-
-  /** the element's own text is drawn in the colour of what is behind it, or in no colour at all */
-  private inkless(el: any, k: Ink): boolean {
-    let text = false;
-    for (const c of el.children ?? []) {
-      if (c.type === 'text' && /\S/.test(c.data)) {
-        text = true;
-        break;
+  /** what an element's background paints: its colour, then its pictures from the lowest up, each with the colours it may show there */
+  private paintOf(el: any, win: Win): { colours: RGBA[][]; known: boolean } {
+    let bgi = this.valOf(el, win, 'bgi');
+    let bgc = this.valOf(el, win, 'bgc');
+    if (win.bgc?.v.includes('var(') || win.bgi?.v.includes('var(')) {
+      // a shorthand written with var(): its parts are told apart now
+      if (bgi && !/^(?:none|initial)$/.test(bgi) && !GLOBAL.test(bgi)) bgi = splitBackground(bgi).img;
+      if (bgc && !parseColor(bgc) && !/^(?:initial|currentcolor)$/.test(bgc) && !GLOBAL.test(bgc)) {
+        const g = splitBackground(bgc);
+        if (g.col !== 'transparent' || g.img !== 'none') bgc = g.col;
       }
     }
-    return text && this.clash(k, this.behindOf(el));
+    const colours: RGBA[][] = [];
+    let known = true;
+    if (bgc && bgc !== 'initial' && !GLOBAL.test(bgc)) {
+      const c = bgc === 'currentcolor' ? this.inkOf(el).ink : parseColor(bgc);
+      if (!c) known = false;
+      else if (c[3] > 0) colours.push([c]);
+    }
+    if (bgi && bgi !== 'none' && bgi !== 'initial' && !GLOBAL.test(bgi)) {
+      for (const img of splitTop(bgi, ',').reverse()) {
+        const c = img.trim() === 'none' ? [] : coloursOf(img.trim());
+        if (!c) known = false;
+        else if (c.some((x) => x[3] > 0)) {
+          // an opaque gradient over a picture that is not known settles it again
+          if (c.every((x) => x[3] >= 1)) known = true;
+          colours.push(c);
+        }
+      }
+    }
+    return { colours, known };
+  }
+
+  /** is the text drawn in the colour of what its ancestors paint, or in no colour at all? */
+  private clash(k: Ink, b: Behind): boolean {
+    const marks = this.marksOf(k, b);
+    if (!marks) return false;
+    if (!marks.length) return true;
+    const on = b.bg ? [b.bg] : b.any;
+    return !!on && on.some((u) => marks.every((c) => alike(blend(c, u), u)));
+  }
+
+  /** the colours a text is drawn in, those one sees through left out; null when one of them cannot be told */
+  private marksOf(k: Ink, b: Behind): RGBA[] | null {
+    const ink = k.fill !== undefined ? k.fill : k.ink;
+    if (k.stroke || !k.shadow || !ink || b.clip === null) return null;
+    return [ink, ...k.shadow, ...(b.clip ?? [])].filter((c) => c[3] > 0);
+  }
+
+  /**
+   * Does a person see the text of `el`? 0: yes, as far as can be told; 1: no, it has the colour of what is under it;
+   * 2: that takes a layout. What may be under it is looked at from the top: what is placed over its ancestors'
+   * background and below the text, by the order the styles give.
+   */
+  private judge(el: any, k: Ink): 0 | 1 | 2 {
+    const b = this.behindOf(el);
+    const marks = this.marksOf(k, b);
+    if (!marks) return 0;
+    if (!marks.length) return 1;
+    const gone = (u: RGBA): boolean => marks.every((c) => alike(blend(c, u), u));
+    const on = b.bg ? [b.bg] : b.any;
+    const same = on ? on.filter(gone).length : 0;
+    const chain: 0 | 1 | 2 = !on ? 2 : same === on.length ? 1 : same ? 2 : 0;
+    // where its ancestors do not hide it, only what is laid right beside one of them is looked at
+    if (chain !== 1 && !this.beside(el, b.at)) return chain;
+    const under = this.paintersUnder(el, b.at, chain ? null : gone);
+    // too much to look through: what the ancestors say stands
+    if (!under) return chain;
+    let doubt = false;
+    for (const p of under) {
+      // a gradient that the text stands out from wherever it is
+      if (!p.c && p.full && p.any && !p.any.some(gone)) return doubt ? 2 : 0;
+      if (!p.c) {
+        // a picture under text that stands out from the page as it is gives no reason for doubt
+        if (chain) doubt = true;
+        continue;
+      }
+      const c = p.c[3] >= 1 ? p.c : on ? blend(p.c, on[0]) : null;
+      if (!c) continue;
+      if (gone(c)) {
+        if (p.full && (p.c[3] >= 1 || chain === 1)) return doubt ? 2 : 1;
+      } else if (p.full) return doubt ? 2 : 0;
+      else if (chain) doubt = true;
+    }
+    return chain === 0 ? 0 : doubt ? 2 : chain;
+  }
+
+  /** is a box taken out of the flow next to the text or one of its ancestors, up to `at`, or do these paint ::before or ::after? */
+  private beside(el: any, at: any): boolean {
+    for (let a = el; a && a.name; a = a.parent) {
+      if (this.sidesOf(a).length) return true;
+      if (a === at) return false;
+      const near = a.parent?.children ?? [];
+      const i = near.indexOf(a);
+      for (let k = Math.max(0, i - 6); k < Math.min(near.length, i + 4); k++) if (k !== i && near[k].type === 'tag' && !SKIPPED.has(near[k].name) && this.standOf(near[k]).pos === 'out') return true;
+    }
+    return false;
+  }
+
+  /** what an element's place in the order of painting is made of */
+  private standOf(el: any): Stand {
+    let s = this.stands.get(el);
+    if (s) return s;
+    const win: Win = {};
+    this.resolveOn(el, G_POS | G_OP | G_TF, win, false);
+    const pos = this.valOf(el, win, 'pos');
+    const z = parseInt(this.valOf(el, win, 'z'), 10);
+    const lifted = pos === 'relative' || pos === 'sticky' || pos === 'absolute' || pos === 'fixed';
+    const op = this.valOf(el, win, 'op');
+    const tf = this.valOf(el, win, 'tf');
+    const layer = (op !== '' && alphaOf(op) < 1) || (tf !== '' && tf !== 'none' && !GLOBAL.test(tf));
+    s = { pos: pos === 'absolute' || pos === 'fixed' ? 'out' : lifted ? 'in' : layer ? 'layer' : '', z: z === z ? z : 0, holds: z === z || layer || pos === 'fixed' || pos === 'sticky' };
+    this.stands.set(el, s);
+    return s;
+  }
+
+  /**
+   * Every element inside `at` (null: the page) that paints something, in the order of the page; null: too many. `flow`:
+   * also those that stand in the flow; under a text that stands in it too only what is taken out of it can lie.
+   */
+  private paintersIn(at: any, el: any, flow: boolean): Painter[] | null {
+    const memo = this.under[flow ? 1 : 0];
+    let list = memo.get(at);
+    if (list !== undefined) return list;
+    list = [];
+    let root = at;
+    if (!root) for (root = el; root.parent; ) root = root.parent;
+    // rules are matched with the tags, ids and classes of the elements around: here those around each element looked at
+    const was = this.anc;
+    this.anc = new Map();
+    for (let a = root; a && a.name; a = a.parent) this.tokens(a, 1);
+    let left = flow ? 1500 : 6000;
+    const way: any[] = []; // the elements in the flow on the way down, looked at once something is taken out of it in them
+    const walk = (n: any, alpha: number, out: boolean): boolean => {
+      for (const c of n.children ?? []) {
+        if (c.type !== 'tag' || SKIPPED.has(c.name)) continue;
+        if (--left < 0) return false;
+        if (!out && this.standOf(c).pos !== 'out') {
+          const sides = this.sidesOf(c);
+          if (sides.length && way.every((e) => this.lookAt(e).alpha >= FAINT) && this.lookAt(c).alpha >= FAINT) list!.push(...sides);
+          if (!c.children?.length) continue;
+          way.push(c);
+          this.tokens(c, 1);
+          const ok = walk(c, 1, false);
+          this.tokens(c, -1);
+          way.pop();
+          if (!ok) return false;
+          continue;
+        }
+        const r = this.lookAt(c);
+        const a = (out ? alpha : way.reduce((x, e) => x * this.lookAt(e).alpha, 1)) * r.alpha;
+        if (a < FAINT) continue; // nor is what is in it
+        for (const p of r.paints) {
+          if (!p.c) list!.push(p);
+          else if (p.c[3] * a >= 0.03) list!.push(a === 1 ? p : this.faded(p, a));
+        }
+        if (!c.children?.length) continue;
+        this.tokens(c, 1);
+        const ok = walk(c, a, true);
+        this.tokens(c, -1);
+        if (!ok) return false;
+      }
+      return true;
+    };
+    if (at) list.push(...this.sidesOf(at));
+    if (!walk(root, 1, flow)) list = null;
+    this.anc = was;
+    memo.set(at, list);
+    return list;
+  }
+
+  private faded(p: Painter, a: number): Painter {
+    const q: Painter = { ...p, c: [p.c![0], p.c![1], p.c![2], p.c![3] * a] };
+    const s = this.sideStands.get(p);
+    if (s) this.sideStands.set(q, s);
+    return q;
+  }
+
+  /** what an element paints itself, with ::before and ::after, and its own opacity: 0 when neither it nor what is in it lies under anything */
+  private readonly looks = new WeakMap<any, { alpha: number; paints: Painter[] }>();
+  private lookAt(c: any): { alpha: number; paints: Painter[] } {
+    let r = this.looks.get(c);
+    if (r) return r;
+    r = { alpha: 0, paints: [] };
+    this.looks.set(c, r);
+    const win: Win = {};
+    this.resolveOn(c, G_DISP | G_VIS | G_OP | G_SIZE | G_OFF | G_BG | G_TF | G_CLIP, win, false);
+    const val = (k: string): string => (win[k] ? this.valOf(c, win, k) : '');
+    if (val('disp') === 'none' || 'hidden' in (c.attribs ?? {})) return r;
+    // cut to nothing, moved away, shrunk
+    const cp = val('cp');
+    if (((clipped(val('ox')) || clipped(val('oy'))) && (tiny(val('w')) || tiny(val('h')))) || zeroScale(val('tf')) || (cp && (noClipPath(cp) || noShape(cp))) || far(val('l')) || far(val('t'))) return r;
+    r.alpha = val('op') ? alphaOf(val('op')) : 1;
+    const vis = val('vis');
+    if (vis === 'hidden' || vis === 'collapse') return r;
+    const sides = this.sidesOf(c);
+    if (sides[0]?.side === -1) r.paints.push(sides[0]);
+    if (!(px(val('w')) <= 40 && px(val('h')) <= 40)) {
+      const { colours, known } = win.bgc || win.bgi ? this.paintOf(c, win) : { colours: [], known: true };
+      const clip = val('bcl') === 'text';
+      const pic = PICTURE.has(c.name) ? this.pictureOf(c) : CLEAR;
+      const last = clip ? undefined : colours[colours.length - 1];
+      const c1 = !known && !clip ? null : !pic || pic[3] > 0 ? pic : last ? (last.length === 1 ? last[0] : null) : CLEAR;
+      if (!c1 || c1[3] > 0) r.paints.push({ el: c, side: 0, c: c1, any: known && !c1 && pic && last?.every((x) => x[3] >= 1) && r.alpha === 1 ? last : undefined, full: this.fills(val) });
+    }
+    if (sides[sides.length - 1]?.side === 1) r.paints.push(sides[sides.length - 1]);
+    return r;
+  }
+
+  /** does a placed box fill the one it is placed in? */
+  private fills(val: (k: string) => string): boolean {
+    const zero = (k: string): boolean => px(val(k)) === 0;
+    return zero('l') && zero('t') && (zero('r') || val('w') === '100%') && (zero('b') || val('h') === '100%' || px(val('h')) >= 16);
+  }
+
+  /** what ::before and ::after of an element paint, when they are placed and have a colour */
+  private readonly sideMemo = new WeakMap<any, Painter[]>();
+  private sidesOf(el: any): Painter[] {
+    if (!this.sindex.size && !this.sany.length) return NONE;
+    let out = this.sideMemo.get(el);
+    if (out) return out;
+    out = NONE;
+    const rules = this.listsIn(el, this.sindex, this.sany).flat();
+    for (const side of rules.length ? ([-1, 1] as const) : []) {
+      const win: Win = {};
+      let any = false;
+      for (const ix of rules) {
+        if (ix.rule.side !== side || !this.test(el, ix)) continue;
+        any = true;
+        for (const d of ix.rule.decls) {
+          const s = score(d.i, false, ix.layer, ix.rule.spec, ix.order);
+          if (!win[d.k] || win[d.k].s <= s) win[d.k] = { v: d.v, s };
+        }
+      }
+      if (!any) continue;
+      const val = (k: string): string => (win[k] ? this.valOf(el, win, k) : '');
+      const op = val('op') ? alphaOf(val('op')) : 1;
+      // (a line of a few pixels, an icon: nothing text is seen on)
+      if (val('disp') === 'none' || val('vis') === 'hidden' || op < FAINT || px(val('h')) <= 4 || px(val('w')) <= 4 || (px(val('w')) <= 40 && px(val('h')) <= 40)) continue;
+      const { colours, known } = this.paintOf(el, win);
+      const last = colours[colours.length - 1];
+      if (known && !last) continue;
+      const c = known && last.length === 1 ? last[0] : null;
+      const p: Painter = { el, side, c: c && [c[0], c[1], c[2], c[3] * op], full: this.fills(val) };
+      this.sideStands.set(p, { pos: /^(?:absolute|fixed)$/.test(val('pos')) ? 'out' : '', z: parseInt(val('z'), 10) || 0, holds: true });
+      out = [...out, p];
+    }
+    this.sideMemo.set(el, out);
+    return out;
+  }
+  private readonly sideStands = new WeakMap<Painter, Stand>();
+
+  /** the colour a picture shows: none for an empty one, null when it cannot be told */
+  private pictureOf(el: any): RGBA | null {
+    const a = el.attribs ?? {};
+    const child = (el.children ?? []).some((c: any) => c.type === 'tag');
+    switch (el.name) {
+      case 'img': {
+        if (!a.src && !a.srcset && !a['data-src']) return CLEAR;
+        if (px((a.width ?? '') + 'px') <= 2 && px((a.height ?? '') + 'px') <= 2) return CLEAR; // a tracking pixel
+        return /^data:/i.test(a.src ?? '') && !a.srcset && !a['data-src'] ? dataPicture(a.src) : null;
+      }
+      case 'picture':
+        return CLEAR; // its <img> is looked at itself
+      case 'video':
+        return a.src || a.poster || child ? null : CLEAR;
+      case 'canvas':
+        return this.scripts ? null : CLEAR;
+      case 'svg': {
+        const shapes = (el.children ?? []).filter((c: any) => c.type === 'tag' && !/^(?:title|desc|defs|metadata)$/.test(c.name));
+        if (!shapes.length) return CLEAR;
+        const r = shapes[0];
+        const all = shapes.length === 1 && r.name === 'rect' && r.attribs?.width === '100%' && r.attribs?.height === '100%' && !r.attribs.class && !r.attribs.style;
+        return all ? parseColor((r.attribs.fill ?? 'black').toLowerCase()) : null;
+      }
+      default:
+        return null;
+    }
+  }
+
+  /** what may be drawn under the text of `el`, over the background that `at` paints: the topmost first; null: too much to tell */
+  private paintersUnder(el: any, at: any, over: ((c: RGBA) => boolean) | null): Painter[] | null {
+    let flow = false;
+    for (let a = el; a && a.name && a !== at && !flow; a = a.parent) flow = this.standOf(a).pos === 'out';
+    const all = this.paintersIn(at, el, flow);
+    if (!all) return null;
+    // (a text its ancestors show is hidden only by a box in its own colour that fills the place)
+    if (!all.length || (over && !all.some((p) => p.full && p.c && over(p.c)))) return NONE;
+    const kin = new Map<any, any>(); // an ancestor of the text (or itself) -> its child towards the text
+    let below: any = null;
+    for (let a = el; a; a = a.parent) {
+      kin.set(a, below);
+      below = a;
+      if (a === at) break;
+    }
+    /** the outermost element raised or taken out between `from` (left out) and the text or painter */
+    const outer = (path: any[]): Stand | null => {
+      for (const e of path) {
+        const s = this.standOf(e);
+        if (s.pos) return s;
+      }
+      return null;
+    };
+    const mine = new Map<any, Stand | null>();
+    const got: { p: Painter; z: number; at: number }[] = [];
+    all.forEach((p, i) => {
+      // up from the painter to the first ancestor it shares with the text
+      const path: any[] = [];
+      let a = p.el;
+      if (p.side === 0) {
+        if (kin.has(a)) return; // an ancestor paints what `at` and behindOf() know of
+        for (; a && !kin.has(a); a = a.parent) path.unshift(a);
+      } else if (!kin.has(a)) for (; a && !kin.has(a); a = a.parent) path.unshift(a);
+      if (!kin.has(a)) return;
+      const side = p.side ? this.sideStands.get(p) : undefined;
+      if (p.side && !side) return;
+      const its = outer(path) ?? side ?? null;
+      let ours = mine.get(a);
+      if (ours === undefined) {
+        const down: any[] = [];
+        for (let e = kin.get(a); e; e = kin.get(e)) down.push(e);
+        mine.set(a, (ours = outer(down)));
+      }
+      const free = its?.pos === 'out';
+      if (!free && ours?.pos !== 'out') return; // both in the flow: side by side
+      const pz = its?.pos ? its.z : -0.5;
+      const tz = ours?.pos ? ours.z : -0.4;
+      if (pz > tz) return; // over the text
+      if (pz === tz) {
+        // the one that comes later is on top
+        const t = kin.get(a);
+        if (!t || p.side > 0 || (p.side === 0 && a.children.indexOf(path[0]) > a.children.indexOf(t))) return;
+      }
+      // below zero it goes under the background of every box that is no layer of its own, the page's excepted
+      if (pz < 0 && pz !== -0.5 && at && at.name !== 'body' && at.name !== 'html' && !this.standOf(at).holds) {
+        got.push({ p: { ...p, c: null, full: false }, z: pz, at: i });
+        return;
+      }
+      got.push({ p, z: pz, at: i });
+    });
+    return got.sort((x, y) => y.z - x.z || y.at - x.at).map((x) => x.p);
   }
 
   private fontPx(v: string, parent: number): number {
@@ -1951,7 +2595,8 @@ export class Styler {
     const op = val('op');
     if (op && noOpacity(op) && still && !this.fadeIn(el, pos)) return 1;
     if (still && (zeroScale(val('tf')) || zeroScale(val('sc')))) return 1;
-    if (noClip(val('clip')) || noClipPath(val('cp'))) return 2;
+    if (still && (tinyScale(val('tf')) || tinyScale(val('sc')))) return 2;
+    if (noClip(val('clip')) || noClipPath(val('cp')) || noShape(val('cp'))) return 2;
     if (far(val('ti'))) return 2;
     const lifted = pos === 'absolute' || pos === 'fixed';
     // a clipped box of no width or height: the classic sr-only recipe when taken out of the flow, else a collapsed panel
@@ -1985,7 +2630,7 @@ export class Styler {
     const tr = val('tr').split(/\s+/);
     const ox = part(val('l')) + part(val('ml')) + shift(val('tf'), 0) + (tr[0] ? px(tr[0]) || 0 : 0);
     const oy = part(val('t')) + part(val('mt')) + shift(val('tf'), 1) + (tr[1] ? px(tr[1]) || 0 : 0);
-    if ((parked(ox, val('w')) || parked(oy, val('h'))) && still) return 2;
+    if ((parked(ox, val('w')) || parked(oy, val('h')) || (lifted && ox >= FAR_RIGHT)) && still) return 2;
     return 0;
   }
 

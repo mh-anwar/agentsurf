@@ -13,7 +13,7 @@ import { createWireEngine } from '../src/net/http.ts';
 import { createChromeEngine, findBrowser } from '../src/engines/chrome/index.ts';
 import { compile } from '../src/compile.ts';
 import { parseHtml } from '../src/parse.ts';
-import { parseSheet } from '../src/style.ts';
+import { dataPicture, parseColor, parseSheet } from '../src/style.ts';
 import type { Engine, Loaded, Tier } from '../src/types.ts';
 import { makeCtx } from './chrome.helpers.ts';
 
@@ -234,5 +234,73 @@ describe('reading the CSS stays cheap', () => {
     const doc = parseHtml(html, { url: 'http://site.test/', sheets });
     const t = JSON.stringify(compile(doc, 'http://site.test/', { tier: 'wire' }).blocks);
     assert.ok(!/Title 50\b/.test(t) && /Title 52\b/.test(t)); // .t50 is display:none, .t52 and .m52 show
+  });
+});
+
+describe('what lies under a text, over plain HTTP', () => {
+  const lines = (html: string): { text: string; q?: number }[] => {
+    const out: { text: string; q?: number }[] = [];
+    const walk = (n: any, h: boolean) => {
+      for (const c of n.c ?? []) {
+        if (c.t !== '#text') walk(c, h || !!c.h || !!c.sr);
+        else if (!h && /MK/.test(c.x)) out.push({ text: c.x.trim(), ...(n.q ? { q: n.q } : {}) });
+      }
+    };
+    walk(parseHtml(html).root, false);
+    return out;
+  };
+  const box = (inner: string, css = '') => `<div style="position:relative;height:60px;background:#fff;${css}">${inner}</div>`;
+  const abs = 'position:absolute;inset:0';
+  const text = '<p style="position:relative;color:#fff">MK</p>';
+  const shows = (html: string) => lines(html).map((l) => l.q ?? 0);
+
+  it('nothing at all, or something in the same colour: the text is left out', () => {
+    for (const under of [
+      `<div style="${abs};background:linear-gradient(#fff,#fefefe)"></div>`,
+      `<div style="${abs};background:#000;opacity:.01"></div>`,
+      `<div style="opacity:.02"><div style="${abs};background:#000"></div></div>`,
+      `<div style="${abs};background:#000;visibility:hidden"></div>`,
+      `<div style="display:none"><div style="${abs};background:#000"></div></div>`,
+      `<div style="${abs};background:#000"></div><div style="${abs};background:#fff"></div>`,
+      `<div style="${abs};z-index:5;background:#000"></div>`,
+      `<canvas style="${abs}"></canvas>`,
+      `<svg style="${abs}"><title>x</title></svg>`,
+      `<img width=1 height=1 src="https://x.example/pixel" style="position:absolute">`,
+    ]) assert.deepEqual(lines(box(under + text)), [], under);
+    assert.deepEqual(lines(`<style>.a::before{content:"";${abs};background:#fff}</style><div class=a style="position:relative;background:#000">${text}</div>`), []);
+    assert.deepEqual(lines(box(`<div style="${abs};background:#000"></div><p style="position:relative">MK</p>`)), [], 'black on a black box beside it');
+  });
+
+  it('something the text stands out from: it is read, without a doubt where the styles settle it', () => {
+    for (const [under, q] of [
+      [`<div style="${abs};background:#111"></div>`, 0],
+      [`<div style="${abs};background:linear-gradient(90deg,#123,#456)"></div>`, 0],
+      [`<div style="${abs};background:linear-gradient(#fff 99%,#000)"></div>`, 4],
+      [`<img src="https://x.example/photo.jpg" style="${abs}">`, 4],
+      [`<div style="${abs};background-image:url(https://x.example/photo.jpg)"></div>`, 4],
+      [`<div style="position:absolute;left:0;top:0;background:#000">menu</div>`, 4],
+    ] as const) assert.deepEqual(shows(box(under + text)), [q], under);
+    assert.deepEqual(shows('<body style="background:#fff"><div style="position:fixed;inset:0;z-index:-1;background:#102030"></div><p style="color:#fff">MK</p>'), [0], 'a dark layer behind the whole page');
+    assert.deepEqual(shows('<style>.d::after{content:"";position:absolute;inset:0;z-index:-1;background:#024}</style><div class=d style="position:relative;z-index:0"><p style="color:#fff">MK</p></div>'), [0]);
+    assert.deepEqual(shows('<p style="color:#c00;background:#197319">MK</p>'), [0], 'red on green of the same brightness');
+    assert.deepEqual(shows(box('<p style="opacity:.01">MK</p>')), [3], 'all but transparent');
+  });
+
+  it('reads the colour of small data: pictures and of modern notations', () => {
+    const gif = (s: string) => dataPicture('data:image/gif;base64,' + s);
+    assert.deepEqual(gif('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'), [0, 0, 0, 0]);
+    assert.deepEqual(gif('R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw=='), [0, 0, 0, 1]);
+    assert.equal(gif('bm90IGEgcGljdHVyZQ=='), null);
+    assert.equal(dataPicture('data:image/svg+xml,%zz'), null, 'what cannot be decoded is not known');
+    assert.deepEqual(parseColor('oklch(1 0 0)'), [255, 255, 255, 1]);
+    assert.deepEqual(parseColor('color(srgb 1 0.5 0 / 50%)'), [255, 128, 0, 0.5]);
+    assert.equal(parseColor('color(display-p3 1 1 1)'), null);
+  });
+
+  it('a page with thousands of boxes is read in good time', () => {
+    const html = '<style>.b{position:absolute;inset:0;background:#fff}.t{color:#fff;position:relative}</style>' + '<div style="position:relative"><div class=b></div><p class=t>MK</p></div>'.repeat(3000);
+    const t0 = performance.now();
+    lines(html);
+    assert.ok(performance.now() - t0 < 3000, `${performance.now() - t0} ms`);
   });
 });

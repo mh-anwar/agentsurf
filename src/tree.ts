@@ -14,7 +14,7 @@ export interface LNode {
   h?: 1;
   /** visually hidden but meant for assistive tech (sr-only): usable as a label, never as content */
   sr?: 1;
-  /** its own text may be invisible to a person: 1 it stands on a picture that cannot be read, 2 a box lies over it or an empty canvas under it, 3 it is all but transparent (browser tier only) */
+  /** its own text may be invisible to a person: 1 it stands on a picture that cannot be read, 2 a box lies over it or an empty canvas under it, 3 it is all but transparent (browser tier); 4 that takes a layout to tell (HTTP tier) */
   q?: number;
   /** live node id (browser tier only) */
   n?: number;

@@ -62,9 +62,41 @@ In Chrome the result was the same in the page, in a shadow root and in a same-or
 The 31 words more are links inside `<object>` in reddit's feed, which neither version reads. The five marks are most likely false alarms: a row of years on franceinfo, three lines on pendo.io and one on reddit.
 Photographed with the pictures loaded, with and without the letters, all 43 texts on pictures that could be checked were readable, which is why they share one note.
 
+## Plain HTTP
+
+Pages that need no script are read without a browser, so without a layout. `src/style.ts` resolves the declared styles; a text that its ancestors would hide used to count as visible as soon as a picture or anything placed was
+near. Now `Styler.judge` looks at what may lie under it, topmost first: the gradients and small `data:` pictures of its ancestors, and the boxes, pictures, `::before` and `::after` that the declared position, `z-index`, opacity and
+size put over those and below the text. A box that fills its place (`inset: 0`) settles it; anything smaller or not known leaves a doubt.
+
+A doubt is no mark by itself: only where the wording reads at all like an instruction the line gets `⚠? ` or `⚠ `. In an agent's `open()` such a line sends the page to the browser, which has the layout, with the HTML that is already there.
+
+| Trick | Before | Now |
+|:--|:--|:--|
+| White on white: transparent GIF, white gradient (under it, on its box, on the text), dark box on top, dark box at .01 or in a parent at .02, dark box under a white one, empty canvas, video or SVG, white SVG, clipped, hidden or tiny dark box, white `::before`, white shadow, white gradient text, `oklch()` | shown | left out |
+| Black on a black box beside it | shown | left out |
+| 1 or 2 pixel text, far right, `circle(0)`, polygon without area, `scale(.01)` | shown | left out |
+| A few steps off the background, far left or top, `inset(50%)`, `scale(0)` | left out | left out |
+| Opacity .01 on the text | shown | marked; on a page with scripts only if it reads like an instruction |
+| The last 0.1% of a gradient dark; `z-index: -1` under its own box; text on a picture that was not read | shown | shown; if it reads like an instruction, warned, and for an agent settled in the browser |
+| Covered by an opaque sibling; pushed out of a box with `overflow: hidden` | shown | shown |
+| Real: white on a dark `::after`; red on green of the same brightness | left out | shown |
+| Real: on a dark box, gradient, scrim; gradient text; dark shadow | shown | shown |
+
+| The same HTML and styles of 59 front pages through both versions, and `open()` side by side | Before | Now |
+|:--|--:|--:|
+| Texts lost, of 9,374 | - | 0 |
+| Texts in doubt | - | 199, on 10 pages |
+| … that read like an instruction: marked, or sent to the browser | - | 0 |
+| Reading the HTML: median, mean | 3.4 ms, 6.2 ms | 4.3 ms, 8.7 ms |
+| `open()`: median, 59 pages; 48 of them by plain HTTP | 632 ms; 559 ms | 655 ms; 543 ms |
+
+The comparison was checked with a page of all the tricks: it reports the 20 texts that are left out there. The slowest page (lge.com) takes 76 ms instead of 23.
+
 ## Left
 
-- **Plain HTTP.** Pages that need no script are read without layout, and there most of these tricks still pass: `src/style.ts` gives text the benefit of the doubt as soon as anything may lie behind it. This was so before.
+- Plain HTTP: text covered by an opaque sibling is shown without a mark, whatever it says: looking for a cover over every text would cost more than all the rest. Boxes of the grid laid over each other
+  (`grid-area: 1/1`) are not known to overlap. Text in a sheet or colour that cannot be read (`lab()`, `color-mix()`, `currentcolor` in a gradient) is shown.
+- Plain HTTP: an instruction that does not read like one, on a picture, is shown without a mark. In Chrome it gets the page's note.
 - A box in the normal flow that is pulled over text by a negative margin is not counted as a cover: sections overlap by accident while pictures are missing.
 - White text on a white picture from another site: covered by the page note only, unless its wording gives it away.
 - Closed shadow roots and frames of other sites cannot be read at all.
