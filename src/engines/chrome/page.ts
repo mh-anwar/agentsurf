@@ -20,7 +20,7 @@ import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, 
 import { typeWord, watchInteractions, type Traffic } from '../../perf.ts';
 import { isOffline, netProfile, slowFactor } from '../../conditions.ts';
 import { addProblem, type Problem } from './problems.ts';
-import { span, tag, tracing } from '../../trace.ts';
+import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
 
@@ -1938,6 +1938,9 @@ export class PageDriver {
     let waitDom = 0;
     const ended = (why: string) => {
       if (!tr) return;
+      book('settle-load', waitLoad);
+      book('settle-net', waitNet);
+      book('settle-dom', waitDom);
       if (why === 'quiet') why = waitLoad >= waitNet && waitLoad >= waitDom && waitLoad > 0 ? 'load' : waitNet >= waitDom ? 'net' : 'dom';
       tag('settle:' + why);
     };
