@@ -1074,7 +1074,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
-| `AGENTSURF_AROUND=0` | an agent's call that ends in a `find()` with a short answer (or in a `records()` or `links()` that found nothing) is followed by up to 900 tokens of the same page, from its title on, once per page and within the call's budget; `0` turns that off. Nothing extra is fetched. Test runs never do it |
+| `AGENTSURF_AROUND=0` | an agent's call that ends in a `find()` with a short answer is followed by up to 500 tokens of the same page, from its title on, once per page and within the call's budget; `0` turns that off. Nothing extra is fetched. Not after a miss, and never in test runs |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 

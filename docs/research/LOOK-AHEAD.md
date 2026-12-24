@@ -94,6 +94,25 @@ upper bound from recorded behaviour, itself below 0.4: an agent may come back al
 - **Waste.** For every reply that got the page: was it followed by the final answer or by another page (used), or by another look
   at the same page (wasted)? Counted on a few tasks first. If waste dominates there, a smaller size is tried before the full run.
 
+### Changes to the plan, before the full run
+
+- latveria was taken although giedi-prime's load was a little lower (49 on 12 cores against 55 on 8): giedi-prime had 3 GB of memory
+  available, latveria 20 GB.
+- "Used" was defined too kindly above. An added page counts as used only when the final answer comes next. Another page next is
+  what the agent mostly does anyway.
+
+### Trials on 16 tasks
+
+One repeat, latveria, load 55 to 70 on 8 cores, no timeouts. These choose a size; they are too small to prove anything.
+
+| Version | Turns old / new | Calls | Input tokens | Passed | Pages added | Final answer next | Same page again next |
+|:--|--:|--:|--:|--:|--:|--:|--:|
+| 900 tokens, after answers and misses | 5.75 / 6.06 | 4.75 / 5.06 | 49,403 / 66,598 | 14 / 13 | 23 | 4 | 2 |
+
+Waste dominates, and looks back at the same page did not fall (old 8, new 12). The saved pages say the same when split:
+after a miss the page covered 2 of 5 returns for 65 pages shown; after an answer, 500 tokens covered 10 of 17 for 72 shown, 900
+covered 15 of 17. So the second version adds 500 tokens and only after answers. The most it can save is then about 0.09 turns a run.
+
 ### Result
 
 Not run yet.

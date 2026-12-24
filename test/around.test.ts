@@ -55,11 +55,11 @@ describe('the page around a thin answer', () => {
     assert.match(await ask(`click(${link})`, { s }), /A warm yellow/);
   });
 
-  it('a miss brings it too, once: the first lines are not shown twice', async () => {
+  it('a miss keeps to where the page starts', async () => {
     const text = await ask("open('$U/specs'); find('voltage')");
-    assert.match(text, /no match for 'voltage' on this page/);
-    assert.doesNotMatch(text, /The page starts:/);
-    assert.equal(text.split('1.4 kg').length, 2);
+    assert.match(text, /no match for 'voltage' on this page[^]*The page starts:/);
+    assert.doesNotMatch(text, /The page:/);
+    assert.doesNotMatch(await ask("open('$U/specs'); find('voltage'); find('weight')"), /The page:/);
   });
 
   it('nothing is fetched for it', async () => {
@@ -73,12 +73,12 @@ describe('the page around a thin answer', () => {
   it('is bounded, says that more follows, and read() goes on from there', async () => {
     const s = 'long';
     const text = await ask("open('$U/long'); find('zebra')", { s });
-    assert.ok(estimateTokens(text) < 1100, `${estimateTokens(text)} tokens`);
+    assert.ok(estimateTokens(text) < 700, `${estimateTokens(text)} tokens`);
     assert.match(text, /more lines: read\(\) continues/);
     const last = Number([...text.matchAll(/Paragraph (\d+)/g)].at(-1)![1]);
     assert.equal(Number(/Paragraph (\d+)/.exec(await ask('read()', { s }))![1]), last + 1);
-    const small = await ask("open('$U/long'); find('zebra')", { budget: 500 });
-    assert.ok(estimateTokens(small) < 560, `${estimateTokens(small)} tokens`);
+    const small = await ask("open('$U/long'); find('zebra')", { budget: 400 });
+    assert.ok(estimateTokens(small) < 460, `${estimateTokens(small)} tokens`);
     assert.doesNotMatch(await ask("open('$U/long'); find('zebra')", { budget: 250 }), /The page:/);
   });
 
@@ -92,13 +92,10 @@ describe('the page around a thin answer', () => {
   it('an answer of some length stands alone, and so does a look that is not the last step', async () => {
     assert.doesNotMatch(await ask("open('$U/wordy'); find('river')"), /The page:/);
     assert.doesNotMatch(await ask("open('$U/specs'); find('weight'); links('amber')"), /The page:/);
-    assert.match(await ask("open('$U/specs'); links('violet')"), /The page:/);
-    assert.doesNotMatch(await ask("open('$U/specs'); links('amber')"), /The page:/);
   });
 
-  it('records() that lists some stands alone; one that found none brings the page', async () => {
-    assert.doesNotMatch(await ask("open('$U/list'); records('lamp')"), /The (?:whole )?page:/);
-    assert.match(await ask("open('$U/list'); records('zebra')"), /0 records[^]*The page:[^]*Desk lamp/);
+  it('records() and links() stand alone', async () => {
+    for (const look of ["records('lamp')", "records('zebra')", "links('lamp')", "links('zebra')"]) assert.doesNotMatch(await ask(`open('$U/list'); ${look}`), /The (?:whole )?page:/, look);
   });
 
   it('only for an agent, and AGENTSURF_AROUND=0 turns it off', async () => {

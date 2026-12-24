@@ -2,9 +2,9 @@
 //
 // find('stars') on a list of repositories answers with twelve lines that say "Star", and the agent asks the same page
 // again: read(), view(), or find() with other words. In 210 recorded runs that was one in four of the turns after the first,
-// and 900 tokens of the page from its title on held most of what the second look brought (docs/research/LOOK-AHEAD.md).
-// So when an agent's call ends in a look that found little, the page itself follows in the same reply: once per page,
-// never past the call's budget, and not when the agent has already been shown most of it.
+// and the page from its title on often held what the second look brought (docs/research/LOOK-AHEAD.md). So when an agent's
+// call ends in a find() with a short answer, the page follows in the same reply: once per page, never past the call's
+// budget, and not when the agent has already been shown most of it. Not after a miss: the agent mostly goes elsewhere then.
 //
 // Only what the session already holds is shown. Nothing is fetched, and the page, its history and its numbers stay.
 
@@ -17,12 +17,11 @@ import type { Block, Page } from './types.ts';
 /** a reply longer than this has said enough */
 const THIN = 400;
 /** how much of the page follows it */
-const AROUND = 900;
+const AROUND = 500;
 /** with less room than this left in the call's budget there is no point in starting */
 const LEAST = 300;
 /** the page counts as shown when this share of its text has been */
 const SHOWN = 0.6;
-const START = '\nThe page starts:\n';
 
 const isContent = (b: Block): boolean => b.r === 'main' || b.r === 'other' || b.r === 'dialog';
 const keyOf = (p: Page): string => p.url.split('#')[0] + '\n' + p.title;
@@ -32,9 +31,7 @@ export function register(rt: RuntimeImpl, env: Record<string, string | undefined
   rt.hooks.push({
     step(rc, step) {
       if (!rc.interactive || !rc.lastStep) return;
-      // records() and links() that list some have answered: the rest of the page under them would blur which ones match
-      const last = rc.out.at(-1) ?? '';
-      if (step.verb === 'find' || (step.verb === 'records' && /^0 records/.test(last)) || (step.verb === 'links' && /^no links match/.test(last))) showAround(rc);
+      if (step.verb === 'find' && !rc.out.some((t) => /^no (?:match for|line on this page)/.test(t))) showAround(rc);
     },
   });
 }
@@ -54,13 +51,6 @@ export function showAround(rc: RunCtx): void {
   }
   if (!all || seen >= all * SHOWN) return;
   st.around = keyOf(p);
-  // a find() that missed has shown the first lines already
-  rc.out = rc.out.map((t) => {
-    const at = t.indexOf(START);
-    if (at < 0) return t;
-    rc.used -= estimateTokens(t.slice(at));
-    return t.slice(0, at);
-  });
   const title = p.blocks.findIndex((b) => b.k === 'h' && (b.lv ?? 1) === 1 && isContent(b) && b.r !== 'dialog');
   const text = renderRead(p, st, rc.refs, { budget: Math.min(AROUND, rc.remaining), from: Math.max(0, title), links: true }).text;
   rc.emit(`${text.endsWith('(end of page)') && title <= 0 ? 'The whole page' : 'The page'}:\n${text}`);
