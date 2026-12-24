@@ -6,7 +6,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import type { AskVerdict } from '../guard/ask.ts';
 import { classifyStep } from '../guard/actions.ts';
 import type { Guard, StepInfo, Verdict } from '../types.ts';
-import { actOf, namesAct } from './act.ts';
+import { actOf, addressActs, namesAct } from './act.ts';
 import { describe, doesWhat, fieldsOf, graphql, isSignIn, isWrite, noise, requestKey, riskyGet, safePath, shapeOf, shownFields, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
@@ -134,6 +134,8 @@ export class Ledger {
   private searching = false;
   /** the step says itself that it is an act (named()) */
   private act = false;
+  /** …and the rule by name would have asked about it */
+  private byName = false;
   private typed = new Set<string>();
   /** the browser stays after this call, so that a held request can wait for confirm() */
   keeps = true;
@@ -169,6 +171,7 @@ export class Ledger {
   /** a new call: what held for the last one is over */
   fresh(guard: Guard): this {
     this.guard = guard;
+    this.granted = undefined;
     this.rehearsing = false;
     this.released = undefined;
     return this;
@@ -194,6 +197,11 @@ export class Ledger {
     return this.rehearsing && (tier === 'wire' || tier === 'ghost' || (tier === 'chrome' && !this.socket));
   }
 
+  /** Has the rehearsal taken the place of a question about this very step? Then what it does by GET counts as well (leaving). */
+  get strict(): boolean {
+    return this.rehearsing && this.byName;
+  }
+
   /** confirm() is sending the held request: it counts as the step that caused it. */
   release(h: Held, page: string | undefined): void {
     this.held = undefined;
@@ -215,6 +223,7 @@ export class Ledger {
     this.step++;
     this.script = script;
     this.act = false;
+    this.byName = false;
     this.about({});
     this.approved.clear();
     this.by = by;
@@ -237,7 +246,8 @@ export class Ledger {
   /** The control the step presses, or the form it sends, as the guard is told of it. */
   named(info: StepInfo): void {
     if (info.method === 'GET') return;
-    this.act ||= !!classifyStep(info) || namesAct(info.label ?? '') || (info.verb === 'submit' && info.method === 'POST');
+    this.byName ||= !!classifyStep(info);
+    this.act ||= this.byName || namesAct(info.label ?? '') || (info.verb === 'submit' && info.method === 'POST');
   }
 
   /** The agent typed this into a field (not a search box): a request that carries it is one the agent caused on purpose. */
@@ -319,7 +329,12 @@ export class Ledger {
   async leaving(w: Leaving, pageId: string, engineHolds = false): Promise<number | undefined | 'stop' | 'hold'> {
     const canHold = engineHolds && this.keeps;
     const get = !isWrite(w.method);
-    if (get && !riskyGet(w.url)) return undefined;
+    if (get && !riskyGet(w.url)) {
+      // "Buy now" that goes to /buy?item=7: in a rehearsal nobody was asked, so it is not followed (a page's reads are)
+      if (!this.strict || pageId !== this.pageId || w.own === false || w.frame || !(w.nav || addressActs(w.url))) return undefined;
+      this.stopped ??= { kind: 'rehearse', text: describe(w), vague: true };
+      return 'stop';
+    }
     const { fields } = fieldsOf(w);
     const quiet = get ? undefined : noise(w, fields);
     const now = Date.now();

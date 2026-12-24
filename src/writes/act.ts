@@ -34,6 +34,15 @@ export function sameSite(a: string | undefined, b: string): boolean {
 /** A button or step whose words name an act ("Save changes", "Add to cart"). */
 export const namesAct = (words: string): boolean => DOES.test(kebab(words));
 
+/** The address is called by an act: /buy, /api/place-order (not /orders or /cart, which a page also only reads). */
+export function addressActs(url: string): boolean {
+  try {
+    return new URL(url).pathname.split('/').filter(Boolean).slice(-2).some((x) => DOES.test(kebab(x)));
+  } catch {
+    return false;
+  }
+}
+
 /** The address, or what the body says it does, names an act. */
 function actByName(w: Leaving, fields: Map<string, string>): boolean {
   if (/^DELETE$/i.test(w.method)) return true;

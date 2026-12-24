@@ -246,7 +246,7 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
         const to = url;
         const real = async () => (o.dispatcher ? ((await (await import('undici')).fetch(to, { ...init, dispatcher: o.dispatcher as any })) as unknown as Response) : await fetch(to, init));
         const w = { method, url: to, body: body as string | Uint8Array | undefined, contentType: ctype, nav: req.kind === 'document', own: req.own };
-        res = await replayFetch(ctx, { url: to, method, headers: h, body: init.body }, req.kind, () => sending(ctx, w, real));
+        res = await replayFetch(ctx, { url: to, method, headers: h, body: init.body }, req.kind, () => (req.kind === 'script' || req.kind === 'style' ? real() : sending(ctx, w, real)));
       } catch (e: any) {
         if (e instanceof AwError) throw e;
         if (signal.aborted) throw new AwError('timeout', `${target.host} did not answer in time`);

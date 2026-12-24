@@ -116,6 +116,22 @@ it('a GraphQL batch and an operation without a name are known by the change they
   assert.deepEqual(seen, ['PlaceOrder', 'placeOrder']);
 });
 
+it('a yes to a request that then was not made is over with the call', async () => {
+  const l = new Ledger();
+  const guard = { checkStep: async () => ({ ok: false, reason: 'ask', needs: { token: 'x', kind: 'purchase', why: '' } }) } as never;
+  const order = json('/order', { item: 'mug' });
+  const again = async (fresh: boolean) => {
+    l.fresh(guard).begin('p', at);
+    assert.equal(await l.leaving(order, 'p'), 'stop');
+    l.grant(l.takeStop()!.same!, 'purchase');
+    if (fresh) l.fresh(guard);
+    l.begin('p', at);
+    return l.leaving(order, 'p');
+  };
+  assert.equal(typeof (await again(false)), 'number');
+  assert.equal(await again(true), 'stop');
+});
+
 it('the ledger stops a repeat only where a repeat can do harm', async () => {
   const again = async (w: Leaving, status = 500) => {
     const l = new Ledger();

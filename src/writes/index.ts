@@ -223,7 +223,7 @@ function whereToLook(rc: RunCtx): string {
 /** Engines that send requests themselves: tell the ledger, send, tell it the answer. */
 export async function sending<T extends { status: number }>(ctx: Pick<SessionCtx, 'id' | 'writes'>, w: Leaving, send: () => Promise<T>): Promise<T> {
   const l = ctx.writes;
-  if (!l || !(isWrite(w.method) || riskyGet(w.url))) return send();
+  if (!l || !(isWrite(w.method) || riskyGet(w.url) || l.strict)) return send();
   const id = await l.leaving(w, ctx.id);
   if (typeof id === 'string') throw new AwError('policy', 'not sent');
   try {

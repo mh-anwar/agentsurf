@@ -19,6 +19,7 @@ const PAGES: Record<string, string> = {
   '/named': page('<button id="go">Place order</button>', `document.getElementById('go').onclick=()=>post('/order',{item:'mug'})`),
   '/self': page('<p>Dashboard</p><button id="go">Show more</button>', `post('/orders/sync',{});document.getElementById('go').onclick=()=>say('more')`),
   '/spa': page('<button id="go">Continue</button>', `const g=(n,k)=>post('/graphql',{operationName:n,query:k+' '+n+' { x }'});g('Shop','query');g('Cart','query');document.getElementById('go').onclick=()=>g('PlaceOrder','mutation')`),
+  '/byget': page('<button id="go">Buy now</button>', `document.getElementById('go').onclick=()=>location.href='/order?item=7'`),
   '/small': page('<button id="go">Continue</button>', `document.getElementById('go').onclick=()=>post('/cart/add',{item:'mug'})`),
 };
 
@@ -26,6 +27,7 @@ let srv: Server;
 let rt: RuntimeImpl;
 let base = '';
 let n = 0;
+const gets: string[] = [];
 const got: { url: string; body: string; origin?: string; run: string }[] = [];
 const HELD = /✗ .* — POST 127\.0\.0\.1:\d+\/order: (.*)\. This looks like a purchase \(POST to \/order on \S+\) and needs the user's approval; it is held, not sent\. If the user approves, confirm\('([0-9a-f]{8})'\) sends exactly this \(do not repeat the step\)/;
 
@@ -33,6 +35,7 @@ function visit(path: string, engine = 'chrome') {
   const id = `a${++n}`;
   const go = (steps: string, o: AskingRunOptions = {}) => rt.run(id, steps, { interactive: true, ...o });
   return {
+    id,
     go,
     open: `engine('${engine}'); headers('X-Run: ${id}'); open('${base}${path}')`,
     orders: () => got.filter((x) => x.run === id && x.url.startsWith('/order')).length,
@@ -52,6 +55,7 @@ before(async () => {
       });
       return;
     }
+    gets.push(q.url!);
     r.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[path] ?? page('?'));
   }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.once('listening', r));
@@ -73,6 +77,7 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
     assert.ok(m, r.text);
     assert.equal(m[1], 'item mug · name Ada · password •••• · 1 technical');
     assert.match((await v.go(`find('Placing')`)).text, /Placing/);
+    assert.doesNotMatch(JSON.stringify((await rt.deps.store.get<{ last?: unknown }>('session', v.id))?.last ?? 'no record'), /Ada|no record/, 'what bug() would report');
     assert.equal(v.orders(), 0);
     const done = await v.go(`confirm('${m[2]}'); find('answer')`);
     assert.match(done.text, /sent: POST \/order → 200/);
@@ -229,7 +234,9 @@ describe('a rehearsal sends nothing and shows what would go out', () => {
       assert.match(r.text, /rehearsal: click\('Continue', rehearse=1\) would send POST 127\.0\.0\.1:\d+\/order: item mug · name Ada · password •••• · 1 technical\nnothing was sent\nnot run: find\('answer'\)/);
       const named = visit('/named', engine);
       assert.match((await named.go(`rehearse(); ${named.open}; click('Place order')`)).text, /would send POST .*\/order/);
-      assert.equal(v.orders() + named.orders(), 0);
+      const byGet = visit('/byget', engine);
+      assert.match((await byGet.go(`${byGet.open}; click('Buy now', rehearse=1)`)).text, /would send GET 127\.0\.0\.1:\d+\/order\nnothing was sent/, 'nobody was asked about that button');
+      assert.equal(v.orders() + named.orders() + gets.filter((x) => x.startsWith('/order')).length, 0);
     });
 });
 
