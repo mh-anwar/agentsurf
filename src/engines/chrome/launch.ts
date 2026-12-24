@@ -29,6 +29,8 @@ export interface LaunchOptions {
   /** proxy for all contexts, e.g. http://host:3128 */
   proxy?: string;
   launchTimeoutMs?: number;
+  /** a browser that has not answered after this long gets a second one, with a new profile, started next to it (default 4000) */
+  secondTryMs?: number;
   env?: NodeJS.ProcessEnv;
   /**
    * A CDP server process we own (Lightpanda `serve`): `launch` asks for it (it is started, or the running one is
@@ -301,6 +303,7 @@ export function chromeArgs(userDataDir: string, opts: { images?: boolean; noSand
     '--metrics-recording-only',
     '--disable-breakpad',
     '--disable-crash-reporter',
+    // (not --disable-crashpad-for-testing: full Chromium 159 then starts sooner and never loads a page)
     '--disable-gpu',
     '--enable-unsafe-swiftshader', // WebGL in software: maps and 3D pages draw nothing without it (Chrome no longer falls back by itself)
     '--disable-dev-shm-usage',
@@ -529,6 +532,38 @@ async function attempt(executable: string, opts: LaunchOptions, noSandbox: boole
   }
 }
 
+/**
+ * attempt(), for a start that hangs (full Chrome waits for its crash handler process before it answers, and for
+ * whatever holds that up): a browser usually answers within a second, so one that is still silent after
+ * `secondTryMs` gets company. Whichever answers first is used and the other is taken down; the first is not given up
+ * on, because on a very busy machine it may only be slow.
+ */
+async function attemptTwice(executable: string, opts: LaunchOptions, noSandbox: boolean): Promise<Attempt> {
+  const wait = opts.secondTryMs ?? 4000;
+  const first = attempt(executable, opts, noSandbox);
+  let timer: NodeJS.Timeout | undefined;
+  const early = await Promise.race([first, new Promise<undefined>((r) => (timer = setTimeout(() => r(undefined), wait)))]).finally(() => clearTimeout(timer));
+  if (early) return early;
+  const left = Math.max(1000, (opts.launchTimeoutMs ?? 20_000) - wait);
+  const tries = [first, attempt(executable, { ...opts, launchTimeoutMs: left }, noSandbox)];
+  let won: Attempt;
+  try {
+    won = await Promise.any(tries);
+  } catch (e) {
+    throw (e as AggregateError).errors[0];
+  }
+  for (const t of tries)
+    void t.then(
+      (a) => {
+        if (a === won) return;
+        a.cdp.close('another browser answered first');
+        killTree(a.child);
+      },
+      () => {},
+    );
+  return won;
+}
+
 function lastLines(text: string, n: number): string {
   return text.split('\n').map((l) => l.trim()).filter(Boolean).slice(-n).join(' | ').slice(0, 600);
 }
@@ -571,7 +606,7 @@ export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
   // (a browser installed system-wide usually comes with an AppArmor profile that lets its sandbox work: try it first)
   let a: Attempt;
   try {
-    a = await attempt(executable, opts, noSandbox);
+    a = await attemptTwice(executable, opts, noSandbox);
   } catch (e) {
     const f = e as LaunchFailure;
     if (!noSandbox && opts.noSandbox === undefined && NAMESPACE_ERROR.test(f.stderr ?? '')) {
@@ -579,7 +614,7 @@ export async function launch(opts: LaunchOptions = {}): Promise<Browser> {
       noSandbox = true;
       needsNoSandbox.add(executable);
       try {
-        a = await attempt(executable, opts, true);
+        a = await attemptTwice(executable, opts, true);
       } catch (e2) {
         const f2 = e2 as LaunchFailure;
         throw new AwError('internal', `Chromium did not start even without its sandbox: ${f2.message}. ${lastLines(f2.stderr ?? '', 3)}`);

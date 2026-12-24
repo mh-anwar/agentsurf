@@ -44,6 +44,8 @@ export interface Traffic {
 
 export interface PerfReport extends Vitals, Traffic {
   url: string;
+  /** the document was put into the browser from an earlier fetch (NavRequest.have): its load times and size are not the site's */
+  replayed?: boolean;
 }
 
 // ───────────────────────────── in the page ─────────────────────────────
@@ -206,6 +208,13 @@ export function metrics(r: PerfReport): Record<Budget, Metric> {
   const paint = r.hidden ? 'the page is in the background, where nothing is painted' : 'nothing has been painted yet';
   const taken = 'the page was already open when agentsurf took it over; reload() measures it';
   const tbt = r.tbt;
+  if (r.replayed) {
+    const { replayed: _, ...rest } = r;
+    const m = metrics(rest);
+    const missing = 'the browser started from HTML fetched just before; reload() measures it';
+    for (const k of ['ttfb', 'fcp', 'lcp', 'kb'] as const) m[k] = { ...m[k], value: undefined, why: '', missing };
+    return m;
+  }
   return {
     ttfb: { value: r.ttfb, show: ms, label: 'TTFB', why: '', missing: 'the browser has no response time for this page' },
     fcp: { value: r.fcp, show: ms, label: 'FCP', why: '', missing: paint },
@@ -280,7 +289,7 @@ export function overBudget(r: PerfReport, budgets: [Budget, number][]): { failed
     const label = x.label ? `${x.label} ` : '';
     const limit = k === 'requests_max' ? String(max) : k === 'cls' ? shift(max) : k === 'kb' ? `${+max.toFixed(1)} KB` : ms(max);
     if (x.value === undefined) {
-      wait ||= k === 'fcp' || k === 'lcp' || k === 'cls' || k === 'tbt';
+      wait ||= !r.replayed && (k === 'fcp' || k === 'lcp' || k === 'cls' || k === 'tbt');
       failed.push(`${label || k + ' '}could not be measured: ${x.missing}`);
     } else if (k === 'inp' && r.inp?.ms === undefined && x.value > max) {
       failed.push(`INP is ${x.show(x.value)}, but not known more closely: the budget of ${limit} cannot be checked`);
@@ -306,6 +315,9 @@ function conditionsOf(rc: RunCtx): string {
 export async function perfVerb(rc: RunCtx): Promise<void> {
   rc.emit(perfLines(await measure(rc), conditionsOf(rc)).join('\n'));
 }
+
+/** a program that measures the page: it is loaded from the site as a browser loads it */
+export const measures = (program: string): boolean => new RegExp(`\\bperf\\s*\\(|\\b(?:${BUDGET_KEYS.join('|')})\\s*=`, 'i').test(program);
 
 export const wantsBudget = (o: Step['opts']): boolean => BUDGET_KEYS.some((k) => o[k] !== undefined);
 

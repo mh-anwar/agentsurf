@@ -169,6 +169,25 @@ export interface NavRequest {
   /** read intent: the engine may negotiate text/markdown and may serve from the shared cache */
   read?: boolean;
   headers?: Record<string, string>;
+  /**
+   * The document as a cheaper engine just fetched it for this same navigation: a script engine starts from these bytes
+   * instead of asking the site for the page a second time (engines that cannot do that ignore it).
+   */
+  have?: FetchedDoc;
+  /**
+   * wire: would the caller go on to a script engine with this document (read without its linked stylesheets)? Then
+   * the stylesheets are not fetched.
+   */
+  hollow?: (doc: Doc, status: number) => boolean;
+}
+
+/** An HTML document as the site sent it (decoded from its content-encoding). Its cookies are in the session's jar. */
+export interface FetchedDoc {
+  /** the address it came from, after redirects */
+  url: string;
+  status: number;
+  headers: Record<string, string>;
+  bytes: Uint8Array;
 }
 
 export interface Loaded {
@@ -195,6 +214,8 @@ export interface Loaded {
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
   value?: string;
+  /** plain HTTP: the HTML as fetched, when it arrived whole (what NavRequest.have hands on) */
+  fetched?: FetchedDoc;
   /** plain HTTP: the pictures the HTML names, worked out when images() or download() asks */
   pictures?: () => import('./pictures/find.ts').RawPictures;
   /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
@@ -439,6 +460,8 @@ export interface Engine {
    * more by the page, with another query (same origin and path), its own headers and cookies, under the same guard.
    */
   pageData?(ctx: SessionCtx, again?: { id: string; url: string }): Promise<import('./pagedata/source.ts').PageData[]>;
+  /** close to its limit of live pages: one more may soon cost an idle session its own */
+  crowded?(): boolean;
   /** drop live resources for the session; the session record is unaffected */
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;
@@ -447,8 +470,9 @@ export interface Engine {
    * Pay the one-time start-up cost now, in the background (a test run calls it before its first test): start the
    * browser and get up to `pages` blank pages (browser contexts, page processes) ready for the next sessions.
    * Never loads a site; safe to call when the engine is never used afterwards (close() takes it all down).
+   * `keepMs`: a page nobody has taken by then is given up again (default: as long as any idle page).
    */
-  prewarm?(pages: number): Promise<void>;
+  prewarm?(pages: number, keepMs?: number): Promise<void>;
 }
 
 export type ErrCode =

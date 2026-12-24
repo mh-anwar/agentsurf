@@ -83,7 +83,7 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
     case 'problems':
       return JSON.stringify({ doc: d.docSeq, url: d.url, problems: d.problems });
     case 'perf':
-      return JSON.stringify({ url: d.url, ...(await d.run(`(()=>{var __name=(f)=>f;return (${readVitals.toString()})(self)})()`, { awaitPromise: true, timeoutMs: 10_000 })), ...d.traffic() });
+      return JSON.stringify({ url: d.url, ...(await d.run(`(()=>{var __name=(f)=>f;return (${readVitals.toString()})(self)})()`, { awaitPromise: true, timeoutMs: 10_000 })), ...d.traffic(), replayed: d.replayed() || undefined });
     case 'pictures':
       // the pictures of the page (src/pictures); with ua=true only what the browser calls itself, for download()
       if (args.ua) return JSON.stringify(await d.run('navigator.userAgent', { timeoutMs: 3000 }));

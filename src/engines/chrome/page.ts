@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { registrable } from '../../net/psl.ts';
 import { hash } from '../../tree.ts';
-import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
+import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type FetchedDoc, type SessionCtx, type Verdict } from '../../types.ts';
 import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
@@ -310,6 +310,10 @@ export class PageDriver {
   private acting = false;
   private preapproved = '';
   private navOverride: NavOverride | undefined;
+  /** the next main document, already fetched for this navigation (NavRequest.have): answered from here, once */
+  private have: FetchedDoc | undefined;
+  /** the request that was answered with it */
+  private haveId = '';
   /** lightpanda: the networkId of the main document whose response was a redirect (its next request is the hop) */
   private redirectNet = '';
   private noisyDoc = -1;
@@ -839,6 +843,13 @@ export class PageDriver {
           params.headers = Object.entries(headers).map(([name, value]) => ({ name, value: String(value) }));
           await s.send('Fetch.continueRequest', params).catch(noop);
           return;
+        }
+        const have = this.have;
+        this.have = undefined;
+        if (have && !redirect && p.request?.method === 'GET' && sameUrl(have.url, url)) {
+          const responseHeaders = Object.entries(have.headers).filter(([k]) => !NOT_REPLAYED.test(k)).map(([name, value]) => ({ name, value }));
+          const done = await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: have.status, responseHeaders, body: Buffer.from(have.bytes.buffer, have.bytes.byteOffset, have.bytes.byteLength).toString('base64') }).then(() => true, () => false);
+          if (done) return void (this.haveId = String(p.networkId ?? '')); // (headers the browser would not take: it asks the site itself)
         }
         await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
         return;
@@ -1755,10 +1766,16 @@ export class PageDriver {
     return this.events.splice(0);
   }
 
-  /** The next main-frame request for `url` was already approved by the caller; optionally reshape it. */
-  expect(url: string, override?: NavOverride): void {
+  /** This document came from `have`: how long the site takes to send it is not known. */
+  replayed(): boolean {
+    return !!this.haveId && this.doc.requestId === this.haveId;
+  }
+
+  /** The next main-frame request for `url` was already approved by the caller; optionally reshape it, or answer it with `have`. */
+  expect(url: string, override?: NavOverride, have?: FetchedDoc): void {
     this.preapproved = url;
     this.navOverride = override;
+    this.have = have;
   }
 
   async navigate(url: string, referer: string | undefined, deadline: number): Promise<void> {
@@ -1778,6 +1795,7 @@ export class PageDriver {
     } finally {
       this.preapproved = '';
       this.navOverride = undefined;
+      this.have = undefined;
     }
     if (this.policy) throw new AwError('policy', this.policy.reason);
     if (r && r.errorText) {
@@ -2398,6 +2416,9 @@ function hostOf(url: string): string {
     return clip(url, 80);
   }
 }
+
+/** Headers of a fetched document that do not go with it into the browser: its bytes are decoded, its cookies are in the jar. */
+const NOT_REPLAYED = /^(?:content-encoding|content-length|transfer-encoding|connection|keep-alive|set-cookie|clear-site-data)$/i;
 
 function sameUrl(a: string, b: string): boolean {
   if (a === b) return true;

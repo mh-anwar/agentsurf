@@ -85,6 +85,8 @@ interface NetStats {
   dnsMisses: number;
   sheets: number;
   sheetHits: number;
+  /** pages whose stylesheets were left alone: an empty shell on its way to a script engine */
+  sheetSkips: number;
   sheetFails: number;
   sheetBytes: number;
 }
@@ -122,7 +124,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
   const acceptLanguage = opts.acceptLanguage ?? 'en-US,en;q=0.9';
   const retryCap = opts.retryAfterCapMs ?? 3000;
   const dnsTtl = opts.dnsCacheMs ?? 30_000;
-  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0, sheets: 0, sheetHits: 0, sheetFails: 0, sheetBytes: 0 };
+  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0, sheets: 0, sheetHits: 0, sheetSkips: 0, sheetFails: 0, sheetBytes: 0 };
 
   const cache: PageCache | undefined = !opts.cache ? undefined : 'fetch' in opts.cache && 'key' in opts.cache ? (opts.cache as PageCache) : createPageCache(opts.cache as Store, opts.cacheOptions);
   const limiter: Limiter | undefined = opts.polite === false ? undefined : opts.polite && 'acquire' in opts.polite ? (opts.polite as Limiter) : createLimiter((opts.polite as LimiterOptions) ?? {});
@@ -336,7 +338,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           // Navigation always checks the origin: GET links may perform actions, or reflect a
           // previous mutation. Reuse a body only when the origin confirms its validator.
           const r = await cache.fetch(cache.key(url.href, variant), (cond) => originRequest(ctx, url, method, { ...headers, ...cond }, undefined, signal), signal, !req.read);
-          hop = r.hop;
+          // (the shared answer names the address its first reader asked for, with that reader's #fragment)
+          hop = r.hop.url === url.href ? r.hop : { ...r.hop, url: url.href };
           cached = r.via !== 'miss';
           if (r.via === 'revalidated') events.push('304 Not Modified'); // cached is set: the page notes add 'from shared cache'
         } else {
@@ -377,7 +380,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
             next = new URL(loc, url);
           } catch {
             events.push(`ignored bad redirect Location: ${loc.slice(0, 120)}`);
-            return await finish(ctx, signal, hop, method, events, cached, t0);
+            return await finish(ctx, signal, hop, method, events, cached, t0, req.hollow);
           }
           if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new AwError('unsupported', `redirect to a ${next.protocol} URL`, 'open it with an app that handles that scheme');
           if (!next.hash && url.hash) next.hash = url.hash;
@@ -401,7 +404,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           url = next;
           continue;
         }
-        return await finish(ctx, signal, hop, method, events, cached, t0);
+        return await finish(ctx, signal, hop, method, events, cached, t0, req.hollow);
       }
     } catch (e) {
       st.errors++;
@@ -525,7 +528,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
   }
 
-  async function finish(ctx: SessionCtx, signal: AbortSignal, hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number): Promise<Loaded> {
+  async function finish(ctx: SessionCtx, signal: AbortSignal, hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number, hollow?: NavRequest['hollow']): Promise<Loaded> {
     const ct = parseContentType(hop.headers['content-type']);
     const mime = sniff(ct.mime, hop.body, hop.url);
     const html = isHtml(mime);
@@ -551,11 +554,20 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       text = decodeBody(hop.body, ct.charset, true).text;
       const dom = parseDom(text);
       const sources = styleSources(dom, hop.url);
-      const sheets = await loadSheets(ctx, sources.sources.flatMap((x) => (x.href ? [x.href] : [])), hop.url, signal);
-      let unread = 0;
-      for (const v of sheets.values()) if (!v) unread++;
-      if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
-      out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
+      const hrefs = sources.sources.flatMap((x) => (x.href ? [x.href] : []));
+      // an empty shell goes on to a script engine: its stylesheets (seconds, on some sites) would be read for nothing
+      const bare = hollow && hrefs.length && thinText(dom) ? parseHtml(text, { dom, url: hop.url, sheets: new Map(), sources }) : undefined;
+      if (bare && hollow!(bare, hop.status)) {
+        st.sheetSkips++;
+        out.doc = bare;
+      } else {
+        const sheets = await loadSheets(ctx, hrefs, hop.url, signal);
+        let unread = 0;
+        for (const v of sheets.values()) if (!v) unread++;
+        if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
+        out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
+      }
+      if (method === 'GET' && !hop.truncated && !hop.error) out.fetched = { url: hop.url, status: hop.status, headers: out.headers!, bytes: hop.body };
       out.pictures = () => walkPictures(domHost(dom, hop.url));
     } else if (isTextual(mime)) {
       text = decodeBody(hop.body, ct.charset, mime.includes('xml')).text;
@@ -696,6 +708,19 @@ async function readBody(body: Readable, encs: string[], limit: number): Promise<
 }
 
 // ───────────────────────────── helpers ─────────────────────────────
+
+/** Little enough text outside scripts and styles that the page may be an empty shell (a cheap look, before judging it). */
+function thinText(dom: any): boolean {
+  let left = 4000;
+  (function scan(nodes: any[], depth: number) {
+    for (const n of nodes) {
+      if (left <= 0) return;
+      if (n.type === 'text') left -= n.data.trim().length;
+      else if (n.type === 'tag' && n.name !== 'noscript' && n.name !== 'svg' && n.name !== 'template' && depth < 400) scan(n.children ?? [], depth + 1);
+    }
+  })(dom.children ?? [], 0);
+  return left > 0;
+}
 
 function errCode(e: unknown): string {
   return String((e as { code?: string })?.code ?? '');

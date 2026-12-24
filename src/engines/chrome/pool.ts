@@ -102,7 +102,7 @@ export class Pool<T> {
    * Blank pages made ahead of need (prewarm): a context with its page set up and resumed at about:blank, not yet
    * anybody's. The next new session takes one instead of making its own. `slot` is set once it is ready.
    */
-  private spares: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string }[] = [];
+  private spares: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string; keepMs?: number }[] = [];
   /** pagePerConnection: the connections of live pages and spares */
   private conns = new Set<Browser>();
   private connIds = new WeakMap<Browser, number>();
@@ -260,6 +260,11 @@ export class Pool<T> {
     if (!b && pending) b = await pending.catch(() => undefined);
     this.browser = undefined;
     if (b) await b.close();
+  }
+
+  /** two thirds of the pages it may hold are taken */
+  crowded(): boolean {
+    return this.slots.size + this.creating >= Math.max(1, Math.floor((this.maxContexts * 2) / 3));
   }
 
   stats(): Record<string, number> {
@@ -549,13 +554,13 @@ export class Pool<T> {
    * Start the browser now and make up to `pages` blank pages for the sessions to come (see `spares`). Only for a
    * browser of our own or an isolated remote one: never opens tabs in the user's profile.
    */
-  async prewarm(pages: number, variant = ''): Promise<void> {
+  async prewarm(pages: number, variant = '', keepMs?: number): Promise<void> {
     if (this.closed || this.shared) return;
     // the places are taken at once (each page starts the browser if need be): a session arriving meanwhile waits for
     // one of them instead of making a page of its own next to them
     const want = Math.min(Math.max(0, Math.floor(pages)), this.maxContexts - this.slots.size - this.creating) - this.spares.filter((sp) => sp.variant === variant).length;
     for (let i = 0; i < want; i++) {
-      const sp: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string } = { ready: Promise.resolve(undefined), variant };
+      const sp: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string; keepMs?: number } = { ready: Promise.resolve(undefined), variant, keepMs };
       sp.ready = this.newSlot('', Date.now() + 20_000, undefined, false, variant).then(
         async (slot) => {
           if (this.closed) {
@@ -812,12 +817,13 @@ export class Pool<T> {
         }
       }
     }
-    if (this.idleMs) {
-      for (const sp of [...this.spares]) {
-        if (sp.slot && now - sp.slot.lastUsed >= this.idleMs) {
-          this.spares = this.spares.filter((x) => x !== sp);
-          void this.disposeSpare(sp.slot, 'idle');
-        }
+    for (const sp of [...this.spares]) {
+      const keep = sp.keepMs ?? this.idleMs;
+      if (keep && sp.slot && now - sp.slot.lastUsed >= keep) {
+        this.spares = this.spares.filter((x) => x !== sp);
+        void this.disposeSpare(sp.slot, 'idle');
+        // nobody else has a page either: the browser started for this one goes with it
+        if (sp.keepMs && !this.slots.size) this.emptySince = 0;
       }
     }
     const b = this.browser;
