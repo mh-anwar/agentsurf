@@ -168,7 +168,7 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const words = plain(q);
   const repeats = (b: Block) => {
     const t = plain(blockText(b));
-    return !linked(b) && t.includes(words) && (b.k === 'h' || t.length <= words.length + 40) && (b.k === 'h' || /["“”'«»„:]|results?|search|for\b|ergebnis|r[eé]sult|risultat|検索|搜索|검색/i.test(blockText(b)));
+    return !linked(b) && t.includes(words) && (b.k === 'h' || t.length <= words.length + 40) && (b.k === 'h' || /["“”'«»„:]|results?|search|ergebnis|r[eé]sult|risultat|検索|搜索|검색/i.test(blockText(b)) || t.includes(`for ${words}`));
   };
   const hits = body.filter((b) => !repeats(b));
   // links about the words: by what they say, or by the line they stand in
@@ -189,13 +189,16 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const none = lines.some((b) => b.r !== 'header' && b.r !== 'nav' && blockText(b).length <= 240 && NOTHING.test(blockText(b)));
   // somewhere else, and nothing there shows the question: a page that happens to have the word in it
   if (was.length && moved && !asked && !shows) return none ? 'none' : undefined;
+  const counted = () => page.blocks.some((b) => (b.r === 'main' || b.r === 'other') && !old.has(blockText(b)) && blockText(b).length <= 80 && COUNTS.test(blockText(b)));
+  // the same place with the words in its address alone: a front page read by its scripts has other lines than its HTML had, and
+  // is a front page still
+  if (was.length && !moved && asked && !was.some((p) => spells(p.url, q)) && !shows && !counted()) return none ? 'none' : undefined;
   if (links.size >= 2) return 'results';
   if (none) return 'none';
   if (hits.length >= 2) return 'results';
   // Results that do not name the words: the address has them now and did not before, and the page's box holds them too, or it
   // counts what it found. A search page often keeps its path, and most of its lines when it sorts by date; the count is new.
-  const counted = () => page.blocks.some((b) => (b.r === 'main' || b.r === 'other') && !old.has(blockText(b)) && blockText(b).length <= 80 && COUNTS.test(blockText(b)));
-  const took = asked && !was.some((p) => spells(p.url, q)) && (counted() || (!again && (boxed || titled)));
+  const took = asked && !was.some((p) => spells(p.url, q)) && (counted() || titled || (!again && boxed));
   return body.length || took ? 'echo' : undefined;
 }
 

@@ -1746,6 +1746,8 @@ async function landed(rc: RunCtx, was: Page | Page[] | undefined, q: string, wai
   const good = () => !!answer() && answer() !== 'echo';
   // (404 is also how some sites say that a search found nothing: read like any other answer)
   if ((rc.page.status >= 400 && rc.page.status !== 404) || rc.wallSeen) return false;
+  // …and when it is not one, the page is gone, and waiting does not bring it back
+  if (rc.page.status === 404 && !answer()) return false;
   // the page itself again, as plain HTTP reads it: this address does not search, and the scripts have a box to type into
   if (!rc.isLive() && from.length === 1 && !answer() && samePageAgain(from[0], rc.page)) return false;
   // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
@@ -1932,7 +1934,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   // the address its form led to, for nothing: typing that leads there again is not waited for
   let dead: string | undefined;
   const maybe = () => {
-    if (rc.page.method === 'GET' && rc.page.status < 400 && !spells(from.url, q) && spells(rc.page.url, q) && !samePageAgain(from, rc.page)) unsure ??= rc.page.url;
+    if (rc.page.method === 'GET' && rc.page.status < 400 && !spells(from.url, q) && spells(rc.page.url, q) && !samePageAgain(from, rc.page) && new URL(rc.page.url).pathname.length > 1) unsure ??= rc.page.url;
   };
   // what typing into this very page led to last time, when its form does not lead there itself
   const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;

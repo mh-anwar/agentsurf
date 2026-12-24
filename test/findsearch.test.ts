@@ -34,6 +34,10 @@ describe('did the search answer?', () => {
     assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + '?searchButton=kettle'), undefined);
     assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + 'search?q=kettle'), undefined);
   });
+  it('the front page drawn by its scripts, with the words in its address alone', () => {
+    const drawn = page(`<main><p>How to apply for a kettle</p><p><a href="/k">Kettle permits</a></p><p><a href="/l">Kettle laws</a></p>${Array.from({ length: 12 }, (_, i) => `<p>New line ${i}</p>`).join('')}</main>`, at + '?searchButton=kettle');
+    assert.equal(answerFor([home], drawn, 'kettle'), undefined);
+  });
   it('results that never repeat the words: the page counts them, or its box holds the words', () => {
     assert.equal(judge('<main><h1>Search</h1><p>Found: 255 Results</p><p>Teapot</p></main>', at + 's?q=kettle'), 'echo');
     assert.equal(judge('<main><h1>Search</h1><p>0 results</p></main>', at + 's?q=kettle'), 'none');
@@ -48,6 +52,11 @@ describe('did the search answer?', () => {
     assert.equal(answerFor([at2('', 'All 9000 articles')], at2('pop-up events in Los Angeles', '2998 results'), 'pop-up events in Los Angeles'), 'echo');
     assert.equal(answerFor([at2('homes', '50 results')], at2('housing crisis', '13,291 Results'), 'housing crisis'), 'echo');
     assert.equal(answerFor([at2('', 'All 9000 articles')], at2('pop-up events in Los Angeles', 'All 9000 articles'), 'pop-up events in Los Angeles'), undefined, 'it did not search');
+  });
+  it('the title says what was asked, though most of a news page stays as it was', () => {
+    const news = (title: string, url: string) => compile(parseHtml(`<!doctype html><title>${title}</title><main>${filler}</main>`), url, { tier: 'wire' });
+    assert.equal(answerFor([news('News', at)], news('copper kettle - results | News', at + 'search?query=copper%20kettle'), 'copper kettle'), 'echo');
+    assert.equal(answerFor([news('News', at)], news('News', at + '?query=copper%20kettle'), 'copper kettle'), undefined);
   });
   it('words in an address, however they are joined', () => {
     assert.equal(spells('https://x.example/d/durham/san-francisco-ca/', 'San Francisco, CA'), true);
