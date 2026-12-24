@@ -19,8 +19,9 @@ import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
-import { findSearch, NEEDS_SCRIPTS, SEARCH_LIMIT_MS, typeSearch } from './findsearch.ts';
-import { answerFor, fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, samePageAgain, spells, templateFrom } from './sitesearch.ts';
+import { findSearch, NEEDS_SCRIPTS, searchBox, SearchClock, typeSearch } from './findsearch.ts';
+import { answerFor, fewerWords, fillTemplate, knowsSearch, namesAny, openSearchLink, openSearchTemplate, respell, samePageAgain, spells, templateFrom } from './sitesearch.ts';
+import { arranged } from './arranged.ts';
 import { actText, blockText, words } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
@@ -1632,14 +1633,16 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   }
 }
 
-async function webSearchPage(rc: RunCtx, query: string, q: string, n: number): Promise<Page> {
+async function webSearchPage(rc: RunCtx, query: string, q: string, n: number, signal?: AbortSignal): Promise<Page> {
   const { search, searchBlocks } = rc.rt.deps;
   if (!search || !searchBlocks) throw new AwError('unsupported', 'web search is not configured');
+  // (given up: what is still out is dropped, the call goes on)
+  const ctx = signal ? { ...rc.ctx, signal: rc.ctx.signal ? AbortSignal.any([rc.ctx.signal, signal]) : signal } : rc.ctx;
   const fetch: Fetcher = (req) => {
     rc.fetches++;
-    return rc.rt.deps.engines.wire.open(rc.ctx, req);
+    return rc.rt.deps.engines.wire.open(ctx, req);
   };
-  const res = await search(query, { n, fetch, browse: (await rc.rt.available('chrome').catch(() => false)) ? (req) => browseOnce(rc, req) : undefined });
+  const res = await search(query, { n, fetch, browse: (await rc.rt.available('chrome').catch(() => false)) ? (req) => browseOnce(rc, signal ? { ...req, signal: req.signal ? AbortSignal.any([req.signal, signal]) : signal } : req) : undefined });
   const page: Page = {
     url: 'search:' + query,
     status: 200,
@@ -1742,6 +1745,8 @@ async function landed(rc: RunCtx, was: Page | Page[] | undefined, q: string, wai
   const answer = () => answerFor(from, rc.page, q);
   const good = () => !!answer() && answer() !== 'echo';
   if (rc.page.status >= 400 || rc.wallSeen) return false;
+  // the page itself again, as plain HTTP reads it: this address does not search, and the scripts have a box to type into
+  if (!rc.isLive() && from.length === 1 && !answer() && samePageAgain(from[0], rc.page)) return false;
   // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
   if (waitMs && !answer() && !rc.isLive() && rc.interactive && !rc.rec.engine && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
     await rc.navigate({ url: rc.page.url }, { from: await rc.nextTier('wire'), push: false });
@@ -1790,6 +1795,51 @@ async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boo
   return true;
 }
 
+/** how long a session goes by what it learned of a site without a search */
+const NO_SEARCH_MS = 15 * 60_000;
+/** a site's search that has not got anywhere by now probably will not: the web is asked beside it */
+const ASK_WEB_MS = 5_000;
+/** …and all of it is over after this long, except that a web search asked late still gets LEAST_WEB_MS */
+const SEARCH_TOTAL_MS = 8_000;
+const LEAST_WEB_MS = 2_500;
+
+/** The web's answer for a site, asked for while the last ways to search the site itself are still being tried. */
+class Meanwhile {
+  clock: SearchClock;
+  private t0 = Date.now();
+  private stop = new AbortController();
+  private asked?: Promise<Page | undefined>;
+  private failed?: unknown;
+  private timer: ReturnType<typeof setTimeout>;
+  private ask: () => Promise<Page | undefined>;
+  constructor(rc: RunCtx, query: string, q: string, n: number) {
+    this.ask = () =>
+      (this.asked ??= webSearchPage(rc, query, q, n, this.stop.signal).catch((e) => {
+        this.failed = e;
+        return undefined;
+      }));
+    this.clock = new SearchClock(() => void this.ask());
+    this.timer = setTimeout(() => void this.ask(), ASK_WEB_MS);
+    this.late = () => ({ url: 'search:' + query, status: 200, title: `Search: ${query}`, tier: 'wire', kind: 'html', method: 'GET', blocks: [], forms: [], notes: ['the web search did not answer in time'], stats: { bytes: 0, ms: 0, hidden: 0, scripts: 0, words: 0, acts: 0 } });
+  }
+  private late: () => Page;
+  /** not needed after all */
+  drop(): void {
+    clearTimeout(this.timer);
+    this.stop.abort();
+  }
+  async page(): Promise<Page> {
+    const asked = this.ask();
+    clearTimeout(this.timer);
+    let over: ReturnType<typeof setTimeout> | undefined;
+    const page = await Promise.race([asked, new Promise<undefined>((r) => (over = setTimeout(() => r(undefined), Math.max(LEAST_WEB_MS, this.t0 + SEARCH_TOTAL_MS - Date.now()))))]);
+    clearTimeout(over);
+    if (!page && this.failed) throw this.failed;
+    this.stop.abort();
+    return page ?? this.late();
+  }
+}
+
 /** The search address this page publishes for browsers and search engines. */
 async function published(rc: RunCtx, page: Page): Promise<string | undefined> {
   const link = openSearchLink(page);
@@ -1808,14 +1858,19 @@ async function published(rc: RunCtx, page: Page): Promise<string | undefined> {
   return page.meta?.search;
 }
 
-const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+/** …and how the page it led to says its results are sorted and narrowed */
+const order = (rc: RunCtx): string => {
+  const how = rc.interactive && rc.rec.page ? arranged(rc.rec.page, (a) => rc.refs.of(a)) : undefined;
+  return how ? `; ${how}` : '';
+};
+const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}${order(rc)}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
 
 /**
  * Search the site the page is on: by its search address, else by typing into its box, else by finding where its search is
  * (findsearch.ts). Each way counts only when what it led to answers the search. False: no search found; a text: why the
  * one it has is of no use.
  */
-async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT_MS): Promise<boolean | string> {
+async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Promise<boolean | string> {
   const from = rc.page;
   const here = originOf(from.url);
   // the page as the agent asked for it (it may have redirected): where the next search of this kind starts
@@ -1833,28 +1888,43 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
   const learn = (t: string | undefined, pages = [asked]) => {
     if (t && answerFor([from], rc.page, q) === 'results') for (const p of new Set(pages)) learnSearch(rc, p, t);
   };
+  const short = rc.interactive ? fewerWords(q) : undefined;
+  const cite = (w: string) => `'${w.replace(/'/g, "\\'")}'`;
+  /** The reply's line; with it, when no result names the words, what to do about that. */
+  const tell = (how: string) => webNote(rc, rc.interactive && answerFor([from], rc.page, q) === 'echo' && !namesAny(rc.page, q) ? `${how}, but no result shown names ${cite(q)}${short ? `; fewer words often help: search(${cite(short)})` : ''}` : how, q);
+  /** The site's search took the words and has nothing about them: ask it once for the two most telling ones. */
+  const less = async (): Promise<void> => {
+    const at = rc.page;
+    const to = short && respell(at.url, q, short);
+    if (to && clock.left() > 0) {
+      await rc.navigate({ url: to });
+      if ((await landed(rc, [from, at], short!, 2500)) && answerFor([from, at], rc.page, short!) === 'results') return webNote(rc, `this site's search has nothing for ${cite(q)}; these are its results for ${cite(short!)}`, q);
+      if (rc.page.url !== at.url) await rc.navigate({ url: at.url });
+    }
+    webNote(rc, `this site's search led here, but nothing on the page is about ${cite(q)}${to ? `, nor is there for ${cite(short!)}` : ''}: ${short && !to ? `fewer words often help: search(${cite(short)})` : 'try one other word, or its menus'}`, q);
+  };
   // where the site's own box led to another page that has not a word about the search: shown when no way does better
   let unsure: string | undefined;
   // the address its form led to, for nothing: typing that leads there again is not waited for
   let dead: string | undefined;
   const maybe = () => {
-    if (rc.page.method === 'GET' && rc.page.status < 400 && pathOf(rc.page.url) !== pathOf(from.url) && spells(rc.page.url, q)) unsure ??= rc.page.url;
+    if (rc.page.method === 'GET' && rc.page.status < 400 && !spells(from.url, q) && spells(rc.page.url, q) && !samePageAgain(from, rc.page)) unsure ??= rc.page.url;
   };
   // what typing into this very page led to last time, when its form does not lead there itself
   const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;
   if (known) {
     await rc.navigate({ url: fillTemplate(known, q) });
-    if (await landed(rc, from, q)) return webNote(rc, 'searched this site', q), true;
+    if (await landed(rc, from, q, clock.wait(3000))) return tell('searched this site'), true;
     learnSearch(rc, from.url, undefined);
     await rc.navigate({ url: from.url });
   }
   if (form) {
     await rc.navigate({ url: fillTemplate(form, q) });
-    if (await again()) return searchHere(rc, q, end);
+    if (await again()) return searchHere(rc, q, clock);
     // a form that only looks like one (its script does the search) brings the same page back: type into the box then
-    if ((await landed(rc, from, q)) || (!rc.interactive && !samePageAgain(from, rc.page))) {
+    if ((await landed(rc, from, q, clock.wait(3000))) || (!rc.interactive && !samePageAgain(from, rc.page))) {
       learn(form);
-      webNote(rc, 'searched this site', q);
+      tell('searched this site');
       return true;
     }
     const no = rc.interactive && own ? rc.refusedBy() : undefined;
@@ -1874,10 +1944,10 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
     await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
       if (e instanceof AwError && e.code === 'policy') throw e;
     });
-    if (await again()) return searchHere(rc, q, end);
-    if (await landed(rc, from, q)) {
+    if (await again()) return searchHere(rc, q, clock);
+    if (await landed(rc, from, q, clock.wait(3000))) {
       learn(said);
-      webNote(rc, 'searched this site', q);
+      tell('searched this site');
       return true;
     }
     await rc.navigate({ url: back });
@@ -1886,32 +1956,35 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
     // left before its scripts had drawn it, and its address led nowhere: open it as usual
     rc.passed = undefined;
     await rc.navigate({ url: asked });
-    return searchHere(rc, q, end);
+    return searchHere(rc, q, clock);
   }
   // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
   if (form && rc.page.url !== from.url) await rc.navigate({ url: from.url });
   if (form) await rc.escalate(NEEDS_SCRIPTS);
   const shown = rc.page;
   const typed = await typeSearch(rc, q);
-  if (typed && ((await landed(rc, [from, shown], q, rc.page.url === dead ? 0 : undefined)) || (!rc.interactive && (!form || pageSig(rc.page) !== pageSig(shown))))) {
+  if (typed && ((await landed(rc, [from, shown], q, rc.page.url === dead ? 0 : clock.wait(spells(rc.page.url, q) ? 3000 : 2000))) || (!rc.interactive && (!form || pageSig(rc.page) !== pageSig(shown))))) {
     if (rc.page.url !== from.url) learn(templateFrom(rc.page.url, q), [asked, from.url]);
-    webNote(rc, "typed into this site's search box", q);
+    tell("typed into this site's search box");
     return true;
   }
-  if (typed) maybe();
-  const found = await findSearch(rc, from, q, end, landed, typed);
+  if (typed) {
+    maybe();
+    if (unsure) return await less(), true;
+    clock.soon();
+  }
+  const found = await findSearch(rc, from, q, clock, landed, typed);
   // (which engine it took is no news to who asked for a search)
   rc.notes = rc.notes.filter((x) => !x.endsWith(NEEDS_SCRIPTS));
-  const doubt = () => webNote(rc, `this site's search led here, but nothing on the page is about '${q.slice(0, 40)}': these may not be its results`, q);
-  if (found?.unsure) return doubt(), true;
+  if (found?.unsure) return await less(), true;
   if (found) {
     if (rc.page.url !== from.url) learn(found.template ?? templateFrom(rc.page.url, q));
-    webNote(rc, found.where ? `searched this site: its search is ${found.where}` : "typed into this site's search box", q);
+    tell(found.where ? `searched this site: its search is ${found.where}` : "typed into this site's search box");
     return true;
   }
   if (!unsure) return false;
-  await rc.navigate({ url: unsure });
-  doubt();
+  if (rc.page.url !== unsure) await rc.navigate({ url: unsure });
+  await less();
   return true;
 }
 
@@ -2204,6 +2277,8 @@ const VERBS: Record<string, VerbHandler> = {
     let query = q;
     let noBox = '';
     let useless = '';
+    let web: Meanwhile | undefined;
+    const count = typeof step.opts.n === 'number' ? step.opts.n : 8;
     // on a site with a search box, search() means that box unless site='web' says otherwise
     const siteArg = step.opts.site !== undefined ? str(step.opts.site) : undefined;
     const hostName = (s: string): string => {
@@ -2214,7 +2289,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
     };
     if (rc.passed?.went === q && siteArg === undefined && rc.rec.page) {
-      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first${order(rc)}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
       rc.passed = undefined;
       return;
     }
@@ -2225,16 +2300,23 @@ const VERBS: Record<string, VerbHandler> = {
     if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
       const start = rc.page.url;
       const past = [...rc.rec.history];
-      const found = await searchHere(rc, q);
+      const here = originOf(start);
+      noBox = new URL(here).host.replace(/^www\./, '');
+      // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
+      const only = /\.[a-z]{2,}$/i.test(noBox) ? `${q} site:${noBox}` : q;
+      if (rc.interactive) web = new Meanwhile(rc, only, q, count);
+      // looked for once in this session, all ways, for nothing: not again, unless this is another page and it has a box
+      const before = rc.interactive ? rc.rec.noSearch?.[here] : undefined;
+      const skip = before && Date.now() - before.at < NO_SEARCH_MS && (before.on === pathOf(start) || !searchBox(rc.page));
+      const found = skip ? false : await searchHere(rc, q, web?.clock);
       rc.passed = undefined;
       // back() leads to the page searched from, not to the ways tried on the way
       rc.rec.history = found === true && rc.page.url !== start ? [...past, start] : past;
-      if (found === true) return;
+      if (found === true) return web?.drop();
+      if (skip) useless = `${before.why} earlier in this session, so it was not tried again`;
+      else if (rc.interactive) (rc.rec.noSearch ??= {})[here] = { why: found || `no search box was found on ${noBox}`, on: pathOf(start), at: Date.now() };
       if (found) useless = found;
-      const here = originOf(rc.page.url);
-      noBox = new URL(here).host.replace(/^www\./, '');
-      // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
-      if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
+      query = only;
     }
     if (!enginePage && !engineAsk && siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
@@ -2255,8 +2337,7 @@ const VERBS: Record<string, VerbHandler> = {
       query = `${q} site:${new URL(origin).host}`;
       noBox = new URL(origin).host.replace(/^www\./, '');
     }
-    const n = typeof step.opts.n === 'number' ? step.opts.n : 8;
-    const page = await webSearchPage(rc, query, q, n);
+    const page = web ? await web.page() : await webSearchPage(rc, query, q, count);
     rc.setPage(page);
     const missing = unmatchedPhrases(query, page);
     if (missing.length) rc.note(`no result shows ${missing.slice(0, 3).map((x) => `"${x}"`).join(' or ')}: the search engines treat quotes as a hint, so these are looser matches`);

@@ -11,7 +11,7 @@ import { createJar, createWireEngine, encodeForm } from '../src/net/index.ts';
 import { createGuard, defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
 import { search, SearchState, toBlocks } from '../src/search/index.ts';
-import { answerFor, saysSearch } from '../src/sitesearch.ts';
+import { answerFor, fewerWords, respell, saysSearch, spells } from '../src/sitesearch.ts';
 import { refuseButton, searchBox, searchLinks, searchOpeners } from '../src/findsearch.ts';
 import type { Atlas, Engine, SearchResult } from '../src/types.ts';
 
@@ -42,6 +42,24 @@ describe('did the search answer?', () => {
   it('a page elsewhere that merely has the word in it is no answer', () => {
     assert.equal(judge('<main><h1>Symptom checker</h1><p>Kettle burns</p><p>A kettle is hot</p></main>', at + 'symptoms'), undefined);
     assert.equal(judge(results('kettle'), at + 'treffer'), 'results', 'it says what it was asked');
+  });
+  it('a search page that keeps its path, and most of its lines: the count is new, the box holds the words', () => {
+    const at2 = (q: string, count: string) => page(`<main><h1>Search</h1><form><input name=q value="${q}"></form><p>${count}</p>${filler}</main>`, at + 'search' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    assert.equal(answerFor([at2('', 'All 9000 articles')], at2('pop-up events in Los Angeles', '2998 results'), 'pop-up events in Los Angeles'), 'echo');
+    assert.equal(answerFor([at2('homes', '50 results')], at2('housing crisis', '13,291 Results'), 'housing crisis'), 'echo');
+    assert.equal(answerFor([at2('', 'All 9000 articles')], at2('pop-up events in Los Angeles', 'All 9000 articles'), 'pop-up events in Los Angeles'), undefined, 'it did not search');
+  });
+  it('words in an address, however they are joined', () => {
+    assert.equal(spells('https://x.example/d/durham/san-francisco-ca/', 'San Francisco, CA'), true);
+    assert.equal(spells('https://x.example/search/housing+crisis/', 'housing crisis'), true);
+    assert.equal(spells('https://x.example/search', 'housing crisis'), false);
+    assert.equal(respell('https://x.example/search/housing+crisis/', 'housing crisis', 'rent'), 'https://x.example/search/rent/');
+  });
+  it('the two most telling parts of a long search', () => {
+    assert.equal(fewerWords('pop-up events in Los Angeles'), 'pop-up Los Angeles');
+    assert.equal(fewerWords('housing crisis opinion'), 'housing crisis');
+    assert.equal(fewerWords('God of War Sons of Sparta Review'), 'God of War Sons of Sparta');
+    assert.equal(fewerWords('HIIT workout'), undefined);
   });
   it('an address nobody called a search has to show results, not say there is nothing', () => {
     assert.equal(judge(results('kettle'), at + 'search?q=kettle', true), 'results');
@@ -215,8 +233,38 @@ describe('what is not a search is not called one', () => {
   it("the site's box led somewhere that has nothing about the words: shown with that said, and not learned", async () => {
     const s = await site((u) => (u.pathname === '/' ? icon() : u.pathname === '/treffer' ? '<title>Prüfung</title><main><p>Bitte warten</p></main>' : undefined));
     const t = await ask(s.base, 'kettle');
-    assert.match(t, /note: this site's search led here, but nothing on the page is about 'kettle': these may not be its results/);
+    assert.match(t, /note: this site's search led here, but nothing on the page is about 'kettle': try one other word, or its menus/);
     assert.equal((await rt.deps.atlas!.site(s.base))?.found, undefined);
+  });
+  it('a long search with nothing: asked once more with its two most telling words, and that is said', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/') return icon();
+      if (u.pathname !== '/treffer') return undefined;
+      const w = u.searchParams.get('wort')!;
+      return w.split(' ').length > 2 ? '<title>Prüfung</title><main><p>Bitte warten</p></main>' : results(w);
+    });
+    assert.match(await ask(s.base, 'cheap copper kettle offers'), /note: this site's search has nothing for 'cheap copper kettle offers'; these are its results for '(?:cheap copper|copper kettle)'[\s\S]*Results for/);
+  });
+  it('results that do not name the words: said, with fewer words to try', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : `<title>Search</title><main><h1>Search</h1><form><input name=q value="${u.searchParams.get('q')}"></form><p>2998 results</p><p><a href="/x">Teapot</a></p></main>`));
+    assert.match(await ask(s.base, 'copper kettle with lid'), /note: searched this site, but no result shown names 'copper kettle with lid'; fewer words often help: search\('copper kettle'\)/);
+  });
+  it('a site without a search is looked through once in a session, not at every search()', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Club</title><main>${filler}</main><script>1</script>` : u.pathname === '/list' ? `<title>List</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : u.pathname === '/s' ? results(u.searchParams.get('q')!) : undefined));
+    const id = `f${n++}`;
+    const run = async (p: string) => (await rt.run(id, p, { interactive: true })).text;
+    assert.match(await run(`open('${s.base}/'); search('kettle')`), /note: no search box found on/);
+    s.hits.length = 0;
+    assert.match(await run(`open('${s.base}/'); search('teapot')`), /note: no search box was found on \S+ earlier in this session, so it was not tried again; these are web results/);
+    assert.deepEqual(s.hits, ['/'], 'only the page it was asked to open');
+    assert.match(await run(`open('${s.base}/list'); search('teapot')`), /Results for teapot/, 'a page with a box is searched');
+  });
+  it('says how the results are sorted, in its own line', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : results(u.searchParams.get('q')!).replace('<ul>', '<p>Sort by: Relevance | <a href="?new">Newest</a></p><ul>')));
+    const t = await ask(s.base, 'kettle');
+    const n14 = /note: searched this site; sorted by relevance; \[Newest\](\d+) sorts by date; search\('kettle', site='web'\)/.exec(t);
+    assert.ok(n14, t);
+    assert.match(t, new RegExp(`\\[Newest\\]${n14[1]}`));
   });
   it('a search the site refuses is said to be refused, and not tried in other ways', async () => {
     const s = await site((u, res) => {
@@ -252,6 +300,15 @@ describe('web results in place of a search the site does not have', () => {
     const { text, asked } = await run([{ title: 'Kettle night', url: 'https://club.example/k', snippet: 's', source: 'bing' }]);
     assert.deepEqual(asked, ['kettle site:club.example']);
     assert.match(text.split('\n')[1], /note: no search box found on club\.example; these are web results for that site only/);
+  });
+  it('come within the same limit, whatever the site and the engines do', async () => {
+    const slow = { ...fake, open: async (c: unknown, req: { url: string; signal?: AbortSignal }) => (fake.open as unknown as (c: unknown, r: unknown) => Promise<unknown>)(c, req) } as unknown as Engine;
+    const r = createRuntime({ store: new MemoryStore(), engines: { wire: slow }, createJar, createGuard: (st) => createGuard(defaultPolicy('local'), st), encodeForm, search: async () => new Promise(() => {}), searchBlocks: (rs, q) => toBlocks(rs, q) });
+    const t0 = Date.now();
+    const text = (await r.run('w', "open('https://club.example/'); search('kettle')", { interactive: true })).text;
+    assert.ok(Date.now() - t0 < 9000, `took ${Date.now() - t0} ms`);
+    assert.match(text, /the web search did not answer in time/);
+    await r.close();
   });
   it('are never widened to the whole web by themselves', async () => {
     const { text, asked } = await run([]);

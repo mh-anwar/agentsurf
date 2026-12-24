@@ -21,6 +21,8 @@ export interface Site {
   site: string;
   url: string;
   words: [string, string];
+  /** searches of three to six words, as agents write them */
+  phrases: [string, string];
   /** place in the ranking; none for the sites of the benchmark report */
   rank?: number;
   refuses?: number;
@@ -58,6 +60,20 @@ function words(texts: string[], domain: string): [string, string] {
   return [first, best.find((w) => w.slice(0, 4) !== first.slice(0, 4)) ?? 'video'];
 }
 
+const FILL = new Set('the a an and or of to in on at for with by from is are was were be as it its this that how what why who when where your our you we der die das und in im mit von zu den ein eine el la los las de del y en un una le les des du et au aux il lo di da do dos o os e um uma'.split(' '));
+/** Two searches of the site's own things: of its longest link texts, the first three to six words that say something. */
+function phrases(texts: string[], domain: string): [string, string] {
+  const out: string[] = [];
+  for (const t of [...new Set(texts)].filter((x) => /^[\p{Script=Latin}\p{M}\p{N}\p{P}\s]+$/u.test(x)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
+    const w = (t.match(/[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’-]*/gu) ?? []).filter((x) => !FILL.has(x.toLowerCase()) && !domain.includes(x.toLowerCase()));
+    if (w.length < 5 || t.length > 160) continue;
+    const q = w.slice(0, 3 + (out.length ? 0 : 2)).join(' ').replace(/['’]\p{L}*/gu, '');
+    if (!out.some((x) => x.split(' ')[0] === q.split(' ')[0])) out.push(q);
+    if (out.length === 2) break;
+  }
+  return [out[0] ?? 'how to contact customer service', out[1] ?? 'music videos for children'];
+}
+
 const wire = createWireEngine({});
 const policy = defaultPolicy('hosted');
 
@@ -74,13 +90,13 @@ async function look(domain: string): Promise<Site | undefined> {
       const ctx = { id: domain, jar: createJar([]), storage: {}, guard: createGuard(policy), timeoutMs: 8_000 } as unknown as SessionCtx;
       const got = await wire.open(ctx, { url: `https://${host}/` });
       if (registrable(new URL(got.url).hostname) !== registrable(domain)) return undefined;
-      if ([401, 403, 429].includes(got.status) || got.escalate?.startsWith('bot wall')) return { site: domain, url: `https://${host}/`, words: ['music', 'video'], refuses: got.status };
+      if ([401, 403, 429].includes(got.status) || got.escalate?.startsWith('bot wall')) return { site: domain, url: `https://${host}/`, words: ['music', 'video'], phrases: phrases([], domain), refuses: got.status };
       if (got.status !== 200 || !got.doc) continue;
       const page = compile(got.doc, got.url, { tier: 'wire' });
       const links = allActs(page).filter((r) => r.act.k === 'link');
       // a page of its own: links to go on to, or scripts that will draw them
       if (links.length < 10 && page.stats.scripts < 3) continue;
-      return { site: domain, url: `https://${host}/`, words: words(links.map((r) => r.act.l), domain) };
+      return { site: domain, url: `https://${host}/`, words: words(links.map((r) => r.act.l), domain), phrases: phrases(links.map((r) => r.act.l), domain) };
     } catch {
       // no answer under this name
     }
@@ -103,6 +119,20 @@ for (let at = 0; drawn.length < Number(many) && at < queue.length; at += 30) {
     else passed.push(batch[i][1]);
   });
 }
-const report: Site[] = await Promise.all(REPORT.map(async (d) => (await look(d)) ?? { site: d, url: `https://www.${d}/`, words: ['music', 'video'] as [string, string] }));
+/** what agents asked these sites in the practice tasks */
+const ASKED: Record<string, [string, string]> = {
+  'timeout.com': ['pop-up events in Los Angeles', 'best new restaurants in London'],
+  'thesun.co.uk': ['housing crisis opinion', 'first-time buyers'],
+  'gamerant.com': ['PS5 review', 'God of War Sons of Sparta Review'],
+  'ny.gov': ['governor signs education bill', 'signs legislation schools'],
+  'eventbrite.com': ['San Francisco, CA', 'free music festival this weekend'],
+  'instructables.com': ['Arduino', 'Arduino weather station project'],
+  'menshealth.com': ['HIIT workout', 'full body workout at home'],
+  'bandcamp.com': ['Tame Impala', 'ambient music from Japan'],
+};
+const agents = Object.keys(ASKED).filter((d) => !REPORT.includes(d));
+const report: Site[] = (
+  await Promise.all([...REPORT, ...agents].map(async (d) => (await look(d)) ?? { site: d, url: `https://www.${d}/`, words: ['music', 'video'] as [string, string], phrases: phrases([], d) }))
+).map((s) => ({ ...s, phrases: ASKED[s.site] ?? s.phrases }));
 console.log(JSON.stringify({ list, seed: SEED, from: 'the first 10,000', passedOver: passed.length, drawn, report }, null, 1));
 process.exit(0);

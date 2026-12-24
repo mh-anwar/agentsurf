@@ -165,10 +165,10 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const about = lines.filter((b) => seen(blockText(b)));
   const linked = (b: Block) => b.i.some((x) => typeof x !== 'string' && !!x.href);
   const body = about.filter((b) => (b.r !== 'header' && b.r !== 'nav' ? true : was.length > 0 && linked(b)));
-  const words = q.trim().toLowerCase();
+  const words = plain(q);
   const repeats = (b: Block) => {
-    const t = blockText(b).toLowerCase();
-    return !linked(b) && t.includes(words) && (b.k === 'h' || t.length <= words.length + 40) && (b.k === 'h' || /["“”'«»„:]|results?|search|for\b|ergebnis|r[eé]sult|risultat|検索|搜索|검색/.test(t));
+    const t = plain(blockText(b));
+    return !linked(b) && t.includes(words) && (b.k === 'h' || t.length <= words.length + 40) && (b.k === 'h' || /["“”'«»„:]|results?|search|for\b|ergebnis|r[eé]sult|risultat|検索|搜索|검색/i.test(blockText(b)));
   };
   const hits = body.filter((b) => !repeats(b));
   // links about the words: by what they say, or by the line they stand in
@@ -179,9 +179,9 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   }));
   // A results page shows what it was asked: in its box, its title, a heading. (A part of the title that is a section of the
   // site, "… | University", was a line of the page before.)
-  const parts = new Set([...old].map((t) => t.toLowerCase()));
-  const titled = page.title.toLowerCase().split(/ [|–—:·-] /).some((t) => t.includes(words) && !parts.has(t.trim()));
-  const boxed = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && x.val?.trim().toLowerCase() === words));
+  const parts = new Set([...old].map(plain));
+  const titled = page.title.split(/ [|–—:·-] /).map(plain).some((t) => t.includes(words) && !parts.has(t));
+  const boxed = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && !!x.val && plain(x.val) === words));
   const shows = titled || boxed || lines.some(repeats);
   if (strict) return links.size >= 2 ? 'results' : undefined;
   const none = lines.some((b) => b.r !== 'header' && b.r !== 'nav' && blockText(b).length <= 240 && NOTHING.test(blockText(b)));
@@ -190,18 +190,75 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   if (links.size >= 2) return 'results';
   if (none) return 'none';
   if (hits.length >= 2) return 'results';
-  // (results that do not name the words: the address holds them, and the page's box does too or it counts what it found)
-  const counted = () => lines.some((b) => (b.r === 'main' || b.r === 'other') && blockText(b).length <= 80 && COUNTS.test(blockText(b)));
-  return body.length || (asked && moved && !again && (boxed || counted())) ? 'echo' : undefined;
+  // Results that do not name the words: the address has them now and did not before, and the page's box holds them too, or it
+  // counts what it found. A search page often keeps its path, and most of its lines when it sorts by date; the count is new.
+  const counted = () => page.blocks.some((b) => (b.r === 'main' || b.r === 'other') && !old.has(blockText(b)) && blockText(b).length <= 80 && COUNTS.test(blockText(b)));
+  const took = asked && !was.some((p) => spells(p.url, q)) && (counted() || (!again && (boxed || titled)));
+  return body.length || took ? 'echo' : undefined;
 }
 
 /** The page calls itself the search: "Search", "Suche | Shop". */
 export const titledSearch = (page: Page): boolean => page.title.split(/ [|–—:·-] /).some((t) => t.trim().split(/\s+/).length <= 2 && SEARCH_WORD.test(t) && !OTHER_SEARCH.test(t));
 
+/** Letters and digits only, whatever stands between them: "San Francisco, CA" and "/san-francisco-ca/" are the same words. */
+const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
 /** Are the words of the search in this address? */
 export function spells(url: string, q: string): boolean {
   const low = url.toLowerCase();
-  return [encodeURIComponent(q), encodeURIComponent(q).replace(/%20/g, '+'), q, q.replace(/\s+/g, '-')].some((s) => low.includes(s.toLowerCase()));
+  if ([encodeURIComponent(q), encodeURIComponent(q).replace(/%20/g, '+'), q].some((s) => low.includes(s.toLowerCase()))) return true;
+  const words = plain(q);
+  if (!words.includes(' ')) return false;
+  let at = url.replace(/^\w+:\/\/[^/]*/, '').replace(/\+/g, ' ');
+  try {
+    at = decodeURIComponent(at);
+  } catch {
+    // not UTF-8: as it is written
+  }
+  return ` ${plain(at)} `.includes(` ${words} `);
+}
+
+/** The same address asked for other words; undefined when these are not in it exactly once. */
+export function respell(url: string, q: string, other: string): string | undefined {
+  for (const [from, to] of [[encodeURIComponent(q), encodeURIComponent(other)], [encodeURIComponent(q).replace(/%20/g, '+'), encodeURIComponent(other).replace(/%20/g, '+')], [plain(q).replace(/ /g, '-'), plain(other).replace(/ /g, '-')]]) {
+    const parts = url.split(from);
+    if (parts.length === 2) return parts.join(to);
+  }
+  return undefined;
+}
+
+/** Does a result name one of the words? (a line with a link, outside the menus) */
+export function namesAny(page: Page, q: string): boolean {
+  const seen = speaker(q);
+  return page.blocks.some((b) => b.r !== 'header' && b.r !== 'nav' && b.r !== 'footer' && b.r !== 'cookie' && !isField(b) && b.i.some((x) => typeof x !== 'string' && !!x.href) && seen(blockText(b)));
+}
+
+const LITTLE = new Set('a an and any are as at be been best by can current day do does find for from get good great has have how i in into is it its latest list me more most my near new news of on or our page recent review reviews see show some than that the their there these this to today top under up update updates use was we were what when where which who why will with you your article articles event events guide guides information info website site official der die das und oder für von mit ein eine im in zu den dem des le la les des du un une et pour dans sur au aux el los las de del y para en con por o os as um uma e do da no na il lo gli di per'.split(' '));
+
+/**
+ * The two most telling parts of a search of three words or more, in the order they were written: names first ("Los Angeles" is
+ * one part), then numbers and hyphenated or long words. Undefined when that leaves nothing out.
+ */
+export function fewerWords(q: string): string | undefined {
+  const all = q.replace(/["“”]/g, ' ').match(/[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’.&-]*/gu) ?? [];
+  if (all.length < 3) return undefined;
+  const parts: { t: string; i: number; s: number }[] = [];
+  // (a search written in capitals throughout, or not at all, has no names to go by)
+  const named = all.some((w) => /^\p{Ll}/u.test(w));
+  all.forEach((w, i) => {
+    const last = parts[parts.length - 1];
+    const big = (x: string | undefined) => !!x && /^\p{Lu}/u.test(x);
+    // ("Los", "New" and the like begin a name when one follows)
+    const name = named && big(w) && (!LITTLE.has(w.toLowerCase()) || (/^(?:los|las|la|el|le|les|the|new|san)$/i.test(w) && big(all[i + 1])));
+    // "God of War" is one name
+    const joined = last?.s === 100 && last.i === i - 2 && /^(?:of|de|the|and|&|van|von|du|da)$/.test(all[i - 1]);
+    if (name && last?.s === 100 && (last.i === i - 1 || joined)) return void ((last.t += (joined ? ` ${all[i - 1]} ` : ' ') + w), (last.i = i));
+    if (!name && LITTLE.has(w.toLowerCase())) return;
+    // (what is written first is mostly what it is about)
+    parts.push({ t: w, i, s: name ? 100 : Math.min(w.length, 12) + (/\p{N}|-/u.test(w) ? 8 : 0) - i });
+  });
+  const kept = [...parts].sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 2).sort((a, b) => a.i - b.i).map((p) => p.t).join(' ');
+  return kept && plain(kept) !== plain(q) ? kept : undefined;
 }
 
 /** The page a search led to is the page it was made from: same path, and nearly every line of it. */

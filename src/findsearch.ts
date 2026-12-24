@@ -19,8 +19,30 @@ import { AwError, type Act, type Page } from './types.ts';
 
 export const NEEDS_SCRIPTS = "this site's search needs its scripts";
 
-/** No further way is started after this long (a search that works needs a fraction of it). */
-export const SEARCH_LIMIT_MS = 12_000;
+/** All ways together have this long, and the web results that stand in for them come within it too. */
+export const SEARCH_LIMIT_MS = 7_500;
+/** …but a search whose words the site has taken is not cut off: its answer has this long from then on. */
+const TAKEN_MS = 3_500;
+
+/** The one clock of a search(): what is left of it, and the web search that is asked meanwhile. */
+export class SearchClock {
+  end = Date.now() + SEARCH_LIMIT_MS;
+  /** asks the web's engines for this site now (once): it looks as if they will be needed */
+  soon: () => void;
+  constructor(soon: () => void = () => {}) {
+    this.soon = soon;
+  }
+  left(): number {
+    return this.end - Date.now();
+  }
+  /** a wait of `ms`, or what there is */
+  wait(ms: number): number {
+    return Math.max(300, Math.min(ms, this.left()));
+  }
+  taken(): void {
+    this.end = Math.max(this.end, Date.now() + TAKEN_MS);
+  }
+}
 
 /** The page's own search box: a text field that says it searches (type=search, or its label, name or form says so). */
 export const searchBox = (page: Page): Act | undefined => searchBoxes(page)[0];
@@ -170,12 +192,10 @@ async function peek(rc: RunCtx, url: string, signal: AbortSignal): Promise<Page 
 }
 
 /** Search the site `from` belongs to by the ways above. Undefined, on the page it was on, when none gave results. `tried`: its box was typed into already. */
-export async function findSearch(rc: RunCtx, from: Page, q: string, end: number, landed: Landed, tried = false): Promise<Found | undefined> {
+export async function findSearch(rc: RunCtx, from: Page, q: string, clock: SearchClock, landed: Landed, tried = false): Promise<Found | undefined> {
   const full = rc.ctx.timeoutMs;
   try {
-    // (no single step may outlast the limit by much either)
-    rc.ctx.timeoutMs = Math.min(full, Math.max(3000, end - Date.now()));
-    return await tryWays(rc, from, q, end, landed, tried);
+    return await tryWays(rc, from, q, clock, landed, tried);
   } catch (e) {
     // a page that did not load is a way that did not work; what the guard refuses is refused
     if (rc.ctx.signal?.aborted || (e instanceof AwError && e.code === 'policy')) throw e;
@@ -185,19 +205,24 @@ export async function findSearch(rc: RunCtx, from: Page, q: string, end: number,
   }
 }
 
-async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: Landed, tried: boolean): Promise<Found | undefined> {
+async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, landed: Landed, tried: boolean): Promise<Found | undefined> {
   const here = new URL(from.url);
-  const left = () => end - Date.now();
-  const on = () => left() > 1500 && !rc.ctx.signal?.aborted;
+  const left = () => clock.left();
+  const full = rc.ctx.timeoutMs;
+  const on = () => {
+    // (no single step may outlast the clock by much either)
+    rc.ctx.timeoutMs = Math.min(full, Math.max(2500, left()));
+    return left() > 1200 && !rc.ctx.signal?.aborted;
+  };
   const go = async (t: string, was: Page[] = [from]): Promise<boolean> => {
     await rc.outflow(q, new URL(t).origin);
     await rc.navigate({ url: fillTemplate(t, q) });
-    return landed(rc, was, q);
+    return landed(rc, was, q, clock.wait(3000));
   };
   // search pages seen whose box needs their scripts, and addresses of pages that call themselves the search and draw later
   const pages: string[] = [];
   const later: { t: string; page: Page }[] = [];
-  const enough = AbortSignal.timeout(Math.max(1, Math.min(left(), 5000)));
+  const enough = AbortSignal.timeout(Math.max(1, Math.min(left(), 3000)));
 
   const links = searchLinks(from).slice(0, 2);
   const guesses = new Set([...links.filter((l) => SEARCH_PATH.test(lastPart(l))).map((l) => l.split('?')[0] + '?q={q}'), `${here.origin}/search?q={q}`, `${here.origin}/?s={q}`]);
@@ -216,14 +241,14 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
     // nobody said that there is a search here: only a page with results is one, and they are not there for a made-up word
     // (an article at an address with ?q= shows its links whatever is asked, and so does a menu)
     if (page && answerFor([from], page, q, true) === 'results') {
-      const other = await peek(rc, fillTemplate(t, MADE_UP), AbortSignal.timeout(4000));
+      const other = await peek(rc, fillTemplate(t, MADE_UP), AbortSignal.timeout(2000));
       if (answerFor(other ? [from, other] : [from], page, q, true) === 'results' && (await go(t))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
     }
     if (page && !pages.length && searchBox(page) && pathOnly(page.url).startsWith('/search')) pages.push(page.url.split('?')[0]);
     else if (page && page.stats.scripts && titledSearch(page) && !titledSearch(from)) later.push({ t, page });
   }
 
-  if (!rc.interactive || !from.stats.scripts || !on()) return back(rc, from);
+  if (!rc.interactive || !from.stats.scripts || !on()) return clock.soon(), back(rc, from);
   // as a person would: in the browser, where the scripts have drawn what there is
   if (rc.page.url !== from.url) await rc.navigate({ url: from.url });
   if (!rc.isLive()) {
@@ -235,11 +260,16 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
   }
   const typed = async (box: Act | undefined, was: Page[], where: string): Promise<Found | undefined> => {
     if (!(await typeSearch(rc, q, box))) return undefined;
-    if (await landed(rc, was, q)) return { where };
+    const taken = () => spells(rc.page.url, q) && !was.some((p) => spells(p.url, q));
+    if (taken()) clock.taken();
+    if (await landed(rc, was, q, clock.wait(taken() ? 3000 : 2000))) return { where };
     // the site's own search took the words somewhere: another way would only lead there again
-    return spells(rc.page.url, q) && was.every((p) => pathOnly(p.url).split(/[?#]/)[0] !== pathOnly(rc.page.url).split(/[?#]/)[0]) ? { where, unsure: true } : undefined;
+    if (taken()) return { where, unsure: true };
+    clock.soon();
+    return undefined;
   };
   const start = rc.page;
+  if (!searchBox(start) && !searchOpeners(start).length && !later.length && !pages.length) clock.soon();
   for (let round = 0; round < 2 && on(); round++) {
     // (the first was typed into already: a course finder, say, and the next one is the site's search)
     const box = searchBoxes(rc.page)[tried && !round ? 1 : 0];
@@ -249,7 +279,7 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
     for (const opener of searchOpeners(rc.page).slice(0, 2)) {
       if (!on()) break;
       const before = rc.page;
-      const opened = await openBox(rc, opener, before, Math.min(left(), 3000));
+      const opened = await openBox(rc, opener, before, clock.wait(2000));
       const got = opened && (await typed(opened, [from, before, rc.page], `behind [${opener.l}]`));
       if (got) return got;
       if (rc.page.url !== before.url) await rc.navigate({ url: from.url }, { from: rc.page.tier });
@@ -270,9 +300,9 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
     }
   }
   // (what its HTML holds without the scripts is no result)
-  for (const { t, page } of later) if (on() && (await go(t, [from, page]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+  for (const { t, page } of later) if (on() && (await go(t, [from, { ...page, url: fillTemplate(t, MADE_UP) }]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
   for (const url of new Set(pages)) {
-    if (!on()) break;
+    if (!on() || later.some((x) => x.t.startsWith(url + '?'))) break;
     await rc.navigate({ url }, { from: start.tier });
     const got = await typed(searchBox(rc.page), [from, rc.page], `on its search page ${pathOnly(url)}`);
     if (got) return got;
