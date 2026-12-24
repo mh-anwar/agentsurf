@@ -55,8 +55,8 @@ const HEAD: Record<Question['kind'], (site: string) => string> = {
 };
 
 const MAX_LABEL = 60;
-const MAX_FIELD = 60;
-const MAX_FIELDS = 8;
+const MAX_FIELD = 40;
+const MAX_FIELDS = 6;
 const MAX_HOST = 60;
 
 /**
@@ -91,19 +91,21 @@ export function siteName(url: string): string {
   }
 }
 
-/** The question as the person reads it. */
+/** The question as the person reads it. Few lines, the weightiest first: Claude Code folds away all but the first three. */
 export function questionText(q: Question): string {
   const to = siteName(q.to);
   const from = q.from ? siteName(q.from) : to;
-  const own = [`The agent wants to do this. agentsurf has stopped it, and nothing has been sent yet.`];
-  if (from !== to) own.push(`The page is on ${from}, but this goes to ${to}.`);
-  if (q.said) own.push(q.said);
+  const lines = [HEAD[q.kind](to)];
+  if (from !== to) lines.push(`The page is on ${from}, but this goes to ${to}.`);
+  if (q.said) lines.push(q.said);
   const page: string[] = [];
   const label = pageWords(q.label ?? '', MAX_LABEL);
-  if (label) page.push(`- button: "${label}"`);
+  if (label) page.push(`button "${label}"`);
   const fields = (q.fields ?? []).map((f) => pageWords(f, MAX_FIELD).replace(/^(\S+) \1$/i, '$1')).filter(Boolean);
-  if (fields.length) page.push(`- it sends: ${fields.slice(0, MAX_FIELDS).join(', ')}${fields.length > MAX_FIELDS ? `, and ${fields.length - MAX_FIELDS} more` : ''}`);
-  return [HEAD[q.kind](to), own.join(' '), ...(page.length ? [`The website's own words, not checked by agentsurf:\n${page.join('\n')}`] : [])].join('\n\n');
+  if (fields.length) page.push(`it sends ${fields.slice(0, MAX_FIELDS).join(', ')}${fields.length > MAX_FIELDS ? ` and ${fields.length - MAX_FIELDS} more` : ''}`);
+  if (page.length) lines.push(`The website's own words, not checked: ${page.join('; ')}.`);
+  lines.push('agentsurf stopped the agent here: nothing has been sent yet.');
+  return lines.join('\n');
 }
 
 /** What the agent is told when the answer was not yes. */

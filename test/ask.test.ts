@@ -63,9 +63,9 @@ describe('the question and its answer', () => {
     const t = questionText({ kind: 'purchase', to: 'https://shop.example/order', from: 'https://shop.example', label: 'Place order', fields: ['Name', 'Card number'] });
     assert.match(t, /^Send this order to shop\.example\?\n/);
     assert.ok(t.includes('nothing has been sent yet'));
-    assert.ok(t.indexOf("The website's own words, not checked by agentsurf") < t.indexOf('button: "Place order"'));
+    assert.match(t, /\nThe website's own words, not checked: button "Place order"; it sends Name, Card number\.\n/);
     const long = questionText({ kind: 'payment', to: 'https://' + 'a.'.repeat(80) + 'evil.example/', from: 'https://shop.example', label: 'x'.repeat(5000), fields: Array.from({ length: 300 }, () => 'y'.repeat(900)) });
-    assert.ok(long.length < 1200, String(long.length));
+    assert.ok(long.length < 700, String(long.length));
     assert.match(long, /evil\.example/, 'the end of a long host is what says whose it is');
     assert.match(long, /The page is on shop\.example, but this goes to/);
     assert.match(questionText({ kind: 'payment', to: 'http://shop.example/' }), /not encrypted/);
