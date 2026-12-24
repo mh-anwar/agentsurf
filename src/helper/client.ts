@@ -69,12 +69,15 @@ export async function ask(config: AgentsurfConfig, call: Call): Promise<'answere
       }
       say(line.s, { op: 'run', session: call.session, program: call.program, options: call.options });
       const first = await line.next(STUCK_MS);
-      if (!first || first === 'silent' || !first.ok) {
-        // ending just now, or stuck before it took the call; it says 'ok' before the first step
+      if (!first || first === 'silent') {
+        // no 'ok' came, but it has the program and may have run it, or still will: the caller must not just run it as well
         line.s.destroy();
-        if (first === 'silent' && !(await kill(place))) return 'here';
-        // no 'ok' came, but it may have been on its way
-        if (!first?.valueOf || first === 'silent') return { why: first ? 'it did not answer' : 'it went away', owner: undefined };
+        if (first) await kill(place);
+        return { why: first ? 'it did not answer' : 'it went away' };
+      }
+      if (!first.ok) {
+        // it is ending and did not take the call
+        line.s.destroy();
         await gone(place);
         continue;
       }
