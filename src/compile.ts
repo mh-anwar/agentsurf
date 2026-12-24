@@ -390,7 +390,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     const full = inlineToText(all);
     if (full.length <= Math.min(max, MAX_LABEL)) return undefined;
     const parts = full.split(' | ');
-    const at = head && head.length <= MAX_LABEL ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
+    const at = head ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
     if (at < 0) return undefined;
     if (parts.length < 2) {
       // one run of text: the name ends at a word, and what it leaves out is read after it
@@ -398,7 +398,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       const cut = full.lastIndexOf(' ', 78);
       return cut > 20 ? { l: full.slice(0, cut) + '…', rest: '…' + full.slice(cut + 1) } : undefined;
     }
-    return { l: clip(parts[at]), rest: parts.filter((p, i) => i !== at && p !== parts[at]).join(' | ') };
+    const rest = parts.filter((p, i) => i !== at && p !== parts[at]);
+    const name = parts[at];
+    if (name.length <= Math.max(max, MAX_LABEL)) return { l: name, rest: rest.join(' | ') };
+    // (a first line that is a whole paragraph)
+    const cut = name.lastIndexOf(' ', 98);
+    return cut > 20 ? { l: name.slice(0, cut) + '…', rest: ['…' + name.slice(cut + 1), ...rest].join(' | ') } : { l: clip(name), rest: rest.join(' | ') };
   };
 
   const findDesc = (n: LNode, pred: (n: LNode) => boolean, depth = 0): LNode | undefined => {

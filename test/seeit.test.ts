@@ -307,6 +307,7 @@ describe('after a miss', () => {
 // ── more of the same kind, found on 59 sites drawn at random (docs/research/SEE-IT.md) ──
 const HEADLINE = 'Council approves the long delayed harbour tunnel after a night of debate, and the first diggers are expected at the eastern shore before the end of March';
 pages['/names'] = page('Names', `<main><h1>News</h1><a href="/tunnel">${HEADLINE}</a>
+<a href="/card" style="display:block"><h3>${HEADLINE.replace('Council', 'Parliament')}</h3><p>Harbour, 24 December</p></a><a href="/para" style="display:block"><p>${LOREM} ${LOREM.replace('Two', 'Three')}</p><p>Ends here</p></a>
 <a href="/learn" style="display:block"><h3>Learn the language</h3><p>${LOREM}</p></a><button><b>Ask why a number moved</b><span style="display:block">${LOREM.slice(0, 160)}</span></button>
 <button style="display:inline-flex"><span>1</span><span>2.27</span></button><button><span>H</span><sub>2</sub><span>O</span></button><div tabindex=0 aria-label="Exchange rates" style="cursor:pointer"><span>USD</span> <span>5.64</span></div></main>`);
 pages['/ink'] = page('Ink', `<main><hero-box></hero-box><card-box><p id=slotted style="color:#fff">Slotted on a dark card</p></card-box><div style="position:relative;height:60px"><div class=bg style="position:absolute;inset:0"></div><p style="position:relative;color:#fff">Beside its dark box</p></div>
@@ -319,6 +320,9 @@ describe('gaps found by comparing with what is visible', () => {
     for (const engine of ['wire', 'chrome']) {
       const a = await visit('/names', engine);
       assert.ok(a.first.includes(`[${HEADLINE}]`), a.first);
+      assert.ok(a.first.includes(`[${HEADLINE.replace('Council', 'Parliament')}]`), a.first);
+      assert.match(a.first, /of March\]\d+ \| Harbour, 24 December/);
+      assert.ok(a.first.replace(/…\]\d+ \| …/g, ' ').includes(`[${LOREM} ${LOREM.replace('Two', 'Three')} | Ends here`), a.first);
       assert.match(a.first, /\[Learn the language\]\d+ \| Two rooms and a kitchen.*or longer\./);
       // one run of text: the name ends at a word, the rest stands after it, and no word is lost
       assert.ok(a.first.replace(/…\]\d+ \| …/g, ' ').includes(`[Ask why a number moved ${LOREM.slice(0, 160)}`), a.first);
