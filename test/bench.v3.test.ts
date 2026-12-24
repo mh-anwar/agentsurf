@@ -128,29 +128,40 @@ describe('the page at the end', () => {
     assert.deepEqual(read('browser-use', "{'url': 'https://a.org/x', 'title': \"🐴 It's\", 'w': 780}"), { url: 'https://a.org/x', title: "🐴 It's" });
   });
 
-  test('the wrapper passes messages through, asks after the client has gone, even when it is killed, and leaves nothing running', async () => {
+  /** Every process below `pid`, as a client finds them that cleans up its whole tree. */
+  const below = (pid: number): number[] => {
+    const kids = spawnSync('ps', ['-o', 'pid=', '--ppid', String(pid)], { encoding: 'utf8' }).stdout.split('\n').map(Number).filter(Boolean);
+    return kids.flatMap((k) => [k, ...below(k)]);
+  };
+
+  test('the wrapper passes messages through, asks after the client has gone, however the client ends it, and leaves nothing running', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'aw-final-page-'));
     const server = join(dir, 'server.mjs');
+    // slow to answer, dies of an interrupt, does not leave by itself
     writeFileSync(server, `import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
 writeFileSync(process.argv[2], String(process.pid)); let calls = 0;
-createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); calls++;
-  console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: m.params?.name === 'web' ? '* tab 1: T - https://x.org/' + calls : 'echo ' + m.id }] } })); });
-setInterval(() => {}, 1000);`); // does not leave by itself
-    await Promise.all([false, true].map(async (kill) => {
-      const pidFile = join(dir, `pid-${kill}`);
-      const out = join(dir, `out-${kill}.json`);
+createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); calls++; const text = m.params?.name === 'web' ? '* tab 1: T - https://x.org/' + calls : 'echo ' + m.id;
+  setTimeout(() => console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } })), 300); });
+setInterval(() => {}, 1000);`);
+    const endings: Record<string, (pid: number) => void> = {
+      closes: () => {},
+      kills: (pid) => process.kill(pid, 'SIGKILL'),
+      'interrupts the tree': (pid) => { for (const p of [pid, ...below(pid)]) try { process.kill(p, 'SIGINT'); } catch {} },
+    };
+    await Promise.all(Object.entries(endings).map(async ([name, end], i) => {
+      const pidFile = join(dir, `pid-${i}`), out = join(dir, `out-${i}.json`);
       const child = spawn(process.execPath, [new URL('../bench/baselines/final-page.ts', import.meta.url).pathname, out, 'agentsurf', '--', process.execPath, server, pidFile], { stdio: ['pipe', 'pipe', 'inherit'] });
       let said = '';
       const reply = new Promise<void>((resolve) => child.stdout.on('data', (c) => { said += c; if (said.includes('\n')) resolve(); }));
       child.stdin.write('{"jsonrpc":"2.0","id":7,"method":"x"}\n');
       await reply;
-      if (kill) child.kill('SIGKILL');
       child.stdin.end();
-      assert.deepEqual(await readFinalPage(out), { url: 'https://x.org/2', title: 'T' });
+      end(child.pid!);
+      assert.deepEqual(await readFinalPage(out), { url: 'https://x.org/2', title: 'T' }, `client ${name}`);
       assert.equal(said.trim(), '{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"echo 7"}]}}');
       const pid = Number(readFileSync(pidFile, 'utf8'));
-      for (let i = 0; i < 160 && existsSync(`/proc/${pid}`); i++) await new Promise((r) => setTimeout(r, 50));
-      assert.equal(existsSync(`/proc/${pid}`), false);
+      for (let k = 0; k < 160 && existsSync(`/proc/${pid}`); k++) await new Promise((r) => setTimeout(r, 50));
+      assert.equal(existsSync(`/proc/${pid}`), false, `client ${name}: the server is still running`);
     }));
     rmSync(dir, { recursive: true });
   });

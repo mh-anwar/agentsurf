@@ -6,10 +6,12 @@
 // server for the address of its current page with that server's own cheapest call (ASK), writes {url, title} to <out.json>
 // and shuts the server down. The agent never sees the question, and it is outside the time that is measured.
 //
-// claude may kill the process it started; so that one only starts a second, detached one on the same pipes, which does the work.
+// When claude ends it signals the process it started and everything below it, which would kill a server before it can answer. So the process
+// claude starts only waits: the work is done by a second one on the same pipes, in its own session and with no parent left to find it by (setsid -f).
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { Readable } from 'node:stream';
 
 export interface FinalPage {
   url: string;
@@ -92,7 +94,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     await wrap(out, how, command, args);
   } else {
     writeFileSync(startedMark(out), '');
-    const inner = spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', detached: true, env: { ...process.env, AW_FINAL_PAGE_INNER: '1' } });
-    inner.on('close', (code) => process.exit(code ?? 1));
+    // the fourth pipe closes when the second process is gone, which is how this one, not being its parent, knows
+    const start = spawn('setsid', ['-f', process.execPath, ...process.argv.slice(1)], { stdio: ['inherit', 'inherit', 'inherit', 'pipe'], env: { ...process.env, AW_FINAL_PAGE_INNER: '1' } });
+    start.on('error', (e) => { throw e; });
+    (start.stdio[3] as Readable).resume().on('close', () => process.exit(0));
   }
 }
