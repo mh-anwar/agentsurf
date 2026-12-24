@@ -131,7 +131,7 @@ Library and Google Maps were answered with web results before, and with the site
 
 - **Reading a front page in the browser as soon as it is parsed.** Where plain HTTP does not get the page, it is mostly a script's
   challenge or a wall: on 16 sites this never once saved anything.
-- **Settling less on the network.** 41% of the time is booked there, but after the text has stood still the network held only 5 of 47
+- **Settling less on the network.** 41% of the time is booked there, but after the text has stood still the network held only 6 of 49
   pages for more than 0.6 s, and the longest of them was still bringing its text.
 - **Ending `wait('x', timeout=…)` early.** None of the ten missed waits in 257 recorded calls had a timeout, and it is the one way to
   insist. It is waited out.
