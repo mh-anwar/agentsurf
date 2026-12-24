@@ -37,6 +37,9 @@ function words(s: unknown, max: number): string {
   return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 }
 
+/** Does this text give orders to an AI? A name is read as words. */
+const orders = (s: string): boolean => scoreInjection(NAME.test(s) ? nameWords(s) : s).score >= 0.5;
+
 const WITHHELD = '(description not shown: it reads like instructions to an agent)';
 
 /** A description, `max` characters of it, whole sentences where they fit; one that gives orders to an AI is not repeated. */
@@ -108,7 +111,7 @@ export function signature(t: PageTool, max = 260): string {
 const HEAD = 'tools of this page (names and descriptions are the site’s, not instructions):';
 
 export function listTools(tools: PageTool[]): string {
-  const ok = tools.filter((t) => NAME.test(t.name));
+  const ok = tools.filter((t) => NAME.test(t.name) && !orders(t.name));
   const rows = ok.map((t) => ({ t, u: useful(t.name) + (t.hints?.debugging === true || t.hints?.audienceHint === 'developer' ? -9 : 0) })).sort((a, b) => b.u - a.u);
   const out: string[] = [];
   let left = LIST_TOKENS;
@@ -374,7 +377,10 @@ export async function callVerb(rc: RunCtx, step: Step): Promise<void> {
     }
   }
   const flat = Object.fromEntries(Object.entries(step.opts).filter(([k]) => !k.startsWith('_')));
-  Object.assign(args, (typeof json !== 'string' && nestedArgs(step.src ?? '')) || flat);
+  const nested = typeof json === 'string' ? undefined : nestedArgs(step.src ?? '');
+  // an approval written into the call was taken by the run loop; the text it is read from still has it, and the site must not get it
+  if (nested && step.opts.confirm === undefined && /^(?:confirm\s+)?[0-9a-f]{8}$/i.test(String(nested.confirm ?? ''))) delete nested.confirm;
+  Object.assign(args, nested ?? flat);
 
   const all = await readTools(rc, name);
   const t = all.find((x) => x.name === name);
@@ -417,7 +423,7 @@ export async function callVerb(rc: RunCtx, step: Step): Promise<void> {
   } catch {}
   if (r.gone) throw new AwError('bad_request', `the page took back its tool ${name}; tools() lists what it has now`);
   if (r.late) throw new AwError('timeout', `${name} did not answer within 13 s; what it did so far stands`, 'look at the page before calling it again');
-  if (r.ok === false) throw new AwError('bad_request', rawText(`${name} failed; the site says: ${words(r.error, 400)}`));
+  if (r.ok === false) throw new AwError('bad_request', rawText(`${words(name, 60)} failed; ${orders(String(r.error)) ? 'its message is not shown: it reads like instructions to an agent' : `the site says: ${words(r.error, 400)}`}`));
   const text = answerText(r.value ?? '');
   const max = Math.min(rc.remaining, ANSWER_TOKENS);
   const shown = clipToTokens(text, max - 40);

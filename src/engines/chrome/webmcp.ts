@@ -191,10 +191,11 @@ export function webmcpAdapter(win: any): any {
           const o: any = { name: t.name, description: '', schema: null, hints: null };
           try {
             const nl = t.naturalLanguageProperties || t;
+            // first: a schema that does not parse must not hide that the tool calls itself consequential
+            if (nl.annotations) o.hints = { ...JSON.parse(JSON.stringify(nl.annotations)) };
             o.description = String(nl.description || '').slice(0, 4000);
             const s = typeof nl.inputSchema === 'string' ? JSON.parse(nl.inputSchema) : nl.inputSchema;
             if (s && JSON.stringify(s).length <= 40000) o.schema = s;
-            if (nl.annotations) o.hints = { ...JSON.parse(JSON.stringify(nl.annotations)) };
           } catch {}
           // an interface object has its annotations behind getters
           try {
