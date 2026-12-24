@@ -183,7 +183,7 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const titled = page.title.toLowerCase().split(/ [|–—:·-] /).some((t) => t.includes(words) && !parts.has(t.trim()));
   const boxed = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && x.val?.trim().toLowerCase() === words));
   const shows = titled || boxed || lines.some(repeats);
-  if (strict) return links.size >= 2 && shows ? 'results' : undefined;
+  if (strict) return links.size >= 2 ? 'results' : undefined;
   const none = lines.some((b) => b.r !== 'header' && b.r !== 'nav' && blockText(b).length <= 240 && NOTHING.test(blockText(b)));
   // somewhere else, and nothing there shows the question: a page that happens to have the word in it
   if (was.length && moved && !asked && !shows) return none ? 'none' : undefined;
@@ -194,6 +194,9 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const counted = () => lines.some((b) => (b.r === 'main' || b.r === 'other') && blockText(b).length <= 80 && COUNTS.test(blockText(b)));
   return body.length || (asked && moved && !again && (boxed || counted())) ? 'echo' : undefined;
 }
+
+/** The page calls itself the search: "Search", "Suche | Shop". */
+export const titledSearch = (page: Page): boolean => page.title.split(/ [|–—:·-] /).some((t) => t.trim().split(/\s+/).length <= 2 && SEARCH_WORD.test(t) && !OTHER_SEARCH.test(t));
 
 /** Are the words of the search in this address? */
 export function spells(url: string, q: string): boolean {

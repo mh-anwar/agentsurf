@@ -14,7 +14,7 @@ import { waitForChange } from './eventwait.ts';
 import { registrable } from './net/psl.ts';
 import type { RunCtx } from './runtime.ts';
 import { allActs, type Resolved } from './session.ts';
-import { answerFor, fillTemplate, saysSearch, SEARCH_WORD, spells } from './sitesearch.ts';
+import { answerFor, fillTemplate, saysSearch, SEARCH_WORD, spells, titledSearch } from './sitesearch.ts';
 import { AwError, type Act, type Page } from './types.ts';
 
 export const NEEDS_SCRIPTS = "this site's search needs its scripts";
@@ -23,19 +23,26 @@ export const NEEDS_SCRIPTS = "this site's search needs its scripts";
 export const SEARCH_LIMIT_MS = 12_000;
 
 /** The page's own search box: a text field that says it searches (type=search, or its label, name or form says so). */
-export function searchBox(page: Page): Act | undefined {
-  let best: { act: Act; s: number } | undefined;
+export const searchBox = (page: Page): Act | undefined => searchBoxes(page)[0];
+
+/** …and the others that say so, likeliest first. */
+function searchBoxes(page: Page): Act[] {
+  const all: { act: Act; s: number }[] = [];
   for (const { act } of allActs(page)) {
     if (!isText(act)) continue;
     let s = act.type?.toLowerCase() === 'search' ? 3 : 0;
     const name = act.form !== undefined && act.fi !== undefined ? page.forms[act.form]?.fields[act.fi]?.name ?? '' : '';
-    const words = [act.l, ...(act.al ?? []), act.tid ?? '', name].join(' ');
-    if (/search|find|query|look ?up|keyword/i.test(words) || SEARCH_WORD.test(words)) s += 2;
+    const says = (x: string) => /search|find|query|look ?up|keyword/i.test(x) || SEARCH_WORD.test(x);
+    // (what it says to the visitor weighs more than what its markup calls it)
+    if (says([act.l, ...(act.al ?? [])].join(' '))) s += 3;
+    else if (says(`${act.tid ?? ''} ${name}`)) s += 2;
     if (act.form !== undefined && /search|find|query/i.test(page.forms[act.form]?.action ?? '')) s += 1;
-    if (s >= 2 && (!best || s > best.s)) best = { act, s };
+    if (s >= 2) all.push({ act, s });
   }
-  return best?.act;
+  return all.sort((a, b) => b.s - a.s).map((x) => x.act);
 }
+
+const MADE_UP = 'qzvxkjw';
 
 const isText = (act: Act): boolean => act.k === 'input' && !act.dis && (!act.type || /^(text|search)$/i.test(act.type));
 
@@ -72,7 +79,7 @@ function newLines(was: Page[], now: Page): number {
 
 /** The one text field of a page that asks for nothing in particular (a dictionary's word, "What are you looking for?"). */
 function loneField(page: Page): Act | undefined {
-  const all = allActs(page).filter((r) => isText(r.act) && r.block.r !== 'footer' && r.block.r !== 'cookie' && !/mail|phone|zip|post ?code|plz|password|name|address|from|to\b|origin|destination|date|amount|domain|coupon|code/i.test([r.act.l, ...(r.act.al ?? [])].join(' ')));
+  const all = allActs(page).filter((r) => isText(r.act) && r.block.r !== 'footer' && r.block.r !== 'cookie' && !/mail|phone|zip|post ?code|plz|password|name|address|from|to\b|origin|destination|date|amount|domain|coupon|code|url|website|link|your|sign|monitor|\bip\b/i.test([r.act.l, ...(r.act.al ?? [])].join(' ')));
   return all.length === 1 ? all[0].act : undefined;
 }
 
@@ -182,13 +189,14 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
   const here = new URL(from.url);
   const left = () => end - Date.now();
   const on = () => left() > 1500 && !rc.ctx.signal?.aborted;
-  const go = async (t: string): Promise<boolean> => {
+  const go = async (t: string, was: Page[] = [from]): Promise<boolean> => {
     await rc.outflow(q, new URL(t).origin);
     await rc.navigate({ url: fillTemplate(t, q) });
-    return landed(rc, from, q);
+    return landed(rc, was, q);
   };
-  // search pages seen whose box needs their scripts
+  // search pages seen whose box needs their scripts, and addresses of pages that call themselves the search and draw later
   const pages: string[] = [];
+  const later: { t: string; page: Page }[] = [];
   const enough = AbortSignal.timeout(Math.max(1, Math.min(left(), 5000)));
 
   const links = searchLinks(from).slice(0, 2);
@@ -205,9 +213,14 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
     pages.push(links[i]);
   }
   for (const { t, page } of guessed) {
-    // nobody said that there is a search here: only a page with results is one
-    if (page && answerFor([from], page, q, true) === 'results' && (await go(t))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+    // nobody said that there is a search here: only a page with results is one, and they are not there for a made-up word
+    // (an article at an address with ?q= shows its links whatever is asked, and so does a menu)
+    if (page && answerFor([from], page, q, true) === 'results') {
+      const other = await peek(rc, fillTemplate(t, MADE_UP), AbortSignal.timeout(4000));
+      if (answerFor(other ? [from, other] : [from], page, q, true) === 'results' && (await go(t))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+    }
     if (page && !pages.length && searchBox(page) && pathOnly(page.url).startsWith('/search')) pages.push(page.url.split('?')[0]);
+    else if (page && page.stats.scripts && titledSearch(page) && !titledSearch(from)) later.push({ t, page });
   }
 
   if (!rc.interactive || !from.stats.scripts || !on()) return back(rc, from);
@@ -228,8 +241,9 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
   };
   const start = rc.page;
   for (let round = 0; round < 2 && on(); round++) {
-    const box = searchBox(rc.page);
-    const hit = box && !(tried && !round) ? await typed(box, [from, rc.page], '') : undefined;
+    // (the first was typed into already: a course finder, say, and the next one is the site's search)
+    const box = searchBoxes(rc.page)[tried && !round ? 1 : 0];
+    const hit = box ? await typed(box, [from, rc.page], '') : undefined;
     if (hit) return hit;
     // (a box that did not do it may be another one: "Search your symptoms" beside the site's search)
     for (const opener of searchOpeners(rc.page).slice(0, 2)) {
@@ -240,9 +254,12 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
       if (got) return got;
       if (rc.page.url !== before.url) await rc.navigate({ url: from.url }, { from: rc.page.tier });
     }
-    const lone = box ? undefined : loneField(rc.page);
-    const plain = lone && on() ? await typed(lone, [from, rc.page], '') : undefined;
-    if (plain) return plain;
+    const lone = searchBox(rc.page) ? undefined : loneField(rc.page);
+    const was = [from, rc.page];
+    const plain = lone && on() ? await typed(lone, was, '') : undefined;
+    // (nothing said that this field is a search: only results show that it is)
+    if (plain && !plain.unsure && (answerFor(was, rc.page, q) === 'results' || SEARCH_PATH.test(lastPart(rc.page.url)))) return plain;
+    if (rc.page.url !== was[1].url) await rc.navigate({ url: from.url }, { from: rc.page.tier });
     // a cookie dialog may hold the page back until it is answered: refuse, and look once more
     const refuse = round ? undefined : refuseButton(rc.page);
     if (!refuse) break;
@@ -252,6 +269,8 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
       break;
     }
   }
+  // (what its HTML holds without the scripts is no result)
+  for (const { t, page } of later) if (on() && (await go(t, [from, page]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
   for (const url of new Set(pages)) {
     if (!on()) break;
     await rc.navigate({ url }, { from: start.tier });

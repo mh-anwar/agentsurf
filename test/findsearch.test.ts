@@ -12,7 +12,7 @@ import { createGuard, defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
 import { search, SearchState, toBlocks } from '../src/search/index.ts';
 import { answerFor, saysSearch } from '../src/sitesearch.ts';
-import { refuseButton, searchLinks, searchOpeners } from '../src/findsearch.ts';
+import { refuseButton, searchBox, searchLinks, searchOpeners } from '../src/findsearch.ts';
 import type { Atlas, Engine, SearchResult } from '../src/types.ts';
 
 const at = 'https://shop.example/';
@@ -60,6 +60,9 @@ describe('what says it is the search', () => {
     const p = page('<header><button aria-label="Open search"><svg></svg></button><a href="/suche.html">Alles</a><a href="/research">Research</a><a href="/search?q=red+mugs">red mugs</a><a href="https://other.example/search">Search</a></header>');
     assert.deepEqual(searchOpeners(p).map((a) => a.l), ['Open search']);
     assert.deepEqual(searchLinks(p), [at + 'suche.html']);
+  });
+  it('a box that says it is the search goes before one that is only named like it', () => {
+    assert.equal(searchBox(page('<form action="/c"><input name=course_find aria-label="Course name"></form><form action="/s"><input name=x aria-label="Search the site"></form>'))?.l, 'Search the site');
   });
   it('a cookie dialog is only ever refused', () => {
     const dialog = (buttons: string) => page(`<div class="cookie-consent"><p>We and our partners use cookies to show you ads.</p>${buttons}</div>`);
@@ -164,6 +167,22 @@ describe("finding a site's search", () => {
   it('at the usual address, when nothing on the page tells', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Blog</title><main>${filler}</main>` : u.pathname === '/search' ? results(u.searchParams.get('q')!) : undefined));
     assert.match(await ask(s.base, 'kettle'), /its search is at \/search\?q=…[\s\S]*Results for kettle/);
+  });
+  it('at the usual address, when its page calls itself the search and draws the results by script', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Blog</title><main>${filler}</main><script>1</script>` : u.pathname === '/search' ? `<title>Search | Blog</title><main><p>Blog</p><div id=o></div>${'<p>About us and this site.</p>'.repeat(10)}</main><script>const q=new URLSearchParams(location.search).get('q');setTimeout(()=>{o.innerHTML='<h1>Results for '+q+'</h1><ul><li><a href=/a>'+q+' one</a></li><li><a href=/b>'+q+' two</a></li></ul>'},300)</script>` : undefined));
+    assert.match(await ask(s.base, 'kettle'), /its search is at \/search\?q=…[\s\S]*kettle two/);
+  });
+  it('in the second box, when the first is for something else', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/') return `<title>Uni</title><form action="/"><input type=search name=course_find aria-label="Search courses"></form><form id=f><input name=x aria-label="Search the site"></form><main>${filler}</main><script>f.onsubmit=(e)=>{e.preventDefault();location.href='/treffer?wort='+f.x.value}</script>`;
+      return u.pathname === '/treffer' ? results(u.searchParams.get('wort')!) : undefined;
+    });
+    assert.match(await ask(s.base, 'kettle'), /typed into this site's search box[\s\S]*Results for kettle/);
+  });
+  it('not in a lone field that asks for something else', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Monitor</title><main><form action="/sign-up"><input name=url placeholder="Your website URL"><button>Start</button></form>${filler}</main><script>1</script>` : u.pathname === '/sign-up' ? '<title>Sign up</title><form><input name=url value=kettle></form>' : undefined));
+    assert.match(await ask(s.base, 'kettle'), /no search box found/);
+    assert.ok(!s.hits.some((h) => h.startsWith('/sign-up')), s.hits.join(' '));
   });
   it('in a box that Enter does nothing in, by the button beside it', async () => {
     const s = await site((u) => {

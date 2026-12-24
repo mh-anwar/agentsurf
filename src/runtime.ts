@@ -1650,7 +1650,8 @@ async function landed(rc: RunCtx, was: Page | Page[] | undefined, q: string, wai
   }
   const t0 = Date.now();
   // (the words are repeated and nothing else is about them: the results may be a moment behind, or be named otherwise)
-  const end = () => t0 + (answer() ? Math.min(waitMs, 1200) : waitMs);
+  // (and an address that only brought the page back will not do more)
+  const end = () => t0 + (answer() || (from.length === 1 && samePageAgain(from[0], rc.page)) ? Math.min(waitMs, 1200) : waitMs);
   for (let i = 0; !good() && rc.isLive() && rc.interactive && Date.now() < end() && !rc.ctx.signal?.aborted; i++) {
     if ((await waitForChange(rc, { intervalMs: 400, attempt: i, end: end() })).changed) await rc.reread();
   }
