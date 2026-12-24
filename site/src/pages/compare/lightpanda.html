@@ -1,0 +1,26 @@
+title: agentsurf or Lightpanda: which one for your AI agent?
+description: Lightpanda was the fastest in our test at {{lightpanda-mcp.seconds}} s per task; agentsurf read {{agentsurf.tokens}} tokens against {{lightpanda-mcp.tokens}}. You can also use them together.
+---
+<section>
+<div class="wrap stack prose">
+<h1>agentsurf or Lightpanda?</h1>
+<p>Lightpanda is a new browser engine, written from scratch for machines. It comes with its own MCP server, which is what we tested. agentsurf is a layer above browsers, and it can use Lightpanda as one of them.</p>
+{{versus.lightpanda-mcp}}
+<p class="soft">One run per task with {{model}}; passes within two of each other are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/lightpanda-io/browser">Lightpanda</a> {{lightpanda-mcp.version}}.</p>
+<h2>Choose Lightpanda when</h2>
+<ul>
+<li>Time matters most. It was the fastest of the six: {{lightpanda-mcp.seconds}} s per task against {{agentsurf.seconds}} s.</li>
+<li>You run many browsers on little memory. Its makers report about 16 times less than headless Chrome; we have not checked that figure.</li>
+<li>You have Puppeteer or Playwright scripts and want a lighter browser under them.</li>
+</ul>
+<h2>Choose agentsurf when</h2>
+<ul>
+<li>Tokens matter: {{agentsurf.tokens}} per task against {{lightpanda-mcp.tokens}}.</li>
+<li>You need real screenshots or exact page layout. Lightpanda draws text-only pictures; agentsurf opens Chrome for this.</li>
+<li>Some of your sites need a full browser. agentsurf moves to Chrome by itself when a lighter engine is not enough.</li>
+</ul>
+<h2>Use both</h2>
+<p><code>agentsurf lightpanda install</code> adds Lightpanda as the light engine of agentsurf. It is off by default. Lightpanda is a separate program under the AGPL-3.0 licence.</p>
+<p><a href="../../install/">Install agentsurf</a> or see the <a href="../">other comparisons</a>.</p>
+</div>
+</section>

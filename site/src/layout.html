@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="canonical" href="{{site}}{{path}}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="agentsurf">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{site}}{{path}}">
+<meta property="og:image" content="{{site}}assets/og.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="agentsurf: a small robot surfing under Hokusai's great wave. A browser built for AI agents, not people.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#eef3f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14142b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="{{root}}assets/icon-96.png">
+<link rel="apple-touch-icon" href="{{root}}assets/icon.png">
+<link rel="preload" href="{{root}}assets/fonts/dela-gothic-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{root}}assets/site.css">
+<link rel="alternate" type="text/plain" href="{{root}}llms.txt" title="For AI agents">
+<script type="application/ld+json">{{jsonld}}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+<div class="wrap">
+<a class="brand" href="{{root}}"><img src="{{root}}assets/icon-96.png" width="40" height="40" alt="">agentsurf</a>
+<nav aria-label="Main"><ul>
+<li><a href="{{root}}install/">Install</a></li>
+<li><a href="{{root}}numbers/">Numbers</a></li>
+<li><a href="{{root}}compare/">Compare</a></li>
+<li><a href="{{repo}}">GitHub</a></li>
+</ul></nav>
+</div>
+</header>
+<main id="main">
+{{content}}
+</main>
+<footer>
+<div class="wrap">
+<p>agentsurf {{version}}, MIT licence. This page loads nothing from other sites and counts nobody.</p>
+<p><a href="{{repo}}/blob/main/docs/GUIDE.md">Guide</a></p>
+<p><a href="{{repo}}/issues">Report a problem</a></p>
+<p><a href="{{root}}llms.txt">llms.txt</a></p>
+</div>
+</footer>
+<script src="{{root}}assets/copy.js" defer></script>
+</body>
+</html>
