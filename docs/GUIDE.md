@@ -185,8 +185,14 @@ What saves calls, without being asked:
 * Several links with the same label that lead to the same page (a listing and its sponsored copy; tracking parameters
   and redirect wrappers aside) are one target: the first is clicked instead of a "matches 6 things" error.
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
-  build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
-  Web results that stand in for a site with no search box say so (`note: no search box found on …`).
+  build a URL from it types into the search box and presses Enter. With no box on the page it looks where people do: a
+  link to a search page, the usual addresses (`/search?q=`), the button or icon that opens the box, in many languages. The
+  note says which it was (`note: searched this site: its search is behind [Open search]`). It takes 12 s at most, and a
+  cookie dialog in the way is refused, never agreed to.
+* A search counts only when the page it led to answers it: results about the words, or the site saying there are none.
+  When the site's own search leads to a page with nothing about them, the note says that these may not be its results.
+* A site with no search to be found gets web results from that site only (`note: no search box found on …; these are web
+  results for that site only`), or none; `search('…', site='web')` searches everywhere.
 * In an agent's call, `open(url); search('…')` does not draw a page it only passes through: when its HTML says where the
   search is, it goes to the results from there. A search address that gave results is remembered for that page, and the next
   such call goes straight to it (`note: went straight to this site's search, without loading … first`; `back()` opens the

@@ -187,6 +187,10 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
   // backends that understand site: get the query as typed; the rest get it stripped (and we post-filter)
   const queryFor = (p: Provider) => (p.siteOp ? pq.raw : pq.text || pq.raw);
 
+  /** with site:, what a provider answered from other sites is no answer: the next one is asked, and the browser */
+  const inSite = (res: SearchResult[]) => (pq.sites.length ? res.filter((r) => pq.sites.some((s) => underDomain(hostOf(r.url), s))) : res);
+  const strays = (res: SearchResult[]) => `all ${res.length} results were outside ${pq.sites.map((s) => 'site:' + s).join(' ')}`;
+
   const big = (r: Run) => r.p.kind === 'web' && !SECOND_RATE.has(r.p.family!);
   /** stops the browser's search when a plain one was answered well after all */
   const giveUp = new AbortController();
@@ -206,8 +210,13 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
         continue;
       }
       try {
-        const res = await timeout(p.search(pq.raw, { n: perN, fetch: browse }), 12_000, p.name);
+        const all = await timeout(p.search(pq.raw, { n: perN, fetch: browse }), 12_000, p.name);
         if (giveUp.signal.aborted) return;
+        const res = inSite(all);
+        if (all.length && !res.length) {
+          failed.push({ name, why: strays(all) });
+          continue;
+        }
         if (!res.length || offTopic(res, pq.text)) {
           failed.push({ name, why: res.length ? 'answered with results about something else' : 'no results' });
           continue;
@@ -286,8 +295,14 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
             state.strike(p.family!);
             refusal(p);
             fallback();
+          } else if (Array.isArray(res) && res.length && !inSite(res).length) {
+            failed.push({ name: p.name, why: strays(res) });
+            if (isWeb) {
+              refusal(p);
+              fallback();
+            }
           } else if (Array.isArray(res) && res.length) {
-            runs.push({ p, weight, results: res, ms: Date.now() - at });
+            runs.push({ p, weight, results: inSite(res), ms: Date.now() - at });
             if (isWeb && ++webOk === 1 && graceMs >= 0) graceTimer = setTimeout(finish, graceMs);
           } else {
             failed.push({ name: p.name, why: 'no results' });
