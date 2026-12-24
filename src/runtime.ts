@@ -2376,6 +2376,8 @@ const VERBS: Record<string, VerbHandler> = {
       noBox = new URL(here).host.replace(/^www\./, '');
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
       const only = /\.[a-z]{2,}$/i.test(noBox) ? `${q} site:${noBox}` : q;
+      // (before the clock starts: the user may be asked about it, and takes their time)
+      await rc.outflow(q, here);
       if (rc.interactive) web = new Meanwhile(rc, only, q, count, start);
       // looked for once in this session, all ways, for nothing: not again, unless this is another page and it has a box
       const before = rc.interactive ? rc.rec.noSearch?.[here] : undefined;
