@@ -13,6 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import { createAgentsurf, type AgentsurfConfig } from './index.ts';
+import { sayFailure, survivePipe } from './lastline.ts';
 import { TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';
 
@@ -248,6 +249,7 @@ async function main() {
     }
     const rt = await createAgentsurf(config(f));
     attachUsageLog(rt);
+    survivePipe();
     try {
       const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true });
       if (f.json) console.log(JSON.stringify(r, null, 2));
@@ -256,7 +258,10 @@ async function main() {
         if (r.images?.length) console.error(`(${r.images.length} image(s) omitted; use --json)`);
         if (f.stats) console.error(`[${r.stats.steps} steps, ${r.stats.fetches} fetches, ${r.stats.ms} ms, ~${r.stats.tokens} tokens, ${r.stats.tier ?? '-'}]`);
       }
-      if (!r.ok) process.exitCode = 1;
+      if (!r.ok) {
+        process.exitCode = 1;
+        if (!f.json) sayFailure(r.text);
+      }
     } finally {
       await rt.close();
     }

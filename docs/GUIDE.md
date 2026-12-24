@@ -39,6 +39,8 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
 **From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
 `agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
+A run that fails exits with 1 and repeats its failure as the last line (`failed: click('Pay') — nothing clickable matches …`);
+when its output goes into a pipe the line is also on stderr, so `| head`, `| tail` and `| grep` do not hide it.
 
 ### Reporting a bug
 
