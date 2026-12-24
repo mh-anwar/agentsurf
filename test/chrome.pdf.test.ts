@@ -47,7 +47,7 @@ describe('a PDF in Chrome', { skip: findBrowser() ? false : 'no Chromium' }, () 
     // a guard that enforces: this one host may be opened or asked for anything, no other
     const policy = defaultPolicy('local');
     policy.allow = ['127.0.0.1'];
-    rt = await createAgentsurf({ store: 'memory:', atlas: false, policy, fileRoots: [home], env: { ...process.env, AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    rt = await createAgentsurf({ store: 'memory:', atlas: false, policy, env: { ...process.env, AGENTSURF_FILES: home, AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
   });
   after(async () => {
     await rt?.close();
