@@ -1,0 +1,90 @@
+# Safe writes: receipts, no blind repeat, and a check on the request itself
+
+Design, 2026-12-24. Ideas 1 and 2 of GAPS-2026-12.md. **Goal:** an agent knows what it sent, does not send it again
+blindly, and a consequential request is checked where it leaves the browser. One module, `src/writes`, keeps a ledger per
+session. Each engine tells it "this request is about to leave" and "this is what came back"; it answers *go* or *stop*.
+
+## Which requests count
+
+A request counts when all three hold:
+- **It can change something:** any method but GET, HEAD and OPTIONS. (A GET a step causes is checked against the existing
+  GET rules, `/unsubscribe` and `/delete`, and gets no receipt.)
+- **A step of the agent caused it:** the document the step acted on asked for it, during the step or shortly after (5 s; 30 s
+  after `js()`), or it is the form submission itself. What a newly opened page sends by itself, and an address the page
+  already calls on its own (polling), do not count.
+- **It is not background noise:** beacons, tracker hosts, telemetry, autosave, presence, and reads sent as POST (search,
+  suggestions, GraphQL queries).
+
+Requests answered by `route()` or a HAR file never left, so they do not count either.
+
+## "The same request"
+
+Same method, origin and path, and the same fields once clocks and random values are left out: CSRF tokens, nonces, request
+ids, timestamps near now, and random-looking values, unless the field's name says they name a thing (`productId`, `seat`).
+A changed quantity or a corrected address is a different request. A body that cannot be read is never "the same".
+
+| Answer | Meaning | The same request again |
+|:--|:--|:--|
+| 2xx, 3xx | clear success | free |
+| 4xx except 408 | clear refusal | free |
+| 5xx, 408, dropped, timed out, none yet | **unclear** | stopped once |
+| refused connection, no DNS, blocked by us | never sent | free |
+
+The stop names the earlier answer and where to look (an orders or history link of the page, if there is one). Repeating the step
+sends it. No stop for sign-ins, for a page's own retry within the step, or once the agent has looked at such a page since.
+
+## What is stored, what is shown
+
+Stored with the session, at most 20 entries: method, origin and path, status, time, and a keyed hash of the fields. **Never a field value.**
+Path parts that look like an e-mail address or a token are masked. A receipt shows method, path and status only. An approval
+question shows field names and values, because a person must see what they approve: passwords, card data, codes and tokens are
+masked, at most 8 fields are written out, and the names of the rest are listed, so nothing is hidden silently.
+
+## Checking the request
+
+The existing rules decide (`src/guard/actions.ts`), now fed with the request's own address, method and field names. **Every rule by
+button name stays as it is, in every engine;** this check comes on top. A step the user has approved by name is not asked about twice.
+
+- **Chrome that we started: held.** The request is paused in the browser and the call ends with the question. `confirm('…')`
+  releases that very request. The same step written after `confirm` is skipped, or it would send a second one.
+- **Script engine, Lightpanda, and a browser that outlives us** (the user's own, a remote one): **stopped, not held.** The token then
+  approves the same content once, when the step is repeated. Plain HTTP already sees the request before it is sent.
+- **Firefox and WebKit:** the rule by name only, as today.
+
+Why not hold everywhere: Chrome *sends* a paused request when the debugging session detaches or interception is switched off
+(measured below). If agentsurf died while holding one in a browser that lives on, an unapproved order would go out.
+
+**The page gives up while waiting** (its own timeout, or it moves on): the held request is dead and nothing was sent. `confirm` says so, and the
+approval stays valid for one request with exactly that content. Any other acting step, or 10 minutes, drops the held request; looking
+(`read`, `find`, `shot`) does not.
+
+`rehearse=1` on a step, or `rehearse()` first, stops at the first request that counts, sends nothing and shows it. A page with an open
+WebSocket keeps the rule by name in a rehearsal, since what goes over a socket cannot be held.
+
+The question goes through one function, `Ask`, which answers *yes*, *no* or *later*. Today it always says *later* (the token); MCP's own question to
+the user can take its place.
+
+## Measured: what Chromium 159 does with a paused POST
+
+| Event | Reached the server |
+|:--|:--|
+| interception switched off (`Fetch.disable`) | **yes** |
+| debugging session detached | **yes** |
+| interception patterns set again | no |
+| page closed, context disposed, page navigates away | no |
+| page aborts it, then we continue it | no: the browser reports `ERR_ABORTED` and refuses |
+
+## False stops
+
+A needless stop costs a call and teaches agents to ignore the message. So the repeat stop is measured on ordinary flows (two of an item, a corrected form,
+polling, chat, sign-in) before it is switched on by default. Receipts stand on their own if it stops too often.
+
+## What cannot be promised
+
+- **Exactly once.** Chromium itself may send a POST again after a dropped connection, below anything we see. And a write that lands late
+  cannot be told from one that never will.
+- **A 200 can carry an error.** Bodies are not read; the receipt states the status, not success.
+- **Not every write is a request we see:** WebSocket messages, GETs that change things under a neutral address, and requests a page delays
+  beyond the window.
+- **A consequential request with a neutral address and neutral fields** gets a receipt, not a question.
+- **The token still passes through the model.** Only a question the person answers directly changes that.
