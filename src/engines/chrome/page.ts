@@ -153,6 +153,8 @@ const TEXTLESS = new Set(['Ping', 'Media', 'Font', 'CSPViolationReport', 'Prefet
 const MAX_EVENTS = 20;
 /** a look at the page that had to wait this long for its scripts found it busy (PageDriver.look) */
 const BUSY_MS = 150;
+/** what a page is given to draw an answer that has just come (PageDriver.textDue) */
+const DRAW_MS = 300;
 
 function originOf(url: string): string {
   try {
@@ -618,8 +620,14 @@ export class PageDriver {
       if (p && ownSockets.has(String(p.requestId))) this.wsOwn = this.wsLast;
     };
     s.on('Network.webSocketCreated', sock);
-    s.on('Network.webSocketFrameSent', sock);
-    s.on('Network.webSocketFrameReceived', sock);
+    s.on('Network.webSocketFrameSent', (p) => {
+      sock(p);
+      if (p && ownSockets.has(String(p.requestId))) this.wsAsked = Date.now();
+    });
+    s.on('Network.webSocketFrameReceived', (p) => {
+      sock(p);
+      if (p && ownSockets.has(String(p.requestId))) this.wsTold = Date.now();
+    });
     s.on('Network.webSocketClosed', (p) => void devSockets.delete(String(p.requestId)));
     if (!this.opts.lightpanda) {
       s.on('Target.attachedToTarget', (p) => void this.onWorker(p));
@@ -1922,10 +1930,15 @@ export class PageDriver {
     return this.dclAt > 0 && now - this.dclAt > 3000 * this.slow;
   }
 
+  /** when the site last answered a request that may bring text */
+  private siteAnswered = 0;
+
   /** a request is over, answered or not */
   private answered(id: string): void {
     this.lastNet = Date.now();
-    if (!this.foreignLoaders.has(this.inflight.get(id)?.loader ?? '')) this.lastOwnNet = this.lastNet;
+    const r = this.inflight.get(id);
+    if (!this.foreignLoaders.has(r?.loader ?? '')) this.lastOwnNet = this.lastNet;
+    if (r && !STREAMING.has(r.type) && !TEXTLESS.has(r.type) && r.type !== 'Image' && !this.beside(r) && this.ownSite(r.url)) this.siteAnswered = this.lastNet;
     this.inflight.delete(id);
   }
 
@@ -1951,6 +1964,8 @@ export class PageDriver {
    */
   private textDue(now: number, changed: number, maxAge = 5000 * this.slow): boolean {
     if (this.wsOwn && now - this.wsOwn < 3000) return true;
+    // an answer that has just come is not on the page yet
+    if (now - this.siteAnswered < DRAW_MS) return true;
     for (const r of this.inflight.values()) {
       if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || this.beside(r) || now - r.t > maxAge) continue;
       if (r.t <= changed || this.ownSite(r.url)) return true;
@@ -2005,6 +2020,36 @@ export class PageDriver {
     const doc = this.docSeq;
     const since = await this.textSince();
     return since > 0 && this.seenText.at - Math.max(since, this.loadAt || this.dclAt) >= ms && doc === this.docSeq && (!this.loading || this.dclAt > 0) && !this.textDue(Date.now(), since, 30_000);
+  }
+
+  /** How long no new word has been written on the page (0: just now, or not known). Numbers that tick are not words. */
+  async wordsStill(): Promise<number> {
+    if (Date.now() - this.words.at < 400) return this.words.at - this.words.since;
+    const doc = this.docSeq;
+    const n = (await this.look<number>('__awh.vocabulary()')) ?? -1;
+    const at = Date.now();
+    this.words = { n, doc, at, since: n >= 0 && n === this.words.n && doc === this.words.doc && this.busyAt <= this.words.at ? this.words.since : at };
+    return at - this.words.since;
+  }
+  private words = { n: -1, doc: -1, at: 0, since: 0 };
+
+  /** Has the site itself left a request unanswered for longer than `ms`, but not than `maxMs`? (Polling asks and is answered at once.) */
+  answerDue(ms: number, maxMs: number): boolean {
+    const now = Date.now();
+    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && !TEXTLESS.has(r.type) && !this.beside(r) && this.ownSite(r.url) && now - r.t > ms && now - r.t < maxMs) return true;
+    return false;
+  }
+
+  /** The page sent something over a socket of its own site after the last thing it was told there, since the last action. */
+  asksSocket(): boolean {
+    return this.wsAsked > Math.max(this.wsTold, this.actedAt - 2000);
+  }
+  private wsAsked = 0;
+  private wsTold = 0;
+
+  /** Does the page itself say that it is working on something? */
+  async saysWorking(): Promise<boolean> {
+    return !!(await this.look<boolean>('__awh.working()'));
   }
 
   private netIdle(now: number, since: number): number {

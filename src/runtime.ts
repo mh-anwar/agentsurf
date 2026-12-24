@@ -870,6 +870,21 @@ export class RunCtx {
     }
   }
 
+  /** A wait for text that did not come: what the page has become meanwhile is what the looks after it, and the agent, see. */
+  async readAfterMiss(e: unknown): Promise<never> {
+    if (this.interactive && e instanceof AwError && e.code === 'timeout' && this.isLive()) {
+      const was = pageSig(this.page);
+      const due = this.stale;
+      try {
+        await this.reread();
+        if (!due && pageSig(this.page) === was) this.stale = false;
+      } catch {
+        // the page as last read stands
+      }
+    }
+    throw e;
+  }
+
   /** A click, Enter or choice in a script engine goes to the guard as a wire submit does: a purchase waits for confirm(). */
   async checkLive(action: Action | StepInfo): Promise<void> {
     const info = 'do' in action ? liveStep(this.page, action, this.rec.lastField) : action;
@@ -2364,7 +2379,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) {
       await rc.ensureLive();
       // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
-      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined });
+      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(e));
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -2372,12 +2387,16 @@ const VERBS: Record<string, VerbHandler> = {
     if (p.method !== 'GET' || !/^https?:/.test(p.url)) return rc.note('wait: nothing changes on this page without reloading it');
     if (text) {
       const needle = lc(text);
-      for (let i = 0; i < 6; i++) {
+      const first = pageSig(p);
+      let i = 0;
+      for (; i < 6; i++) {
         if (rc.page.blocks.some((b) => lc(blockText(b)).includes(needle))) return;
+        // the same page twice over, and nothing on it that says work is under way: the words are not coming (an agent guessed)
+        if (rc.interactive && i === 2 && pageSig(rc.page) === first && !p.blocks.some((b) => UNDER_WAY.test(blockText(b)))) break;
         await sleep(900);
         await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
       }
-      throw new AwError('timeout', `'${text}' did not appear after reloading the page 6 times`);
+      throw new AwError('timeout', `'${text}' did not appear after reloading the page ${i} times`);
     }
     await pause(ms ?? 1000, rc.ctx.signal);
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
@@ -3499,6 +3518,9 @@ export function pendingMain(page: Page): boolean {
   }
   return waiting && words < 60;
 }
+
+/** a page fetched without scripts that is waiting for something itself (a build, an order) */
+const UNDER_WAY = /\b(?:pending|processing|in progress|queued|running|waiting|loading|refresh(?:es|ing)?|please wait|not (?:yet )?(?:ready|finished|complete)|shortly|in a moment)\b|…$|\.\.\.$/i;
 
 const EXPECT_TIMEOUT_MS = 5000;
 

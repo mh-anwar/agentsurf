@@ -31,6 +31,8 @@ describe("an agent's wait(n)", () => {
       if (q.url === '/timers') return void s.end(html(`<p id=o></p><p id=n></p><script>setTimeout(()=>{o.textContent='after three seconds'},3000);setTimeout(()=>fetch('/soon').then(r=>r.text()).then(t=>{n.textContent=t}),1000)</script>`));
       if (q.url === '/soon') return void setTimeout(() => s.end('Total 7 EUR'), 600);
       if (q.url === '/computes') return void s.end(html(`<p id=o></p><script>let i=0;const step=()=>{const t=performance.now();while(performance.now()-t<400);if(++i<6)setTimeout(step,5);else o.textContent='computed 42'};setTimeout(step,700)</script>`));
+      // the answer comes when the text has stood still for long, and is drawn a moment after it
+      if (q.url === '/drawn') return void s.end(html(`<p id=o></p><script>setInterval(()=>{document.body.dataset.n=Date.now()},50);fetch('/slow-answer').then(r=>r.text()).then(t=>setTimeout(()=>{o.textContent=t},150))</script>`));
       if (q.url === '/ticks') return void s.end(html(`<p id=o>none yet</p><script>setTimeout(()=>{o.textContent='late line'},700)</script>`));
       if (q.url === '/status') return void s.end(html(`<p>${++polls > 1 ? 'Finished' : 'Processing'}</p>`));
       if (q.url === '/slow') return void s.end(html(`<p id=o></p><script>fetch('/slow-answer').then(r=>r.text()).then(t=>{o.textContent=t})</script>`));
@@ -112,6 +114,11 @@ describe("an agent's wait(n)", () => {
     assert.match(r.text, /after three seconds/);
     assert.match(r.text, /Total 7 EUR/);
     assert.ok(ms < 4500, `took ${ms} ms`);
+  });
+
+  it('an answer that has just come is given the time to be drawn', async () => {
+    const { r } = await timed('d', `engine('chrome'); open('${url}/drawn'); wait(8); find('Total')`);
+    assert.match(r.text, /1 match[\s\S]*Total 42 EUR/);
   });
 
   it('a page without scripts is fetched again', async () => {

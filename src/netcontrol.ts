@@ -414,8 +414,8 @@ export function urlMatcher(spec: string): (href: string) => boolean {
 
 const STATES = new Set(['visible', 'hidden', 'enabled']);
 
-/** how long a page must be quiet before an agent's wait for text stops early */
-export const IDLE_MS = 3000;
+/** how long a page must have been at rest, with nothing under way, before an agent's wait for text stops early (docs/research/TOOLTIME.md) */
+export const IDLE_MS = 2000;
 
 /** Is this wait more than `wait('text')` / `wait(2)`? Those two keep their original path. */
 export function isAdvancedWait(step: Step): boolean {
@@ -499,8 +499,8 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
   if (rc.isLive() && rc.page.tier === 'chrome' && (!spec.state || target !== undefined)) {
     await rc.ensureLive();
     // an agent's wait for text gives up once the page has gone quiet, unless it asked for a timeout
-    const idleMs = rc.interactive && spec.timeoutMs === undefined && (spec.any || spec.gone) ? IDLE_MS : undefined;
-    const res = await rc.live({ do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs, idleMs });
+    const idleMs = rc.interactive && spec.timeoutMs === undefined && (spec.any || spec.gone || spec.url) ? IDLE_MS : undefined;
+    const res = await rc.live({ do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs, idleMs }).catch((e) => rc.readAfterMiss(e));
     if (res.value && spec.any && spec.any.length > 1) rc.note(`wait: "${clip(res.value, 60)}" appeared`);
     return;
   }
