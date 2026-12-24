@@ -52,10 +52,27 @@ waited for until its scripts had gone quiet.
 
 ## What changed
 
-1. **The browser is asked at the second refusal** by a big engine, while the rest are still out, or at once when all of them are
+1. **The browser is asked at the second refusal** by a big engine when none has answered, while the rest are still out, or at once when all of them are
    cooling down from an earlier refusal. One refusal is not enough: Bing's plain endpoint often fails where the others work,
    and nobody should start a browser for that. A plain engine that answers after all ends the browser's search.
 2. **Its results are read as soon as the page is parsed** and shows five or more (`NavRequest.enough`). Fewer, and it is settled as
    before.
 3. **An engine that refuses the browser too is left alone for a while**, as it was already for plain requests.
 4. When the browser has answered, plain requests still out get 0.25 s more.
+
+## Result
+
+**The same searches, old against new** (`c3b1808` against `58bd645`), back to back in alternating order, each in a new process: 12
+queries, 3 rounds, 36 pairs, giedi-prime (12 cores), two at a time, load 1.1 to 2.2. No model involved.
+
+| Searches | Pairs | Median, old → new | Mean saved [95% interval over queries] | Faster in |
+|:--|--:|--:|--:|--:|
+| all | 36 | 4.07 → 3.10 s | 0.80 s [0.45, 1.17] | 32 |
+| the browser was needed | 24 | 4.36 → 3.18 s | 1.19 s [1.00, 1.49] | 24 |
+| plain requests were enough | 12 | 1.75 → 1.73 s | 0.02 s [0.00, 0.05] | 8 |
+| the next search of the same process | 36 | 1.99 → 1.59 s | 0.45 s [0.21, 0.70] | 28 |
+
+Both sides listed the same number of results in 35 of 36 pairs, and in 33 every site the old one listed was in the new list.
+
+That run also showed a browser started for nothing: when Bing had answered already, two refusals by others still started one. Corrected
+afterwards (`b20c7f5`), so a search that plain requests answer starts a browser only if two engines refuse before one answers.
