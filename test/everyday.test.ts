@@ -2,7 +2,7 @@
 
 import { after, before, describe, it, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,7 @@ before(async () => {
 after(async () => {
   await rt?.close();
   srv?.close();
+  if (home) rmSync(home, { recursive: true, force: true });
 });
 
 const rowsOf = (text: string) => JSON.parse(text.slice(text.indexOf('{"schema"')).split('\n')[0]!);
