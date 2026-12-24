@@ -1129,6 +1129,53 @@ Each key is a tenant: its sessions, saved sign-ins and `/v1/events` stream are i
 server has one anonymous tenant, listens on loopback only, and streams `/v1/events` and serves `/metrics` (unless
 a metrics token is set) to callers on the same machine only, also when it is opened to the network on purpose.
 
+An MCP client of revision 2026-07-28 has no session of its own at an HTTP server, so agentsurf names one: the first result
+begins with `session='default~…'`, and the agent passes that name in its next calls. Clients of the older versions, and
+every client over stdio, use plain names as before.
+
+## Approvals: who says yes
+
+Before a purchase, a payment, a transfer, a deletion, a cancellation or sending a message, agentsurf stops. What happens
+next depends on the MCP client:
+
+- **It can show questions.** You are asked, in the client's own dialog, and your answer decides:
+
+  ```
+  Send this order to shop.example?
+  The website's own words, not checked: button "Place order"; it sends Name, Address.
+  agentsurf stopped the agent here: nothing has been sent yet.
+    1. No, do not do it
+    2. Yes, go ahead
+  ```
+
+  Only choosing "Yes" lets that one step go on. No, closing the dialog, or no answer within 5 minutes sends nothing, and if
+  the button on a live page changed while you were deciding, it is not pressed. The agent cannot answer for you: the answer
+  does not travel in anything it writes, and `confirm('…')` approves nothing here. The first line and the last are
+  agentsurf's. The words marked as the website's are shortened and cleaned, but the site chose them: judge by the address.
+- **It cannot.** The step is refused with a token, and the agent repeats it after `confirm('…')`. It is told to do that only
+  when you approve, but nothing stops it from doing so by itself.
+
+| Client | Protocol | Question | How we know |
+|:--|:--|:--|:--|
+| Claude Code 2.1.358, in the terminal | 2026-07-28, or the older handshake | yes | run |
+| Claude Code, `claude -p` | the same | answers "closed" at once, so the step is not done | run |
+| Codex 0.180.0, in the terminal | 2026-07-28 | yes | run |
+| Codex with `approval_policy = "never"` | 2026-07-28 | declines by itself, so the step is not done | run |
+| VS Code (Copilot) | not stated | yes; cancelled in Autopilot | its documentation |
+| Cursor | not stated | yes | its documentation |
+| OpenCode | 2026-07-28 first, then the older handshake | not stated | its documentation |
+| Zed | not stated | not yet | its documentation |
+
+**Runs without a person** (`claude -p`, a schedule, Codex with "never"): nobody can say yes, so such steps are not done.
+`AGENTSURF_ASK=never` brings the token back for them: the agent then approves its own steps.
+
+**Where it does not ask:** the REST API, `agentsurf run`, `agentsurf serve` with more than one worker, and clients of the
+older protocol versions over HTTP. These keep the token. An agent that can also run shell commands could use one of them,
+so the question is a check on the agent's browser tool, not a wall around the agent.
+
+**Claude Code keeps using the older handshake?** It waits about two seconds for a server to answer, and can remember for up
+to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION=auto` makes it ask again.
+
 ## Configuration
 
 | Variable | Meaning |
@@ -1138,7 +1185,8 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_SECRETS_FILE=file.json`, `AGENTSURF_SECRETS_CMD=command` | the same from a JSON file, or from a password manager: a command that prints the JSON, run once at start (`op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentsurf`). Format: `{"github": {"value": "…", "user": "me", "origins": ["https://github.com"]}}` |
 | `AGENTSURF_ALLOW` / `AGENTSURF_DENY` | host patterns |
 | `AGENTSURF_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
-| `AGENTSURF_CONFIRM=never\|consequential` | ask for a confirmation token before purchases, transfers and deletions (default `consequential`) |
+| `AGENTSURF_CONFIRM=never\|consequential` | stop before purchases, transfers and deletions until they are approved (default `consequential`) |
+| `AGENTSURF_ASK=person\|never` | who approves them: you, where the client can show a question (default `person`), or always a token the agent passes on, see [Approvals](#approvals-who-says-yes) |
 | `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |

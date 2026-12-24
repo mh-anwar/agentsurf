@@ -224,7 +224,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
     store,
     engines,
     createJar,
-    createGuard: (state) => createGuard(policy, state),
+    createGuard: (state, _id, ask) => createGuard(policy, state, { ask }),
     encodeForm,
     readBody,
     mineEmbedded,

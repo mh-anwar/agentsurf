@@ -890,7 +890,7 @@ const drop: VerbHandler = async (rc, step) => {
   const v = await rc.guard.checkStep({ verb: 'upload', origin: p ? originOf(p.url) : undefined, label: str(step.args[1]) });
   if (!v.ok) throw new AwError('policy', v.reason);
   const f = file ?? readDroppable(rc, str(step.args[1]));
-  if (p && /^https?:/.test(p.url)) rc.outflow(f.name, originOf(p.url));
+  if (p && /^https?:/.test(p.url)) await rc.outflow(f.name, originOf(p.url));
   if (!rc.isLive()) await rc.escalate('dropping a file needs a script engine');
   await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => ({ do: 'drop', n, files: [f] }));
   rc.note(`dropped ${f.name} (${Buffer.from(f.data, 'base64').length} bytes)`);
