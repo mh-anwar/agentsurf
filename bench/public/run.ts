@@ -157,13 +157,13 @@ function writeAtomic(path: string, text: string): void {
 }
 
 /** What an output directory was last run with, for the modes that only read it. */
-function recorded(): { tools?: string[]; split?: string; model?: string; repeats?: number } {
+function recorded(): { tools?: string[]; split?: string; model?: string } {
   for (const f of ['shards.json', 'manifest.json']) {
     const p = join(outDir, f);
     if (!existsSync(p)) continue;
     const m = JSON.parse(readFileSync(p, 'utf8'));
     const last = m.invocations?.at(-1) ?? m;
-    return { tools: last.tools, split: last.split, model: m.fixed?.model, repeats: last.repeats };
+    return { tools: last.tools, split: last.split, model: m.fixed?.model };
   }
   return {};
 }
@@ -175,7 +175,7 @@ function writeSummary(): string {
   const only = values.sites || values.tasks || values.limit || values.split ? new Set(selectTasks().map((t) => t.id)) : undefined;
   const res = readResults(outDir);
   const rows = [...res.rows.values()].filter((r) => list.includes(r.tool) && (!only || only.has(r.task)));
-  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: was.repeats ?? repeats }, { failures: res.failures, torn: res.torn });
+  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: Math.max(0, ...rows.map((r) => r.repeat)) }, { failures: res.failures, torn: res.torn });
   writeAtomic(join(outDir, 'summary.md'), md);
   return md;
 }
