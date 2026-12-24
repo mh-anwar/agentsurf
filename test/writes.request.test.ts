@@ -92,3 +92,20 @@ it('what a page keeps sending by itself does not become the agent\'s', () => {
   assert.equal(l.leaving(poll, 'p'), undefined);
   assert.ok(l.leaving(json('/api/room/book', { v: 1 }), 'p'));
 });
+
+it('the ledger stops a repeat only where a repeat can do harm', () => {
+  const again = (w: Leaving, status = 500) => {
+    const l = new Ledger();
+    l.stopRepeats = true;
+    l.begin('p', at + '/form');
+    l.answered(l.leaving(w, 'p'), status);
+    l.begin('p', at + '/form');
+    return l.leaving(w, 'p') === 'stop';
+  };
+  const order = json('/order', { item: 'mug' });
+  assert.ok(again(order));
+  assert.ok(!again(order, 201) && !again(order, 422) && !again(order, 429));
+  assert.ok(!again({ ...order, method: 'PUT' }) && !again({ ...order, method: 'DELETE' }), 'RFC 9110: the same one twice does what one does');
+  assert.ok(!again(json('/login', { user: 'ada', password: 'x' })));
+  assert.ok(!again(json('/graphql', { query: '{ orders { id } }' })));
+});

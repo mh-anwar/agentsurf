@@ -185,9 +185,10 @@ export class Ledger {
     }
     if (!w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
     const key = requestKey(w, this.secret, now);
-    // (a page that tries again by itself within the step has its own reasons)
+    // (a page that tries again by itself within the step has its own reasons; PUT and DELETE say what should be, so the
+    // same one twice does what one does: RFC 9110, 9.2.2)
     const before = key === undefined ? undefined : this.entries.findLast((e) => e.key === key);
-    if (this.stopRepeats && before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' && !isSignIn(w, fields)) {
+    if (this.stopRepeats && !/^(?:PUT|DELETE)$/i.test(w.method) && before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' && !isSignIn(w, fields)) {
       before.settled = true;
       this.rev++;
       const got = before.status !== undefined ? `got ${before.status}` : `got ${said(before)}`;

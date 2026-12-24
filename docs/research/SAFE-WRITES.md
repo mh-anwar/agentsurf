@@ -30,7 +30,7 @@ A changed quantity or a corrected address is a different request. A body that ca
 | 5xx, 408, dropped, timed out, none yet | **unclear** | stopped once |
 | refused connection, no DNS, blocked by us | never sent | free |
 
-The stop names the earlier answer and where to look (an orders or history link of the page, if there is one). Repeating the step
+`PUT` and `DELETE` are never stopped: the same one twice does what one does. The stop names the earlier answer and where to look (an orders or history link of the page, if there is one). Repeating the step
 sends it. No stop for sign-ins, for a page's own retry within the step, or once the agent has looked at such a page since.
 
 ## What is stored, what is shown
@@ -85,8 +85,19 @@ the submission with 204 left the page as it was, and nothing reached the server.
 
 ## False stops
 
-A needless stop costs a call and teaches agents to ignore the message. So the repeat stop is measured on ordinary flows (two of an item, a corrected form,
-polling, chat, sign-in) before it is switched on by default. Receipts stand on their own if it stops too often.
+A needless stop costs a call and teaches agents to ignore the message. Rule set before the first run: on by default only with 0 stops while the site is
+healthy, and stops in at most 10% of the harmless flows after an error. `bench/writes/false-stops.ts`: 24 ordinary flows in Chrome that send the same thing
+more than once (two of an item, chat, sign-in, polling, autosave), written by us.
+
+| Flows with a stop | could do harm | harmless |
+|:--|--:|--:|
+| healthy site | 0/12 | 0/12 |
+| one error, nothing saved | 4/12 | 1/12 |
+| one error, saved all the same | 4/12 | 1/12 |
+
+The first run **failed** the rule, with 2 of 12 harmless flows: saving the same settings with `PUT` was stopped. HTTP defines `PUT` and `DELETE` as safe to repeat
+(RFC 9110, 9.2.2), so they are exempt since. One flow is 8 points here, so this says the order of size, no more. The 4 of 12 where nothing had been saved are the
+price: one more call, since nobody can tell them from the 4 below. So the stop is **on by default**; `AGENTSURF_REPEATS=allow` turns it off.
 
 ## What cannot be promised
 
