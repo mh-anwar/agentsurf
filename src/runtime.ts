@@ -27,7 +27,7 @@ import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
 import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
-import { redactProgram, writeBug } from './usage.ts';
+import { redactProgram, withoutFields, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
 import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, entryRange, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { existsSync, readFileSync } from 'node:fs';
@@ -4020,7 +4020,7 @@ export class RuntimeImpl implements Runtime {
     const text = parts.join('\n');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
-    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
+    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: rc.guard.redact(withoutFields(head.join('\n'))).slice(0, 500) || undefined };
 
     if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();

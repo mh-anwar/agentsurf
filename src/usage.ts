@@ -58,6 +58,9 @@ function hostOf(url?: string): string {
   }
 }
 
+/** A status line that shows a request (src/writes describe()) without the fields it carries: they are what the agent typed. */
+export const withoutFields = (text: string): string => text.replace(/\b([A-Z]{3,7} [^\s:]+(?::\d+)?[^\s:]*(?: \([^)\n]*\))?): .*(?=\. This looks like an? )/g, '$1');
+
 /** The failure's wording without what the agent typed or the page said: quoted text and numbers masked. */
 export function scrubError(text: string): string | undefined {
   const lines = text.split('\n');
@@ -65,11 +68,13 @@ export function scrubError(text: string): string | undefined {
   if (/^blocked: this site /.test(lines[0])) return lines[0].slice(0, 120);
   const line = lines.find((l) => l.startsWith('✗ '));
   if (!line) return undefined;
-  let msg = line.slice(2);
+  let msg = withoutFields(line.slice(2));
   const dash = msg.indexOf(' — ');
   if (dash >= 0) msg = msg.slice(dash + 3); // drop the step as written (it carries the arguments)
   msg = msg
     .replace(/(["'`‘“])(?:(?!\1).)*\1/g, '…')
+    .replace(/\[[^\]]*\]|\{[^}]*\}/g, '…')
+    .replace(/\b([A-Z]{3,7}) [\w.-]+(?::\d+)?\/[^\s.]*/g, '$1 <url>')
     .replace(/https?:\/\/\S+/g, '<url>')
     .replace(/\d+/g, 'N');
   return msg.slice(0, 120);

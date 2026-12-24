@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { scrubError, summary, usageLine, writeReport } from '../src/usage.ts';
+import { scrubError, summary, usageLine, withoutFields, writeReport } from '../src/usage.ts';
 import { BUILD } from '../src/version.ts';
 import type { RunEvent } from '../src/types.ts';
 
@@ -32,6 +32,11 @@ test('a failure keeps the error wording with quoted text and numbers masked', ()
   const line = usageLine(ev({ ok: false, preview: "page\n✗ fill('Password', 'hunter2') — no field matches \"Password\" among 12 fields" }));
   assert.equal(line.error, 'no field matches … among N fields');
   assert.equal(scrubError('all good'), undefined);
+  // a request held for approval is shown with what the agent typed: that is for the agent, not for the log
+  const held = "✗ click('Continue') — POST shop.example:8080/order/new (PlaceOrder): street 12 Secret Lane · name Ada. The same request went out 5 s ago and got 500, so it may have gone through already. This looks like a purchase (POST to /order on https://shop.example) and needs the user's approval";
+  assert.match(scrubError(held)!, /^POST <url> \(PlaceOrder\)\. This looks like a purchase/);
+  assert.match(withoutFields(held), /POST shop\.example:8080\/order\/new \(PlaceOrder\)\. This looks like a purchase/);
+  assert.equal(scrubError('✗ select(3) — [Close my account] is a button, not a list'), '… is a button, not a list');
 });
 
 test('reports and the summary', () => {
