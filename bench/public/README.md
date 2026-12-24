@@ -26,8 +26,11 @@ is an unmodified copy, its licence is `data/LICENSE-WebBench.txt`. Why this set,
 | `sample-v1.json` | The first sample: 136 tasks, 95 `dev`, 41 `sealed`, plus the dropped ids and reasons |
 | `sample-v2.json` | The second sample, none of v1's tasks: 130 tasks, 70 `dev-v2`, 60 `sealed-v2` |
 | `sample-v3.json` | The third sample, from WebBench: 60 `dev-v3`, 80 `sealed-v3`, one task per site, no site in both. Ids only, no task text |
+| `sample-v3-all.json` | Every eligible sealed task of v3: 232 on 120 sites, the frozen 80 first. Split `sealed-v3-all`. Ids only |
 | `webbench.ts`, `SAMPLE-V3.md` | How v3 was split, filtered, probed and drawn |
 | `agreement.ts`, `LABELS-V3.md` | How runs are labelled by hand, and how well the judge agrees |
+| `judge-check.ts` | Would another judge model do? Judges the labelled runs again, into a file of its own |
+| `evidence.ts` | What the judge gets from a transcript |
 | `power.ts` | How many tasks and repeats a difference of a given size needs |
 | `run.ts` | Runner CLI |
 | `builds.ts` | `--builds`: checks each build of agentsurf and runs it as its own tool |
@@ -60,6 +63,8 @@ needs to be installed for this mode.
 - A build is pinned by the hash of its program files. Rebuilding in place stops the run, and a resume with a
   different build is refused.
 - Each run gets an empty `AGENTSURF_HOME` and an in-memory store, so nothing learned carries between runs or builds.
+- On `dev-v3` use three repeats: with 60 tasks that shows a difference of about 7 to 11 points in accuracy; one run shows only 13 to 20. Tasks picked because an old build failed them
+  (`--tasks`) are a quick look at a fix, not evidence: some would pass on a second try anyway.
 - To check the harness itself, name one build twice (`a=…,b=…`): it must show no difference.
 
 ## Running
@@ -75,7 +80,7 @@ is free, so agents run without a browser (2026-12-24, 27 rows void). For a memor
 
 Options: `--tools a,b` (any of `agentsurf, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
 chrome-devtools-mcp-slim, agent-browser-mcp, lightpanda-mcp, agent-browser, playwright-cli, browser-use`),
-`--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3` (default dev; `all` is v1), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
+`--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3|sealed-v3-all` (default dev; `all` is v1), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
 `--turns 25`, `--repeats 1`, `--timeout 300` (seconds per run), `--out dir`, `--builds name=path,…` (instead of
 `--tools`), `--shards N`, `--shard i/N`, `--merge`, `--rejudge` (run the judge again on all saved rows;
 with `--unjudged-only`, on those it could not judge), `--summary-only`.
@@ -144,6 +149,9 @@ node bench/public/load.ts --from <a results directory> --levels 1,4,6,8
    read its tasks, and do not tune on it.**
    **v3** (WebBench, [SAMPLE-V3.md](SAMPLE-V3.md)) is wider: 140 sites, none of WebVoyager's, one task each, and tasks that take three steps or
    more. Its two parts share no site, so what is learned about a site on `dev-v3` cannot help on `sealed-v3`. The same rule holds for `sealed-v3`.
+   `sealed-v3-all` extends the sealed part to all 232 eligible tasks, with up to five per site, so its results are resampled by site, and are given twice: on all sites and on
+   the open ones. Which are open is decided first (`webbench.ts --open`); the runner refuses to start without that, and pins it together with every tool's version. Its plan:
+   `bench/reports/webbench-sealed-v3/PLAN.md`.
 2. **Agent.** `claude -p` with one tool allowed, same isolation as the farm benchmark
    (`bench/baselines/run-agent.ts`): empty cwd, no user settings, strict MCP config, deny by default.
    The same model drives every tool. Prompt = task text, start URL, today's date, and "When done,
