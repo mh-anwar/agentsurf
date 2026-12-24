@@ -23,9 +23,11 @@ import { addProblem, type Problem } from './problems.ts';
 import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
-import { isWrite } from '../../writes/index.ts';
+import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
 
 export const WORLD = 'agentsurf';
+/** a request waits this long for the user's approval, then it is given up */
+const HOLD_MS = 10 * 60_000;
 
 export interface DriverOptions {
   viewport: { width: number; height: number };
@@ -50,6 +52,8 @@ export interface DriverOptions {
   browserVersion?: string;
   /** the pages live in the user's own browser profile: leave its cookies, storage and download settings alone */
   shared?: boolean;
+  /** we started this browser and it ends with us: only there may a request stay paused (see PageDriver.leaves) */
+  endsWithUs?: boolean;
   /** where downloads are kept (one folder per session); false refuses them */
   downloadDir?: string | false;
   /** how a dialog is answered until the agent says otherwise */
@@ -371,6 +375,8 @@ export class PageDriver {
   counters = { trackers: 0, blocked: 0, requests: 0 };
   /** the document the agent's last action was aimed at (docSeq): what that one sends is the agent's doing */
   actDoc = -1;
+  /** open sockets to the page's own site */
+  private ownSockets = new Set<string>();
   /** requests in the session's ledger of writes (src/writes), by the Network domain's id */
   private writeIds = new Map<string, number | undefined>();
 
@@ -452,6 +458,7 @@ export class PageDriver {
   }
 
   dispose(): void {
+    void this.dropHeld();
     for (const sid of [...this.workers.keys()]) this.dropWorker(sid);
     for (const d of this.tmpDirs.splice(0)) {
       try {
@@ -495,6 +502,8 @@ export class PageDriver {
       this.frames.clear();
       this.url = String(f.url ?? '') + String(f.urlFragment ?? '');
       this.docSeq++;
+      this.ownSockets.clear();
+      for (const h of this.held) if (!h.nav) h.dead = true;
       this.consoleLog = [];
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
@@ -616,7 +625,7 @@ export class PageDriver {
     // A dev server's hot-reload socket (Next.js, Vite, webpack) chatters for as long as the page is open
     // and says nothing about the page being ready: it must not hold a test back for seconds per page.
     const devSockets = new Set<string>();
-    const ownSockets = new Set<string>();
+    const ownSockets = this.ownSockets;
     const sock = (p: any) => {
       if (p && typeof p.url === 'string' && isDevSocket(p.url)) devSockets.add(String(p.requestId));
       if (p && devSockets.has(String(p.requestId))) return;
@@ -633,7 +642,10 @@ export class PageDriver {
       sock(p);
       if (p && ownSockets.has(String(p.requestId))) this.wsTold = Date.now();
     });
-    s.on('Network.webSocketClosed', (p) => void devSockets.delete(String(p.requestId)));
+    s.on('Network.webSocketClosed', (p) => {
+      devSockets.delete(String(p.requestId));
+      ownSockets.delete(String(p.requestId));
+    });
     if (!this.opts.lightpanda) {
       s.on('Target.attachedToTarget', (p) => void this.onWorker(p));
       s.on('Target.detachedFromTarget', (p) => this.dropWorker(String(p.sessionId ?? '')));
@@ -715,6 +727,8 @@ export class PageDriver {
     s.on('Network.loadingFailed', (p) => {
       if (this.gateIds.delete(String(p.requestId))) return;
       this.wrote(p.requestId, String(p.blockedReason ? 'BLOCKED' : p.errorText ?? 'failed'));
+      // (a form submission ends here by our own answer: it is kept, see leaves)
+      for (const h of this.held) if (!h.nav && h.p.networkId === p.requestId) h.dead = true;
       const rec = this.netLog.get(p.requestId);
       if (rec && !p.canceled) rec.failed = String(p.blockedReason ? 'blocked' : p.errorText ?? 'failed').replace(/^net::/, '');
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
@@ -856,7 +870,7 @@ export class PageDriver {
         if (route?.delay) await sleep(route.delay);
         if (har && (await this.serveHar(p, har, s, mainDoc))) return;
         const o = this.navOverride;
-        if (!(await this.leaves(p, s, redirect ? undefined : o))) {
+        if ((await this.leaves(p, s, redirect ? undefined : o)) !== 'go') {
           this.navOverride = undefined;
           // the page stays as it is (Lightpanda: see above)
           if (this.opts.lightpanda) await s.send('Fetch.failRequest', { requestId: id, errorReason: 'Aborted' }).catch(noop);
@@ -903,8 +917,12 @@ export class PageDriver {
       }
       if (route?.delay) await sleep(route.delay);
       if (har && (await this.serveHar(p, har, s, mainDoc))) return;
-      if (!(await this.leaves(p, s))) {
-        await fail();
+      const go = await this.leaves(p, s);
+      if (go === 'hold') return;
+      if (go === 'stop') {
+        // (a form sent into a frame: the frame stays as it is)
+        if (type === 'Document' && !this.opts.lightpanda) await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: 204 }).catch(noop);
+        else await fail();
         return;
       }
       await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
@@ -915,23 +933,99 @@ export class PageDriver {
     }
   }
 
-  /** A paused request is about to go to the site: one that changes something is entered in the session's ledger. False: do not send it. */
-  private async leaves(p: any, s: CdpSession, o?: NavOverride): Promise<boolean> {
+  /**
+   * A paused request is about to go to the site: one that changes something is entered in the session's ledger, which
+   * may say no. 'hold': it is kept until sendHeld(). A script's request stays paused in the browser, but only in one that
+   * ends with us: a paused request is sent when the debugging session goes away. A form submission would freeze the page
+   * while paused, so it is answered with 204 (the page stays) and sent later just as it was. docs/research/SAFE-WRITES.md
+   */
+  private async leaves(p: any, s: CdpSession, o?: NavOverride): Promise<'go' | 'stop' | 'hold'> {
     const q = p.request ?? {};
     const method = o?.method ?? String(q.method ?? 'GET');
     const net = String(p.networkId ?? '');
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
-    if (!this.ctx?.writes || !isWrite(method) || this.writeIds.has(net)) return true;
-    const w: import('../../writes/index.ts').Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
+    if (!this.ctx?.writes || !(isWrite(method) || (riskyGet(String(q.url)) && !p.redirectedRequestId)) || this.writeIds.has(net)) return 'go';
+    const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
     if (o) w.body = o.body;
     else Object.assign(w, await this.bodyOf(p, s));
-    const id = this.ctx.writes.leaving(w, this.ctx.id);
-    if (id === 'stop') return false;
+    const nav = p.resourceType === 'Document';
+    const canHold = nav ? p.frameId === this.mainFrame && !w.opaque && !this.opts.lightpanda : !!this.opts.endsWithUs;
+    const id = await this.ctx.writes.leaving(w, this.ctx.id, canHold);
+    if (id === 'stop') return 'stop';
+    if (id === 'hold') {
+      const headers = Object.fromEntries(Object.entries((q.headers ?? {}) as Record<string, string>).filter(([k]) => !/^(?:cookie|content-length|host)$/i.test(k)));
+      this.held.push({ p, s, ...(nav ? { nav: { url: w.url, method: method === 'POST' ? 'POST' : 'GET', body: w.body, contentType: w.contentType, headers } } : { row: this.inflight.get(net) }) });
+      this.inflight.delete(net); // nothing to wait for
+      this.holds++;
+      this.heldTimer ??= setTimeout(() => void this.dropHeld(), HOLD_MS).unref();
+      for (const f of this.onHold) f();
+      return 'hold';
+    }
     if (net) {
       if (this.writeIds.size > 200) this.writeIds.clear();
       this.writeIds.set(net, id);
     }
-    return true;
+    return 'go';
+  }
+
+  /** requests waiting for the user's approval; `dead`: the page gave up on it */
+  private held: { p: any; s: CdpSession; dead?: boolean; nav?: NavOverride & { url: string }; row?: { t: number; type: string; loader: string; url: string } }[] = [];
+  private heldTimer: NodeJS.Timeout | undefined;
+  private onHold = new Set<() => void>();
+  /** requests held so far: a wait that sees it grow ends */
+  holds = 0;
+
+  /** Runs `f`, but no longer than until a request is held: a script that awaits its own fetch would wait for the user. */
+  async untilHeld<T>(f: () => Promise<T>): Promise<T> {
+    let stop!: () => void;
+    const held = new Promise<never>((_, reject) => (stop = () => reject(new AwError('policy', 'held for approval'))));
+    this.onHold.add(stop);
+    try {
+      return await Promise.race([f(), held]);
+    } finally {
+      this.onHold.delete(stop);
+    }
+  }
+
+  /** The user approved: the held request goes out, that very one. 'gone': the page no longer waits for it. */
+  async sendHeld(deadline: number): Promise<'sent' | 'gone'> {
+    const list = this.held.splice(0);
+    clearTimeout(this.heldTimer);
+    this.heldTimer = undefined;
+    const first = list[0];
+    if (!first || first.dead) {
+      this.held = list;
+      await this.dropHeld();
+      return 'gone';
+    }
+    if (first.nav) {
+      const { url, ...as } = first.nav;
+      this.expect(url, as);
+      this.actDoc = this.docSeq;
+      await this.navigate(url, undefined, deadline);
+    }
+    for (const h of first.nav ? list.slice(1) : list) {
+      if (h.dead || h.nav) continue;
+      // (in the ledger now; one that belongs to something else is held again)
+      const go = await this.leaves(h.p, h.s);
+      if (go === 'go') {
+        // (its answer is waited for again)
+        if (h.row) this.inflight.set(String(h.p.networkId), { ...h.row, t: Date.now() });
+        await h.s.send('Fetch.continueRequest', { requestId: h.p.requestId }).catch(() => {
+          this.wrote(h.p.networkId, 'BLOCKED');
+          this.inflight.delete(String(h.p.networkId));
+        });
+      }
+      else if (go === 'stop') await h.s.send('Fetch.failRequest', { requestId: h.p.requestId, errorReason: 'BlockedByClient' }).catch(noop);
+    }
+    return 'sent';
+  }
+
+  /** Give the held requests up: the page sees them fail. Also before the page goes away, see leaves(). */
+  async dropHeld(): Promise<void> {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = undefined;
+    await Promise.all(this.held.splice(0).filter((h) => !h.nav && !h.dead).map((h) => h.s.send('Fetch.failRequest', { requestId: h.p.requestId, errorReason: 'Aborted' }).catch(noop)));
   }
 
   /** The body of a paused request; `opaque` when part of it is a file, or it was not handed over. */
@@ -1382,6 +1476,7 @@ export class PageDriver {
   /** Start serving one engine call. */
   async begin(ctx: SessionCtx): Promise<void> {
     this.ctx = ctx;
+    if (ctx.writes) ctx.writes.socket = this.ownSockets.size > 0;
     // what a lazy action set off belongs to the call that catches up with it: a refused navigation, a popup to follow
     if (!this.pending) {
       this.policy = undefined;

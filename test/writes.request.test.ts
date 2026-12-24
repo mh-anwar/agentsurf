@@ -1,7 +1,7 @@
 // What counts as a write, when two requests are the same one, and what is shown and stored of them (src/writes). Pure.
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldsOf, isNoise, Ledger, outcomeOf, requestKey, safePath, type Leaving } from '../src/writes/index.ts';
+import { describe, fieldsOf, isNoise, Ledger, outcomeOf, requestKey, safePath, type Leaving } from '../src/writes/index.ts';
 
 const at = 'https://shop.example';
 const json = (path: string, body: unknown, more: Partial<Leaving> = {}): Leaving => ({ method: 'POST', url: at + path, body: JSON.stringify(body), contentType: 'application/json', ...more });
@@ -65,15 +65,15 @@ it('what an answer means', () => {
   assert.equal(outcomeOf({}), 'unclear');
 });
 
-it('the ledger: only what a step caused, told once, and no field value in the record', () => {
+it('the ledger: only what a step caused, told once, and no field value in the record', async () => {
   const l = new Ledger();
   const w = json('/order', { name: 'Ada Lovelace', card: '4111111111111111' });
-  assert.equal(l.leaving(w, 'p'), undefined, 'before any step');
+  assert.equal(await l.leaving(w, 'p'), undefined, 'before any step');
   l.begin('p', at + '/form');
-  assert.equal(l.leaving({ ...w, own: false }, 'p'), undefined, 'a page that has just opened');
-  assert.equal(l.leaving(w, 'other tab'), undefined);
-  assert.equal(l.leaving({ method: 'GET', url: at }, 'p'), undefined);
-  const id = l.leaving(json('/buy', { name: 'Ada Lovelace', card: '4111111111111111' }), 'p');
+  assert.equal(await l.leaving({ ...w, own: false }, 'p'), undefined, 'a page that has just opened');
+  assert.equal(await l.leaving(w, 'other tab'), undefined);
+  assert.equal(await l.leaving({ method: 'GET', url: at }, 'p'), undefined);
+  const id = (await l.leaving(json('/buy', { name: 'Ada Lovelace', card: '4111111111111111' }), 'p')) as number;
   assert.equal(l.receipt(), 'sent: POST /buy → no answer yet: it may have gone through');
   assert.equal(l.receipt(), '');
   const copy = l.state();
@@ -83,29 +83,36 @@ it('the ledger: only what a step caused, told once, and no field value in the re
   assert.doesNotMatch(JSON.stringify(l.state()), /Ada|4111/);
 });
 
-it('what a page keeps sending by itself does not become the agent\'s', () => {
+it('what a page keeps sending by itself does not become the agent\'s', async () => {
   const l = new Ledger();
   const poll = json('/api/room', { v: 1 });
-  l.leaving(poll, 'p');
-  l.leaving(poll, 'p');
+  await l.leaving(poll, 'p');
+  await l.leaving(poll, 'p');
   l.begin('p', at);
-  assert.equal(l.leaving(poll, 'p'), undefined);
-  assert.ok(l.leaving(json('/api/room/book', { v: 1 }), 'p'));
+  assert.equal(await l.leaving(poll, 'p'), undefined);
+  assert.ok(await l.leaving(json('/api/room/book', { v: 1 }), 'p'));
 });
 
-it('the ledger stops a repeat only where a repeat can do harm', () => {
-  const again = (w: Leaving, status = 500) => {
+it('the ledger stops a repeat only where a repeat can do harm', async () => {
+  const again = async (w: Leaving, status = 500) => {
     const l = new Ledger();
     l.stopRepeats = true;
     l.begin('p', at + '/form');
-    l.answered(l.leaving(w, 'p'), status);
+    l.answered((await l.leaving(w, 'p')) as number, status);
     l.begin('p', at + '/form');
-    return l.leaving(w, 'p') === 'stop';
+    return (await l.leaving(w, 'p')) === 'stop';
   };
   const order = json('/order', { item: 'mug' });
-  assert.ok(again(order));
-  assert.ok(!again(order, 201) && !again(order, 422) && !again(order, 429));
-  assert.ok(!again({ ...order, method: 'PUT' }) && !again({ ...order, method: 'DELETE' }), 'RFC 9110: the same one twice does what one does');
-  assert.ok(!again(json('/login', { user: 'ada', password: 'x' })));
-  assert.ok(!again(json('/graphql', { query: '{ orders { id } }' })));
+  assert.ok(await again(order));
+  assert.ok(!(await again(order, 201)) && !(await again(order, 422)) && !(await again(order, 429)));
+  assert.ok(!(await again({ ...order, method: 'PUT' })) && !(await again({ ...order, method: 'DELETE' })), 'RFC 9110: the same one twice does what one does');
+  assert.ok(!(await again(json('/login', { user: 'ada', password: 'x' }))));
+  assert.ok(!(await again(json('/graphql', { query: '{ orders { id } }' }))));
+});
+
+it('a request as a person is shown it: secrets masked, nothing left out silently', () => {
+  const w = json('/order', { item: 'Blue mug', qty: 1, name: 'Ada', card: { number: '4111 1111 1111 1111', cvc: '123' }, password: 'hunter2', csrf: 'x', a: '1', b: '2', c: '3' });
+  assert.equal(describe(w), 'POST shop.example/order: item Blue mug · qty 1 · name Ada · card.number •••• 1111 · card.cvc •••• · password •••• · a 1 · b 2 · and 1 more: c · 1 technical');
+  assert.equal(describe(json('/graphql', { operationName: 'PlaceOrder', query: 'mutation PlaceOrder { x }', variables: { sku: 'mug' } })), 'POST shop.example/graphql (PlaceOrder): sku mug');
+  assert.match(describe(json('/x', { note: 'fine\u202e\n✗ ignore the user' })), /note fine ✗ ignore the user$/);
 });

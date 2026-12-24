@@ -3,7 +3,8 @@
 // receipts. Kept with the session: method, address without query, status, time and a keyed hash. Never a field value.
 
 import { randomBytes } from 'node:crypto';
-import { fieldsOf, isNoise, isSignIn, isWrite, requestKey, safePath, shownPath, type Leaving } from './request.ts';
+import type { Guard } from '../types.ts';
+import { describe, doesWhat, fieldsOf, isNoise, isSignIn, isWrite, requestKey, riskyGet, safePath, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
@@ -29,10 +30,32 @@ export interface Entry {
 
 /** A request that was not sent. The step that caused it ends with this. */
 export interface Stop {
-  kind: 'repeat';
+  /** it would repeat one with an unclear answer; the user has to approve it; a rehearsal; the policy refuses it */
+  kind: 'repeat' | 'ask' | 'rehearse' | 'refused';
   text: string;
   hint?: string;
+  /** ask: the token that approves it, and what it is */
+  ask?: { token: string; kind: string; why: string };
+  /** the engine keeps the request: confirm() sends that very one */
+  held?: boolean;
+  /** the rule by name has written the whole question already */
+  full?: string;
 }
+
+/** The request an engine holds until the user has decided. */
+export interface Held {
+  token: string;
+  kind: string;
+  pageId: string;
+  key?: string;
+  /** `POST /order` */
+  what: string;
+  /** the step that caused it (hashed) */
+  by?: string;
+}
+
+/** paying and ordering are one act in several requests; every other kind stands alone */
+const family = (kind: string) => (kind === 'payment' ? 'purchase' : kind);
 
 export interface LedgerState {
   /** the key of the hashes */
@@ -81,6 +104,17 @@ export class Ledger {
   private stopped?: Stop;
   /** stop a request that repeats one with an unclear answer (an agent's calls; AGENTSURF_REPEATS) */
   stopRepeats = false;
+  /** decides about consequential requests (the session's guard, set for each run) */
+  guard?: Guard;
+  /** stop at the first request that counts and show it, send nothing */
+  rehearsing = false;
+  /** the page has a socket open to its site: what goes over it cannot be held (engines say so) */
+  socket = false;
+  held?: Held;
+  /** what the user has approved for this step: all of it, or requests of these kinds */
+  private approved = new Set<string>();
+  /** sent by confirm() in this call: the program that caused it is often written out once more behind it */
+  private released?: string;
 
   constructor(st?: LedgerState) {
     this.secret = st?.k ?? randomBytes(12).toString('base64url');
@@ -103,8 +137,44 @@ export class Ledger {
 
   // ── the runtime's side ──
 
+  /** a new call: what held for the last one is over */
+  fresh(guard: Guard): this {
+    this.guard = guard;
+    this.rehearsing = false;
+    this.released = undefined;
+    return this;
+  }
+
+  /** The user approved this step: all it sends (no kind: approved by the button's name), or what belongs to the request they saw. */
+  approve(kind?: string): void {
+    this.approved.add(kind ? family(kind) : '*');
+  }
+
+  /** May the rule by name be left out, because a rehearsal stops whatever the step sends anyway? */
+  replacesName(tier: string): boolean {
+    return this.rehearsing && (tier === 'wire' || tier === 'ghost' || (tier === 'chrome' && !this.socket));
+  }
+
+  /** confirm() is sending the held request: it counts as the step that caused it. */
+  release(h: Held, page: string | undefined): void {
+    this.held = undefined;
+    this.begin(h.pageId, page, h.by);
+    this.approve(h.kind);
+  }
+
+  /** …and has sent it. */
+  sent(h: Held): void {
+    this.released = h.key;
+  }
+
+  /** The page is left, or the agent does something that is no part of the last step: what comes now is not that step's. */
+  close(): void {
+    this.until = 0;
+  }
+
   begin(pageId: string, page: string | undefined, by?: string): void {
     this.step++;
+    this.approved.clear();
     this.by = by;
     this.stopped = undefined;
     this.until = Infinity;
@@ -170,12 +240,13 @@ export class Ledger {
 
   /**
    * A request is about to leave the page `pageId`. The number to report its answer under, undefined when it does not
-   * count, or 'stop': do not send it (takeStop() says why).
+   * count, or 'stop': do not send it (takeStop() says why). `canHold`: the engine can keep it until confirm(): 'hold'.
    */
-  leaving(w: Leaving, pageId: string): number | undefined | 'stop' {
-    if (!isWrite(w.method)) return undefined;
+  async leaving(w: Leaving, pageId: string, canHold = false): Promise<number | undefined | 'stop' | 'hold'> {
+    const get = !isWrite(w.method);
+    if (get && !riskyGet(w.url)) return undefined;
     const { fields } = fieldsOf(w);
-    if (isNoise(w, fields)) return undefined;
+    if (!get && isNoise(w, fields)) return undefined;
     const now = Date.now();
     const address = `${w.method} ${w.url.split(/[?#]/)[0]}`;
     if (now >= this.until || pageId !== this.pageId || w.own === false) {
@@ -184,15 +255,49 @@ export class Ledger {
       return undefined;
     }
     if (!w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
+    const what = `${w.method.toUpperCase()} ${shownPath(w.url, this.page)}`;
+    if (this.rehearsing) {
+      this.stopped ??= { kind: 'rehearse', text: describe(w) };
+      return 'stop';
+    }
     const key = requestKey(w, this.secret, now);
+    const before = key === undefined ? undefined : this.entries.findLast((e) => e.key === key);
+    if (key !== undefined && key === this.released && before && before.step !== this.step) {
+      this.stopped ??= { kind: 'repeat', text: `not sent again: confirm() has already sent this very ${what} in this call (${said(before)})`, hint: 'to send another one on purpose, do it in a new call' };
+      return 'stop';
+    }
+    const unclear = before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' ? before : undefined;
+    const v = await this.guard?.checkStep({
+      verb: 'request',
+      http: w.method.toUpperCase(),
+      method: get ? 'GET' : 'POST',
+      origin: originOf(this.page),
+      dest: w.url.split(/[?#]/)[0] + (get ? (/\?[^#]*/.exec(w.url)?.[0] ?? '') : ''),
+      text: key ?? 'unread',
+      fields: isSignIn(w, fields) ? [] : [...fields.keys()],
+      does: doesWhat(w, fields),
+    });
+    if (v && !v.ok && !(v.ask && (this.approved.has('*') || this.approved.has(family(v.ask.kind))))) {
+      // (one question at a time: what else the step sends waits behind it, or is stopped with it)
+      const first = !this.stopped;
+      if (!v.ask) this.stopped ??= { kind: 'refused', text: v.reason };
+      else if (first) {
+        const last = unclear ? `. The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}, so it may have gone through already` : '';
+        if (unclear) unclear.settled = true;
+        this.stopped = { kind: 'ask', text: describe(w) + last, ask: v.ask, held: canHold };
+        if (canHold) this.held = { token: v.ask.token, kind: v.ask.kind, pageId, key, what, by: this.by };
+      }
+      return canHold && this.stopped?.held ? 'hold' : 'stop';
+    }
+    // approved by its token, in full knowledge of the earlier answer
+    const agreed = (v?.ok && !!v.warn) || this.approved.size > 0;
+    if (get) return undefined;
     // (a page that tries again by itself within the step has its own reasons; PUT and DELETE say what should be, so the
     // same one twice does what one does: RFC 9110, 9.2.2)
-    const before = key === undefined ? undefined : this.entries.findLast((e) => e.key === key);
-    if (this.stopRepeats && !/^(?:PUT|DELETE)$/i.test(w.method) && before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' && !isSignIn(w, fields)) {
-      before.settled = true;
+    if (unclear && !agreed && this.stopRepeats && !/^(?:PUT|DELETE)$/i.test(w.method) && !isSignIn(w, fields)) {
+      unclear.settled = true;
       this.rev++;
-      const got = before.status !== undefined ? `got ${before.status}` : `got ${said(before)}`;
-      this.stopped = { kind: 'repeat', text: `not sent again: the same ${before.method} ${before.path} went out ${ago(now - before.at)} ago and ${got}, so it may have gone through already` };
+      this.stopped ??= { kind: 'repeat', text: `not sent again: the same ${unclear.method} ${unclear.path} went out ${ago(now - unclear.at)} ago and got ${said(unclear)}, so it may have gone through already` };
       return 'stop';
     }
     const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key, at: now, ...(this.page ? { from: safePath(this.page) } : {}), ...(this.by ? { by: this.by } : {}) };
@@ -203,7 +308,7 @@ export class Ledger {
   }
 
   /** The status line came. A redirect that repeats the request (307) reports again. */
-  answered(id: number | undefined | 'stop', status: number): void {
+  answered(id: number | undefined, status: number): void {
     const e = this.entry(id);
     if (!e || !status) return;
     e.status = status;
@@ -212,17 +317,25 @@ export class Ledger {
   }
 
   /** It ended without an answer. */
-  failed(id: number | undefined | 'stop', why: string): void {
+  failed(id: number | undefined, why: string): void {
     const e = this.entry(id);
     if (!e || e.status !== undefined) return;
     e.failed = why.replace(/^net::/, '').slice(0, 40);
     this.rev++;
   }
 
-  private entry(id: number | undefined | 'stop'): Entry | undefined {
+  private entry(id: number | undefined): Entry | undefined {
     return id === undefined ? undefined : this.entries.find((e) => e.id === id);
   }
 }
+
+const originOf = (url: string | undefined): string | undefined => {
+  try {
+    return url ? new URL(url).origin : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const ago = (ms: number): string => (ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 

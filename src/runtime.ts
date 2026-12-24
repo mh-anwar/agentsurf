@@ -32,7 +32,7 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
-import { aroundStep, ledgerFor } from './writes/index.ts';
+import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
@@ -327,6 +327,8 @@ export class RunCtx {
   acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  /** asks the person (RunOptions.ask) */
+  ask?: RunOptions['ask'];
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
@@ -355,7 +357,7 @@ export class RunCtx {
       timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
-      writes: ledgerFor(rt, rec),
+      writes: ledgerFor(rt, rec, this.guard),
     };
     if (rec.page) this.baseline = { blocks: rec.page.blocks.map((b) => ({ hx: b.hx, r: b.r, i: [blockText(b)] })) };
   }
@@ -905,10 +907,13 @@ export class RunCtx {
     const info = 'do' in action ? liveStep(this.page, action, this.rec.lastField) : action;
     if (!info) return;
     const key = JSON.stringify(info);
-    if (this.liveOk === key) return;
+    if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
     const v = await this.guard.checkStep(info);
     if (!v.ok) throw new AwError('policy', v.reason);
-    if (v.warn) this.note(v.warn);
+    if (v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     this.liveOk = key;
   }
 
@@ -1185,8 +1190,11 @@ export class RunCtx {
     const sub = submitter && submitter.fi !== undefined ? fields[submitter.fi] : fields.find((f) => f.type === 'submit');
     const req = this.rt.deps.encodeForm({ ...form, action, method, fields }, sub);
     const v = await this.guard.checkStep({ verb: 'submit', origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
-    if (!v.ok) throw new AwError('policy', v.reason);
-    if (v.warn) this.note(v.warn);
+    if (!v.ok && !this.ctx.writes?.replacesName('wire')) throw new AwError('policy', v.reason);
+    if (v.ok && v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     const beforeUrl = page.url;
     const beforeHashes = page.blocks.map((b) => b.hx).join(',');
     await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { from: 'wire', checked: true });
@@ -3123,9 +3131,16 @@ VERBS.confirm = async (rc, step) => {
   const token = str(step.args[0]).replace(/^confirm\s+/i, '').trim();
   const g = rc.guard as { confirm?: (t: string) => boolean };
   if (!token) throw new AwError('bad_request', "confirm needs the token from the refusal: confirm('1a2b3c4d')");
+  // a request held in the browser goes out now; anything else is a step to repeat
+  if (await sendHeld(rc, token)) return;
   if (!g.confirm) throw new AwError('unsupported', 'this guard has no confirmations');
   if (!g.confirm(token)) throw new AwError('policy', `'${token}' is not a pending confirmation for this session`);
   rc.note('confirmed: the refused step may now run once; repeat it');
+};
+
+// rehearse() first, or rehearse=1 on a step: from here on the program stops at the first request that changes something, unsent
+VERBS.rehearse = async (rc) => {
+  if (rc.ctx.writes) rc.ctx.writes.rehearsing = true;
 };
 
 /** After escalation the page object is new: aim the step at the same control by fingerprint or label. */
@@ -3520,6 +3535,7 @@ export class RuntimeImpl implements Runtime {
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
     rc.tenant = opts.tenant;
+    rc.ask = opts.ask;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
@@ -3539,6 +3555,12 @@ export class RuntimeImpl implements Runtime {
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
+        if (e instanceof Rehearsed) {
+          const rest = steps.slice(done + 1);
+          rc.emit(e.message + (rest.length ? `\nnot run: ${rest.map((s) => s.src).join('; ')}` : ''));
+          steps = steps.slice(0, ++done);
+          break;
+        }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there

@@ -32,6 +32,9 @@ const NOISE_PART = /^(?:collect|analytics|telemetry|tracking|track|beacons?|metr
 const READ_PART = /^(?:get|list|search|query|find|fetch|read|load|lookup|count|filter|suggest(?:ions?)?|auto[-_]?complete|typeahead|validate|validation|verify[-_]?address|check|preview|estimates?|calculate|quotes?|status|facets|options)(?=$|[A-Z_\-.:])/;
 const reads = (name: string): boolean => READ_PART.test(name.slice(0, 1).toLowerCase() + name.slice(1));
 
+/** A GET worth a look: an address that unsubscribes or deletes (the guard's own rules for links decide). */
+export const riskyGet = (url: string): boolean => /unsubscribe|delete|destroy/i.test(url);
+
 /** GraphQL: the operation and whether it changes anything; undefined when the body is not GraphQL. */
 export function graphql(fields: Map<string, string>, url: string): { name: string; mutation: boolean } | undefined {
   const q = fields.get('query') ?? fields.get('0.query');
@@ -212,4 +215,41 @@ export function shownPath(url: string, page?: string): string {
   } catch {
     return safePath(url);
   }
+}
+
+const SECRET_NAME = /pass(?:w(?:or)?d|phrase|code)?$|^pwd|secret|token|api[-_]?key|\bpin\b|^pin|cvv|cvc|csc|security[-_ ]?code|^otp|one[-_]?time|^ssn|social[-_]?security|^(?:verification[-_]?)?code$/i;
+const luhn = (d: string): boolean => [...d].reverse().reduce((n, c, i) => n + (i % 2 ? (Number(c) * 2 > 9 ? Number(c) * 2 - 9 : Number(c) * 2) : Number(c)), 0) % 10 === 0;
+
+/** A field's value as a person may see it: enough to recognise it, never a secret. */
+export function shownValue(name: string, value: string): string {
+  if (!value) return '(empty)';
+  if (SECRET_NAME.test(last(name))) return '••••';
+  const digits = value.replace(/[\s-]/g, '');
+  if (/^\d{13,19}$/.test(digits) && luhn(digits)) return `•••• ${digits.slice(-4)}`;
+  return clip(value.replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim(), 40);
+}
+
+/** What the body says it does: the GraphQL mutation, or the value of a field like action=place_order. */
+export function doesWhat(w: Leaving, fields: Map<string, string>): string | undefined {
+  const g = graphql(fields, w.url);
+  if (g) return g.name || undefined;
+  const all = new Map(fields);
+  try {
+    for (const [k, v] of new URL(w.url).searchParams) if (!all.has(k)) all.set(k, v);
+  } catch {}
+  for (const [k, v] of all) if (/^_?(?:action|op|operation|intent|cmd|command|do|method|event)$/i.test(k) && /^[\w :.\-]{2,48}$/.test(v)) return v;
+  return undefined;
+}
+
+/** `POST shop.example/order: item Blue mug · qty 1 · name Ada`: at most 8 fields written out, the rest named. */
+export function describe(w: Leaving): string {
+  const { fields, whole } = fieldsOf(w);
+  const g = graphql(fields, w.url);
+  const kept = lasting(fields).filter(([k]) => !g || !/^(?:0\.)?(?:query|operationName|extensions\b)/.test(k));
+  const name = (k: string) => clip(k.replace(/^(?:0\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40);
+  const rows = kept.slice(0, 8).map(([k, v]) => `${name(k)} ${shownValue(k, v)}`);
+  const more = kept.slice(8).map(([k]) => name(k));
+  const technical = fields.size - kept.length;
+  const tail = [more.length ? `and ${more.length} more: ${clip(more.join(', '), 120)}` : '', !g && technical > 0 ? `${technical} technical` : '', whole ? '' : 'part of it could not be read'].filter(Boolean);
+  return `${w.method.toUpperCase()} ${shownPath(w.url)}${g?.name ? ` (${g.name})` : ''}${rows.length || tail.length ? ': ' + [...rows, ...tail].join(' · ') : ''}`;
 }

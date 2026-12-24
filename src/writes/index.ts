@@ -4,13 +4,15 @@ import type { Step } from '../dsl.ts';
 import type { RunCtx } from '../runtime.ts';
 import type { SessionRecord } from '../session.ts';
 import { allActs } from '../session.ts';
+import { onlyReads } from '../jsvalue.ts';
 import { hash } from '../tree.ts';
-import { AwError, type SessionCtx } from '../types.ts';
+import { AwError, type Guard, type SessionCtx } from '../types.ts';
 import { Ledger, showsWrites, type Stop } from './ledger.ts';
-import { isWrite, type Leaving } from './request.ts';
+import { isWrite, riskyGet, type Leaving } from './request.ts';
 
 export { Ledger, outcomeOf, showsWrites, type Entry, type LedgerState, type Outcome } from './ledger.ts';
-export { fieldsOf, isNoise, isWrite, requestKey, safePath, type Leaving } from './request.ts';
+export { describe, fieldsOf, isNoise, isWrite, requestKey, riskyGet, safePath, type Leaving } from './request.ts';
+export type { Answer, Ask, Question } from './ask.ts';
 
 /** steps that can make a page send something; the others look, load or wait (handoff: what the person does is theirs) */
 const ACTING = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'drag', 'drop', 'upload', 'js', 'peek', 'call', 'login', 'search']);
@@ -19,53 +21,164 @@ const SCRIPT = new Set(['js', 'peek', 'call']);
 const ledgers = new WeakMap<object, Map<string, Ledger>>();
 
 /** The session's ledger: the one in this process when it is as new as the record's (answers arrive between calls). */
-export function ledgerFor(rt: object, rec: SessionRecord): Ledger {
+export function ledgerFor(rt: object, rec: SessionRecord, guard: Guard): Ledger {
   let all = ledgers.get(rt);
   if (!all) ledgers.set(rt, (all = new Map()));
   let l = all.get(rec.id);
   if (!l?.covers(rec.writes)) l = new Ledger(rec.writes);
+  l.fresh(guard);
   all.delete(rec.id);
   all.set(rec.id, l);
   if (all.size > 500) all.delete(all.keys().next().value!);
   return l;
 }
 
+/** steps that only look or wait: a held request stays held, and what the page sends is still the last step's doing */
+const LOOKING = new Set(['view', 'read', 'find', 'records', 'links', 'outline', 'shot', 'wait', 'expect', 'console', 'network', 'data', 'images', 'cookies', 'help', 'hover', 'scroll', 'tabs', 'tools', 'confirm', 'bug', 'rehearse']);
+const TOKEN = /^(?:confirm\s+)?([0-9a-f]{8})$/i;
+const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(?:0|no|false|off)$/i.test(String(v));
+
+/** the step whose request confirm() has just sent: written once more behind it, it is not done again */
+const justSent = new WeakMap<RunCtx, string | undefined>();
+
+/** The program ends here as asked: rehearse=1 stopped it at the first request that counts. */
+export class Rehearsed extends AwError {}
+
+const nameOf = (step: Step) => hash(`${step.verb} ${step.args.find((a) => typeof a !== 'string' || !/^confirm\s/i.test(a)) ?? step.opts.name ?? ''}`);
+
 /** Run one step; what the page sends meanwhile, and shortly after, is that step's doing. */
 export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void>): Promise<void> {
   const l = rc.ctx.writes;
   if (!l) return run();
-  const acting = ACTING.has(step.verb);
   const from = rc.rec.page?.url;
-  if (!acting) {
-    await run();
+  if (truthy(step.opts.rehearse)) l.rehearsing = true;
+  delete step.opts.rehearse;
+  // a timer of the page sent it after its step was over, and nobody has been told yet: that comes before anything else
+  const late = LOOKING.has(step.verb) ? undefined : l.takeStop();
+  if (late) await stopped(rc, step, late, async () => {});
+  if (!ACTING.has(step.verb)) {
+    if (LOOKING.has(step.verb)) {
+      let failed: unknown;
+      await run().catch((e) => (failed = e));
+      const stop = step.verb === 'confirm' ? undefined : l.takeStop();
+      if (stop) return stopped(rc, step, stop, async () => {});
+      if (failed) throw failed;
+    } else {
+      await dropHeld(rc);
+      l.close();
+      await run();
+    }
     const p = rc.rec.page;
     if (p && p.url !== from) l.saw(p.url, p.title);
     return;
   }
-  const by = hash(`${step.verb} ${step.args[0] ?? step.opts.name ?? ''}`);
+  if (l.rehearsing && /^(?:firefox|webkit|lightpanda)$/.test(rc.rec.page?.tier ?? '')) throw new AwError('unsupported', `a rehearsal cannot stop what the ${rc.page.tier} engine sends`, "engine('chrome') can");
+  const by = nameOf(step);
+  // click('Continue', confirm='token'): the token of a held request sends it, and that was the step
+  const token = [step.opts.confirm, ...step.args].map((a) => (a === undefined ? undefined : TOKEN.exec(String(a))?.[1])).find((t) => t && t === l.held?.token);
+  if (token) {
+    const sent = await sendHeld(rc, token);
+    delete step.opts.confirm;
+    step.args = step.args.filter((a) => TOKEN.exec(String(a))?.[1] !== token);
+    if (sent === 'sent') return void justSent.delete(rc);
+  } else if (justSent.get(rc) === by) {
+    justSent.delete(rc);
+    return rc.note(`${step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src} was not done again: confirm() has sent the request it was held for`);
+  }
+  justSent.delete(rc);
+  await dropHeld(rc);
   l.stopRepeats = rc.interactive && rc.rt.opts.stopRepeats;
   l.begin(rc.ctx.id, from, by);
+  let failed: unknown;
   try {
     await run();
+    // peek() does not wait for what it set off; a request shows within a moment
+    if (step.verb === 'peek' && !onlyReads(String(step.args[0] ?? ''))) await new Promise((r) => setTimeout(r, 80));
   } catch (e) {
-    const stop = l.takeStop();
-    if (stop) throw stopError(rc, stop);
-    // the rule by name comes before anything is sent: what is known of the last time belongs in the question
-    const last = e instanceof AwError && e.code === 'policy' && /confirm\('/.test(e.message) ? l.unclearBy(by) : undefined;
-    if (last) (e as AwError).message += `. Tell the user: the last time, ${last}, so it may have gone through already`;
-    throw e;
+    failed = e;
   } finally {
     l.end(SCRIPT.has(step.verb));
   }
-  const stop = l.takeStop();
-  if (stop) throw stopError(rc, stop);
+  const stop = l.takeStop() ?? namedStop(l, failed, by);
+  if (stop) return stopped(rc, step, stop, run);
+  if (failed) throw failed;
   const p = rc.rec.page;
   // a link followed to the orders page is a look too; the answer to the request itself is not
   if (p && p.url !== from && p.method === 'GET' && p.status < 400) l.saw(p.url, p.title);
 }
 
-function stopError(rc: RunCtx, s: Stop): AwError {
-  return new AwError('policy', s.text, s.hint ?? `${whereToLook(rc)}; to send it anyway, repeat the step`);
+/** The rule by name refused the step before anything was sent: the same question, with what is known of the last time. */
+function namedStop(l: Ledger, e: unknown, by: string): Stop | undefined {
+  if (!(e instanceof AwError) || e.code !== 'policy') return undefined;
+  const token = /confirm\('([0-9a-f]{8})'\)/.exec(e.message)?.[1];
+  if (!token) return undefined;
+  const last = l.unclearBy(by);
+  const note = last ? ` The last time, ${last}, so it may have gone through already.` : '';
+  return { kind: 'ask', text: e.message.replace(/\s*If the user (?:approves|explicitly)[^]*$/, '') + note, ask: { token, kind: 'step', why: '' }, hint: e.hint, full: e.message + note };
+}
+
+async function stopped(rc: RunCtx, step: Step, s: Stop, run: () => Promise<void>): Promise<void> {
+  if (s.kind === 'rehearse') throw new Rehearsed('policy', `rehearsal: ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src} would send ${s.text}\nnothing was sent`);
+  if (s.kind === 'refused') throw new AwError('policy', s.text);
+  if (s.kind === 'repeat') throw new AwError('policy', s.text, s.hint ?? `${whereToLook(rc)}; to send it anyway, repeat the step`);
+  const { token, kind, why } = s.ask!;
+  const local = LOCAL.test(why) ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : '';
+  const answer = rc.ask ? await rc.ask({ token, kind, text: s.text, origin: rc.rec.page?.url }).catch(() => 'later' as const) : 'later';
+  if (answer === 'no') {
+    await dropHeld(rc, true);
+    throw new AwError('policy', `the user said no: ${s.text}. Nothing was sent`);
+  }
+  if (answer === 'yes') {
+    if (s.held && (await sendHeld(rc, token)) === 'sent') return;
+    (rc.guard as { confirm?: (t: string) => boolean }).confirm?.(token);
+    return aroundStep(rc, step, run);
+  }
+  if (s.full) throw new AwError('policy', s.full, s.hint);
+  throw new AwError(
+    'policy',
+    s.held
+      ? `${s.text}. This looks like a ${kind} (${why}) and needs the user's approval; it is held, not sent. If the user approves, confirm('${token}') sends exactly this (do not repeat the step)${local}`
+      : `${s.text}. This looks like a ${kind} (${why}) and needs the user's approval; it was not sent. If the user approves, run it again preceded by confirm('${token}'), then the same step${local}`,
+  );
+}
+const LOCAL = / on https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?$/i;
+
+/** confirm('token') for a request the engine holds: that very request goes out. 'gone': the page had given up on it. */
+export async function sendHeld(rc: RunCtx, token: string): Promise<'sent' | 'gone' | undefined> {
+  const l = rc.ctx.writes;
+  const h = l?.held;
+  if (!l || !h || h.token !== token.toLowerCase()) return undefined;
+  if (h.pageId !== rc.ctx.id) throw new AwError('bad_request', `the ${h.what} that token is for waits in another tab`, 'tab(n) goes to it, then confirm() again');
+  l.release(h, rc.rec.page?.url);
+  let how: string | undefined;
+  try {
+    how = (await rc.live({ do: 'held', op: 'send' })).value;
+  } finally {
+    l.end();
+  }
+  if (how !== 'sent') {
+    (rc.guard as { confirm?: (t: string) => boolean }).confirm?.(token);
+    rc.note(`the page had stopped waiting for the ${h.what}, so it was not sent. The approval stands: repeat the step, and the same request goes out without another question`);
+    return 'gone';
+  }
+  rc.stale = true;
+  l.sent(h);
+  justSent.set(rc, h.by);
+  const stop = l.takeStop();
+  // the page went on to something else that needs approval
+  if (stop) await stopped(rc, { verb: 'confirm', args: [token], opts: {}, src: `confirm('${token}')` }, stop, async () => {});
+  return 'sent';
+}
+
+/** The agent went on without an answer: the held request is given up. */
+async function dropHeld(rc: RunCtx, quiet = false): Promise<void> {
+  const l = rc.ctx.writes;
+  const h = l?.held;
+  if (!l || !h) return;
+  l.held = undefined;
+  const eng = rc.rt.deps.engines.chrome;
+  if (eng?.live?.(h.pageId)) await eng.act?.({ ...rc.ctx, id: h.pageId }, { do: 'held', op: 'drop' }).catch(() => {});
+  if (!quiet) rc.note(`the ${h.what} that waited for approval was dropped, not sent`);
 }
 
 /** The page's own link to what was ordered or sent, if it has one. */
@@ -78,9 +191,9 @@ function whereToLook(rc: RunCtx): string {
 /** Engines that send requests themselves: tell the ledger, send, tell it the answer. */
 export async function sending<T extends { status: number }>(ctx: Pick<SessionCtx, 'id' | 'writes'>, w: Leaving, send: () => Promise<T>): Promise<T> {
   const l = ctx.writes;
-  if (!l || !isWrite(w.method)) return send();
-  const id = l.leaving(w, ctx.id);
-  if (id === 'stop') throw new AwError('policy', 'not sent');
+  if (!l || !(isWrite(w.method) || riskyGet(w.url))) return send();
+  const id = await l.leaving(w, ctx.id);
+  if (typeof id === 'string') throw new AwError('policy', 'not sent');
   try {
     const r = await send();
     l.answered(id, r.status);
