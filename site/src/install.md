@@ -1,7 +1,7 @@
 # Install agentsurf: instructions for an AI agent
 
 agentsurf gives you a browser through one MCP tool named `web`. A call takes several steps, for example
-`open('news.ycombinator.com'); find('agent')`. Your user asked you to set it up. It needs Node 22.6 or newer.
+`open('news.ycombinator.com'); find('agent')`. Your user asked you to set it up. It needs Node 22.15 or newer.
 
 1. Run `npx -y agentsurf setup --dry-run` and tell your user which files it would change.
 2. Run `npx -y agentsurf setup`. It copies agentsurf to `~/.agentsurf`, adds an MCP server named `agentsurf` to the

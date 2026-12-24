@@ -1,0 +1,25 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "agentsurf",
+  "version": "0.1.2",
+  "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
+  "author": { "name": "agentsurf", "url": "https://github.com/mh-anwar/agentsurf" },
+  "homepage": "https://github.com/mh-anwar/agentsurf",
+  "repository": "https://github.com/mh-anwar/agentsurf",
+  "license": "MIT",
+  "keywords": ["browser", "web", "mcp", "testing", "scraping"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "agentsurf",
+        "shortDescription": "A browser for AI agents",
+        "longDescription": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
+        "developerName": "agentsurf",
+        "category": "Productivity",
+        "capabilities": ["Read", "Write"],
+        "websiteURL": "https://github.com/mh-anwar/agentsurf",
+        "defaultPrompt": ["Use agentsurf to open a page and tell me what is on it."]
+      }
+    }
+  }
+}

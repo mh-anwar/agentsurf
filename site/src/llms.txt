@@ -1,6 +1,6 @@
 # agentsurf
 
-> A browser for AI agents: one MCP tool, `web`, that runs several browser steps per call and returns short text. MIT licence, Node 22.6 or newer. Install: `npx -y agentsurf setup`
+> A browser for AI agents: one MCP tool, `web`, that runs several browser steps per call and returns short text. MIT licence, Node 22.15 or newer. Install: `npx -y agentsurf setup`
 
 In a test of {{tasks.of}} live-web tasks on {{tasks.date}} with {{model}}, agentsurf passed {{agentsurf.passed}} and read a median of {{agentsurf.tokens}} tokens per task. Playwright MCP passed {{playwright-mcp.passed}} and read {{playwright-mcp.tokens}}. The difference in accuracy is noise. Playwright MCP ({{playwright-mcp.seconds}} s) and Lightpanda ({{lightpanda-mcp.seconds}} s) finished sooner than agentsurf ({{agentsurf.seconds}} s).
 

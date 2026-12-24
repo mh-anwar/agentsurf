@@ -1,0 +1,77 @@
+// Does the packed package work for someone who has nothing? Packs it, then with an empty home folder and an empty npm cache:
+//   1. starts `npx -y agentsurf mcp` the way an MCP client does and opens a page with it
+//   2. runs `agentsurf setup` next to a few agents' config files, and starts the server exactly as setup wrote it down
+//   3. takes it out again
+// Works on Linux, macOS and Windows.   node scripts/smoke-package.mjs [package.tgz | folder with one]
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { tryServer } from './mcp-client.mjs';
+
+const win = process.platform === 'win32';
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'agentsurf-smoke-')));
+const home = join(dir, 'home with space'); // Windows user names have them
+mkdirSync(home);
+// npm, npx and claude are .cmd files on Windows, which only a shell can start
+const quote = (a) => (win && /[\s"]/.test(a) ? `"${a}"` : a);
+const sh = (cmd, args, env = process.env) => execFileSync(cmd, win ? args.map(quote) : args, { env, shell: win, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+let tgz = process.argv[2] && resolve(process.argv[2]);
+if (tgz && statSync(tgz).isDirectory()) tgz = join(tgz, readdirSync(tgz).find((f) => f.endsWith('.tgz')));
+if (!tgz) {
+  sh('npm', ['pack', '--ignore-scripts', '--silent', '--pack-destination', dir]);
+  tgz = join(dir, `agentsurf-${version}.tgz`);
+}
+console.log(`package: ${(statSync(tgz).size / 1024).toFixed(0)} KB`);
+
+const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), npm_config_cache: join(dir, 'npm'), AGENTSURF_ALLOW_PRIVATE: '1' };
+for (const k of ['AGENTSURF_HOME', 'AGENTSURF_STORE', 'AGENTSURF_USAGE_LOG', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'NODE_OPTIONS']) delete env[k];
+
+const site = createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>Smoke</title><main><h1>It works from a clean machine</h1></main>'));
+await new Promise((r) => site.listen(0, '127.0.0.1', r));
+// a page of its own for every check: the session is kept, and a page that is already open comes back as 'no change'
+let n = 0;
+const program = () => `open('http://127.0.0.1:${site.address().port}/page${++n}')`;
+const check = (what, r) => {
+  assert.equal(r.server.version, version);
+  assert.deepEqual(r.tools, ['web']);
+  assert.match(r.text, /It works from a clean machine/);
+  console.log(`${what}: first answer after ${r.helloMs} ms, first page after ${r.totalMs} ms`);
+};
+
+try {
+  const npx = ['-y', '--package', tgz, 'agentsurf'];
+  for (const when of ['nothing cached', 'cached']) check(`npx agentsurf mcp, ${when}`, await tryServer('npx', [...npx, 'mcp'].map(quote), { env, program: program(), shell: win }));
+
+  mkdirSync(join(home, '.cursor'));
+  mkdirSync(join(home, '.codex'));
+  const cursor = join(home, '.cursor', 'mcp.json');
+  writeFileSync(cursor, '\ufeff{"mcpServers":{"other":{"command":"x"}}}'); // as Notepad saves it
+  const t = Date.now();
+  const out = sh('npx', [...npx, 'setup', '--agent', 'cursor,codex'], env);
+  console.log(`agentsurf setup: ${Date.now() - t} ms`);
+  assert.match(out, /Cursor\s+added/, out);
+  assert.match(out, /Codex\s+added/, out);
+  const servers = JSON.parse(readFileSync(cursor, 'utf8')).mcpServers;
+  assert.deepEqual(servers.other, { command: 'x' });
+  check('the entry that setup wrote', await tryServer(servers.agentsurf.command, servers.agentsurf.args, { env, program: program() }));
+  const toml = readFileSync(join(home, '.codex', 'config.toml'), 'utf8');
+  assert.equal(JSON.parse(/^command = (.*)$/m.exec(toml)[1]), servers.agentsurf.command);
+  assert.deepEqual(JSON.parse(/^args = (.*)$/m.exec(toml)[1]), servers.agentsurf.args);
+  const launcher = join(home, '.agentsurf', 'bin', win ? 'agentsurf.cmd' : 'agentsurf');
+  assert.match(sh(win ? quote(launcher) : launcher, ['--version'], env), new RegExp(`^${version.replaceAll('.', '\\.')}`));
+
+  sh(win ? quote(launcher) : launcher, ['uninstall', '--agent', 'cursor,codex'], env);
+  assert.deepEqual(JSON.parse(readFileSync(cursor, 'utf8')).mcpServers, { other: { command: 'x' } });
+  assert.ok(existsSync(join(home, '.agentsurf', 'app')), 'uninstall leaves the program; it says how to delete it');
+  console.log(`package smoke test passed on ${process.platform} ${process.arch}, node ${process.version}`);
+} finally {
+  site.close();
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {} // Windows may still hold a file; the folder is temporary
+}

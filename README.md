@@ -33,7 +33,7 @@ npx -y agentsurf setup
 ```
 
 It finds the coding agents on your machine (Claude Code, Codex, Cursor, VS Code, Windsurf, Gemini CLI, opencode, Copilot CLI, Claude Desktop),
-adds agentsurf to each, backs up every config file it changes and prints what it did. You need Node 22.6 or newer; Chrome is optional and used
+adds agentsurf to each, backs up every config file it changes and prints what it did. You need Node 22.15 or newer; Chrome is optional and used
 only when a page needs it. Or give your agent the link to this page and say "set this up".
 
 For any other MCP client:

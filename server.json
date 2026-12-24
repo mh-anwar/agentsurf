@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mh-anwar/agentsurf",
+  "title": "agentsurf",
+  "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
+  "version": "0.1.2",
+  "websiteUrl": "https://mh-anwar.github.io/agentsurf/",
+  "repository": { "url": "https://github.com/mh-anwar/agentsurf", "source": "github" },
+  "icons": [
+    { "src": "https://raw.githubusercontent.com/mh-anwar/agentsurf/main/assets/icon.png", "mimeType": "image/png", "sizes": ["256x256"] }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "agentsurf",
+      "version": "0.1.2",
+      "runtimeHint": "npx",
+      "runtimeArguments": [{ "type": "named", "name": "-y" }],
+      "packageArguments": [{ "type": "positional", "value": "mcp" }],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

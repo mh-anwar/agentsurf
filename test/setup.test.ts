@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setup } from '../src/setup.ts';
+import { lastingNode, setup } from '../src/setup.ts';
 
 function home(): string {
   return mkdtempSync(join(tmpdir(), 'aw-setup-'));
@@ -129,4 +129,75 @@ test('setup --with-lightpanda --dry-run downloads nothing and touches no agent c
   assert.equal(ran, 0);
   assert.match(r.text, /Lightpanda: would be installed/);
   assert.ok(!existsSync(join(h, '.cursor', 'mcp.json')));
+});
+
+test("setup never gives Codex a second table for the same server, and leaves the user's own lines as they are", () => {
+  for (const head of ['[mcp_servers."agentsurf"]', "[mcp_servers.'agentsurf']", '[ mcp_servers . agentsurf ]', '[mcp_servers.agentsurf] # mine']) {
+    const h = home();
+    mkdirSync(join(h, '.codex'));
+    const f = join(h, '.codex', 'config.toml');
+    writeFileSync(f, `note = """a\n\n\n\nb"""\n\n${head}\ncommand = "old"\n\n[mcp_servers."agentsurf".env]\nA = "1"\n\n[mcp_servers.agentsurf2]\ncommand = "other"\n`);
+    setup(base(h));
+    const toml = readFileSync(f, 'utf8');
+    assert.equal(toml.match(/mcp_servers\s*\.\s*["']?agentsurf["']?\s*\]/g)?.length, 1, toml);
+    assert.ok(!toml.includes('"old"') && !toml.includes('A = "1"'), toml);
+    assert.ok(toml.startsWith('note = """a\n\n\n\nb"""\n'), toml);
+    assert.match(toml, /\[mcp_servers\.agentsurf2\]\ncommand = "other"\n$/);
+    setup({ ...base(h), remove: true });
+    assert.equal(readFileSync(f, 'utf8'), 'note = """a\n\n\n\nb"""\n\n[mcp_servers.agentsurf2]\ncommand = "other"\n');
+  }
+});
+
+test('setup reads a file that Windows saved with a byte order mark', () => {
+  const h = home();
+  mkdirSync(join(h, '.cursor'));
+  writeFileSync(join(h, '.cursor', 'mcp.json'), '\ufeff{"mcpServers":{"other":{"command":"x"}}}');
+  assert.equal(setup(base(h)).changes[0].action, 'added');
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(h, '.cursor', 'mcp.json'), 'utf8')).mcpServers), ['other', 'agentsurf']);
+});
+
+test('every problem says the one thing to do next', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const h = home();
+  const ro = join(h, '.cursor', 'mcp.json');
+  mkdirSync(join(h, '.cursor'));
+  writeFileSync(ro, '{}');
+  chmodSync(ro, 0o444);
+  mkdirSync(join(h, '.config', 'Code', 'User'), { recursive: true });
+  writeFileSync(join(h, '.config', 'Code', 'User', 'mcp.json'), '{ // mine\n "servers": {} }');
+  const r = setup({ ...base(h), findChrome: () => undefined });
+  assert.ok(r.text.includes(`chmod u+w "${ro}"`), r.text);
+  assert.match(r.text, /add this inside "servers" in the file:\n\s+"agentsurf": \{"type":"stdio","command":"\/usr\/bin\/node"/);
+  assert.match(r.text, /Chrome was not found.*https:\/\/www\.google\.com\/chrome/);
+  assert.ok(!setup({ ...base(h), findChrome: () => '/usr/bin/chrome' }).text.includes('Chrome was not found'));
+
+  assert.match(setup(base(home())).text, /No coding agent was found.*--agent \(claude-code, /);
+
+  const locked = home();
+  chmodSync(locked, 0o555);
+  assert.throws(() => setup(base(locked)), new RegExp(`cannot install to ${locked}/\\.agentsurf: no permission to write it\\. Run: chmod u\\+w "${locked}"`));
+  chmodSync(locked, 0o755);
+});
+
+test('setup finds Claude Code where CLAUDE_CONFIG_DIR puts it, and Windows agents in APPDATA', () => {
+  const h = home();
+  const dir = join(h, 'claude-config');
+  mkdirSync(dir);
+  assert.equal(setup({ ...base(h), env: { CLAUDE_CONFIG_DIR: dir } }).changes[0].file, join(dir, '.claude.json'));
+  const w = home();
+  mkdirSync(join(w, 'Roaming', 'Claude'), { recursive: true });
+  const r = setup({ ...base(w), platform: 'win32', env: { APPDATA: join(w, 'Roaming') }, entry: 'C:\\Users\\A B\\agentsurf.mjs', node: 'C:\\Program Files\\nodejs\\node.exe' });
+  assert.deepEqual(r.changes.map((c) => [c.agent, c.action]), [['claude-desktop', 'added']]);
+  assert.equal(readFileSync(r.launcher, 'utf8'), '@echo off\r\n"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\A B\\agentsurf.mjs" %*\r\n');
+});
+
+test("a package manager's versioned node is registered under the name that survives an upgrade", { skip: process.platform === 'win32' }, () => {
+  const h = realpathSync(home());
+  const real = join(h, 'Cellar', 'node', '24.1.0', 'bin', 'node');
+  mkdirSync(join(real, '..'), { recursive: true });
+  mkdirSync(join(h, 'bin'));
+  writeFileSync(real, '');
+  symlinkSync(real, join(h, 'bin', 'node'));
+  assert.equal(lastingNode(real, { PATH: `${join(real, '..')}:${join(h, 'bin')}` }), join(h, 'bin', 'node'));
+  assert.equal(lastingNode(real, { PATH: '/nowhere' }), real, 'nothing better: keep what runs');
+  assert.equal(lastingNode('/usr/bin/node', { PATH: join(h, 'bin') }), '/usr/bin/node');
 });

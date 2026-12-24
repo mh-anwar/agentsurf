@@ -159,7 +159,7 @@ Forking a session is copying its record.
 
 ## Conventions for all code
 
-- TypeScript run directly by Node ≥ 22.6 (type stripping). **Erasable syntax only**: no `enum`,
+- TypeScript run directly by Node ≥ 22.15 (type stripping). **Erasable syntax only**: no `enum`,
   no parameter properties, no namespaces, no decorators. ESM. Relative imports carry the `.ts`
   extension. Use `import type` for types.
 - No runtime dependencies unless your brief names one. Node built-ins are fine

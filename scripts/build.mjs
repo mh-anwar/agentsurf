@@ -3,7 +3,7 @@
 // loaded only if present. The licences of the packages bundled in are written to dist/THIRD_PARTY_NOTICES.md.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { bundledPackages, noticesText } from './notices.mjs';
 
 mkdirSync('dist', { recursive: true });
@@ -15,10 +15,28 @@ if (!commit) {
   } catch {}
 }
 const define = { __AW_COMMIT__: JSON.stringify(/^[0-9a-f]{7,40}$/.test(commit) ? commit : '') };
+/**
+ * undici's index loads everything it has (mocks, caches, WebSocket, interceptors that need a newer Node). Only four
+ * things of it are used, so only their files go in (and what the index does on load: request() and friends on every dispatcher): a smaller bundle that also starts on older versions of Node.
+ */
+const undiciParts = {
+  name: 'undici-parts',
+  setup(b) {
+    b.onResolve({ filter: /^undici$/ }, () => ({ path: 'undici', namespace: 'undici-parts' }));
+    b.onLoad({ filter: /.*/, namespace: 'undici-parts' }, () => ({
+      resolveDir: process.cwd(),
+      contents: `Object.assign(require('./node_modules/undici/lib/dispatcher/dispatcher.js').prototype, require('./node_modules/undici/lib/api/index.js'));
+        exports.Agent = require('./node_modules/undici/lib/dispatcher/agent.js');
+        exports.ProxyAgent = require('./node_modules/undici/lib/dispatcher/proxy-agent.js');
+        exports.buildConnector = require('./node_modules/undici/lib/core/connect.js');
+        exports.fetch = (...a) => require('./node_modules/undici/lib/web/fetch/index.js').fetch(...a);`,
+    }));
+  },
+};
 const bundles = [];
 bundles.push(await build({
   entryPoints: ['src/cli.ts'],
-  outfile: 'dist/agentsurf.mjs',
+  outfile: 'dist/main.mjs',
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -28,6 +46,7 @@ bundles.push(await build({
   keepNames: false,
   legalComments: 'none',
   external: ['jsdom', 'unpdf', 'esbuild', 'playwright-core', 'playwright'],
+  plugins: [undiciParts],
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
   logLevel: 'warning',
   define,
@@ -50,9 +69,12 @@ bundles.push(await build({
   define,
   metafile: true,
 }));
+// the launcher in front of it, with the version of Node that package.json asks for
+const engine = /^>=(\d+)\.(\d+)/.exec(JSON.parse(readFileSync('package.json', 'utf8')).engines.node);
+writeFileSync('dist/agentsurf.mjs', readFileSync('scripts/launcher.mjs', 'utf8').replace('__AW_NODE__', `[${engine[1]}, ${engine[2]}]`));
 const pkgs = bundledPackages(bundles.map((b) => b.metafile));
 writeFileSync('dist/THIRD_PARTY_NOTICES.md', noticesText(pkgs));
 console.log(`dist/THIRD_PARTY_NOTICES.md: ${pkgs.length} bundled packages (${pkgs.map((p) => p.name).join(', ')})`);
 chmodSync('dist/agentsurf.mjs', 0o755);
-for (const f of ['dist/agentsurf.mjs', 'dist/ghost-child.mjs']) console.log(`${f} ${(statSync(f).size / 1024).toFixed(0)} KB`);
+for (const f of ['dist/main.mjs', 'dist/ghost-child.mjs']) console.log(`${f} ${(statSync(f).size / 1024).toFixed(0)} KB`);
 

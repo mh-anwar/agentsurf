@@ -501,7 +501,7 @@ export class GhostEngine implements Engine {
       await p.ready;
     } catch {
       this.counters.crashes++;
-      throw new AwError('internal', 'could not start a page process', 'is jsdom installed? Node >= 22.6 with --experimental-vm-modules support is needed');
+      throw new AwError('internal', 'could not start a page process', 'is jsdom installed? Node >= 22.15 with --experimental-vm-modules support is needed');
     }
     return p;
   }

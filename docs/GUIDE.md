@@ -5,7 +5,7 @@ agents, configuration and how it works. For the quick start, see the [README](..
 
 ## Install
 
-Needs Node 22.6 or later. Chromium is optional: without it, pages that need JavaScript are shown
+Needs Node 22.15 or later. Chromium is optional: without it, pages that need JavaScript are shown
 from the data embedded in the HTML where possible, and the tool says what it could not do.
 
 ```bash

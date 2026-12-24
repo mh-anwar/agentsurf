@@ -217,6 +217,9 @@ export type { Problem };
 const unknownFetchTypes = new Set<string>();
 
 /** What agentsurf itself blocks (trackers, fonts, images, policy) fails like any other request: that is not the page's fault. */
+/** The browser's own request for a tab icon: a full Chrome makes it, the headless shell does not. No page asked for it. */
+const tabIcon = (type: string, url: string): boolean => type === 'Other' && /^https?:\/\/[^/]+\/favicon\.ico$/i.test(url);
+
 const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
 
 /** The page's count of DOM mutation records so far (-1 before the helpers are in): LazyMark.dom, quietSince */
@@ -569,6 +572,7 @@ export class PageDriver {
     s.on('Log.entryAdded', (p) => {
       const e = p.entry ?? {};
       if (e.source === 'javascript') return; // already seen as console or exception
+      if (e.source === 'network' && tabIcon('Other', String(e.url ?? ''))) return;
       this.pushConsole(String(e.level ?? 'info') === 'warning' ? 'warning' : String(e.level ?? 'info'), `${oneLine(e.text)}${e.url ? ` (${clip(String(e.url), 100)})` : ''}`);
     });
     s.on('Runtime.exceptionThrown', (p) => {
@@ -655,7 +659,7 @@ export class PageDriver {
         rec.mime = String(p.response?.mimeType ?? '');
         rec.protocol = String(p.response?.protocol ?? '');
       }
-      if (Number(p.response?.status) >= 400) this.problem('request', 'error', `${rec?.method ?? 'GET'} ${p.response.status} ${p.response.url ?? rec?.url ?? ''}`, type === 'Document' && p.frameId === this.mainFrame);
+      if (Number(p.response?.status) >= 400 && !tabIcon(type, rec?.url ?? String(p.response?.url ?? ''))) this.problem('request', 'error', `${rec?.method ?? 'GET'} ${p.response.status} ${p.response.url ?? rec?.url ?? ''}`, type === 'Document' && p.frameId === this.mainFrame);
       if (type === 'EventSource') this.inflight.delete(p.requestId);
       if (type === 'Document' && p.frameId === this.mainFrame && p.requestId === p.loaderId) {
         const r = p.response ?? {};
@@ -681,7 +685,7 @@ export class PageDriver {
       if (rec && !p.canceled) rec.failed = String(p.blockedReason ? 'blocked' : p.errorText ?? 'failed').replace(/^net::/, '');
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
       if (rec && rec.ts && p.timestamp) rec.ms = (Number(p.timestamp) - rec.ts) * 1000;
-      if (!p.canceled && !OUR_BLOCK.test(String(p.errorText ?? ''))) this.problem('request', 'error', `${rec?.method ?? 'GET'} FAILED ${String(p.errorText ?? 'failed').replace(/^net::/, '')} ${rec?.url ?? ''}`, p.type === 'Document');
+      if (!p.canceled && !OUR_BLOCK.test(String(p.errorText ?? '')) && !tabIcon(String(p.type ?? ''), rec?.url ?? '')) this.problem('request', 'error', `${rec?.method ?? 'GET'} FAILED ${String(p.errorText ?? 'failed').replace(/^net::/, '')} ${rec?.url ?? ''}`, p.type === 'Document');
       this.inflight.delete(p.requestId);
       this.lastNet = Date.now();
       if (p.type === 'Document' && !p.canceled && p.errorText && this.docMethods.has(p.requestId)) this.navError = String(p.errorText);
@@ -1419,8 +1423,7 @@ export class PageDriver {
     };
     for (const r of this.netLog.values()) {
       if (!/^https?:/i.test(r.url)) continue;
-      // the browser's own request for a tab icon: a full Chrome makes it, the headless shell does not
-      if (r.type === 'Other' && /^https?:\/\/[^/]+\/favicon\.ico$/i.test(r.url)) continue;
+      if (tabIcon(r.type, r.url)) continue;
       const type = typeWord(r.type);
       if (r.ours) {
         skipped.set(type, (skipped.get(type) ?? 0) + 1);

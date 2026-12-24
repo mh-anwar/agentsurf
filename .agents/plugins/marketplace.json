@@ -1,0 +1,12 @@
+{
+  "name": "agentsurf",
+  "interface": { "displayName": "agentsurf" },
+  "plugins": [
+    {
+      "name": "agentsurf",
+      "source": { "source": "local", "path": "./plugins/agentsurf" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}
