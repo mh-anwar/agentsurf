@@ -8,10 +8,10 @@ export const HELP_TOPICS: Record<string, { about: string; text: string }> = {
     text: `A target is a number, visible text, or a test id: click('save-button') and click(testid='save-button') find data-testid="save-button" (also data-test, data-cy, data-qa).
 By CSS selector: click('#buy-now') · click('.card .btn') · fill('input[name=q]', 'cats') are click(css='#buy-now') … (a number, text or test id is tried otherwise; XPath is not supported).
 By role, when a text names several kinds of control: click(role='button', name='Save') · fill(role='textbox', name='Email', 'a@b.co') · click(role='link', name='Docs', nth=2) · click(role='checkbox') when the page has one. Roles: button, link, textbox, checkbox, radio, combobox, tab, menuitem.
-click(t, double=1) · click(t, button='right') · hover(t) · drag(a, b) · press('Control+A') · press('Enter', 12)
+click(t, double=1) · click(t, button='right') · hover(t) · drag(a, b) (for hover and the drop, any text on the page will do) · press('Control+A') · press('Enter', 12)
 upload(t, 'path/to/file') · drop(t, 'path/to/file') (drop a file onto an element)
 dialog('accept') / dialog('dismiss') / dialog('accept', 'text for a prompt') - set BEFORE the step that opens the alert/confirm
-scroll('bottom') / scroll('top') / scroll(600) · forward() · reload()
+scroll('bottom') / scroll('top') / scroll(600); a list that loads as it is scrolled: scroll('bottom'); scroll('bottom'); find('words') · forward() · reload()
 Canvas UIs (maps, editors) have nothing to number: click(x=420, y=310) presses that point of the visible page; scroll(dy=600, x=420, y=310) turns the mouse wheel there (negative dy goes up; x, y default to the middle). shot() shows the coordinates.
 select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Radix, MUI, React-Select …): it opens the list, clicks the option with that name and says what it chose. fill(t, 'text', keys=1) types key by key for autocomplete boxes (a role=combobox field is typed that way by itself).`,
   },
@@ -77,7 +77,7 @@ cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a sto
   extract: {
     about: 'structured rows across pages, comparing a list between visits, opening many links',
     text: `records('words', pages=3) - matching list items / rows, following Next
-collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; rules: text, link, url, money, number. Check coverage.complete.
+collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; rules: text, link, url, money, number. In a table a field named after a column is that cell: collect(customer='text', amount='money'). Check coverage.complete.
 collect(..., diff='catalog', key='href') - what was added, removed or changed since the last complete collection with that name
 each('link words', find='words', n=8) - open matching links at once and show the matching lines of each
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.

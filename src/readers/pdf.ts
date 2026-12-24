@@ -135,10 +135,18 @@ function pageInto(ls: Line[], body: number, em: Emitter): void {
   flush();
 }
 
+/** "%PDF-" stands within the first kilobyte (some files have a few bytes before it) */
+export const isPdf = (b: Uint8Array): boolean => Buffer.from(b.buffer, b.byteOffset, Math.min(b.length, 1024)).includes('%PDF-');
+
 export async function readPdf(input: ReadInput, em = new Emitter(input.url)): Promise<ReadOutput> {
   const title0 = titleFromUrl(input.url);
   const bytes = input.bytes ?? (input.text ? new Uint8Array(Buffer.from(input.text, 'latin1')) : undefined);
   if (!bytes?.length) return { title: title0, kind: 'pdf', blocks: [], notes: ['empty PDF'] };
+  // a sign-in page or an error page sent under the name of a PDF has no pages to read: say so instead of "nothing here"
+  if (!isPdf(bytes)) {
+    const html = /^\s*<(?:!doctype|html|head|body|!--)/i.test(Buffer.from(bytes.subarray(0, 200)).toString('latin1'));
+    return { title: title0, kind: 'pdf', blocks: [], notes: [`this is not a PDF, although it is sent as one: ${html ? 'it is an HTML page (a sign-in or an error page?)' : `${bytes.length} bytes of something else`}`] };
+  }
   let mod: any;
   try {
     mod = await import('unpdf');
@@ -148,7 +156,7 @@ export async function readPdf(input: ReadInput, em = new Emitter(input.url)): Pr
   let pdf: any;
   try {
     // PDF.js may detach the buffer it is given: pass a copy
-    pdf = await mod.getDocumentProxy(new Uint8Array(bytes));
+    pdf = await mod.getDocumentProxy(new Uint8Array(bytes), { verbosity: 0 });
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     const enc = /password/i.test(msg);

@@ -38,7 +38,7 @@ import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermission
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -2504,7 +2504,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   async hover(rc, step) {
     if (!rc.isLive()) await rc.escalate('hover needs a script engine');
-    await rc.liveOn(step, (n) => ({ do: 'hover', n }));
+    await rc.liveOn(step, (n) => ({ do: 'hover', n })).catch(async (e) => rc.live({ do: 'hover', n: await textTarget(rc, step.args[0], e) }));
   },
 
   async scroll(rc, step) {
@@ -2524,6 +2524,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.escalate('scrolling loads more on this page');
     }
     const a = step.args[0];
+    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, "find('words') needs no scrolling; a list that loads more as it is scrolled: scroll('bottom'); scroll('bottom'); find('words')");
     await rc.ensureLive();
     await rc.live({ do: 'scroll', to: typeof a === 'number' ? a : lc(str(a)) === 'top' ? 'top' : 'bottom' });
   },
@@ -2817,7 +2818,15 @@ const VERBS: Record<string, VerbHandler> = {
     if (step.args.length < 2) throw new AwError('bad_request', "drag needs two targets: drag('item', 'Done column')");
     await rc.escalate('dragging needs a script engine');
     const toStep: Step = { ...step, verb: 'drag', args: [step.args[1]], opts: {} };
+    await rc.ensureLive();
+    let to: number | undefined; // a drop target is seldom a control: the text it shows will do
+    try {
+      rc.resolve(toStep);
+    } catch (e) {
+      to = await textTarget(rc, step.args[1], e);
+    }
     await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => {
+      if (to !== undefined) return { do: 'drag', n, to };
       const r = rc.resolve(toStep);
       if ('portable' in r || r.act.n === undefined) throw new AwError('stale', 'the drop target is not on the live page');
       return { do: 'drag', n, to: r.act.n };

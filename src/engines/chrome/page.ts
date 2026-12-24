@@ -14,6 +14,7 @@ import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
 import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
 import { wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
+import { isPdf } from '../../readers/pdf.ts';
 import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
 import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, MAX_TOTAL, sameEndpoint, type PageData } from '../../pagedata/source.ts';
@@ -151,6 +152,7 @@ const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
 const TEXTLESS = new Set(['Ping', 'Media', 'Font', 'CSPViolationReport', 'Prefetch', 'FedCM']);
 const MAX_EVENTS = 20;
+const MAX_PDF = 50 * 1024 * 1024;
 /** a look at the page that had to wait this long for its scripts found it busy (PageDriver.look) */
 const BUSY_MS = 150;
 /** what a page is given to draw an answer that has just come (PageDriver.textDue) */
@@ -1708,7 +1710,8 @@ export class PageDriver {
       return `${r.method} ${r.status || r.failed} ${clip(r.url, 160)}\n${text}`;
     }
     const shown = rows.slice(-n);
-    return `network, ${rows.length} request${rows.length === 1 ? '' : 's'}${rows.length > shown.length ? ` (last ${shown.length})` : ''}:\n` + shown.map((r) => `${r.method} ${r.failed ? 'FAILED ' + r.failed : r.status || '...'} ${r.type.toLowerCase()} ${clip(r.url, 140)}`).join('\n');
+    const refused = a.failed ? shown.findLast((r) => r.status >= 400 && /^(?:fetch|xhr)$/i.test(r.type) && URL.canParse(r.url)) : undefined;
+    return `network, ${rows.length} request${rows.length === 1 ? '' : 's'}${rows.length > shown.length ? ` (last ${shown.length})` : ''}:\n` + shown.map((r) => `${r.method} ${r.failed ? 'FAILED ' + r.failed : r.status || '...'} ${r.type.toLowerCase()} ${clip(r.url, 140)}`).join('\n') + (refused ? `\nnetwork('${clip(new URL(refused.url).pathname, 60).replace(/'/g, '')}', body=1) shows what it answered` : '');
   }
 
   /**
@@ -2343,11 +2346,38 @@ export class PageDriver {
     if (!this.doc.requestId) return undefined;
     try {
       const r = await this.s.send<{ body: string; base64Encoded: boolean }>('Network.getResponseBody', { requestId: this.doc.requestId }, 10_000);
-      if (r.base64Encoded) return { bytes: new Uint8Array(Buffer.from(r.body, 'base64')) };
+      const bytes = r.base64Encoded ? new Uint8Array(Buffer.from(r.body, 'base64')) : undefined;
+      if (/^application\/(?:x-)?pdf\b/i.test(this.doc.mime ?? '') && this.doc.method === 'GET' && !(bytes ? isPdf(bytes) : r.body.startsWith('%PDF-'))) {
+        const file = await this.fileBytes(this.url).catch(() => undefined);
+        if (file) return { bytes: file };
+      }
+      if (bytes) return { bytes };
       return { text: r.body };
     } catch {
       return undefined;
     }
+  }
+
+  /** The file behind this page's address, through the browser's own network stack: for a PDF, Chrome gives its viewer's HTML as the body. */
+  private async fileBytes(url: string): Promise<Uint8Array | undefined> {
+    const { resource: r } = await this.s.send<{ resource: { success: boolean; httpStatusCode?: number; stream?: string } }>('Network.loadNetworkResource', { frameId: this.mainFrame, url, options: { disableCache: false, includeCredentials: true } }, 20_000);
+    if (!r.stream) return undefined;
+    const parts: Buffer[] = [];
+    let size = 0;
+    try {
+      for (;;) {
+        const c = await this.s.send<{ data: string; base64Encoded?: boolean; eof: boolean }>('IO.read', { handle: r.stream, size: 1 << 20 }, 20_000);
+        const b = Buffer.from(c.data, c.base64Encoded ? 'base64' : 'latin1');
+        size += b.length;
+        if (size > MAX_PDF) return undefined;
+        parts.push(b);
+        if (c.eof) break;
+      }
+    } finally {
+      void this.s.send('IO.close', { handle: r.stream }).catch(noop);
+    }
+    const all = new Uint8Array(Buffer.concat(parts));
+    return r.success && (r.httpStatusCode ?? 200) < 400 && isPdf(all) ? all : undefined;
   }
 
   // ───────────────────────────── cookies ─────────────────────────────

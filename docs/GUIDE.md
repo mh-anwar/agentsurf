@@ -63,7 +63,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
 | `find('words')` | only the lines of this page that match |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
-| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
+| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage; in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |

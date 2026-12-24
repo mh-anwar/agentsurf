@@ -6,7 +6,7 @@ import { TRUNCATED } from '../compile.ts';
 import type { Step } from '../dsl.ts';
 import type { RunCtx } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
-import { AwError, type Act, type Block, type Page } from '../types.ts';
+import { AwError, type Act, type Block, type Inline, type Page } from '../types.ts';
 import { nextLink, recordBlocks } from './index.ts';
 
 export type Selector = 'text' | 'link' | 'url' | 'money' | 'number';
@@ -38,6 +38,8 @@ interface CollectionResult {
   changes?: CollectionChanges;
 }
 export const SELECTORS = new Set(['text', 'link', 'url', 'money', 'number']);
+/** budget= is the run's own setting and is often tried here, when a list did not fit */
+export const fieldHint = (key: string): string | undefined => (key === 'budget' ? "budget is an argument of the tool, next to run (agentsurf run --budget 8000), not of collect()" : undefined);
 
 // Compare decimal digits, not a rounded floating-point approximation. Exponents are needed
 // only for Number.toString(), since input selectors accept ordinary decimal notation.
@@ -50,8 +52,51 @@ function decimalIdentity(value: string): string {
   return `${match[1]}${digits}:${Number(match[4] ?? 0) - (match[3]?.length ?? 0) + tail}`;
 }
 
+const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The cells of a table row: its content between the " | " separators. */
+function cellsOf(b: Block): Inline[][] {
+  const out: Inline[][] = [[]];
+  for (const x of b.i) {
+    if (typeof x !== 'string') { out[out.length - 1].push(x); continue; }
+    x.split(/\s*\|\s*/).forEach((s, i) => {
+      if (i) out.push([]);
+      if (s) out[out.length - 1].push(s);
+    });
+  }
+  return out;
+}
+
+/** The cell under the column a field is named after ("unit_price": "Unit price"). Only when row and header line up. */
+function columnCell(page: Page, block: Block, name: string): Inline[] | undefined {
+  if (block.k !== 'row' || block.g === undefined) return undefined;
+  const head = page.blocks.filter((b) => b.g === block.g && b.hd);
+  if (head.length !== 1) return undefined;
+  const names = cellsOf(head[0]).map((c) => plainName(blockText({ i: c })));
+  const cells = cellsOf(block);
+  const at = names.indexOf(plainName(name));
+  if (at < 0 || names.lastIndexOf(names[at]) !== at || cells.length > names.length) return undefined;
+  return cells[at] ?? []; // the empty cells at the end of a row are not written
+}
+
 /** Ambiguous fields are errors, not guesses. Currency numbers use explicit US/UK punctuation. */
 export function extractRow(page: Page, block: Block, fields: Record<string, Selector>): CollectedRow {
+  const row = extractFields(page, block, fields);
+  // a field named after a column of the table is that cell, not something from the whole row
+  for (const [name, selector] of Object.entries(fields)) {
+    const cell = columnCell(page, block, name);
+    if (!cell) continue;
+    const own = extractFields(page, { ...block, i: cell }, { [name]: selector });
+    for (const k of ['values', 'evidence', 'currencies', 'errors'] as const) {
+      delete row[k]?.[name];
+      if (own[k]?.[name] !== undefined) ((row[k] ??= {}) as Record<string, unknown>)[name] = own[k]![name];
+    }
+  }
+  for (const k of ['currencies', 'errors'] as const) if (row[k] && !Object.keys(row[k]!).length) delete row[k];
+  return row;
+}
+
+function extractFields(page: Page, block: Block, fields: Record<string, Selector>): CollectedRow {
   const row: CollectedRow = { values: {}, evidence: {}, source: { url: page.url, block: block.hx } };
   const text = blockText(block);
   const links = block.i.filter((x): x is Act => typeof x !== 'string' && x.k === 'link' && !!x.href);
@@ -149,7 +194,7 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
   for (const [key, value] of Object.entries(step.opts)) {
     if (['pages', 'diff', 'key'].includes(key)) continue;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) || !SELECTORS.has(String(value))) {
-      throw new AwError('bad_request', `invalid collection field '${key}': use text, link, url, money, or number`);
+      throw new AwError('bad_request', `invalid collection field '${key}': use text, link, url, money, or number`, fieldHint(key));
     }
     fields[key] = value as Selector;
   }

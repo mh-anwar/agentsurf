@@ -15,7 +15,7 @@ import { renderLine, terms } from '../render.ts';
 import type { RunCtx, RuntimeImpl, VerbHandler } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
 import { AwError, type Act, type Block } from '../types.ts';
-import { extractRow, SELECTORS, type CollectedRow, type Selector } from './collect.ts';
+import { extractRow, fieldHint, SELECTORS, type CollectedRow, type Selector } from './collect.ts';
 import { matches, rankedItems, recordBlocks } from './index.ts';
 import { expandUrls, hasRange, type UrlRange } from './range.ts';
 
@@ -212,7 +212,7 @@ async function collectOver(rc: RunCtx, step: Step, spec: string): Promise<void> 
   const fields: Record<string, Selector> = Object.create(null);
   for (const [k, v] of Object.entries(step.opts)) {
     if (OURS.has(k) && !SELECTORS.has(String(v))) continue;
-    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || !SELECTORS.has(String(v))) throw new AwError('bad_request', `invalid collection field '${k}': use text, link, url, money, or number`);
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || !SELECTORS.has(String(v))) throw new AwError('bad_request', `invalid collection field '${k}': use text, link, url, money, or number`, fieldHint(k));
     fields[k] = v as Selector;
   }
   if (step.args.length || !Object.keys(fields).length || Object.keys(fields).length > 12) throw new AwError('bad_request', "collect needs 1–12 named fields, e.g. collect(name='link', price='money', urls='/list?page={1..9}')");
