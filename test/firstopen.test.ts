@@ -10,7 +10,12 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf } from '../src/index.ts';
 import { chromeArgs, findBrowser, launch } from '../src/engines/chrome/launch.ts';
-import type { RuntimeImpl } from '../src/runtime.ts';
+import { createRuntime, type RuntimeImpl, type RuntimeOptions } from '../src/runtime.ts';
+import { createJar, createWireEngine, encodeForm } from '../src/net/index.ts';
+import { createGuard, defaultPolicy } from '../src/guard/index.ts';
+import { MemoryStore } from '../src/store/index.ts';
+import { parseHtml } from '../src/parse.ts';
+import type { Engine, Loaded, NavRequest, Tier } from '../src/types.ts';
 
 const SHELL = (js: string) =>
   `<!doctype html><html><head><title>App</title><link rel="stylesheet" href="/slow.css"></head><body><div id="root"></div><script>${js}</script></body></html>`;
@@ -98,6 +103,54 @@ test('a bot wall is not tried in the light engine; the real browser asks the sit
   } finally {
     await rt.close();
   }
+});
+
+// ── which engine a script-built page goes to (recorded by stand-in engines) ──
+
+type Opened = { tier: Tier; have: boolean };
+function stubbed(o: { crowded?: boolean; noBrowser?: boolean; options?: RuntimeOptions; blankFromHave?: boolean } = {}): { rt: RuntimeImpl; opened: Opened[] } {
+  const opened: Opened[] = [];
+  const eng = (tier: Tier): Engine => ({
+    tier,
+    available: async () => !(o.noBrowser && tier === 'chrome'),
+    async open(_ctx, req: NavRequest): Promise<Loaded> {
+      opened.push({ tier, have: !!req.have });
+      const html = o.blankFromHave && req.have ? '<!doctype html><script src="/a.js"></script>' : `<!doctype html><title>T</title><main><h1>Read by ${tier}</h1><p>${'content '.repeat(60)}</p></main>`;
+      return { url: req.url, status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: 1, ms: 5 };
+    },
+    live: () => true,
+    crowded: () => !!o.crowded,
+    release: async () => {},
+    close: async () => {},
+  });
+  const policy = defaultPolicy('local');
+  const rt = createRuntime({ store: new MemoryStore(), engines: { wire: createWireEngine({ polite: false }), ghost: eng('ghost'), chrome: eng('chrome') }, createJar, createGuard: (s) => createGuard(policy, s), encodeForm, options: o.options });
+  return { rt, opened };
+}
+
+for (const [name, o, interactive, want] of [
+  ["an agent's script-built page goes from plain HTTP straight to the browser", {}, true, ['chrome']],
+  ['with no browser installed the light engine reads it', { noBrowser: true }, true, ['ghost']],
+  ['with the browser near its limit of pages the light engine takes it', { crowded: true }, true, ['ghost']],
+  ['a light engine that was asked for keeps its place', { options: { light: 'ghost' } }, true, ['ghost']],
+  ["the user's own browser is not given every page", { options: { userBrowser: true } }, true, ['ghost']],
+  ['a test step keeps the whole ladder', {}, false, ['ghost']],
+] as const) {
+  test(name, async () => {
+    const { rt, opened } = stubbed(o as Parameters<typeof stubbed>[0]);
+    const r = await rt.run('a', `open('${base}/app')`, { interactive });
+    assert.equal(r.ok, true, r.text);
+    assert.deepEqual(opened.map((x) => x.tier), want);
+    await rt.close();
+  });
+}
+
+test('a page that comes out blank from the fetched HTML is asked for by the browser itself, once', async () => {
+  const { rt, opened } = stubbed({ blankFromHave: true });
+  const r = await rt.run('a', `open('${base}/app')`, { interactive: true });
+  assert.match(r.text, /Read by chrome/);
+  assert.deepEqual(opened, [{ tier: 'chrome', have: true }, { tier: 'chrome', have: false }]);
+  await rt.close();
 });
 
 /** A stand-in for Chrome: writes down that it started; the first `deaf` of them never answer. */

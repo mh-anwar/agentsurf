@@ -3,6 +3,7 @@
 // a page that needed Chrome, new session, nothing learned).
 //
 //   node bench/firstopen/run.ts --old ../agentsurf-old --new . --runs 5 --out results.jsonl [--only name,name] [--mode cold,warm]
+//   … --env-new AGENTSURF_GHOST=0        settings for one side only (also --env-old): try one without changing code
 //   node bench/firstopen/run.ts --summary results.jsonl
 //
 // Live pages: the machine must be calm and online. Nothing is submitted; each page is opened 2 x runs times per mode.
@@ -130,10 +131,10 @@ async function child(): Promise<void> {
   process.exit(0);
 }
 
-function once(root: string, mode: string, url: string): Promise<Partial<Row>> {
+function once(root: string, mode: string, url: string, env: Record<string, string>): Promise<Partial<Row>> {
   return new Promise((res) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), '--child', '--root', root, '--mode', mode, '--url', url], {
-      env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_STORE: 'memory:' },
+      env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_STORE: 'memory:', ...env },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     let out = '';
@@ -146,6 +147,8 @@ function once(root: string, mode: string, url: string): Promise<Partial<Row>> {
     });
   });
 }
+
+const envOf = (ver: string) => Object.fromEntries((arg('env-' + ver) ?? '').split(',').filter(Boolean).map((x) => x.split('=') as [string, string]));
 
 const q = (xs: number[], p: number) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))] : NaN);
 const med = (xs: number[]) => {
@@ -201,7 +204,7 @@ else if (process.argv[1] === fileURLToPath(import.meta.url)) {
     for (const mode of modes)
       for (const [i, s] of sites.entries())
         for (const [ver, root] of (run + i) % 2 ? [...roots].reverse() : roots) {
-          const r = await once(root, mode, s.url);
+          const r = await once(root, mode, s.url, envOf(ver));
           appendFileSync(out, JSON.stringify({ site: s.name, kind: s.kind, mode, ver, run, ...r }) + '\n');
           console.log(`${run} ${mode} ${s.name} ${ver}: ${r.ms} ms ${r.tier ?? 'fail'} ${JSON.stringify(r.phases ?? {})}`);
         }

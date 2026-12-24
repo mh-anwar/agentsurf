@@ -1106,6 +1106,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       await pool.close();
     },
 
+    crowded: () => pool.crowded(),
+
     async prewarm(pages: number): Promise<void> {
       await pool.prewarm(pages, opts.prewarmVariant ?? '');
     },

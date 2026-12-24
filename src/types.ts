@@ -460,6 +460,8 @@ export interface Engine {
    * more by the page, with another query (same origin and path), its own headers and cookies, under the same guard.
    */
   pageData?(ctx: SessionCtx, again?: { id: string; url: string }): Promise<import('./pagedata/source.ts').PageData[]>;
+  /** close to its limit of live pages: one more may soon cost an idle session its own */
+  crowded?(): boolean;
   /** drop live resources for the session; the session record is unaffected */
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;

@@ -262,6 +262,11 @@ export class Pool<T> {
     if (b) await b.close();
   }
 
+  /** two thirds of the pages it may hold are taken */
+  crowded(): boolean {
+    return this.slots.size + this.creating >= Math.max(1, Math.floor((this.maxContexts * 2) / 3));
+  }
+
   stats(): Record<string, number> {
     let busy = 0;
     for (const s of this.slots.values()) if (s.busy) busy++;

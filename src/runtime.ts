@@ -482,19 +482,34 @@ export class RunCtx {
     this.rec.signedIn = true;
   }
 
-  /** The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none. */
+  /**
+   * The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none.
+   * An agent's call has none while a real browser can take the page: measured (docs/research/FIRST-OPEN.md), the
+   * browser reads a script-built page sooner than ghost does, reads more of them, and holds no more memory for it.
+   */
   async lightSlot(): Promise<Tier | undefined> {
     const slot = this.rt.ladder.find(isLight);
-    if (!slot) return undefined;
+    if (!slot || (await this.straightUp())) return undefined;
     if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
     return (await this.rt.available('ghost')) ? 'ghost' : undefined;
+  }
+
+  /**
+   * This session's script-built pages go from plain HTTP straight to the real browser. Not when a light engine was
+   * asked for (AGENTSURF_LIGHT), not in the user's own browser (their windows are not for every page read), not when
+   * the browser is close to its limit of pages (idle sessions would lose theirs), and not in test runs.
+   */
+  private async straightUp(): Promise<boolean> {
+    if (!this.interactive || this.rt.deps.options?.light || this.rt.opts.userBrowser || this.rec.own) return false;
+    const top = this.rt.ladder[this.rt.ladder.length - 1];
+    return isBrowser(top) && (await this.rt.available(top)) && !this.rt.deps.engines[top]?.crowded?.();
   }
 
   /** where what this session, this process or the site atlas learned says a page of this site should start */
   private async learnedTier(url: string): Promise<Tier> {
     // this session already needed scripts on this site: start there
     // "needed a light script engine" means whichever fills the light slot now
-    const slot = async (t: Tier | undefined) => (isLight(t) ? await this.lightSlot() : t);
+    const slot = async (t: Tier | undefined) => (isLight(t) ? (await this.lightSlot()) ?? this.rt.ladder[this.rt.ladder.length - 1] : t);
     const known = await slot(this.rec.tiers?.[originOf(url)]);
     if (known && (await this.rt.available(known))) return known;
     // another session of this process (an earlier test of the same run) learned what this site needs
@@ -639,6 +654,13 @@ export class RunCtx {
       }
       page = await this.toPage(loaded, tier, climbs);
       this.wallSeen = method === 'GET' ? browserWall(loaded) ?? (loaded.escalate?.startsWith('bot wall') ? loaded.escalate.replace(/^bot wall \(?|\)$/g, '') : undefined) : undefined;
+      // started from the HTML plain HTTP got, the page shows a wall or nothing at all: the site may have an answer for
+      // the browser that it did not have for us, so it is asked once
+      if (have && isBrowser(tier) && (browserWall(loaded) || (loaded.doc && !page.stats.words && !page.stats.acts))) {
+        have = undefined;
+        this.rt.count('replays_dropped');
+        continue;
+      }
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));

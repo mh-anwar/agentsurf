@@ -173,6 +173,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
           await Promise.all([isolated.close(), own?.close()]);
         },
         stats: () => isolated.stats?.() ?? {},
+        crowded: () => !!isolated.crowded?.(),
         // the isolated browser only: the user's own (engine('mine')) is never started ahead of need
         prewarm: (pages) => isolated.prewarm(pages),
       };
