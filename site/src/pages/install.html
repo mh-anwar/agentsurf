@@ -24,8 +24,24 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <tr><th scope="row"><code>~/.agentsurf/bin/agentsurf uninstall</code></th><td>Removes the entries again</td></tr>
 </tbody></table></div>
 
+<h2>One agent only</h2>
+<p>Each of these starts the server through <code>npx</code>, with nothing installed first. What <code>setup</code> registers starts sooner, because it does not go through <code>npx</code>.</p>
+<dl class="clients">
+<dt>Cursor</dt><dd><a class="checked" href="cursor://`">Add agentsurf to Cursor</a></dd>
+<dt>VS Code</dt><dd><a class="checked" href="https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522agentsurf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522agentsurf%2522%252C%2522mcp%2522%255D%257D">Add agentsurf to VS Code</a></dd>
+<dt>Claude Code</dt><dd class="scroll" tabindex="0"><code class="checked">claude mcp add --scope user agentsurf -- npx -y agentsurf mcp</code></dd>
+<dt>Claude Code, as a plugin with the skill</dt><dd class="scroll" tabindex="0"><code class="checked">/plugin marketplace add mh-anwar/agentsurf</code></dd><dd class="scroll" tabindex="0"><code class="checked">/plugin install agentsurf@agentsurf</code></dd>
+<dt>Codex</dt><dd class="scroll" tabindex="0"><code class="checked">codex mcp add agentsurf -- npx -y agentsurf mcp</code></dd>
+<dt>Gemini CLI</dt><dd class="scroll" tabindex="0"><code class="checked">gemini extensions install https://github.com/mh-anwar/agentsurf</code></dd>
+<dt>opencode</dt><dd class="scroll" tabindex="0"><code class="checked">opencode mcp add --global agentsurf -- npx -y agentsurf mcp</code></dd>
+<dt>GitHub Copilot CLI</dt><dd class="scroll" tabindex="0"><code class="checked">copilot mcp add agentsurf -- npx -y agentsurf mcp</code></dd>
+</dl>
+<p>Codex gives a server 10 seconds to start, and the first <code>npx</code> start downloads the package. If that is too short, use <code>setup</code> or set <code>startup_timeout_sec = 90</code>.</p>
+
 <h2>Any other MCP client</h2>
 <pre class="sample" tabindex="0">{{mcp}}</pre>
+<p>On Windows, a client that cannot find <code>npx</code> needs <code>"command": "cmd"</code> and <code>"/c", "npx"</code> as the first two arguments.</p>
+<p><a href="{{repo}}/blob/main/docs/INSTALL.md">Which clients and systems were tested, and how</a></p>
 
 <h2>Try it without installing</h2>
 <pre class="sample" tabindex="0">npx -y agentsurf run "open('news.ycombinator.com'); find('agent')"</pre>
