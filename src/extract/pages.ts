@@ -115,7 +115,7 @@ async function walk(rc: RunCtx, step: Step, spec: string, take: (items: Block[],
     const url = range.at(i);
     try {
       const u = new URL(url);
-      await rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin, u.href);
       await rc.navigate({ url, referer: i > from ? rc.page.url : undefined }, { push: i === from });
     } catch (e) {
       const err = e instanceof AwError ? e : new AwError('internal', (e as Error).message);

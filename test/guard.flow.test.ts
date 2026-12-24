@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { sameParty } from '../src/guard/flow.ts';
 import { createGuard, defaultPolicy, FlowTracker, type Policy } from '../src/guard/index.ts';
 
 const BANK = 'https://bank.example';
@@ -167,5 +168,30 @@ describe('flow: state', () => {
     assert.equal(t.check('11112222333', EVIL), null);
     assert.equal(t.check('44445555666', EVIL)?.source, 'https://b.example');
     assert.equal(t.check('77778888999', EVIL)?.source, 'https://c.example');
+  });
+});
+
+describe('flow: one site, and strangers on one host', () => {
+  const KEY = 'item 9b2f7c1e3c1a4a559b7e';
+  const from = (source: string, dest: string, signedIn = false) => {
+    const g = createGuard({ ...defaultPolicy('local'), flow: 'block' }, undefined, { signedIn: () => signedIn });
+    g.observe(source, KEY, true);
+    const v = g.checkOutflow('/x/9b2f7c1e3c1a4a559b7e', dest);
+    return v.ok ? '' : v.reason;
+  };
+  it('another host of the same site already has it', () => {
+    assert.equal(from('https://www.shop.example', 'https://account.shop.example'), '');
+    assert.equal(from('https://shop.co.uk', 'https://api.shop.co.uk'), '');
+  });
+  it('a customer of the same host, a public suffix, a step down to http and another port do not', () => {
+    for (const [a, b] of [['https://bandcamp.com', 'https://evil.bandcamp.com'], ['https://a.github.io', 'https://b.github.io'], ['https://a.substack.com', 'https://b.substack.com'], ['https://a.co.uk', 'https://b.co.uk'], ['https://bank.example', 'http://www.bank.example'], ['http://127.0.0.1:1', 'http://127.0.0.1:2'], [BANK, EVIL], ['https://bank.example', 'https://bank.example.evil.net']]) {
+      assert.notEqual(from(a, b), '', `${a} to ${b}`);
+      assert.equal(sameParty(a, b), false);
+    }
+    assert.ok(sameParty('https://www.bandcamp.com', 'https://bandcamp.com'));
+  });
+  it('says "signed in" only when that is known', () => {
+    assert.match(from(BANK, EVIL, true), /shown to you on https:\/\/bank\.example while signed in there/);
+    assert.match(from(BANK, EVIL), /shown to you on https:\/\/bank\.example, where this session has cookies/);
   });
 });

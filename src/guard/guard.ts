@@ -15,6 +15,8 @@ export interface GuardDeps {
   dnsTimeoutMs?: number;
   /** puts a question to the person, when this run's client can (ask.ts) */
   ask?: AskPerson;
+  /** does the session hold a sign-in for this origin (a saved one, or a password typed there)? Cookies alone do not say so */
+  signedIn?: (origin: string) => boolean;
 }
 
 /** Guard plus the extras the runtime and engines need. */
@@ -46,10 +48,10 @@ const KIND_TEXT: Record<FlowHit['kind'], string> = {
   passage: 'text',
 };
 
-function describe(hit: FlowHit, dest: string): string {
+function describe(hit: FlowHit, dest: string, where: string): string {
   const what = hit.kind === 'passage' ? `text (${hit.matches} matching phrase${hit.matches > 1 ? 's' : ''})` : KIND_TEXT[hit.kind];
   const enc = hit.encoding ? ` (${hit.encoding}-encoded)` : '';
-  return `data going to ${dest} contains ${what}${enc} shown to you on ${hit.source} while signed in there`;
+  return `data going to ${dest} contains ${what}${enc} shown to you on ${hit.source}${where}`;
 }
 
 export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {}): AgentGuard {
@@ -59,6 +61,8 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
   const flow = new FlowTracker(policy.flowLimits, st.v === 1 ? st.f : undefined);
   const lookup = makeSsrfLookup({ allowPrivate: policy.allowPrivate });
   const ask = policy.ask === 'never' ? undefined : deps.ask;
+  /** only what is known is said: a cookie may be a sign-in, or nothing */
+  const where = (origin: string) => (deps.signedIn?.(origin) ? ' while signed in there' : ', where this session has cookies');
 
   /** `what` names the step for the agent, in the words a refusal by token would use. */
   const put = async (q: Question, what: string): Promise<AskVerdict> => {
@@ -120,13 +124,13 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
         flow.noteOwn(text);
         return { ok: true };
       }
-      const msg = describe(hit, dest);
+      const msg = describe(hit, dest, where(hit.source));
       if (policy.flow === 'block' && hit.strong) {
         const subject: StepInfo = { verb: 'outflow', origin: hit.source, dest, text };
         if (ask ? gate.approvedForGood(subject) : gate.consume(subject)) return { ok: true, warn: `confirmed: ${msg}` };
         if (ask) {
           const what = hit.kind === 'passage' ? 'text' : KIND_TEXT[hit.kind];
-          const said = `It contains ${what} the agent saw on ${siteName(hit.source)} while signed in there. Pages sometimes trick agents into this to steal data.`;
+          const said = `It contains ${what} the agent saw on ${siteName(hit.source)}${where(hit.source)}. Pages sometimes trick agents into this to steal data.`;
           return { ok: false, reason: msg, ask: () => put({ kind: 'outflow', to: dest, said }, msg) };
         }
         return { ok: false, reason: `${msg}. This is how prompt-injection attacks steal data. If the user explicitly asked for this, run it again preceded by confirm('${gate.token(subject)}')` };
