@@ -394,8 +394,10 @@ describe('a slow answer', () => {
     const r = await rt.run('slow', `${ORDER()}; wait('Order placed', timeout=2); find('Order placed')`, { interactive: true, ask } as never);
     assert.ok(r.ok, r.text);
     assert.equal(orders, before + 1);
-    const cut = await rt.run('slow', `open('${base}/'); fill('Name', 'Ada'); click('Place order'); wait('never there', timeout=2)`, { interactive: true, ask } as never);
-    assert.doesNotMatch(cut.text, /used up this call/);
-    assert.match(cut.text, /not within 2 s/);
+    // a page that can still change is waited for in full, an answer to a form is not
+    const full = await rt.run('slow', `open('${base}/'); fill('Name', 'Ada'); click('Place order'); open('${base}/'); wait('never there', timeout=2)`, { interactive: true, ask } as never);
+    assert.match(full.text, /not within 2 s/);
+    const done = await rt.run('slow', `open('${base}/'); fill('Name', 'Ada'); click('Place order'); wait('never there', timeout=2)`, { interactive: true, ask } as never);
+    assert.match(done.text, /waiting does not change it/);
   });
 });

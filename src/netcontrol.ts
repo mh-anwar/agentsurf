@@ -485,8 +485,9 @@ function waitAgain(step: Step, secs?: number): string | undefined {
  * A wait that ran out, with a way to go on that works: the same step again when the limit of a call (or of a wait
  * nobody set a time for) cut it short, a longer one only while a call can still wait longer than it did.
  */
-export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; asked?: number }): unknown {
+export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; asked?: number; still?: boolean }): unknown {
   if (!(e instanceof AwError) || e.code !== 'timeout' || rc.ctx.signal?.aborted || /nothing more is on its way/.test(e.message)) return e;
+  if (o.still) return new AwError(e.code, e.message, 'read() shows the page; it is the answer to a form, read without scripts, so waiting does not change it');
   const ms = Date.now() - o.t0;
   const secs = Math.max(1, Math.round(ms / 1000));
   // what one wait can be given: a little less than the call, which has to open the wait's page first
@@ -559,6 +560,7 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
     await rc.escalate('what the wait is for needs its scripts');
     if (rc.isLive() && rc.page.tier === 'chrome') return waitVerb(rc, step);
   }
+  let still = false;
   const live = rc.isLive();
   const plain = !live && rc.page.method === 'GET' && /^https?:/.test(rc.page.url);
   for (let tries = 0; ; tries++) {
@@ -574,11 +576,14 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
     else if (plain) {
       await new Promise((r) => setTimeout(r, Math.min(tries < 6 ? 900 : 3000, left)));
       await rc.navigate({ url: rc.page.url }, { tier: 'wire', push: false });
-    } else break;
+    } else {
+      still = true;
+      break;
+    }
   }
   if (Date.now() - t0 > rc.ctx.timeoutMs) rc.waited = true;
   const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
-  throw waitMissed(rc, step, new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`), { t0, asked: spec.timeoutMs });
+  throw waitMissed(rc, step, new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`), { t0, asked: spec.timeoutMs, still });
 }
 
 function isDisabled(rc: RunCtx, step: Step, spec: WaitSpec): boolean {
