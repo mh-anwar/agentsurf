@@ -7,8 +7,9 @@
 //
 //   var(R repeats) = between + within / R
 //
-// `within` can only be seen where a tool ran a task more than once (--repeats-from); its share of the one-run variance there is
-// applied to the variance of --from. Tasks needed = (1.96 + 0.84)^2 * var / difference^2, for 80% power at p < 0.05, two-sided.
+// `within` can only be seen where a pair ran a task more than once (--repeats-from); that amount is taken out of the variance of --from.
+// Two builds of one tool hardly differ between tasks, so nearly all of theirs is luck; two different tools do differ, and that part stays.
+// Tasks needed = (1.96 + 0.84)^2 * var / difference^2, for 80% power at p < 0.05, two-sided.
 
 import { parseArgs } from 'node:util';
 import { Rng } from '../sites/rng.ts';
@@ -39,32 +40,26 @@ export function differences(rows: Row[], a: string, b: string, value: Value): nu
   return [...byTask.values()];
 }
 
-/** The part of a one-run difference's variance that is the luck of the run, 0 to 1. */
-export function luckShare(diffs: number[][]): number {
+/** The variance of a difference between tasks, and the luck of a single run on top of it (0 when no task was run twice). */
+export function parts(diffs: number[][]): { between: number; within: number } {
   const many = diffs.filter((d) => d.length > 1);
-  if (!many.length) return 0;
-  const within = mean(many.map(variance));
-  const between = Math.max(0, variance(many.map(mean)) - mean(many.map((d) => variance(d) / d.length)));
-  return within + between ? within / (within + between) : 0;
+  const within = many.length ? mean(many.map(variance)) : 0;
+  return { between: Math.max(0, variance(diffs.map(mean)) - mean(diffs.map((d) => within / d.length))), within };
 }
 
-export const varianceWith = (oneRun: number, luck: number, repeats: number) => oneRun * (1 - luck + luck / repeats);
+/** Variance of a task's difference over `repeats` runs, when one run has variance `oneRun` and `within` of it is luck. */
+export const varianceWith = (oneRun: number, within: number, repeats: number) => oneRun - Math.min(oneRun, within) * (1 - 1 / repeats);
 export const tasksNeeded = (v: number, difference: number) => Math.ceil(((1.959964 + 0.841621) ** 2 * v) / difference ** 2);
 
-/** The formula, checked with the real test on made-up tasks: the share of trials in which a true difference is found. */
-export function simulatedPower(tasks: number, repeats: number, baseRate: number, difference: number, spread: number, trials = 400, seed = 'power'): number {
-  const rng = new Rng(seed);
+/**
+ * The formula checked against the real test, for passed or not with one run each: on a share `differ` of tasks the tools disagree, and the
+ * other tool passes `difference` fewer in all. Returns the share of made-up comparisons in which stats.ts's sign-flip test finds it.
+ */
+export function simulatedPower(tasks: number, differ: number, difference: number, trials = 400): number {
+  const rng = new Rng(`power:${tasks}:${differ}:${difference}`);
   let found = 0;
-  const run = (p: number) => { let k = 0; for (let i = 0; i < repeats; i++) k += rng.next() < p ? 1 : 0; return k / repeats; };
-  const clamp = (x: number) => Math.min(1, Math.max(0, x));
   for (let t = 0; t < trials; t++) {
-    // a share `spread` of tasks is certain (always passed or always failed); the rest are a toss both tools share
-    const diffs = Array.from({ length: tasks }, () => {
-      const certain = rng.next() < spread;
-      const p = certain ? (rng.next() < baseRate ? 1 : 0) : baseRate;
-      const shift = certain ? (rng.next() < Math.abs(difference) / Math.max(0.01, p ? baseRate : 1) && p ? -1 : 0) : -Math.abs(difference);
-      return run(clamp(p + shift)) - run(p);
-    });
+    const diffs = Array.from({ length: tasks }, () => (rng.next() >= differ ? 0 : rng.next() < (1 + difference / differ) / 2 ? -1 : 1));
     if (signFlipP(diffs, 1000, `t${t}`) < 0.05) found++;
   }
   return found / trials;
@@ -83,14 +78,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ['total seconds, 20% of the mean', SECONDS, (m) => 0.2 * m],
     ['total seconds, 20%, as a ratio', LOG_SECONDS, () => Math.log(1.2)],
   ];
-  console.log(`| Difference to show | Against ${values.base} | Tasks seen | SD of one-run difference | Luck share | Tasks needed: 1 run | 2 runs | 3 runs | 5 runs |\n|:--|:--|--:|--:|--:|--:|--:|--:|--:|`);
+  console.log(`| Difference to show | Against ${values.base} | Tasks seen | SD of one-run difference | of it luck | Tasks needed: 1 run | 2 runs | 3 runs | 5 runs |\n|:--|:--|--:|--:|--:|--:|--:|--:|--:|`);
   for (const [name, value, size] of measures) {
-    const luck = again.length ? luckShare(differences(again, ra!, rb!, value)) : 0;
+    const luck = again.length ? parts(differences(again, ra!, rb!, value)).within : 0;
     for (const o of others) {
-      const d = differences(rows, values.base!, o, value).map(mean);
-      const v = variance(d);
+      const d = differences(rows, values.base!, o, value);
+      const { between, within } = parts(d);
+      const v = between + within;
       const base = mean(rows.filter((r) => r.tool === values.base).flatMap((r) => value(r) ?? []));
-      console.log(`| ${name} | ${o} | ${d.length} | ${Math.sqrt(v).toFixed(2)} | ${(100 * luck).toFixed(0)}% | ${[1, 2, 3, 5].map((R) => tasksNeeded(varianceWith(v, luck, R), size(base))).join(' | ')} |`);
+      console.log(`| ${name} | ${o} | ${d.length} | ${Math.sqrt(v).toFixed(2)} | ${Math.sqrt(Math.min(luck, v)).toFixed(2)} | ${[1, 2, 3, 5].map((R) => tasksNeeded(varianceWith(v, luck, R), size(base))).join(' | ')} |`);
     }
   }
 }

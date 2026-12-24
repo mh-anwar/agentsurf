@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import { ASK, readFinalPage } from '../bench/baselines/final-page.ts';
 import { blind, judgePrompt, type JudgeInput } from '../bench/public/judge.ts';
 import { loadSample, sampleTasks } from '../bench/public/sample.ts';
+import { differences, parts, SECONDS, simulatedPower, tasksNeeded, varianceWith } from '../bench/public/power.ts';
+import type { Row } from '../bench/public/summary.ts';
 import { siteGroup } from '../bench/public/shards.ts';
 import { readJsonl } from '../bench/public/store.ts';
 import { draw, filterResult, parseCsv, SAMPLE_V3_PATH, siteCode, siteDrops, splitSites, webBenchTasks, type Look, type SampleV3, type WebBenchTask } from '../bench/public/webbench.ts';
@@ -67,6 +69,27 @@ describe('drawing', () => {
     assert.deepEqual(v3.tasks.filter((t) => old.has(t.site)).map((t) => t.id), []);
     assert.ok(v3.tasks.every((t) => !('ques' in t)), 'the sample file holds no task text');
     assert.equal(sampleTasks(3).length, 140);
+  });
+});
+
+describe('power', () => {
+  const rows = (diffs: number[][]): Row[] => diffs.flatMap((ds, i) => ds.flatMap((d, r) => [0, d].map((x, k) => ({ tool: 'ab'[k], task: `t${i}`, repeat: r + 1, durationMs: (100 + x) * 1000 }) as Row)));
+
+  test('luck is what differs between repeats, and only that shrinks with more of them', () => {
+    const same = differences(rows([[1, 1, 1], [5, 5, 5], [9, 9, 9]]), 'a', 'b', SECONDS);
+    assert.deepEqual(same, [[1, 1, 1], [5, 5, 5], [9, 9, 9]]);
+    assert.deepEqual(parts(same), { between: 16, within: 0 });
+    assert.deepEqual(parts(differences(rows([[-3, 0, 3], [-3, 0, 3], [3, 0, -3]]), 'a', 'b', SECONDS)), { between: 0, within: 9 });
+    assert.equal(varianceWith(8, 4, 2), 6);
+    assert.equal(varianceWith(8, 99, 4), 2);
+    assert.equal(varianceWith(8, 0, 5), 8);
+  });
+
+  test('the formula agrees with the test it is for', () => {
+    // tools that disagree on 20% of tasks: variance 0.2 - 0.1^2
+    const n = tasksNeeded(0.2 - 0.01, 0.1);
+    assert.equal(n, 150);
+    assert.ok(Math.abs(simulatedPower(n, 0.2, 0.1) - 0.8) < 0.08);
   });
 });
 
