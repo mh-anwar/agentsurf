@@ -931,7 +931,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       case 'shot':
         return shot(d, action, out);
       case 'probe':
-        if (action.what === 'overflow' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
+        if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
         // a layout without its pictures is another layout
         if ((action.what === 'overflow' || action.what === 'audit') && d.picturesBlocked) await d.showPictures();

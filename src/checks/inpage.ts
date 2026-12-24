@@ -44,6 +44,14 @@ export interface OverflowReport {
   clipped?: { total: number; hits: Hit[] };
 }
 
+/** Controls a person cannot press or read whole, at this viewport width. */
+export interface ControlsReport {
+  /** what lies over controls, and which ones */
+  covered: { by: Hit; total: number; hits: Hit[] }[];
+  /** part of the control is outside the box that clips it, or off the page's left edge: `have` of `need` px show */
+  cut: { total: number; hits: Hit[] };
+}
+
 export interface RuleResult {
   count: number;
   items: Hit[];
@@ -211,6 +219,86 @@ export function pageChecks(win: any): any {
       rep.clipped = { total: found.length, hits: found.slice(0, max).map((x) => hit(x.el, { need: x.need, have: x.have })) };
     }
     return rep;
+  };
+
+  // ───────────────────────────── covered and cut-off controls ─────────────────────────────
+
+  /**
+   * Each control is brought to the middle of the screen and tried at its centre and near its corners, as a pointer
+   * would. All in one go, with every scroll position put back before the page gets to run: it notices nothing.
+   */
+  const controls = (): ControlsReport => {
+    const end = Date.now() + 2000;
+    const was = new Map<any, [number, number]>();
+    const remember = (el: any): void => {
+      for (let p = el.parentElement; p; p = p.parentElement) if (!was.has(p)) was.set(p, [p.scrollLeft, p.scrollTop]);
+    };
+    const start = [win.scrollX, win.scrollY];
+    const covers = new Map<any, any[]>();
+    const cut: Hit[] = [];
+    let cutTotal = 0;
+    const hides = (v: string) => v === 'hidden' || v === 'clip';
+    const locked = hides(low(cs(de).overflowX)) || (!!doc.body && low(cs(de).overflowX) === 'visible' && hides(low(cs(doc.body).overflowX)));
+
+    /** the part of the control that nothing clips, before any scrolling */
+    const visible = (el: any, r: any): { w: number; h: number } => {
+      let [l, t, rr, b] = [Math.max(r.left, -win.scrollX), r.top, locked ? Math.min(r.right, de.clientWidth) : r.right, r.bottom];
+      let pos = cs(el).position;
+      for (let p = el.parentElement; p && p !== doc.body && p !== de && pos !== 'fixed'; p = p.parentElement) {
+        const st = cs(p);
+        // an absolutely placed element is not clipped by what it is not placed in
+        if (pos === 'absolute' && st.position === 'static') continue;
+        pos = st.position;
+        const box = p.getBoundingClientRect();
+        if (hides(st.overflowX)) [l, rr] = [Math.max(l, box.left), Math.min(rr, box.right)];
+        if (hides(st.overflowY)) [t, b] = [Math.max(t, box.top), Math.min(b, box.bottom)];
+      }
+      return { w: Math.max(0, rr - l), h: Math.max(0, b - t) };
+    };
+
+    for (const el of all('a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=tab],[role=menuitem],[role=combobox]').slice(0, 500)) {
+      if (Date.now() > end) break;
+      if (!rendered(el) || (el.closest && el.closest('[inert]'))) continue;
+      const st = cs(el);
+      // (a styled checkbox hides the real one under its label)
+      if (st.opacity === '0' || st.pointerEvents === 'none') continue;
+      const first = el.getBoundingClientRect();
+      if (first.width < 5 || first.height < 5) continue;
+      const v = visible(el, first);
+      const share = (v.w * v.h) / (first.width * first.height);
+      if (share < 0.02) continue; // hidden on purpose: a slide of a carousel, a skip link
+      if (share < 0.75) {
+        cutTotal++;
+        const across = v.w / first.width <= v.h / first.height;
+        if (cut.length < 5) cut.push(hit(el, { need: Math.round(across ? first.width : first.height), have: Math.round(across ? v.w : v.h) }));
+        continue;
+      }
+      remember(el);
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      // a link that wraps has one box per line, and nothing of it between them
+      const r = el.getClientRects()[0];
+      let missed = 0;
+      let over: any = null;
+      for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]) {
+        const top = doc.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+        // outside the screen, or on something the control is part of (a rounded corner): not covered
+        if (!top || top === el || el.contains(top) || top.contains(el)) continue;
+        const label = top.closest && top.closest('label');
+        if (label && label.control === el) continue;
+        missed++;
+        over = over || top;
+      }
+      if (missed < 3) continue;
+      // the outermost box of what lies over it: a dialog's backdrop, not a word in it
+      while (over.parentElement && !over.parentElement.contains(el)) over = over.parentElement;
+      covers.set(over, [...(covers.get(over) || []), el]);
+    }
+    for (const [p, [x, y]] of was) if (p !== de && (p.scrollLeft !== x || p.scrollTop !== y)) p.scrollTo({ left: x, top: y, behavior: 'instant' });
+    win.scrollTo({ left: start[0], top: start[1], behavior: 'instant' });
+    return {
+      covered: [...covers].map(([by, els]) => ({ by: hit(by), total: els.length, hits: els.slice(0, 3).map((el) => hit(el)) })),
+      cut: { total: cutTotal, hits: cut },
+    };
   };
 
   // ───────────────────────────── accessibility ─────────────────────────────
@@ -622,5 +710,5 @@ export function pageChecks(win: any): any {
     return { same: differ === 0, w: x.w, h: x.h, ratio: n ? differ / n : 0, differ };
   };
 
-  return { overflow, audit, label, unlabel, imgdiff };
+  return { overflow, controls, audit, label, unlabel, imgdiff };
 }

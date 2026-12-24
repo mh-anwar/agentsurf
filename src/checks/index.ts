@@ -2,6 +2,7 @@
 //
 //   overflow()                       horizontal overflow at the current viewport, worst offenders first
 //   overflow(clipped=1)              also text cut off by its own box;  overflow(widths='375,768') at several widths
+//   look('url', widths='390,1280')   pictures, layout, console and requests of a page in one step (look.ts)
 //   audit()  audit('contrast,names') built-in accessibility rules (not axe-core); audit(axe=1) runs axe-core if installed
 //   shot(widths='375,768', save=1)   one screenshot per viewport width;  shot(annotate=1) with the view's element numbers (shot.ts)
 //   perf()                           how the page performed (src/perf.ts)
@@ -22,6 +23,7 @@ import type { Problem } from '../engines/chrome/page.ts';
 import type { AuditReport, OverflowReport } from './inpage.ts';
 import { auditLines, overflowLines, parseRules, violations } from './report.ts';
 import { parseWidths } from './shots.ts';
+import { look } from './look.ts';
 import { shotVerb } from './shot.ts';
 import { recordVerb } from './record.ts';
 import { register as registerLocator } from './expectloc.ts';
@@ -30,6 +32,7 @@ const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(
 
 export function register(rt: RuntimeImpl, env: Record<string, string | undefined> = process.env): void {
   rt.register('overflow', overflow);
+  rt.register('look', (rc, step) => look(rc, step, env));
   rt.register('audit', audit);
   rt.register('perf', perf);
   rt.register('record', recordVerb);
@@ -55,7 +58,7 @@ export async function inChrome(rc: RunCtx, what: string): Promise<void> {
   if (before && before !== 'chrome') rc.note(`${what} needs a real browser: this page was reopened in chrome`);
 }
 
-async function probe(rc: RunCtx, what: 'overflow' | 'audit' | 'problems' | 'imgdiff', args?: Record<string, unknown>): Promise<any> {
+export async function probe(rc: RunCtx, what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff', args?: Record<string, unknown>): Promise<any> {
   const res = await rc.live({ do: 'probe', what, args });
   try {
     return JSON.parse(res.value ?? 'null');
@@ -65,7 +68,7 @@ async function probe(rc: RunCtx, what: 'overflow' | 'audit' | 'problems' | 'imgd
 }
 
 /** Live node id -> the page view's act, for numbering what the checks point at. */
-function actsByNode(rc: RunCtx): Map<number, Act> {
+export function actsByNode(rc: RunCtx): Map<number, Act> {
   const m = new Map<number, Act>();
   for (const r of allActs(rc.page)) if (r.act.n !== undefined) m.set(r.act.n, r.act);
   return m;
