@@ -134,7 +134,7 @@ async function child(): Promise<void> {
 function once(root: string, mode: string, url: string, env: Record<string, string>): Promise<Partial<Row>> {
   return new Promise((res) => {
     const c = spawn(process.execPath, [fileURLToPath(import.meta.url), '--child', '--root', root, '--mode', mode, '--url', url], {
-      env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_STORE: 'memory:', ...env },
+      env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', ...env },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     let out = '';

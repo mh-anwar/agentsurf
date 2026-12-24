@@ -23,7 +23,7 @@ export function actionFrom(src: string, pendingLazy: LastAction | undefined, at 
 }
 
 /** Steps that only look: problems after them still belong to the action before. */
-export const PASSIVE_VERBS = new Set(['expect', 'view', 'find', 'shot', 'console', 'network', 'help', 'read', 'text', 'links', 'wait', 'snapshot', 'screenshot', 'perf']);
+export const PASSIVE_VERBS = new Set(['expect', 'view', 'find', 'shot', 'console', 'network', 'help', 'read', 'text', 'links', 'wait', 'snapshot', 'screenshot', 'perf', 'url', 'html']);
 
 const clipLine = (s: string, n = 200) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 

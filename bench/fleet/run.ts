@@ -249,7 +249,7 @@ async function agentsurfStage(n: number, farm: Farm): Promise<StageResult> {
   const extra = [...(WORKERS ? ['--workers', WORKERS] : []), ...(CHROME === 0 ? ['--no-chrome'] : []), ...((CHROME === 0 && GHOST === 0) || LIGHT !== 'ghost' ? ['--no-ghost'] : [])];
   const store = storeFor(home);
   if (TARGET !== 'stub' && store.startsWith('redis')) await flushRedis(store);
-  const env = { ...process.env, AGENTSURF_STORE: store, AGENTSURF_HOME: home, AGENTSURF_KEYS: keys, AGENTSURF_SECRET: 'fleet-secret-0123456789abcdef', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', ...(LIGHT === 'lightpanda' ? { AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN } : {}) };
+  const env = { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: store, AGENTSURF_HOME: home, AGENTSURF_KEYS: keys, AGENTSURF_SECRET: 'fleet-secret-0123456789abcdef', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', ...(LIGHT === 'lightpanda' ? { AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN } : {}) };
   const child: ChildProcess =
     TARGET === 'stub'
       ? spawn(process.execPath, ['-e', STUB], { detached: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PORT: String(port), STUB_MS: String(STUB_MS) } })
