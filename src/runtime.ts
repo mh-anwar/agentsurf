@@ -34,7 +34,7 @@ import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
-import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
@@ -217,7 +217,16 @@ const LEASE_NS = 'lease';
 /** An agent's plain pause in Chrome ends once nothing has been loading or changing for this long. */
 const PAUSE_QUIET_MS = 1000;
 
-/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
+/**
+ * An agent's call is answered within this long, however long a wait() in it was asked to be. Codex, Cursor's command
+ * line and every client on the MCP TypeScript SDK's default give a tool call 60 s and then drop it with its answer
+ * (Claude Code, Gemini CLI and opencode give more); the rest of the minute is for reading the page.
+ */
+export const CALL_MS = 50_000;
+/** …and a test step's longest wait */
+const STEP_WAIT_MS = 60_000;
+
+/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500), as asked (wait() caps it). */
 export function pauseMs(step: Step): number | undefined {
   const a = step.args[0];
   const o = step.opts;
@@ -227,7 +236,7 @@ export function pauseMs(step: Step): number | undefined {
   else if (n(o.ms) !== undefined || n(o.timeoutms) !== undefined) ms = n(o.ms) ?? n(o.timeoutms);
   else if (n(o.seconds) !== undefined || n(o.s) !== undefined) ms = (n(o.seconds) ?? n(o.s))! * 1000;
   else if (n(o.timeout) !== undefined) ms = n(o.timeout)! < 1000 ? n(o.timeout)! * 1000 : n(o.timeout);
-  return ms === undefined ? undefined : Math.min(ms, 30_000);
+  return ms;
 }
 
 /** sleep that ends early when the run is cancelled */
@@ -329,6 +338,11 @@ export class RunCtx {
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
   liveOk?: string;
 
+  /** when the call came in (it may have waited for another one on its session) */
+  since = Date.now();
+  /** a wait() ran past the time one engine call gets by default: the steps after it have what is left of the call */
+  waited = false;
+
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
     this.rec = rec;
@@ -359,6 +373,25 @@ export class RunCtx {
   get page(): Page {
     if (!this.rec.page) throw new AwError('bad_request', 'no page is open', "start with open('url') or search('query')");
     return this.rec.page;
+  }
+  /** how long a call may take before it must be answered (CALL_MS, less where the run itself has less) */
+  get callMs(): number {
+    return this.interactive ? Math.min(CALL_MS, Math.max(1000, this.rt.opts.runTimeoutMs - 3000)) : STEP_WAIT_MS;
+  }
+  /** the longest a wait may still take in this call; a test step has STEP_WAIT_MS each time */
+  waitLeft(): number {
+    return this.interactive ? Math.max(0, this.since + this.callMs - Date.now()) : STEP_WAIT_MS;
+  }
+  /** live() for a wait of `ms`: the engine gets that long, and the time to read the page after it */
+  async liveFor(ms: number, action: Action): Promise<Loaded> {
+    const was = this.ctx.timeoutMs;
+    if (ms > was) this.waited = true;
+    this.ctx.timeoutMs = Math.max(was, ms + 3000);
+    try {
+      return await this.live(action);
+    } finally {
+      this.ctx.timeoutMs = was;
+    }
   }
   get remaining(): number {
     return Math.max(160, this.budget - this.used);
@@ -2246,7 +2279,7 @@ const VERBS: Record<string, VerbHandler> = {
       heading = { level: o.level !== undefined ? Number(o.level) : undefined };
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
-    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
     // on a script engine the page may still be rendering: look again until it holds or the time is up.
     // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
     // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
@@ -2532,8 +2565,11 @@ const VERBS: Record<string, VerbHandler> = {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
     const text = typeof a === 'string' ? a : undefined;
-    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
-    const ms = text ? undefined : pauseMs(step);
+    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause
+    const asked = text ? undefined : pauseMs(step);
+    const ms = asked === undefined ? undefined : Math.min(asked, rc.waitLeft());
+    if (ms !== undefined && ms > rc.ctx.timeoutMs) rc.waited = true;
+    if (ms !== undefined && asked! - ms >= 500) rc.note(`paused ${Math.round(ms / 1000)} s of ${Math.round(asked! / 1000)} (limit ${rc.callMs / 1000} s a call): run wait(timeout=${Math.ceil((asked! - ms) / 1000)}) for the rest`);
     if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
       await rc.escalate("only the page's scripts change it while it is open");
     }
@@ -2568,7 +2604,9 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) {
       await rc.ensureLive();
       // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
-      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(e));
+      const t0 = Date.now();
+      const left = rc.waitLeft();
+      await rc.live({ do: 'wait', ms: ms ?? (left < rc.ctx.timeoutMs ? left : undefined), text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(waitMissed(rc, step, e, { t0 })));
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -3347,7 +3385,8 @@ export class RuntimeImpl implements Runtime {
   }
 
   run(session: string, program: string, opts?: RunOptions): Promise<RunResult> {
-    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {})));
+    const since = Date.now();
+    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
   }
 
   private readonly leaseOwner = Math.random().toString(36).slice(2);
@@ -3486,7 +3525,7 @@ export class RuntimeImpl implements Runtime {
     return n;
   }
 
-  private async runLocked(session: string, program: string, opts: RunOptions): Promise<RunResult> {
+  private async runLocked(session: string, program: string, opts: RunOptions, since: number): Promise<RunResult> {
     const t0 = performance.now();
     const budget = Math.min(Math.max(opts.budget ?? this.opts.budget, 200), 30000);
     this.count('runs');
@@ -3506,6 +3545,7 @@ export class RuntimeImpl implements Runtime {
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
+    rc.since = since;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
@@ -3518,6 +3558,10 @@ export class RuntimeImpl implements Runtime {
     for (const step of steps) {
       if (signal.aborted) {
         failed = { step, err: new AwError('timeout', 'the run was cancelled or timed out') };
+        break;
+      }
+      if (rc.interactive && rc.waited && !rc.waitLeft()) {
+        failed = { step, err: new AwError('timeout', `not started: the waiting used up this call (limit ${rc.callMs / 1000} s)`, 'the page stays open: run the rest in the next call') };
         break;
       }
       try {

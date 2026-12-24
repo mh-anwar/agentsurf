@@ -768,10 +768,13 @@ route(har='trace.har')                             # answer requests from that f
   for the password); `auth(user, pass, origin='https://x.example')` names the origin instead. The password may be a
   `{{secret:name}}` handle, revealed only for an origin the secret is bound to; it is never printed. A password typed
   literally is kept in the session record, so prefer a handle.
-* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause of at most 30 s. The variants hold until
+* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause. The variants hold until
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
-  `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
+  `timeout=` (seconds) is how long to wait, also past the 20 s a step gets by default, up to 50 s for one agent's call
+  (counted from its start; 60 s for a step of `agentsurf test`): Codex, Cursor's command line and other clients on the MCP
+  SDK's default drop a tool call after 60 s. A wait cut short by that says so and names the step that goes on; the page
+  stays open meanwhile. A timeout names what was awaited and the start of what the page says instead. In an
   agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text or an address with no `timeout=` stops
   once nothing more is on its way: the page has been at rest for 2 s, or has written no new word for 6 s although it goes
   on polling. An unanswered request, a question to a socket and a visible "Loading…" are waited for (up to 12 s, 8 s);
