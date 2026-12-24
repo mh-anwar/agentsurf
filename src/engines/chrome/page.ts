@@ -1858,7 +1858,7 @@ export class PageDriver {
   awaitsAnswer(): boolean {
     const now = Date.now();
     if (this.wsLast && now - this.wsLast < 3000) return true;
-    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && !this.foreignLoaders.has(r.loader) && now - r.t <= 30_000) return true;
+    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && !this.beside(r) && now - r.t <= 30_000) return true;
     return false;
   }
 
@@ -1904,6 +1904,14 @@ export class PageDriver {
     this.inflight.delete(id);
   }
 
+  /**
+   * A request that cannot bring an agent's page anything to read, or not later than now: what a frame of another site
+   * loads, and a blob: or data: address, which comes from memory (the browser never reports a worker's as finished).
+   */
+  private beside(r: { loader: string; url: string }): boolean {
+    return this.foreignLoaders.has(r.loader) || /^(?:blob|data):/i.test(r.url);
+  }
+
   private ownSite(url: string): boolean {
     try {
       return registrable(new URL(url).hostname) === registrable(new URL(this.url).hostname);
@@ -1919,11 +1927,14 @@ export class PageDriver {
   private textDue(now: number, changed: number, maxAge = 5000 * this.slow): boolean {
     if (this.wsOwn && now - this.wsOwn < 3000) return true;
     for (const r of this.inflight.values()) {
-      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || this.foreignLoaders.has(r.loader) || now - r.t > maxAge) continue;
+      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || this.beside(r) || now - r.t > maxAge) continue;
       if (r.t <= changed || this.ownSite(r.url)) return true;
     }
     return false;
   }
+
+  /** when something was last done to the page (engine.ts act), other than waiting and looking */
+  actedAt = 0;
 
   /** the visible text as last looked at: its signature, the document it is of, when that was, and since when it has been so */
   private seenText = { sig: '', doc: -1, at: 0, since: 0 };
@@ -1944,9 +1955,11 @@ export class PageDriver {
 
   /**
    * For an agent's plain pause: has the page been at rest for `ms`, also before the pause began? Either nothing at all has
-   * been loading or changing, or its text has stood still and nothing is due that could change it.
+   * been loading or changing, or its text has stood still and nothing is due that could change it. The time before the last
+   * action does not count: what was typed a moment ago may still be about to filter a list.
    */
   async rested(ms: number): Promise<boolean> {
+    if (Date.now() - this.actedAt < ms) return false;
     if (this.loading && !this.dclAt) return false;
     if (!this.awaitsAnswer() && this.netQuietFor() >= ms) {
       const idle = Number(await this.run<number>('(__awh.watchDeep(),performance.now()-__awq.last)', { timeoutMs: 2000 }).catch(() => 0));
@@ -1954,15 +1967,15 @@ export class PageDriver {
     }
     const doc = this.docSeq;
     const since = await this.textSince();
-    return since > 0 && this.seenText.at - Math.max(since, this.loadAt || this.dclAt) >= ms && doc === this.docSeq && this.dclAt > 0 && !this.textDue(Date.now(), since, 30_000);
+    return since > 0 && this.seenText.at - Math.max(since, this.loadAt || this.dclAt) >= ms && doc === this.docSeq && (!this.loading || this.dclAt > 0) && !this.textDue(Date.now(), since, 30_000);
   }
 
   private netIdle(now: number, since: number): number {
     if (this.wsLast && now - this.wsLast < 1200) return 0;
-    // what an ad's frame loads never shows on the page an agent reads (a test step waits for it as before)
+    // (a test step waits for all of it, as before)
     const agent = !!this.ctx?.agent;
     for (const [id, r] of this.inflight) {
-      if (STREAMING.has(r.type) || (agent && this.foreignLoaders.has(r.loader))) continue;
+      if (STREAMING.has(r.type) || (agent && this.beside(r))) continue;
       const age = now - r.t;
       if (age > 30_000) this.inflight.delete(id); // we missed its end
       else if (age <= 2000 * this.slow) return 0; // a young request is still in flight

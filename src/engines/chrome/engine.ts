@@ -952,6 +952,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const mark = d.mark();
           await d.markDom(mark);
           await span('act', () => perform(slot, action, deadline, out));
+          d.actedAt = Date.now();
           await span('land', () => d.land(settleBy(deadline), mark));
           d.pending = mark;
           if (d.policy) {
@@ -961,13 +962,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: Math.max(0, Math.round(d.bytes - bytes0)), ms: Math.round(performance.now() - t0), lazy: true };
         }
         d.pending = undefined;
+        // a wait, or a script that only looks something up, changes nothing: a page that is quiet need not be quiet once more
+        const passive = !!ctx.agent && !fresh && (action.do === 'wait' || (action.do === 'js' && !!action.reads));
         const before = d.mark();
         const watched = !!o?.outcome && (action.do === 'click' || (action.do === 'press' && action.key === 'Enter'));
         if (watched) outcome.add(d);
         const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out)).finally(() => outcome.delete(d));
+        if (!passive) d.actedAt = Date.now();
         const light = LIGHT[action.do];
-        // a wait, or a script that only looks something up, changes nothing: a page that is quiet need not be quiet once more
-        const passive = !!ctx.agent && !fresh && (action.do === 'wait' || (action.do === 'js' && !!action.reads));
         await d.settle({
           deadline: settleBy(deadline),
           since: passive ? undefined : since,

@@ -25,6 +25,9 @@ describe("an agent's wait(n)", () => {
         loads++;
         return void s.end(html(`<script>setTimeout(()=>history.replaceState(0,'','/map/@43.6,-79.3'),900)</script>`));
       }
+      // a route change with no new document, a worker from a blob, and an attribute that never stops changing
+      if (q.url === '/app') return void s.end(html(`<script>new Worker(URL.createObjectURL(new Blob(['setInterval(()=>{},1000)'])));setInterval(()=>{document.body.dataset.n=Date.now()},50);setTimeout(()=>navigation.navigate('#x'),200)</script>`));
+      if (q.url === '/filter') return void s.end(html(`<input aria-label=Filter><p id=o>all rows</p><script>let t;document.querySelector('input').oninput=(e)=>{clearTimeout(t);t=setTimeout(()=>{o.textContent='rows with '+e.target.value},700)}</script>`));
       if (q.url === '/ticks') return void s.end(html(`<p id=o>none yet</p><script>setTimeout(()=>{o.textContent='late line'},700)</script>`));
       if (q.url === '/status') return void s.end(html(`<p>${++polls > 1 ? 'Finished' : 'Processing'}</p>`));
       if (q.url === '/slow') return void s.end(html(`<p id=o></p><script>fetch('/slow-answer').then(r=>r.text()).then(t=>{o.textContent=t})</script>`));
@@ -64,10 +67,22 @@ describe("an agent's wait(n)", () => {
     assert.ok(again.ms < 900, `took ${again.ms} ms`);
   });
 
+  it('but not the quiet from before the last action', async () => {
+    await timed('f', `engine('chrome'); open('${url}/filter')`);
+    await new Promise((r) => setTimeout(r, 1200));
+    const { r } = await timed('f', `fill('Filter', 'whisper'); wait(3); find('rows with')`);
+    assert.match(r.text, /rows with whisper/);
+  });
+
   it('a request to another host that never answers does not hold it to the end', async () => {
     await timed('t', `engine('chrome'); open('${url}/tracked')`);
     const { ms } = await timed('t', 'wait(6)');
     assert.ok(ms < 3500, `took ${ms} ms`);
+  });
+
+  it('an app with workers and a restless attribute is at rest when its text is', async () => {
+    const { ms } = await timed('w', `engine('chrome'); open('${url}/app'); wait(8)`);
+    assert.ok(ms < 5000, `took ${ms} ms`);
   });
 
   it('shows what came during it, and what a look-up script sees is on the page find() reads', async () => {
