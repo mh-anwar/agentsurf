@@ -227,6 +227,7 @@ src/guard/         policy, SSRF, secrets, data-flow, Web Bot Auth
 src/store/         memory, file, sqlite, redis stores
 src/server/        MCP (stdio + streamable HTTP), REST, metrics, inspector UI
 src/search/        web search providers
+src/sitesearch.ts findsearch.ts   a site's own search: where it is, and whether a page answers it (research/SITE-SEARCH.md)
 src/atlas/         site knowledge
 src/extract/       record extraction and pagination
 src/watch/         subscriptions

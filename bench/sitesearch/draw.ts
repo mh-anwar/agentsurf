@@ -59,7 +59,7 @@ function words(texts: string[], domain: string): [string, string] {
 }
 
 const wire = createWireEngine({});
-const policy = defaultPolicy('server');
+const policy = defaultPolicy('hosted');
 
 async function clean(domain: string): Promise<boolean> {
   if (/porn|sex|xxx|hentai|nude|girls|dating|escort/.test(domain)) return false;

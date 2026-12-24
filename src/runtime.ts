@@ -2121,8 +2121,12 @@ const VERBS: Record<string, VerbHandler> = {
     if (enginePage && rc.interactive && (await sectionSearch(rc, q))) return;
     const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
     if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
+      const start = rc.page.url;
+      const past = [...rc.rec.history];
       const found = await searchHere(rc, q);
       rc.passed = undefined;
+      // back() leads to the page searched from, not to the ways tried on the way
+      rc.rec.history = found === true && rc.page.url !== start ? [...past, start] : past;
       if (found === true) return;
       if (found) useless = found;
       const here = originOf(rc.page.url);

@@ -15,7 +15,7 @@ import { registrable } from './net/psl.ts';
 import type { RunCtx } from './runtime.ts';
 import { allActs, type Resolved } from './session.ts';
 import { answerFor, fillTemplate, saysSearch, SEARCH_WORD, spells } from './sitesearch.ts';
-import type { Act, Page } from './types.ts';
+import { AwError, type Act, type Page } from './types.ts';
 
 export const NEEDS_SCRIPTS = "this site's search needs its scripts";
 
@@ -169,6 +169,10 @@ export async function findSearch(rc: RunCtx, from: Page, q: string, end: number,
     // (no single step may outlast the limit by much either)
     rc.ctx.timeoutMs = Math.min(full, Math.max(3000, end - Date.now()));
     return await tryWays(rc, from, q, end, landed, tried);
+  } catch (e) {
+    // a page that did not load is a way that did not work; what the guard refuses is refused
+    if (rc.ctx.signal?.aborted || (e instanceof AwError && e.code === 'policy')) throw e;
+    return await back(rc, from);
   } finally {
     rc.ctx.timeoutMs = full;
   }

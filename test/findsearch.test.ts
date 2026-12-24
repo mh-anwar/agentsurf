@@ -34,6 +34,15 @@ describe('did the search answer?', () => {
     assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + '?searchButton=kettle'), undefined);
     assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + 'search?q=kettle'), undefined);
   });
+  it('results that never repeat the words: the page counts them, or its box holds the words', () => {
+    assert.equal(judge('<main><h1>Search</h1><p>Found: 255 Results</p><p>Teapot</p></main>', at + 's?q=kettle'), 'echo');
+    assert.equal(judge('<main><h1>Search</h1><p>0 results</p></main>', at + 's?q=kettle'), 'none');
+    assert.equal(judge('<main><form><input name=q value=kettle></form><p>Teapot</p></main>', at + 's?q=kettle'), 'echo');
+  });
+  it('a page elsewhere that merely has the word in it is no answer', () => {
+    assert.equal(judge('<main><h1>Symptom checker</h1><p>Kettle burns</p><p>A kettle is hot</p></main>', at + 'symptoms'), undefined);
+    assert.equal(judge(results('kettle'), at + 'treffer'), 'results', 'it says what it was asked');
+  });
   it('an address nobody called a search has to show results, not say there is nothing', () => {
     assert.equal(judge(results('kettle'), at + 'search?q=kettle', true), 'results');
     assert.equal(judge('<main><p>Page kettle was not found</p></main>', at + 'search?q=kettle', true), undefined);
@@ -118,6 +127,16 @@ describe("finding a site's search", () => {
     });
     assert.match(await ask(s.base, 'kettle'), /typed into this site's search box[\s\S]*Results for kettle/);
   });
+  it('while a dialog holds the keyboard, by the button: Enter would press what the dialog has in focus', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/treffer') return results(u.searchParams.get('wort')!);
+      if (u.pathname !== '/') return undefined;
+      return `<title>Laden</title><main><input id=i type=search aria-label="Suche"><button id=go>Los</button>${filler}</main><dialog id=d><p>Our partners and we store things on your device.</p><button autofocus onclick="fetch('/agreed');d.close()">Accept all</button></dialog>
+        <script>d.showModal();go.onclick=()=>{location.href='/treffer?wort='+i.value}</script>`;
+    });
+    assert.match(await ask(s.base, 'kettle'), /Results for kettle/);
+    assert.ok(!s.hits.includes('/agreed'), s.hits.join(' '));
+  });
   it('on a search page that a link leads to, without a browser', async () => {
     const s = await site((u) => {
       if (u.pathname === '/') return `<title>Biblioteca</title><nav><a href="/buscar.html">Buscar</a></nav><main>${filler}</main>`;
@@ -127,6 +146,20 @@ describe("finding a site's search", () => {
     const t = await ask(s.base, 'kettle');
     assert.match(t, /searched this site: its search is on its search page \/buscar\.html/);
     assert.match(t, /Results for kettle/);
+  });
+  it('back() leads to the page searched from, not to what was tried; a way that breaks off is one that did not work', async () => {
+    const s = await site((u, res) => {
+      if (u.pathname === '/') return `<title>Laden</title><nav><a href="/suche">Suche</a></nav><main>${filler}</main>`;
+      if (u.pathname === '/suche') return '<title>Suche</title><form action="/kaputt"><input type=search name=q></form>';
+      if (u.pathname === '/kaputt') return void res.destroy() as undefined;
+      return u.pathname === '/search' ? results(u.searchParams.get('q')!) : undefined;
+    });
+    const t = await ask(s.base, 'kettle');
+    assert.doesNotMatch(t, /✗/);
+    assert.match(t, /Results for kettle|no search box found/);
+    const good = await site((u) => (u.pathname === '/' ? `<title>Blog</title><main>${filler}</main>` : u.pathname === '/search' ? results(u.searchParams.get('q')!) : undefined));
+    await ask(good.base, 'kettle');
+    assert.match((await rt.run(`f${n - 1}`, 'back()', { interactive: true })).text, /Blog — /);
   });
   it('at the usual address, when nothing on the page tells', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Blog</title><main>${filler}</main>` : u.pathname === '/search' ? results(u.searchParams.get('q')!) : undefined));
@@ -159,6 +192,12 @@ describe('what is not a search is not called one', () => {
     const t = await ask(s.base, 'kettle');
     assert.match(t, /note: searched this site;/);
     assert.match(t, /No results found/);
+  });
+  it("the site's box led somewhere that has nothing about the words: shown with that said, and not learned", async () => {
+    const s = await site((u) => (u.pathname === '/' ? icon() : u.pathname === '/treffer' ? '<title>Prüfung</title><main><p>Bitte warten</p></main>' : undefined));
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /note: this site's search led here, but nothing on the page is about 'kettle': these may not be its results/);
+    assert.equal((await rt.deps.atlas!.site(s.base))?.found, undefined);
   });
   it('a search the site refuses is said to be refused, and not tried in other ways', async () => {
     const s = await site((u, res) => {
