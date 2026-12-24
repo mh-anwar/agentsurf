@@ -17,7 +17,7 @@ const cut = (s) => (s.length > COLS ? `${s.slice(0, COLS - 1)}…` : s);
 let out = r.stdout.trimEnd().split('\n');
 if (out.length > MAX) out = [...out.slice(0, MAX - 8), `… ${out.length - MAX + 1} lines left out here`, ...out.slice(-7)];
 const steps = PROGRAM.split('; ');
-const typed = ['$ npx -y agentsurf run "', ...steps.map((s, i) => `    ${s}${i < steps.length - 1 ? ';' : '"'}`)];
+const typed = ['$ agentsurf run "', ...steps.map((s, i) => `    ${s}${i < steps.length - 1 ? ';' : '"'}`)];
 const TYPE = 0.45;
 const start = typed.length * TYPE + 0.4;
 const lines = [

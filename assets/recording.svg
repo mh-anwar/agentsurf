@@ -6,7 +6,7 @@ text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 @keyframes s{to{opacity:1}}
 </style>
 <rect width="866" height="586" rx="10" fill="#1b1a38"/>
-<text class="c" x="20" y="35" style="animation-delay:0.00s">$ npx -y agentsurf run "</text>
+<text class="c" x="20" y="35" style="animation-delay:0.00s">$ agentsurf run "</text>
 <text class="p" x="20" y="56" style="animation-delay:0.45s">    open('https://books.toscrape.com');</text>
 <text class="p" x="20" y="77" style="animation-delay:0.90s">    click('Poetry');</text>
 <text class="p" x="20" y="98" style="animation-delay:1.35s">    find('£');</text>
@@ -29,5 +29,5 @@ text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',mon
 <text class="o" x="20" y="476" style="animation-delay:3.80s">…</text>
 <text class="o" x="20" y="497" style="animation-delay:3.85s">## Product Information</text>
 <text class="o" x="20" y="518" style="animation-delay:3.90s">Availability | In stock (15 available)</text>
-<text class="d" x="20" y="560" style="animation-delay:4.15s">finished in 2.1 s (waiting time shortened here)</text>
+<text class="d" x="20" y="560" style="animation-delay:4.15s">finished in 0.6 s (waiting time shortened here)</text>
 </svg>
