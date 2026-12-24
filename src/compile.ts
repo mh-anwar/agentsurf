@@ -213,6 +213,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   let mute = false;
   let inLabel = 0;
   let labelAlt = '';
+  let detailsOpen = false;
   let quote = 0;
   let groupSeq = 0;
   let tableG: TableState | null = null;
@@ -520,14 +521,24 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
     if (n.n !== undefined) act.n = n.n;
+    seenName(n, act);
     if (a['aria-current'] && a['aria-current'] !== 'false') act.on = true;
     pushAct(withTid(act, a));
     if (card) pushText(' | ' + card.rest);
   };
 
+  /** "Brand" of a control whose name goes on in words for screen readers only ("Brand filter"): what a person reads on it is a name too */
+  const seenName = (n: LNode, act: Act): void => {
+    if (!findDesc(n, (x) => !!x.sr)) return;
+    const seen = (x: LNode): string => (x.t === '#text' ? x.x ?? '' : x.h || x.sr ? '' : (x.c ?? []).map(seen).join(BLOCK.has(x.t) ? ' ' : ''));
+    const s = clip(squash(seen(n)), 80);
+    if (s && s !== act.l) act.al = [...(act.al ?? []), s];
+  };
+
   const mkClick = (n: LNode, a: Record<string, string>, l: string, k: Act['k']): Act => {
     const act: Act = { f: uniq('J' + hash(k + '\n' + l + '\n' + region + '\n' + formKeyOf())), k, l, js: true };
     if (n.n !== undefined) act.n = n.n;
+    seenName(n, act);
     if (a['aria-disabled'] === 'true' || 'disabled' in a) act.dis = true;
     if (opensList(a)) act.pop = true;
     if (a['aria-selected'] === 'true' || a['aria-pressed'] === 'true' || a['aria-checked'] === 'true' || a['aria-expanded'] === 'true') act.on = true;
@@ -1379,9 +1390,26 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       case 'video':
       case 'audio':
         return;
-      case 'summary': {
+      case 'details': {
+        const was = detailsOpen;
+        detailsOpen = 'open' in a;
         boundary();
         walkChildren(n);
+        boundary();
+        detailsOpen = was;
+        return;
+      }
+      case 'summary': {
+        boundary();
+        // in a browser what it folds away is not shown, so it is the control that shows it (plain HTTP reads both)
+        const l = live && n.n !== undefined && !inLabel && !containsInteractive(n) && wc(n) <= 40 ? labelOf(n, a) : '';
+        if (l) {
+          const act = mkClick(n, a, l, 'click');
+          if (detailsOpen) act.on = true;
+          pushAct(withTid(act, a));
+          const h = findDesc(n, (x) => /^h[1-6]$/.test(x.t));
+          if (h && !flat) return flush('h', { lv: Number(h.t[1]) });
+        } else walkChildren(n);
         return boundary();
       }
       case 'noscript':

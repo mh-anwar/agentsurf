@@ -106,3 +106,28 @@ describe('text that reacts to clicks', () => {
     for (const [name, id] of [['Opening hours', 'h'], ['Floor plan', 'i'], ['Flat by the harbour', 'c']]) assert.match((await a.go(`click('${name}'); find('pressed')`)).text, new RegExp(`pressed ${id}`));
   });
 });
+
+// ── 3. john lewis ──
+const FOLD = (name: string, inner: string, tag = 'span') => `<li><details><summary><${tag}>${name}<i class=vh> filter</i></${tag}></summary>${inner}</details></li>`;
+pages['/filters'] = page('Pans', `<style>.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}#ck{position:fixed;inset:0;background:#fff;z-index:9}</style>
+<h1>Pans</h1><a href="/brands">Brands</a><div role=dialog aria-label=Filters><h2>Filters</h2><ul>${FOLD('Material', '<label><input type=checkbox> Steel</label>')}${FOLD('Brand', '<label><input type=checkbox> Le Creuset (12)</label><label><input type=checkbox> Tefal (30)</label>', 'h3')}</ul>
+<details open><summary><h3>On offer</h3></summary><label><input type=checkbox> Reduced (4)</label></details></div>
+<div id=ck role=dialog class=cookies><p>We use cookies on this site.</p><button onclick="ck.remove()">Allow all</button></div>`);
+
+describe('a part that is folded away', () => {
+  for (const engine of ['chrome', 'ghost']) {
+    it(`has a control that opens it, also under a cookie dialog (${engine})`, async () => {
+      const a = await visit('/filters', engine);
+      assert.match(a.first, /\[Brand(?: filter)?\]\d+/, a.first);
+      assert.match(a.first, /### \[On offer ✓\]\d+/);
+      if (engine === 'chrome') assert.doesNotMatch(a.first, /Le Creuset/);
+      const r = await a.go("click('Brand'); find('Le Creuset')");
+      assert.match(r.text, /\{\[ \] Le Creuset \(12\)\}\d+/, r.text);
+      assert.match(r.text, /^ok/);
+    });
+  }
+  it('is read whole over plain HTTP, where nothing is folded', async () => {
+    const a = await visit('/filters', 'wire');
+    assert.match(a.first, /Le Creuset/);
+  });
+});
