@@ -1,7 +1,8 @@
 // How long agentsurf itself takes per call on live pages: two checkouts, the same programs, one after the other.
 //
-//   node bench/tooltime/run.ts --old ../agentsurf-base --new . --rounds 5 [--only maps,coursera] [--jobs 2] [--out out.jsonl]
+//   node bench/tooltime/run.ts --old ../agentsurf-base --new . --rounds 5 [--only maps,coursera] [--jobs 2] [--fresh] [--out out.jsonl]
 //
+// What a side learned of a site in one round it knows in the next; with --fresh every run starts knowing nothing.
 // Each checkout runs in a process and browser of its own that stays up for the whole run. Every round runs each program in
 // both, back to back, in alternating order, in a new session. Round 0 warms up (browser start, what the atlas learns) and is
 // not counted. For each run: wall time, the phases (src/trace.ts), CPU of the agentsurf process and of the browser under it,
@@ -27,6 +28,9 @@ interface Sample {
   tier?: string;
   out: string;
   page: string;
+  /** where the links of the page's content lead (without their queries) */
+  links?: string[];
+  url?: string;
 }
 
 // ── one checkout ──
@@ -59,17 +63,25 @@ function cpuBelow(root: number): number {
 async function worker(tree: string): Promise<void> {
   const { createAgentsurf } = await import(join(tree, 'src/index.ts'));
   const { traced } = await import(join(tree, 'src/trace.ts'));
-  const { loadSession } = await import(join(tree, 'src/session.ts'));
+  const { loadSession, allActs } = await import(join(tree, 'src/session.ts'));
   const { openStore } = await import(join(tree, 'src/store/index.ts'));
   const { blockText } = await import(join(tree, 'src/blocks.ts'));
-  const store = await openStore('memory:');
-  const rt = await createAgentsurf({ store, cache: false });
+  let store = await openStore('memory:');
+  let rt = await createAgentsurf({ store, cache: false });
+  // --fresh: nothing learned of any site, but a browser that is up
+  const fresh = async () => {
+    await rt.close();
+    store = await openStore('memory:');
+    rt = await createAgentsurf({ store, cache: false });
+    await rt.run('warm', "engine('chrome'); open('about:blank')", { interactive: true }).catch(() => {});
+  };
   process.on('message', async (m: { id: number; program: Program } | 'end') => {
     if (m === 'end') {
       await rt.close();
       process.exit(0);
     }
     const s = `t${m.id}`;
+    if (process.argv.includes('--fresh')) await fresh();
     const r: Sample = { ok: true, ms: 0, phases: {}, tags: {}, cpuNode: 0, cpuBrowser: 0, out: '', page: '' };
     const add = (to: Record<string, number>, from: Record<string, number>) => {
       for (const [k, v] of Object.entries(from)) to[k] = (to[k] ?? 0) + v;
@@ -91,6 +103,9 @@ async function worker(tree: string): Promise<void> {
       }
       const rec = await loadSession(store, s);
       r.tier = rec.page?.tier;
+      r.url = rec.page?.url;
+      const links = (rec.page ? allActs(rec.page) : []) as { act: { k: string; href?: string; l: string }; block: { r: string } }[];
+      r.links = [...new Set(links.filter((x) => x.act.k === 'link' && x.act.href && (x.block.r === 'main' || x.block.r === 'other')).map((x) => x.act.href!.split(/[?#]/)[0]))];
       r.page = rec.page ? rec.page.title + '\n' + rec.page.blocks.map((b: unknown) => blockText(b)).join('\n') : '';
       await rt.deps.engines.chrome?.release(rec.id).catch(() => {});
     } catch (e) {
@@ -122,6 +137,10 @@ function kept(a: string, b: string): number {
   }
   return all ? n / all : 1;
 }
+
+/** the share of a's links that b has too */
+const linksKept = (a: Sample, b: Sample) => (a.links?.length ? a.links.filter((x) => b.links?.includes(x)).length / a.links.length : NaN);
+const known = (xs: number[]) => xs.filter((x) => !Number.isNaN(x));
 
 const quantile = (xs: number[], q: number) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -160,7 +179,7 @@ async function start(tree: string): Promise<Side> {
 
 function startOne(tree: string): Promise<Side> {
   const home = mkdtempSync(join(tmpdir(), 'tooltime-'));
-  const child: ChildProcess = fork(fileURLToPath(import.meta.url), ['--worker', resolve(tree)], {
+  const child: ChildProcess = fork(fileURLToPath(import.meta.url), ['--worker', resolve(tree), ...(process.argv.includes('--fresh') ? ['--fresh'] : [])], {
     env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_HOME: home },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
@@ -183,7 +202,7 @@ function startOne(tree: string): Promise<Side> {
 export function report(rows: Row[]): string {
   const L: string[] = [];
   const ids = [...new Set(rows.map((r) => r.id))];
-  L.push('| Program | Pairs | Old s | New s | Saved s (paired median) | Words kept | Old against old | Required text old / new |', '|:--|--:|--:|--:|--:|--:|--:|:--|');
+  L.push('| Program | Pairs | Old s | New s | Saved s (paired median) | Words kept | Old against old | Links kept | Old against old | Required text old / new |', '|:--|--:|--:|--:|--:|--:|--:|--:|--:|:--|');
   const f = (ms: number) => (ms / 1000).toFixed(1);
   const pc = (x: number) => (Number.isNaN(x) ? '–' : (x * 100).toFixed(0) + '%');
   for (const id of ids) {
@@ -192,7 +211,7 @@ export function report(rows: Row[]): string {
     const has = (s: Sample) => must.test(s.out) || must.test(s.page);
     const self = rs.slice(1).map((r, i) => kept(rs[i].old.page, r.old.page));
     L.push(
-      `| ${id} | ${rs.length} | ${f(median(rs.map((r) => r.old.ms)))} | ${f(median(rs.map((r) => r.new.ms)))} | ${f(median(rs.map((r) => r.old.ms - r.new.ms)))} | ${pc(median(rs.map((r) => kept(r.old.page, r.new.page))))} | ${pc(median(self))} | ${rs.filter((r) => has(r.old)).length} / ${rs.filter((r) => has(r.new)).length} |`,
+      `| ${id} | ${rs.length} | ${f(median(rs.map((r) => r.old.ms)))} | ${f(median(rs.map((r) => r.new.ms)))} | ${f(median(rs.map((r) => r.old.ms - r.new.ms)))} | ${pc(median(rs.map((r) => kept(r.old.page, r.new.page))))} | ${pc(median(self))} | ${pc(median(known(rs.map((r) => linksKept(r.old, r.new)))))} | ${pc(median(known(rs.slice(1).map((r, i) => linksKept(rs[i].old, r.old)))))} | ${rs.filter((r) => has(r.old)).length} / ${rs.filter((r) => has(r.new)).length} |`,
     );
   }
   const side = (k: 'old' | 'new') => rows.map((r) => r[k]);

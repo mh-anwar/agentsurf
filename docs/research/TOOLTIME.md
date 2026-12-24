@@ -99,3 +99,46 @@ All of it applies to an agent's call only (`SessionCtx.agent`). `agentsurf test`
 
 - A page that fills itself from a message sent by another site's frame can be read before that message comes.
 - A page that only starts its work on a timer longer than 1 s after all else has gone quiet needs `wait('text')` or `wait(timeout=3)`.
+
+# Round two: searches and guessed words
+
+Base `9b49824`, changed `0711fca`, 2026-12-24, `bench/tooltime` with 20 more programs. Three machines, load at most 3.9 of 8 cores.
+
+| Programs | Pairs | Median s | p90 s | All together s | Faster in |
+|:--|--:|--:|--:|--:|--:|
+| `open(); search()`, the site searched before | 40 | 5.7 → 3.0 | 7.9 → 4.4 | 198 → 106 | 33 |
+| `open(); search()`, nothing learned (`--fresh`) | 50 | 5.0 → 4.1 | 8.4 → 6.4 | 254 → 211 | 29 |
+| `wait()` for a word that never comes | 24 | 4.6 → 2.8 | 14.8 → 7.9 | 135 → 86 | 16 |
+| a click that opens a page, a slow answer | 16 | 5.2 → 5.3 | 6.8 → 7.2 | 72 → 73 | 7 |
+| the 21 programs of round one | 84 | 3.2 → 3.2 | 6.1 → 5.9 | 304 → 307 | 36 |
+
+**The same results?** The required text was there in all 164 and 50 runs of both sides. Of the ten searches, seven led to the same
+address and the same list, but for what the site itself changes between two visits. Three led somewhere else on purpose: MDN, Open
+Library and Google Maps were answered with web results before, and with the site's own results now.
+
+## What was found
+
+- **Front pages drawn only to be left.** The HTML mostly says where the search is, and a browser drew the page all the same.
+- **Forms that lead back to their page.** The search is their script's: it was typed every time (8 s), and nothing was learned from it.
+- **"No search box found" on sites that publish their search** as OpenSearch or schema.org `SearchAction`. They got web results.
+- **How long after a page has come to rest can a word still come?** On 48 live pages watched for 15 s and 24 more after a click or
+  typing, watched for 12 s: after 1.5 s of rest nothing new on any page, except four words on one that had just received them. An
+  answer that has just arrived now counts as under way for 0.3 s, for every settle and wait of an agent. A missed wait on a page at
+  rest ended after about 0.35 s on 43 of 47 pages, against 3 s and more.
+- **None of 47 live pages at rest showed "Loading…" or a busy sign**, so one that does is believed, for up to 8 s.
+
+## Tried and dropped
+
+- **Reading a front page in the browser as soon as it is parsed.** Where plain HTTP does not get the page, it is mostly a script's
+  challenge or a wall: on 16 sites this never once saved anything.
+- **Settling less on the network.** 41% of the time is booked there, but after the text has stood still the network held only 5 of 47
+  pages for more than 0.6 s, and the longest of them was still bringing its text.
+- **Ending `wait('x', timeout=…)` early.** None of the ten missed waits in 257 recorded calls had a timeout, and it is the one way to
+  insist. It is waited out.
+
+## Known limits
+
+- A remembered search skips the front page: a notice shown only there is not seen (the result says that it was not loaded).
+- Whether results are results is judged by the words searched for. A page in another language or script than the words is opened the
+  long way round.
+- The first search on a site whose search is only a script's box still takes its 8 s.
