@@ -76,3 +76,22 @@ Both sides listed the same number of results in 35 of 36 pairs, and in 33 every 
 
 That run also showed a browser started for nothing: when Bing had answered already, two refusals by others still started one. Corrected
 afterwards (`b20c7f5`), so a search that plain requests answer starts a browser only if two engines refuse before one answers.
+Seen again on `b20c7f5`: in the three searches Bing answered, no browser was started (7 pairs, load 14 to 23, so their times do not count).
+
+**Whole tasks: no difference shown.** `dev-v2`, 70 tasks, one repeat, two shards, `c3b1808` against `b20c7f5`, giedi-prime:
+
+| Per task | Old | New | Difference [95% interval] | p |
+|:--|--:|--:|--:|--:|
+| tool seconds | 9.5 | 10.2 | +0.7 [-0.8, +2.4] | 0.38 |
+| total seconds | 18.3 | 19.2 | +0.9 [-1.1, +3.0] | 0.39 |
+| calls | 4.6 | 4.7 | +0.1 [-0.5, +0.6] | 0.77 |
+| input tokens | 50,936 | 47,971 | -2,965 [-11,886, +4,579] | 0.53 |
+| passed | 60 of 70 | 55 of 70 | -7 points [-14, 0] | 0.13 |
+
+- The run could not have shown the gain. Web searches are about 1.1 s of a task, of which this saves a few tenths; the interval is 3 s wide.
+- The machine was not calm throughout: for 28 of the 70 tasks a run started at a load above 12 on 12 cores.
+- Six tasks passed only with the old build, one only with the new. Read one by one, none was lost to different search results: four
+  of the six made no web search in the new run, one misread the right kind of article, and one gave the same recipe that the judge
+  accepted from the old build. With one repeat a loss of quality is not ruled out either; three repeats would tell more.
+
+The rows are in `~/keep/agentsurf-bench/think-ahead-2026-12-24`, the replay, scoring and pairing scripts in `think-ahead-work` beside it.
