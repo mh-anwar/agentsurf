@@ -65,6 +65,27 @@ export function signFlipP(diffs: number[], samples = 20_000, seed = 'signflip'):
   return (hits + 1) / (samples + 1);
 }
 
+const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/** Like bootstrapCI, but whole groups (the tasks of one site) are drawn, since they rise and fall together. */
+export function groupedCI(groups: number[][], iterations = 10_000, seed = 'paired'): [number, number] {
+  if (!groups.length) return [0, 0];
+  const rng = new Rng(seed);
+  const sums = groups.map(total);
+  const means = new Float64Array(iterations);
+  for (let i = 0; i < iterations; i++) {
+    let s = 0, n = 0;
+    for (let k = 0; k < groups.length; k++) {
+      const g = Math.floor(rng.next() * groups.length);
+      s += sums[g]!;
+      n += groups[g]!.length;
+    }
+    means[i] = s / n;
+  }
+  means.sort();
+  return [means[Math.floor(0.025 * iterations)]!, means[Math.ceil(0.975 * iterations) - 1]!];
+}
+
 export interface PairedMetric {
   name: string;
   tasks: number;
@@ -88,8 +109,9 @@ export function verdictOf(lo: number, hi: number, p: number, higherIsBetter: boo
   return (lo > 0) === higherIsBetter ? 'better' : 'worse';
 }
 
-/** `other` against `base`, on the cells both have. */
-export function paired(rows: Row[], base: string, other: string, metrics: Metric[] = METRICS): PairedMetric[] {
+/** `other` against `base`, on the cells both have. `by: 'site'` resamples sites and turns the sign of whole sites, for samples with several tasks per site. */
+export function paired(rows: Row[], base: string, other: string, metrics: Metric[] = METRICS, by: 'task' | 'site' = 'task'): PairedMetric[] {
+  const siteOf = new Map(rows.map((r) => [r.task, r.site]));
   const cells = new Map<string, { task: string; base?: Row; other?: Row }>();
   for (const r of rows) {
     if (r.tool !== base && r.tool !== other) continue;
@@ -113,10 +135,13 @@ export function paired(rows: Row[], base: string, other: string, metrics: Metric
       n++;
     }
     // task order fixes the seeded resampling, whatever order the rows were written in
-    const perTask = [...byTask.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([, t]) => ({ base: mean(t.base), other: mean(t.other) }));
+    const perTask = [...byTask.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([task, t]) => ({ site: siteOf.get(task)!, base: mean(t.base), other: mean(t.other) }));
     const diffs = perTask.map((t) => t.other - t.base);
-    const [lo, hi] = bootstrapCI(diffs);
-    const p = signFlipP(diffs);
+    const bySite = new Map<string, number[]>();
+    for (const t of perTask) bySite.set(t.site, [...(bySite.get(t.site) ?? []), t.other - t.base]);
+    const groups = [...bySite.values()];
+    const [lo, hi] = by === 'task' ? bootstrapCI(diffs) : groupedCI(groups);
+    const p = signFlipP(by === 'task' ? diffs : groups.map(total));
     return {
       name: m.name,
       tasks: perTask.length,

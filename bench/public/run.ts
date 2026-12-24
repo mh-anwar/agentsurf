@@ -1,7 +1,7 @@
 // Public-benchmark runner: a frozen sample of WebVoyager or WebBench on the live web, every tool, one agent model.
 //
 //   node bench/public/run.ts --builds old=/path/dist/agentsurf.mjs,new=dist/agentsurf.mjs --split dev-v2 --repeats 3 --out dir
-//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3]
+//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3|sealed-v3-all]
 //        [--limit N] [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25]
 //        [--repeats 1] [--timeout 300] [--out dir] [--shards N | --shard i/N] [--merge]
 //        [--rejudge [--unjudged-only]] [--summary-only]
@@ -24,11 +24,13 @@ import { createInterface } from 'node:readline';
 import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS } from '../baselines/tools.ts';
 import { runAgentTask, type ToolId } from '../baselines/run-agent.ts';
 import { sampleHash, sampleTasks, type PublicTask } from './sample.ts';
-import { blind, judge, JUDGE_MODEL, judgeRules, type Picture } from './judge.ts';
+import { blind, judge, JUDGE_MODEL, judgeRules } from './judge.ts';
+import { evidence, evidenceV3, pictures } from './evidence.ts';
 import { summarize, type Row } from './summary.ts';
 import { buildVariant, depDifference, hashBuild, inspectBuild, parseBuilds, type Build } from './builds.ts';
 import { cellKey, infraReason, readJsonl, readResults, ResultsStore, shardDirs } from './store.ts';
 import { assignShards, siteGroup } from './shards.ts';
+import { openSites } from './webbench.ts';
 import { checkTools } from './preflight.ts';
 
 const argv = process.argv.slice(2);
@@ -55,7 +57,7 @@ const { values } = parseArgs({
   },
 });
 
-const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2', 'dev-v3', 'sealed-v3'];
+const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2', 'dev-v3', 'sealed-v3', 'sealed-v3-all'];
 const split = values.split ?? 'dev';
 if (!SPLITS.includes(split)) throw new Error(`--split must be one of ${SPLITS.join(', ')}`);
 const integer = (name: string, v: string, max: number) => {
@@ -73,13 +75,14 @@ if (builds && values.tools) throw new Error('give --builds or --tools, not both'
 const named = builds?.map((b) => b.name) ?? values.tools?.split(',').map((s) => s.trim()).filter(Boolean);
 const tools: string[] = named ?? ['agentsurf', 'playwright-mcp'];
 
-const sampleVersion = split.endsWith('-v3') ? 3 : split.endsWith('-v2') ? 2 : 1;
-const sampleSha = sampleHash(sampleVersion);
+const sampleVersion = /-v3(-all)?$/.test(split) ? 3 : split.endsWith('-v2') ? 2 : 1;
+const extended = split === 'sealed-v3-all';
+const sampleSha = sampleHash(extended ? '3-all' : sampleVersion);
 const sealed = split.startsWith('sealed') || split === 'all';
 
 // ── task selection: filter, then interleave across sites so --limit spreads out ──
 function selectTasks(): PublicTask[] {
-  let pick: PublicTask[] = sampleTasks(sampleVersion).filter((t) => split === 'all' || t.split === split.replace(/-v\d$/, ''));
+  let pick: PublicTask[] = sampleTasks(extended ? '3-all' : sampleVersion).filter((t) => split === 'all' || t.split === split.replace(/-v\d(-all)?$/, ''));
   if (values.sites) {
     const want = values.sites.split(',').map((s) => s.trim().toLowerCase());
     pick = pick.filter((t) => want.includes(t.site.toLowerCase()));
@@ -104,52 +107,6 @@ function extractAnswer(text: string): { answer: string; hasLine: boolean } {
   const ms = [...text.matchAll(/^\s*\**ANSWER:\**\s*([\s\S]*)$/gm)];
   const last = ms[ms.length - 1];
   return last ? { answer: last[1]!.trim(), hasLine: true } : { answer: text.trim(), hasLine: false };
-}
-
-/**
- * What the agent saw, for the judge: every tool result of the transcript, oldest first, within `maxChars`. The newest
- * result keeps up to 15k characters and earlier ones up to 8k each, newest first while they fit. A picture is only
- * marked: the judge cannot see it. (Before 2026-12-22 the judge got the last three results within 12k characters, and
- * failed right answers whose evidence was on an earlier page; `--rejudge` rebuilds this from the transcripts.)
- */
-function evidence(path: string, limits = { all: 70_000, last: 15_000, earlier: 8_000 }): string {
-  const texts = toolResults(path).map((parts) => parts.map((p) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'image' ? '[a screenshot the agent saw; not available to you]' : '')).filter(Boolean).join('\n')).filter((t) => t.trim());
-  const out: string[] = [];
-  let left = limits.all;
-  for (let k = texts.length - 1; k >= 0 && left > 200; k--) {
-    const cap = Math.min(left, k === texts.length - 1 ? limits.last : limits.earlier);
-    const t = texts[k]!;
-    out.unshift(t.length > cap ? t.slice(0, cap) + `\n… [${t.length - cap} more characters]` : t);
-    left -= Math.min(t.length, cap);
-  }
-  return out.join('\n--- next tool result ---\n');
-}
-
-type ResultPart = { type: string; text?: string; source?: { type?: string; media_type?: string; data?: string } };
-
-/** The content of every tool result in a transcript, oldest first. */
-function toolResults(path: string): ResultPart[][] {
-  const out: ResultPart[][] = [];
-  try {
-    for (const l of readFileSync(path, 'utf8').split('\n')) {
-      if (!l.includes('"tool_result"')) continue;
-      const d = JSON.parse(l);
-      if (d.type !== 'user' || !Array.isArray(d.message?.content)) continue;
-      for (const b of d.message.content) {
-        if (b.type !== 'tool_result') continue;
-        out.push(typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : Array.isArray(b.content) ? b.content : []);
-      }
-    }
-  } catch {}
-  return out;
-}
-
-/** v3: whole pages fit, so a tool that prints much is not judged on the first tenth of it; and nothing in it names the tool. */
-const evidenceV3 = (path: string) => blind(evidence(path, { all: 240_000, last: 80_000, earlier: 40_000 })).replaceAll('[a screenshot the agent saw; not available to you]', '[a picture]');
-
-/** The last pictures a tool returned, for the v3 judge. */
-function pictures(path: string, n = 3): Picture[] {
-  return toolResults(path).flat().filter((p) => p.type === 'image' && p.source?.type === 'base64' && p.source.data).slice(-n).map((p) => ({ media_type: p.source!.media_type!, data: p.source!.data! }));
 }
 
 function prompt(t: PublicTask): string {
@@ -190,7 +147,9 @@ function writeSummary(): string {
   const only = values.sites || values.tasks || values.limit || values.split ? new Set(selectTasks().map((t) => t.id)) : undefined;
   const res = readResults(outDir);
   const rows = [...res.rows.values()].filter((r) => list.includes(r.tool) && (!only || only.has(r.task)));
-  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: Math.max(0, ...rows.map((r) => r.repeat)) }, { failures: res.failures, torn: res.torn });
+  const at = values.split ?? was.split ?? split;
+  const bySite = at === 'sealed-v3-all' && rows.length ? { open: openSites([...new Set(rows.map((r) => r.site))]).open } : undefined;
+  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: Math.max(0, ...rows.map((r) => r.repeat)) }, { failures: res.failures, torn: res.torn, bySite });
   writeAtomic(join(outDir, 'summary.md'), md);
   return md;
 }
@@ -279,6 +238,18 @@ function joinShards(n: number, tasks: PublicTask[], fixed: unknown): string[][] 
   return have.sites;
 }
 
+/** The exact tools of a `--tools` run. agentsurf runs from this checkout, so its source must be a commit. */
+function pinnedTools(): Record<string, string> {
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
+  const root = git('rev-parse', '--show-toplevel');
+  if (tools.includes('agentsurf') && git('status', '--porcelain', '--', join(root, 'src'), join(root, 'package-lock.json'))) throw new Error('src/ or package-lock.json has uncommitted changes; commit them first, the run names a commit');
+  const npm: Record<string, string> = { 'playwright-mcp': VERSIONS['@playwright/mcp'], 'chrome-devtools-mcp': VERSIONS['chrome-devtools-mcp'], 'agent-browser': VERSIONS['agent-browser'], 'browser-use': BROWSER_USE.version, 'lightpanda-mcp': VERSIONS.lightpanda };
+  return {
+    browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
+    ...Object.fromEntries(tools.map((t) => [t, t === 'agentsurf' ? `src ${git('rev-parse', 'HEAD:src')}` : npm[t] ?? 'unknown'])),
+  };
+}
+
 async function inspect(): Promise<Build[]> {
   const home = mkdtempSync(join(tmpdir(), 'aw-build-check-'));
   try {
@@ -301,6 +272,9 @@ async function run(): Promise<void> {
     sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL, ...(sampleVersion === 3 ? { judgeRules: judgeRules() } : {}),
     ...(checked ? { builds: Object.fromEntries(checked.map((b) => [b.name, b.sha256])) } : {}),
   };
+
+  // the published sealed run spans several usage windows: nothing that is compared may change between them
+  if (extended) Object.assign(fixed, { openSha256: openSites(all.map((t) => t.site)).sha256, ...(builds ? {} : { tools: pinnedTools() }) });
 
   // a task's place in the whole list sets the tool order, so sharding does not change it
   let mine = all.map((task, i) => ({ task, i }));
