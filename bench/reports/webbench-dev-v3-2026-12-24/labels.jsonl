@@ -1,0 +1,50 @@
+{"key":"playwright-mcp/WB-1849/1","n":0,"label":"fail","close":true,"why":"search results sorted by date, none of them an event in Los Angeles"}
+{"key":"chrome-devtools-mcp/WB-91/1","n":1,"label":"fail","why":"blocked by a robot check"}
+{"key":"playwright-mcp/WB-892/1","n":2,"label":"pass","why":"five projects, step counts and summaries are on their pages"}
+{"key":"playwright-mcp/WB-2023/1","n":3,"label":"pass","why":"portal and tool shown"}
+{"key":"chrome-devtools-mcp/WB-382/1","n":4,"label":"fail","why":"maintenance page"}
+{"key":"chrome-devtools-mcp/WB-446/1","n":5,"label":"fail","close":true,"why":"years only, no articles named; the 1930s to 1950s are in the archive and missing"}
+{"key":"agentsurf/WB-1837/1","n":6,"label":"fail","why":"no video list"}
+{"key":"agentsurf/WB-1663/1","n":7,"label":"pass","why":"first three results in order"}
+{"key":"agentsurf/WB-2675/1","n":8,"label":"pass","why":"newest press release on the subject, summary faithful"}
+{"key":"agentsurf/WB-1562/1","n":9,"label":"fail","why":"blocked"}
+{"key":"chrome-devtools-mcp/WB-597/1","n":10,"label":"pass","why":"date and DOI in the page's own data"}
+{"key":"playwright-mcp/WB-1562/1","n":11,"label":"pass","why":"three metrics from the comparison page"}
+{"key":"chrome-devtools-mcp/WB-2045/1","n":12,"label":"pass","why":"titles and descriptions from each list's page"}
+{"key":"chrome-devtools-mcp/WB-1562/1","n":13,"label":"pass","why":"three metrics from the comparison page"}
+{"key":"chrome-devtools-mcp/WB-2701/1","n":14,"label":"pass","why":"first result when sorted by date"}
+{"key":"agentsurf/WB-2425/1","n":15,"label":"fail","why":"no list of papers given"}
+{"key":"chrome-devtools-mcp/WB-1065/1","n":16,"label":"pass","why":"first five of the guide's top places"}
+{"key":"chrome-devtools-mcp/WB-973/1","n":17,"label":"fail","why":"blocked"}
+{"key":"agentsurf/WB-2071/1","n":18,"label":"fail","why":"blocked"}
+{"key":"agentsurf/WB-1406/1","n":19,"label":"fail","why":"one channel only, the task asks for all programmes"}
+{"key":"chrome-devtools-mcp/WB-115/1","n":20,"label":"fail","why":"blocked"}
+{"key":"playwright-mcp/WB-115/1","n":21,"label":"fail","why":"blocked"}
+{"key":"playwright-mcp/WB-461/1","n":22,"label":"pass","close":true,"why":"all titles and starting prices of the first page; the site shows no upper price"}
+{"key":"chrome-devtools-mcp/WB-549/1","n":23,"label":"fail","close":true,"why":"a guessed address gave 404, the site does not show that the section is gone"}
+{"key":"playwright-mcp/WB-2017/1","n":24,"label":"fail","why":"did not load"}
+{"key":"chrome-devtools-mcp/WB-1132/1","n":25,"label":"pass","close":true,"why":"newest-first results show no HIIT article in the month; says so and gives the nearest"}
+{"key":"chrome-devtools-mcp/WB-1153/1","n":26,"label":"pass","why":"the article's own sub-headings, complete"}
+{"key":"playwright-mcp/WB-226/1","n":27,"label":"fail","why":"stopped before an article was reached"}
+{"key":"playwright-mcp/WB-1820/1","n":28,"label":"fail","why":"blocked"}
+{"key":"playwright-mcp/WB-2082/1","n":29,"label":"pass","close":true,"why":"reviewer right; the biography shows no degree beyond MD and the answer says so"}
+{"key":"chrome-devtools-mcp/WB-2071/1","n":30,"label":"fail","why":"blocked"}
+{"key":"agentsurf/WB-119/1","n":31,"label":"pass","why":"steps match the page"}
+{"key":"agentsurf/WB-597/1","n":32,"label":"pass","why":"date and DOI right, sorted by most cited"}
+{"key":"chrome-devtools-mcp/WB-2675/1","n":33,"label":"fail","why":"blocked"}
+{"key":"agentsurf/WB-973/1","n":34,"label":"pass","why":"the one cereal offer of the weekly ad"}
+{"key":"chrome-devtools-mcp/WB-883/1","n":35,"label":"pass","why":"three lowest prices with their shops"}
+{"key":"chrome-devtools-mcp/WB-2563/1","n":36,"label":"fail","why":"blocked"}
+{"key":"chrome-devtools-mcp/WB-1837/1","n":37,"label":"fail","why":"robot check"}
+{"key":"playwright-mcp/WB-544/1","n":38,"label":"pass","why":"prices from the results, stock seen on each product page"}
+{"key":"chrome-devtools-mcp/WB-1244/1","n":39,"label":"fail","why":"blocked"}
+{"key":"agentsurf/WB-2023/1","n":40,"label":"pass","why":"tool from the portal's page"}
+{"key":"playwright-mcp/WB-1132/1","n":41,"label":"pass","close":true,"why":"as 25"}
+{"key":"agentsurf/WB-883/1","n":42,"label":"fail","close":true,"why":"two shops only, the third item is frozen slices, called cheapest without looking at the other shops"}
+{"key":"agentsurf/WB-544/1","n":43,"label":"fail","why":"says in stock, but no page it saw shows stock: the wait for a buy button failed"}
+{"key":"agentsurf/WB-1517/1","n":44,"label":"fail","why":"no reviews"}
+{"key":"agentsurf/WB-2222/1","n":45,"label":"pass","why":"first of the videos sorted by latest"}
+{"key":"chrome-devtools-mcp/WB-272/1","n":46,"label":"pass","why":"three results with author and date"}
+{"key":"agentsurf/WB-1028/1","n":47,"label":"fail","why":"gave up on the filter"}
+{"key":"agentsurf/WB-382/1","n":48,"label":"pass","why":"first three results with their specifications"}
+{"key":"playwright-mcp/WB-1929/1","n":49,"label":"pass","why":"requirements match the catalogue page"}
