@@ -173,6 +173,9 @@ and the agent is told that in-page state was reset.
 
 Forking a session is copying its record.
 
+`agentsurf run` is a process per call; a helper process (`src/helper`) keeps the runtime between calls that have the same
+settings, so live pages survive there too ([research/STAY-OPEN.md](research/STAY-OPEN.md)).
+
 ## Conventions for all code
 
 - TypeScript run directly by Node ≥ 22.15 (type stripping). **Erasable syntax only**: no `enum`,
@@ -206,6 +209,7 @@ src/search/        web search providers
 src/atlas/         site knowledge
 src/extract/       record extraction and pagination
 src/watch/         subscriptions
+src/helper/        the background process that keeps pages open between `agentsurf run` calls
 bench/sites/       local fixture web ("the farm") with ground truth
 bench/baselines/   other tools, installed and wrapped for comparison
 ```

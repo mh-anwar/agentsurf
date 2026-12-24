@@ -3197,6 +3197,9 @@ function setChecked(rc: RunCtx, act: Act, block: Block, on: boolean) {
 
 // ───────────────────────────── runtime ─────────────────────────────
 
+/** Which save of a session a record is. */
+const stampOf = (rec: SessionRecord): string => `${rec.created}.${rec.view.seq}`;
+
 export class RuntimeImpl implements Runtime {
   deps: RuntimeDeps;
   opts: Required<Omit<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots' | 'light'>> & Pick<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots'> & { light: LightChoice };
@@ -3302,6 +3305,8 @@ export class RuntimeImpl implements Runtime {
       const e = this.deps.engines[tier];
       p = e ? e.available().catch(() => false) : Promise.resolve(false);
       this.avail.set(tier, p);
+      // a browser installed later is found by a process that lives on
+      void p.then((ok) => ok || setTimeout(() => this.avail.delete(tier), 5000).unref());
     }
     return p;
   }
@@ -3350,7 +3355,35 @@ export class RuntimeImpl implements Runtime {
     return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {})));
   }
 
-  private readonly leaseOwner = Math.random().toString(36).slice(2);
+  readonly leaseOwner = Math.random().toString(36).slice(2);
+
+  /** Free a session whose run died with its process (the caller knows that `owner` is gone), rather than wait for the lease to run out. */
+  async dropLease(session: string, owner: string): Promise<void> {
+    const cur = await this.deps.store.get<{ o: string }>(LEASE_NS, session);
+    if (cur?.o === owner) await this.deps.store.cas?.(LEASE_NS, session, cur, undefined);
+  }
+
+  /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
+  private readonly held = new Map<string, { stamp: string; ids: string[] }>();
+
+  private hold(rec: SessionRecord): void {
+    this.held.delete(rec.id);
+    this.held.set(rec.id, { stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
+    if (this.held.size > 5000) this.held.delete(this.held.keys().next().value!);
+  }
+
+  /** The sessions with pages open in this process, least recently used first. */
+  openPages(): { session: string; pages: number; busy: boolean }[] {
+    const engines = Object.values(this.deps.engines);
+    return [...this.held].map(([session, h]) => ({ session, pages: h.ids.filter((id) => engines.some((e) => e?.live?.(id))).length, busy: this.locks.has(session) })).filter((x) => x.pages);
+  }
+
+  /** Close the session's pages here. Its record stays: the next run opens the page again from it. */
+  async letGo(session: string): Promise<void> {
+    const ids = this.held.get(session)?.ids ?? [];
+    this.held.delete(session);
+    for (const id of ids) for (const e of Object.values(this.deps.engines)) if (e?.live?.(id)) await e.release(id).catch(() => {});
+  }
 
   /**
    * Runs on one session also take turns across workers and processes that share the store (two writers of one session
@@ -3503,6 +3536,9 @@ export class RuntimeImpl implements Runtime {
     const timeout = AbortSignal.timeout(this.opts.runTimeoutMs);
     const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
     const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
+    // another process ran this session since: the page still open here is not the one the record describes
+    const held = this.held.get(session);
+    if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
@@ -3594,6 +3630,7 @@ export class RuntimeImpl implements Runtime {
     rec.guard = rc.guard.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
+      this.hold(rec);
     } catch (e) {
       this.count('errors');
       return { ok: false, text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };

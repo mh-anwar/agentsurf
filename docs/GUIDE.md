@@ -40,6 +40,24 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 **From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
 `agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
 
+### Pages stay open between runs
+
+The page of an `agentsurf run -s NAME` is still open in the next one, with everything done in it: the first call starts a
+small helper process in the background that keeps the sessions' pages and the browser, and later calls use it. It ends by
+itself after 10 minutes without a call.
+
+- `agentsurf status` shows the helpers that are running, their open pages and memory; `agentsurf stop` ends them. Both take
+  `--json`. Sessions are kept either way: without a helper a page is opened again from its address, as a note says.
+- Calls share a helper only if everything that decides what they may do is the same: environment, folder, options, policy and
+  secrets. Another setting, or another folder, gets a helper of its own (four at most), so a page stays open for calls from
+  the same folder.
+- `AGENTSURF_STAY_OPEN=0` turns it off. It is off by default when `CI` is set, in `agentsurf test` and under `node --test`
+  (`AGENTSURF_STAY_OPEN=1` turns it on there), and always off on Windows, with `AGENTSURF_CDP` and with a store in memory.
+- Only your own user can reach it: it listens on a unix socket in `~/.agentsurf/run`, never on a port.
+- Limits: `AGENTSURF_STAY_OPEN_IDLE=600` (seconds), `AGENTSURF_STAY_OPEN_PAGES=8`, `AGENTSURF_STAY_OPEN_MB=2000` (memory with the
+  browser). Beyond them the page used longest ago is closed.
+- If the helper dies during a call that may have changed something, the call fails and says so; it is not run twice.
+
 ### Reporting a bug
 
 An agent that finds agentsurf itself getting something wrong (a control missing from the view, a click
@@ -1075,6 +1093,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
+| `AGENTSURF_STAY_OPEN=0`, `AGENTSURF_STAY_OPEN_IDLE`, `AGENTSURF_STAY_OPEN_PAGES`, `AGENTSURF_STAY_OPEN_MB` | keep pages open between `agentsurf run` calls or not, and the limits ([more](#pages-stay-open-between-runs)) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
 ## Lightpanda engine (optional)
