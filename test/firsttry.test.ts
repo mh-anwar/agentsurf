@@ -140,12 +140,13 @@ describe('looks', () => {
     for (const verb of ['records', 'find']) {
       const pounds = await agent('/prices', `${verb}('£')`);
       assert.match(pounds, /Lamp[^]*£14\.19[^]*Rug/, verb);
-      assert.doesNotMatch(pounds, /Kettle|Mug|Gift/, verb);
+      // (records() ends by naming a few of the rows it left out)
+      assert.doesNotMatch(pounds.replace(/^\(\d+ without .*$/m, ''), /Kettle|Mug|Gift/, verb);
       assert.match(await agent('/prices', `${verb}('₹')`), /Kettle/, verb);
       for (const [q, name] of [['14.19', 'Lamp'], ['9.50', 'Mug']]) {
         const one = await agent('/prices', `${verb}('${q}')`);
         assert.match(one, new RegExp(name), verb + q);
-        assert.doesNotMatch(one, /Rug|Gift/, verb + q);
+        assert.doesNotMatch(one.replace(/^\(\d+ without .*$/m, ''), /Rug|Gift/, verb + q);
       }
     }
   });

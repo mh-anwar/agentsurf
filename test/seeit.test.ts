@@ -225,3 +225,46 @@ describe('a shortened list never looks complete', () => {
     }
   });
 });
+
+// ── 7. sofascore ──
+const asked: string[] = [];
+/** what a site sends to a browser, and to everything else */
+const guarded = (status: number, headers: Record<string, string>, forBrowser?: string): Answer => (q, s) => {
+  const browser = !!q.headers['sec-ch-ua'];
+  asked.push(`${new URL(q.url!, 'http://x').pathname} ${browser ? 'browser' : 'plain'}`);
+  if (browser && forBrowser) return void s.writeHead(200, { 'content-type': 'text/html' }).end(forBrowser);
+  s.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify({ error: { code: status, reason: 'Forbidden' } }));
+};
+const SCORES = page('Scores', '<main><h1>Live scores</h1><p>Compare players and teams of every league.</p></main>');
+
+describe('a refusal over plain HTTP', () => {
+  for (const status of [401, 403, 429]) {
+    it(`${status} with a JSON body: the browser asks once, and gets the page`, async () => {
+      pages[`/only-browsers-${status}`] = guarded(status, { 'retry-after': '0' }, SCORES);
+      const a = await visit(`/only-browsers-${status}`, '');
+      assert.match(a.first, /Live scores/, a.first);
+      assert.doesNotMatch(a.first, /blocked/);
+    });
+  }
+  it('a check for humans is reported as blocked', async () => {
+    pages['/then-check'] = guarded(403, {}, page('Just a moment...', '<h1>x.example</h1><p>Verify you are human by completing the action below.</p>'));
+    assert.match((await visit('/then-check', '')).first, /^blocked: this site shows a bot check/);
+  });
+  it('a refusal of both is final: said as before, and the browser does not ask again', async () => {
+    pages['/nobody'] = guarded(403, {});
+    asked.length = 0;
+    const a = await visit('/nobody', '');
+    assert.match(a.first, /^blocked: this site refused the page \(HTTP 403\)\nnext: search\(/, a.first);
+    assert.match(a.first, /reason=Forbidden/, 'what the site said, as plain HTTP read it');
+    await a.go(`open('${base}/nobody?2')`);
+    assert.deepEqual(asked, ['/nobody plain', '/nobody browser', '/nobody plain']);
+    rt.refusedBoth.clear();
+  });
+  it('one that names a wait or asks for a password is the same for a browser', async () => {
+    pages['/later'] = guarded(429, { 'retry-after': '120' });
+    pages['/password'] = guarded(401, { 'www-authenticate': 'Basic realm="x"' });
+    asked.length = 0;
+    for (const p of ['/later', '/password']) await visit(p, '');
+    assert.deepEqual(asked.filter((x) => /browser/.test(x)), []);
+  });
+});
