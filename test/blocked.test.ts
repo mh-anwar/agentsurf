@@ -20,6 +20,7 @@ const PAGES: Record<string, [number, string, Record<string, string>?]> = {
   '/usb-hub/denied.html': [403, page('Access Denied', '<h1>Access Denied</h1><p>You don\'t have permission to access this page.</p>')],
   '/pay': [402, page('Access blocked', '<h1>Access blocked</h1>')],
   '/slow': [429, page('Too Many Requests', '<h1>Too Many Requests</h1>'), { 'retry-after': '120' }],
+  '/passes': [200, page('Just a moment...', `<main id=m><p>Verify you are human</p></main><script>setTimeout(()=>{document.title='Shop';m.innerHTML='<h1>Shop</h1><p>Usb hubs and cables</p>'},4000)</script>`)],
   // not refusals
   '/': [200, page('Shop', '<main><h1>Shop</h1><p>Usb hubs and cables</p></main>')],
   '/article': [200, page('How captchas work', `<main><h1>Are you a robot?</h1><p>"Verify you are human" is what a captcha says. ${long}</p></main>`)],
@@ -89,6 +90,29 @@ describe('blocked:', () => {
         assert.match(r.text, /^ok: /);
       }
     }
+  });
+
+  it('a wait on a refusal ends at once, on a bot check after 10 s, whatever it was asked for', async () => {
+    const timed = async (program: string) => {
+      const t0 = Date.now();
+      const r = await run(program);
+      return { ms: Date.now() - t0, text: r.text };
+    };
+    const [denied, plain, check, passes] = await Promise.all([
+      timed(`engine('chrome'); open('${url}/usb-hub/denied.html'); wait('Prices', timeout=30)`),
+      timed(`engine('chrome'); open('${url}/slow'); wait('Prices')`),
+      timed(`engine('chrome'); open('${url}/check200'); wait('Prices', or='Compare', timeout=40)`),
+      timed(`engine('chrome'); open('${url}/passes'); wait('Usb hubs', timeout=30); find('cables')`),
+    ]);
+    assert.ok(denied.ms < 9000, `${denied.ms} ms`);
+    assert.match(denied.text, /not waited: this site refused the page/);
+    assert.ok(plain.ms < 9000, `${plain.ms} ms`);
+    assert.match(plain.text, /not waited: this site is limiting requests/);
+    assert.ok(check.ms > 9000 && check.ms < 20_000, `${check.ms} ms`);
+    assert.match(check.text, /still the site's bot check after 1\d s/);
+    // one that lets the visitor through by itself is still waited for
+    assert.match(passes.text, /^ok:/);
+    assert.match(passes.text, /cables/);
   });
 
   it('a call that goes on to another page is ok, and says which one was blocked', async () => {

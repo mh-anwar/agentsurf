@@ -2763,6 +2763,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
     const text = typeof a === 'string' ? a : undefined;
+    if (text && rc.interactive && rc.rec.page && rc.refusedBy()) return waitVerb(rc, step); // for how long is decided there
     // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause
     const asked = text ? undefined : pauseMs(step);
     const ms = asked === undefined ? undefined : Math.min(asked, rc.waitLeft());

@@ -416,6 +416,8 @@ const STATES = new Set(['visible', 'hidden', 'enabled']);
 
 /** how long a page must have been at rest, with nothing under way, before an agent's wait for text stops early (docs/research/TOOLTIME.md) */
 export const IDLE_MS = 2000;
+/** how long a wait on a bot check goes on, however long it was asked to be */
+const CHECK_MS = 10_000;
 
 /** Is this wait more than `wait('text')` / `wait(2)`? Those two keep their original path. */
 export function isAdvancedWait(step: Step): boolean {
@@ -485,8 +487,9 @@ function waitAgain(step: Step, secs?: number): string | undefined {
  * A wait that ran out, with a way to go on that works: the same step again when the limit of a call (or of a wait
  * nobody set a time for) cut it short, a longer one only while a call can still wait longer than it did.
  */
-export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; asked?: number; still?: boolean }): unknown {
+export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; asked?: number; still?: boolean; check?: boolean }): unknown {
   if (!(e instanceof AwError) || e.code !== 'timeout' || rc.ctx.signal?.aborted || /nothing more is on its way/.test(e.message)) return e;
+  if (o.check && rc.refusedBy()) return new AwError(e.code, `still the site's bot check after ${Math.max(1, Math.round((Date.now() - o.t0) / 1000))} s`, 'waiting longer does not pass it');
   if (o.still) return new AwError(e.code, e.message, 'read() shows the page; it is the answer to a form, read without scripts, so waiting does not change it');
   const ms = Date.now() - o.t0;
   const secs = Math.max(1, Math.round(ms / 1000));
@@ -503,7 +506,11 @@ export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; 
 
 async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
   const spec = parseWait(step);
-  const limit = Math.min(spec.timeoutMs ?? rc.ctx.timeoutMs, rc.waitLeft());
+  // what is waited for will not come on the site's refusal; a bot check may let a visitor through by itself, soon or not at all
+  const no = rc.interactive && rc.rec.page && !spec.state ? rc.refusedBy() : undefined;
+  if (no && no.kind !== 'check') throw new AwError('timeout', `not waited: ${no.line.replace(/^blocked: /, '')}, and waiting does not change that`);
+  const limit = Math.min(spec.timeoutMs ?? rc.ctx.timeoutMs, rc.waitLeft(), no ? CHECK_MS : Infinity);
+  if (no) spec.timeoutMs = limit;
   const t0 = Date.now();
   let target: number | undefined;
 
@@ -530,7 +537,7 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
     await rc.ensureLive();
     // an agent's wait for text gives up once the page has gone quiet, unless it asked for a timeout
     const idleMs = rc.interactive && spec.timeoutMs === undefined && (spec.any || spec.gone || spec.url) ? IDLE_MS : undefined;
-    const res = await rc.liveFor(limit, { do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs === undefined && limit === rc.ctx.timeoutMs ? undefined : limit, idleMs }).catch((e) => rc.readAfterMiss(waitMissed(rc, step, e, { t0, asked: spec.timeoutMs })));
+    const res = await rc.liveFor(limit, { do: 'wait', any: spec.any, gone: spec.gone, url: spec.url, n: target, state: spec.state, ms: spec.timeoutMs === undefined && limit === rc.ctx.timeoutMs ? undefined : limit, idleMs }).catch((e) => rc.readAfterMiss(waitMissed(rc, step, e, { t0, asked: spec.timeoutMs, check: !!no })));
     if (res.value && spec.any && spec.any.length > 1) rc.note(`wait: "${clip(res.value, 60)}" appeared`);
     return;
   }
@@ -583,7 +590,7 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
   }
   if (Date.now() - t0 > rc.ctx.timeoutMs) rc.waited = true;
   const secs = Math.max(1, Math.round((Date.now() - t0) / 1000));
-  throw waitMissed(rc, step, new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`), { t0, asked: spec.timeoutMs, still });
+  throw waitMissed(rc, step, new AwError('timeout', `${describeWait(spec)}: not within ${secs} s. The page shows ${glance(rc.page)}`), { t0, asked: spec.timeoutMs, still, check: !!no });
 }
 
 function isDisabled(rc: RunCtx, step: Step, spec: WaitSpec): boolean {
