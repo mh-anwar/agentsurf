@@ -4,7 +4,7 @@ Plain HTML and CSS, built by one script without dependencies, published by `.git
 
 ```sh
 node site/data.mjs     # raw results named in data/sources.json -> data/figures.json
-node site/build.mjs    # figures + src/ -> _site/, the figure blocks in README.md, assets/demo-*.svg, docs/launch/
+node site/build.mjs    # figures + src/ -> _site/, the figure blocks in README.md, assets/demo-*.svg
 node site/serve.mjs    # preview on http://127.0.0.1:8099/agentsurf/
 ```
 

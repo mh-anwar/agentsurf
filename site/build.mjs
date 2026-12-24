@@ -1,7 +1,8 @@
-// Builds the website into site/_site, the figure blocks of README.md and the drafts in docs/launch.
+// Builds the website into site/_site and the figure blocks of README.md.
 //
 //   node site/build.mjs            build everything
-//   node site/build.mjs --check    change nothing; fail if README.md or docs/launch no longer match figures.json
+//   node site/build.mjs --check    change nothing; fail if README.md no longer matches figures.json
+//   node site/build.mjs --fill DIR  only fill the {{names}} in DIR/src/* and write the results to DIR (texts kept outside the repo)
 //
 // No dependencies. Pages are plain HTML in site/src/pages with {{names}} for figures; every name is defined below.
 // CLAIMS holds each sentence that a new benchmark run could make false: the build stops when one no longer holds.
@@ -182,8 +183,15 @@ const demoSvg = (c) => {
 wanted.set('assets/demo-light.svg', demoSvg({ ink: '#1b1a38', soft: '#4b5170' }));
 wanted.set('assets/demo-dark.svg', demoSvg({ ink: '#eceff4', soft: '#b3b9d1' }));
 
-// ---- docs/launch
-for (const f of readdirSync(join(HERE, 'src/launch'))) wanted.set(`docs/launch/${f}`, fill(read(`site/src/launch/${f}`), f));
+// ---- texts kept outside the repo
+if (process.argv.includes('--fill')) {
+  const dir = process.argv[process.argv.indexOf('--fill') + 1];
+  if (!dir) { console.error('--fill needs a folder'); process.exit(1); }
+  const files = readdirSync(join(dir, 'src'));
+  for (const f of files) writeFileSync(join(dir, f), fill(readFileSync(join(dir, 'src', f), 'utf8'), f));
+  console.log(`filled ${files.join(', ')} in ${dir}`);
+  process.exit(0);
+}
 
 const stale = [...wanted].filter(([p, text]) => !existsSync(join(REPO, p)) || read(p) !== text);
 if (check) {
@@ -191,7 +199,6 @@ if (check) {
   console.log(`${wanted.size} files match site/data/figures.json; ${Object.keys(CLAIMS).length} claims hold.`);
   process.exit(0);
 }
-mkdirSync(join(REPO, 'docs/launch'), { recursive: true });
 for (const [p, text] of stale) writeFileSync(join(REPO, p), text);
 
 // ---- the site

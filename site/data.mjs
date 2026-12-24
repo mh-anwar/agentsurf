@@ -1,7 +1,7 @@
-// Every figure on the site, in the README and in docs/launch comes from site/data/figures.json, which this writes.
+// Every figure on the site and in the README comes from site/data/figures.json, which this writes.
 //
 //   node site/data.mjs        read the raw results named in site/data/sources.json, write figures.json
-//   node site/build.mjs       then rebuild the site, the README's figures and the launch drafts
+//   node site/build.mjs       then rebuild the site, and the README's figures
 //
 // After a new benchmark run: point sources.json at the new report directory and run both.
 
