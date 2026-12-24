@@ -10,6 +10,7 @@
 //   - which elements are actionable and what they are called
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
+import { actionTemplate } from './sitesearch.ts';
 import { gridsToTables, joinFrozenTables } from './frozen.ts';
 import { hash, squash, type Doc, type LNode } from './tree.ts';
 import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
@@ -1471,7 +1472,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     notes,
     stats: { bytes: o.bytes ?? 0, ms: o.ms ?? 0, hidden: hiddenChars, scripts: meta.scripts, words: wordCount, acts: actCount, ...(meta.jsBytes ? { js: meta.jsBytes } : {}) },
   };
-  if (meta.description || meta.lang || meta.links.length) page.meta = { description: meta.description, lang: meta.lang, links: meta.links };
+  const search = meta.json.length ? actionTemplate(meta.json, pageUrl) : undefined;
+  if (meta.description || meta.lang || meta.links.length || search) page.meta = { description: meta.description, lang: meta.lang, links: meta.links, ...(search ? { search } : {}) };
   if (!live) page.shell = looksLikeShell(doc, wordCount, actCount) || asksForScripts(out, meta.scripts, wordCount);
   return page;
 }

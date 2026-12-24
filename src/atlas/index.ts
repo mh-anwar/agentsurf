@@ -45,6 +45,7 @@ export interface SiteRecord {
   tiers: Partial<Record<Tier, TierStat>>;
   routes?: Record<string, RouteRecord>;
   search?: string;
+  found?: { t: string; from: string };
   md?: boolean;
   feeds?: string[];
   updated: number;
@@ -54,6 +55,8 @@ interface Pending {
   tiers: Partial<Record<Tier, TierStat>>;
   routes?: Record<string, { tiers: Partial<Record<Tier, TierStat>>; fail: boolean }>;
   search?: string;
+  /** null: what was known no longer holds */
+  found?: { t: string; from: string } | null;
   md?: boolean;
   feeds?: string[];
 }
@@ -152,6 +155,10 @@ export class AtlasImpl implements Atlas {
         case 'forms': {
           const t = searchTemplate(ev.forms, key);
           if (t) p.search = t;
+          break;
+        }
+        case 'search': {
+          p.found = ev.template ? { t: ev.template, from: ev.from } : null;
           break;
         }
         case 'meta': {
@@ -275,6 +282,8 @@ export function merge(cur: SiteRecord | undefined, origin: string, p: Pending, n
   if (routes.length) out.routes = Object.fromEntries(routes.sort((x, y) => y[1].at - x[1].at).slice(0, MAX_ROUTES));
   const search = p.search ?? cur?.search;
   if (search) out.search = search;
+  const found = p.found === undefined ? cur?.found : p.found;
+  if (found) out.found = found;
   if (p.md || cur?.md) out.md = true;
   const feeds = [...new Set([...(p.feeds ?? []), ...(cur?.feeds ?? [])])].slice(0, 5);
   if (feeds.length) out.feeds = feeds;
@@ -338,6 +347,7 @@ export function toInfo(rec: SiteRecord, url?: string, now = Date.now(), relearnM
     info.tierConf = b.conf;
   }
   if (rec.search) info.search = rec.search;
+  if (typeof rec.found?.t === 'string' && typeof rec.found.from === 'string') info.found = rec.found;
   if (rec.md) info.md = true;
   if (rec.feeds?.length) info.feeds = rec.feeds;
   return info;

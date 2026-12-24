@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { searchTemplate } from './atlas/index.ts';
+import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
@@ -287,6 +288,10 @@ export class RunCtx {
   out: string[] = [];
   /** the step now running is the last of the program */
   lastStep = false;
+  /** the step after the one now running */
+  next?: Step;
+  /** this run opened a page only to search from it: its scripts were not run, or it was not loaded at all (went: the words) */
+  passed?: { url: string; went?: string };
   images: { mime: string; data: string }[] = [];
   notes: string[] = [];
   fetches = 0;
@@ -569,7 +574,7 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
@@ -710,6 +715,11 @@ export class RunCtx {
       // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
+      // the next step searches the site, and this HTML says where: no browser has to draw the page first
+      if (o?.passing && tier === 'wire' && loaded.status === 200 && !this.wallSeen && knowsSearch(page)) {
+        this.passed = { url: req.url };
+        break;
+      }
       // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
@@ -1567,6 +1577,191 @@ async function linkedSearchTemplate(rc: RunCtx, origin: string): Promise<string 
   }
 }
 
+/** The words of the site search() that follows an agent's open(url), when nothing about the session asks for the page itself. */
+function searchNext(rc: RunCtx, url: string): string | undefined {
+  const s = rc.next;
+  if (!rc.interactive || s?.verb !== 'search' || s.opts.site !== undefined || rc.rec.engine || !/^https?:/.test(url)) return undefined;
+  if (rc.keepsIdentity() || rc.ctx.net || rc.rec.profileCheck || (webSearchHost(new URL(url).hostname) && !engineSection(url))) return undefined;
+  return str(s.args[0]) || undefined;
+}
+
+/** What the atlas keeps a proven search under: the page it was searched from, as it was asked for. */
+const fromKey = (url: string): string => {
+  const u = new URL(url);
+  return u.pathname + u.search;
+};
+
+/** Are these the results of a search made from `was`? A page that draws them late is given a few seconds before the answer is no. */
+async function landed(rc: RunCtx, was: Page | undefined, q: string, waitMs = 3000): Promise<boolean> {
+  const good = () => !(was && samePageAgain(was, rc.page)) && speaksOf(rc.page, q);
+  if (rc.page.status >= 400 || rc.wallSeen) return false;
+  // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
+  if (waitMs && !good() && !rc.isLive() && rc.interactive && !rc.rec.engine && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
+    await rc.navigate({ url: rc.page.url }, { from: await rc.nextTier('wire'), push: false });
+  }
+  const end = Date.now() + waitMs;
+  for (let i = 0; !good() && rc.isLive() && rc.interactive && Date.now() < end && !rc.ctx.signal?.aborted; i++) {
+    if ((await waitForChange(rc, { intervalMs: 500, attempt: i, end })).changed) await rc.reread();
+  }
+  return good();
+}
+
+function learnSearch(rc: RunCtx, from: string, template: string | undefined): void {
+  if (rc.interactive && !rc.keepsIdentity()) rc.rt.deps.atlas?.observe({ type: 'search', origin: originOf(from), from: fromKey(from), template });
+}
+
+/**
+ * open(url); search('…') of a site whose search from that very page has worked before: go to the results at once. False,
+ * with nothing shown and what was known forgotten, when that does not give results: the page is then opened as usual.
+ */
+async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boolean> {
+  const known = (await rc.rt.deps.atlas?.site(originOf(url)).catch(() => undefined))?.found;
+  if (!known || known.from !== fromKey(url)) return false;
+  const to = fillTemplate(known.t, q);
+  try {
+    rc.outflow(q, originOf(to));
+    await rc.navigate({ url: to });
+  } catch (e) {
+    if (e instanceof AwError && e.code === 'policy') throw e;
+    learnSearch(rc, url, undefined);
+    return false;
+  }
+  if (!(await landed(rc, undefined, q))) {
+    learnSearch(rc, url, undefined);
+    if (rc.rec.history[rc.rec.history.length - 1] === to) rc.rec.history.pop();
+    return false;
+  }
+  rc.passed = { url, went: q };
+  rc.rec.opened = { url: rc.page.url, final: rc.page.url, at: Date.now() };
+  // back() from the results leads to the page the agent asked for
+  rc.rec.history.push(url);
+  return true;
+}
+
+/** The search address this page publishes for browsers and search engines. */
+async function published(rc: RunCtx, page: Page): Promise<string | undefined> {
+  const link = openSearchLink(page);
+  if (link) {
+    try {
+      if ((await rc.guard.checkUrl(link, 'sub')).ok) {
+        const got = await rc.engine('wire').open(rc.ctx, { url: link, referer: page.url });
+        rc.fetches++;
+        const t = got.status === 200 && got.body?.text ? openSearchTemplate(got.body.text, page.url) : undefined;
+        if (t) return t;
+      }
+    } catch {
+      // not there: the page may say it itself
+    }
+  }
+  return page.meta?.search;
+}
+
+const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+
+/** Search the site the page is on: by its search address, else by typing into its box. False: it has no search we can use. */
+async function searchHere(rc: RunCtx, q: string): Promise<boolean> {
+  const from = rc.page;
+  const here = originOf(from.url);
+  // the page as the agent asked for it (it may have redirected): where the next search of this kind starts
+  const asked = rc.rec.opened?.final === from.url ? rc.rec.opened.url : from.url;
+  const info = await rc.rt.deps.atlas?.site(here).catch(() => undefined);
+  const own = searchTemplate(from.forms, here);
+  let form = own ?? info?.search;
+  // a page that was only read in passing may have lacked what the site wants to see (a cookie its scripts set)
+  const again = async (): Promise<boolean> => {
+    if (rc.passed?.url === undefined || (!rc.wallSeen && rc.page.status < 400)) return false;
+    rc.passed = undefined;
+    await rc.navigate({ url: asked });
+    return true;
+  };
+  // what typing into this very page led to last time, when its form does not lead there itself
+  const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;
+  if (known) {
+    await rc.navigate({ url: fillTemplate(known, q) });
+    if (await landed(rc, from, q)) return webNote(rc, 'searched this site', q), true;
+    learnSearch(rc, from.url, undefined);
+    await rc.navigate({ url: from.url });
+  }
+  if (form) {
+    await rc.navigate({ url: fillTemplate(form, q) });
+    if (await again()) return searchHere(rc, q);
+    // a form that only looks like one (its script does the search) brings the same page back: type into the box then
+    // (what a form leads to is the site's answer, whatever it looks like: not waited for only to remember it)
+    const good = await landed(rc, from, q, rc.passed || !own ? undefined : 0);
+    if (good || ((own || !rc.interactive) && !rc.passed && !samePageAgain(from, rc.page))) {
+      if (good) learnSearch(rc, asked, form);
+      webNote(rc, 'searched this site', q);
+      return true;
+    }
+    if (!own) {
+      // remembered from another page of the site, and no search after all
+      form = undefined;
+      await rc.navigate({ url: from.url });
+    }
+  }
+  const said = rc.interactive ? await published(rc, from) : undefined;
+  if (said && said !== form) {
+    const back = rc.page.url;
+    rc.outflow(q, originOf(said));
+    await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
+      if (e instanceof AwError && e.code === 'policy') throw e;
+    });
+    if (await again()) return searchHere(rc, q);
+    if (await landed(rc, from, q)) {
+      learnSearch(rc, asked, said);
+      webNote(rc, 'searched this site', q);
+      return true;
+    }
+    await rc.navigate({ url: back });
+  }
+  if (rc.passed) {
+    // left before its scripts had drawn it, and its address led nowhere: open it as usual
+    rc.passed = undefined;
+    await rc.navigate({ url: asked });
+    return searchHere(rc, q);
+  }
+  // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
+  if (form) await rc.escalate("this site's search needs its scripts");
+  const shown = pageSig(rc.page);
+  if ((await typeSearch(rc, q)) && (!form || pageSig(rc.page) !== shown)) {
+    const led = templateFrom(rc.page.url, q);
+    if (led && rc.page.url !== from.url && (await landed(rc, from, q, 0))) for (const f of new Set([asked, from.url])) learnSearch(rc, f, led);
+    webNote(rc, "typed into this site's search box", q);
+    return true;
+  }
+  // no box here, but a "Search" link to the site's search page: its form gives the template
+  const linked = await linkedSearchTemplate(rc, here);
+  if (!linked) return false;
+  await rc.navigate({ url: fillTemplate(linked, q) });
+  if (await landed(rc, from, q, 0)) learnSearch(rc, asked, linked);
+  webNote(rc, 'searched this site', q);
+  return true;
+}
+
+/** A part of a web search engine's site that is not web search (its maps, its shop) and may have a search of its own. */
+function engineSection(url: string): boolean {
+  const first = new URL(url).pathname.split('/')[1] ?? '';
+  return !!first && !/^(?:search|webhp|advanced_search|html|lite|sorry|index\.html?|url|imgres)$/i.test(first);
+}
+
+/** search() on such a part: by its own address or not at all (typing there is guesswork, and the web is one search away). */
+async function sectionSearch(rc: RunCtx, q: string): Promise<boolean> {
+  const from = rc.page;
+  if (!engineSection(from.url)) return false;
+  const asked = rc.rec.opened?.final === from.url ? rc.rec.opened.url : from.url;
+  for (const t of new Set([searchTemplate(from.forms, originOf(from.url)), await published(rc, from)])) {
+    if (!t) continue;
+    await rc.navigate({ url: fillTemplate(t, q) });
+    if (await landed(rc, from, q)) {
+      learnSearch(rc, asked, t);
+      rc.passed = undefined;
+      webNote(rc, 'searched this part of the site', q);
+      return true;
+    }
+  }
+  return false;
+}
+
 /** A major web search engine. search() on one of these is a web search, not "search this site" (which would add site:google.com and type into the box). */
 export function webSearchHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/\.$/, '').replace(/^(www|html|lite)\./, '');
@@ -1768,7 +1963,9 @@ const VERBS: Record<string, VerbHandler> = {
     }
     // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
-    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : undefined);
+    const words = searchNext(rc, url);
+    if (words && (await straightToSearch(rc, url, words))) return;
+    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -1837,33 +2034,18 @@ const VERBS: Record<string, VerbHandler> = {
         return '';
       }
     };
+    if (rc.passed?.went === q && siteArg === undefined && rc.rec.page) {
+      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+      rc.passed = undefined;
+      return;
+    }
     // google.com's own box is a web search. Typing into it is slow, and falling through adds site:google.com, which drops the web.
     const enginePage = siteArg === undefined && !!rc.rec.page && webSearchHost(hostName(rc.rec.page.url));
+    if (enginePage && rc.interactive && (await sectionSearch(rc, q))) return;
     const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
     if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
-      const here = originOf(rc.rec.page.url);
-      const tpl = searchTemplate(rc.rec.page.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
-      const from = rc.rec.page;
-      if (tpl) await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
-      // a form that only looks like one (its script does the search) brings the same page back: type into the box then
-      if (tpl && !samePageAgain(from, rc.page)) {
-        rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
-      }
-      // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
-      if (tpl) await rc.escalate("this site's search needs its scripts");
-      const shown = pageSig(rc.page);
-      if ((await typeSearch(rc, q)) && (!tpl || pageSig(rc.page) !== shown)) {
-        rc.note(`typed into this site's search box; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
-      }
-      // no box here, but a "Search" link to the site's search page: its form gives the template
-      const linked = await linkedSearchTemplate(rc, here);
-      if (linked) {
-        await rc.navigate({ url: linked.replace('{q}', encodeURIComponent(q)) });
-        rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
-      }
+      if (await searchHere(rc, q)) return;
+      const here = originOf(rc.page.url);
       noBox = new URL(here).host.replace(/^www\./, '');
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
       if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
@@ -3333,6 +3515,7 @@ export class RuntimeImpl implements Runtime {
       }
       try {
         rc.lastStep = step === steps[steps.length - 1];
+        rc.next = steps[done + 1];
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
         rc.acted = ACTS.has(step.verb);
