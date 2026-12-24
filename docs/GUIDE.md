@@ -72,6 +72,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `view()` · `links('words')` | whole page again, URLs |
 | `shot()` · `shot('home.png')` · `shot(12)` · `shot(full=1)` · `shot(pdf=1)` | a screenshot, also saved to a file, of one element, of the whole page, a PDF (see [Screenshots](#screenshots)) |
+| `look('localhost:3000', widths='390,1280')` | check a page in one step: a picture per width, layout faults, console errors, failed requests ([more](#checking-a-page-in-one-step)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
@@ -467,6 +468,7 @@ page's pictures for a run whose tests take screenshots, check layout, accessibil
 (`--images` forces it).
 
 ```
+look('localhost:3000', widths='390,1280')   all of it in one step: pictures, layout, console, requests
 overflow()                          horizontal overflow at the current viewport
 overflow(clipped=1)                 ... and text cut off by its own box;  overflow(widths='375,768') at several widths
 audit()   audit('contrast,names')   built-in accessibility rules, grouped by rule;  audit(axe=1) runs axe-core if installed
@@ -477,6 +479,39 @@ expect(console=0)   expect(console='warn')  expect(requests=0)   (allow='favicon
 screenshot('home', widths='375,768', threshold=0.01)        in test files: compare with a saved picture
 # console: clean, allow=favicon                              header: expect(console=0) ends every test
 ```
+
+#### Checking a page in one step
+
+`look('localhost:3000', widths='390,1280')` loads the page fresh in the browser, and at each width saves a picture and checks the
+layout; then come the console errors and failed requests since it loaded:
+
+```
+note: 1 picture is missing from this screenshot (gone.png)
+Shop — http://localhost:3000/
+390 px: /home/me/.agentsurf/downloads/s1/shot-w390-20261224100501.jpg (390x800)
+  the page scrolls sideways: 616 px of content in a 390 px viewport (226 px too wide)
+  overflows by 226 px: <div.price> "A price table" 600 px wide in a 390 px viewport
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+1280 px: /home/me/.agentsurf/downloads/s1/shot-w1280-20261224100502.jpg (1280x800)
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+console: 1 error
+  error: cart total is NaN
+requests: 1 failed
+  GET 404 /gone.png
+```
+
+* `look()` checks the page that is open, as it is now. `widths=` defaults to `390,1280`; `full=1` takes whole pages;
+  `path='home.png'` names the files (`home-390.png` …); `allow='favicon'` ignores matching console lines and requests.
+* It is made of `shot(widths=…)`, `overflow()` and the checks of `expect(console=0, requests=0)`; use those for more lines or to
+  assert. New in it is the check of controls: each link, button and field (the first 500) is brought to the middle of the screen
+  and tried at five points. **Covered** means that something else is on top at three or more of them; **cut off**, that a box around it
+  hides more than a quarter of it. A control that is wholly hidden (a carousel's next slide) is not reported. The viewport, the scroll
+  positions and the page are left as they were. Contents of frames are not tried.
+* **What it costs.** The text is about 100 to 400 tokens. In a tool call the pictures come back too, 1024 px wide at most, as long as
+  they add up to 1,600 tokens (width x height / 750, as Claude counts them): 390x800 is about 420 tokens and 1280x800 about 870, so the
+  default two make about 1,300. Pictures beyond that are only in their files, and a note says so. Over the shell there are only files.
 
 **`overflow()`** says whether the document scrolls sideways (`scrollWidth > clientWidth`) and which elements stick
 out: those whose right edge is past the viewport or that are wider than it. Elements inside something that

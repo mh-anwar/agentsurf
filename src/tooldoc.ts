@@ -3,23 +3,24 @@
 
 import type { ToolSpec } from './types.ts';
 
-const TEMPLATE = `Browse and act on the web. \`run\` is a short program: steps separated by ';'. Put as many steps in one call as you can. The result is the page after the last step (only what changed, if you were already on it), within a token budget.
+const TEMPLATE = `Browse and act on the web. \`run\` is a short program: steps separated by ';'. Put as many steps in one call as you can. The result is the page after the last step, or only what changed on it.
 
 Steps
-open(url) · search('query') (this site's search box if it has one; site='web' for the web) · back()
-find('words') - the lines of this page that match; use it instead of reading long pages
+open(url) · search('query') (this site's search box, if any; site='web' for the web) · back()
+find('words') - matching lines of this page; use it instead of reading long pages
 records('words', pages=3) - matching list items/rows, following Next; words must all occur in ONE item. Use search('exact name') to locate a named item across a site
 collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; field rules: text, link, url, money, number. Check coverage.complete
-each('link words', find='words', n=8) - open matching links at once; shows the matching lines of each
+each('link words', find='words', n=8) - open matching links at once; shows matching lines of each
 read() - full text from where the view stopped; read('Section name'); read(url)
 click(target) or click(x=,y=) · fill(target, 'text', keys=1 to type key by key) · select(target, 'option'; custom dropdowns too) · check(target) · uncheck(target) · submit() · press('Enter')
 expect('text') - stop here unless the page contains it
-wait('text') - until the page shows it; also wait('a', or='b') (says which), wait(url='/x'), wait(gone='text'). open() and click() already wait
-view() - the whole page again · links('words') - URLs · images() · download(12 or images=1, to='dir') - pictures, files · shot() - screenshot (full=1, pdf=1)
+wait('text') - until the page shows it; wait('a', or='b'), wait(url='/x'), wait(gone='text'). open() and click() already wait
+view() - whole page again · links('words') - URLs · images() · download(12 or images=1, to='dir') - pictures, files
+shot() - screenshot; shot('name.png', full=1) saves it, prints the path · look(url, widths='390,1280') - check a page: screenshots, layout faults, console errors, failed requests
 js('code') - run JavaScript in the page, show its value · console() · network('words', failed=1) - page log · data('words', page=2) - JSON the page loaded · perf() - load speed
 tabs() · tab('new', url) · tab(2) - several pages in this session · profile('name') - a saved sign-in · engine('mine') - the user's own signed-in browser
-help() - more steps by topic: drag and dialogs, phone/locale/slow-network/slow-CPU emulation, mocking, failing or recording requests, saved programs, site map and crawl, layout/accessibility/console checks, tests
-bug('expected | what happened') - report a bug in this tool itself (saves your program, never page text)
+help() - more steps: drag, dialogs, phone/locale/slow-network emulation, mocking or recording requests, saved programs, site map, accessibility, tests
+bug('expected | what happened') - report a bug in this tool (stays here)
 
 A target is a number shown on the page or its visible text: click(12), click('Sign in'), click('Add to cart', near='USB hub').
 

@@ -43,6 +43,8 @@ The full reference is in [GUIDE.md](GUIDE.md). For the short version, see the [R
   `agentsurf test --har` does it for a suite.
 - **Screenshots.** `shot('home.png')` saves the page as it looks, pictures included, and prints the path; `full=1`, `widths='390,1280'`
   or an element's number choose what is in it. A note counts pictures that could not be loaded.
+- **Check a page in one step.** `look('localhost:3000', widths='390,1280')` gives a picture per width, what overflows, is covered or
+  cut off, console errors and failed requests, in about 20 lines.
 - **Pictures and files.** `images()` lists a page's pictures at the largest size it names; `download(images=1, to='pics')` saves them.
 - **The page's own data.** `data()` lists the JSON the page loaded, and `data('products', find='usb hub')` reads it as rows.
 - **Collect data.** `records('price', pages=3)` and `collect(...)` return structured rows across
