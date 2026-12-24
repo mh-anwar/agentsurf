@@ -44,6 +44,7 @@ import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { localHost } from './engines/pictures.ts';
 import { keepPictures } from './pictures/page.ts';
 import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
@@ -370,6 +371,8 @@ export class RunCtx {
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
   liveOk?: string;
+  /** text and place that the user, or a token, let through in this step: its other ways to the same place are not asked about */
+  private outOk?: string;
 
   /** when the call came in (it may have waited for another one on its session) */
   since = Date.now();
@@ -1326,10 +1329,18 @@ export class RunCtx {
   /** `url`: the address about to be opened, when that is what `text` is a part of. */
   async outflow(text: string, dest: string, url?: string): Promise<void> {
     if (!text || !dest || (url && this.showed(url))) return;
+    const key = `${dest}\n${text}`;
+    if (this.outOk === key) return;
     let v: AskVerdict = this.guard.checkOutflow(text, dest);
     if (!v.ok && v.ask) v = await v.ask();
     if (!v.ok) throw new AwError('policy', v.reason);
+    if (v.warn) this.outOk = key;
     if (v.warn) this.note(v.warn);
+  }
+  /** a new step: what the last one was allowed is over */
+  newStep(): void {
+    this.liveOk = undefined;
+    this.outOk = undefined;
   }
 
   async submitForm(formIx: number, submitter?: Act): Promise<void> {
@@ -1840,14 +1851,19 @@ class Meanwhile {
   private failed?: unknown;
   private timer: ReturnType<typeof setTimeout>;
   private ask: () => Promise<Page | undefined>;
-  constructor(rc: RunCtx, query: string, q: string, n: number) {
+  /** `site`: the page searched from. The words asked on a private site, or one the session is signed in to, stay there while its own search may still answer. */
+  constructor(rc: RunCtx, query: string, q: string, n: number, site?: string) {
     this.ask = () =>
       (this.asked ??= webSearchPage(rc, query, q, n, this.stop.signal).catch((e) => {
         this.failed = e;
         return undefined;
       }));
-    this.clock = new SearchClock(() => void this.ask());
-    this.timer = setTimeout(() => void this.ask(), ASK_WEB_MS);
+    const ahead = async () => {
+      if (site && (rc.rec.signedAt?.includes(siteOf(site)) || (await localHost(new URL(site).hostname)))) return;
+      if (!this.stop.signal.aborted) void this.ask();
+    };
+    this.clock = new SearchClock(() => void ahead());
+    this.timer = setTimeout(() => void ahead(), ASK_WEB_MS);
     this.late = () => ({ url: 'search:' + query, status: 200, title: `Search: ${query}`, tier: 'wire', kind: 'html', method: 'GET', blocks: [], forms: [], notes: ['the web search did not answer in time'], stats: { bytes: 0, ms: 0, hidden: 0, scripts: 0, words: 0, acts: 0 } });
   }
   private late: () => Page;
@@ -1908,6 +1924,7 @@ const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}${order(r
 async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Promise<boolean | string> {
   const from = rc.page;
   const here = originOf(from.url);
+  await rc.outflow(q, here);
   // the page as the agent asked for it (it may have redirected): where the next search of this kind starts
   const asked = rc.rec.opened?.final === from.url ? rc.rec.opened.url : from.url;
   const info = await rc.rt.deps.atlas?.site(here).catch(() => undefined);
@@ -1964,6 +1981,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   // what typing into this very page led to last time, when its form does not lead there itself
   const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;
   if (known) {
+    await rc.outflow(q, originOf(known));
     await rc.navigate({ url: fillTemplate(known, q) });
     if (await landed(rc, from, q, clock.wait(3000))) return await tell('searched this site'), true;
     learnSearch(rc, from.url, undefined);
@@ -2358,11 +2376,15 @@ const VERBS: Record<string, VerbHandler> = {
       noBox = new URL(here).host.replace(/^www\./, '');
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
       const only = /\.[a-z]{2,}$/i.test(noBox) ? `${q} site:${noBox}` : q;
-      if (rc.interactive) web = new Meanwhile(rc, only, q, count);
+      if (rc.interactive) web = new Meanwhile(rc, only, q, count, start);
       // looked for once in this session, all ways, for nothing: not again, unless this is another page and it has a box
       const before = rc.interactive ? rc.rec.noSearch?.[here] : undefined;
       const skip = before && before.tries > 1 && Date.now() - before.at < NO_SEARCH_MS && (!before.on || before.on === pathOf(start) || !searchBox(rc.page));
-      const found = skip ? false : await searchHere(rc, q, web?.clock);
+      const found = skip ? false : await searchHere(rc, q, web?.clock).catch((e) => {
+        // refused, or the call is over: nothing of it goes to the web either
+        web?.drop();
+        throw e;
+      });
       rc.passed = undefined;
       // back() leads to the page searched from, not to the ways tried on the way
       rc.rec.history = found === true && rc.page.url !== start ? [...past, start] : past;
@@ -2392,6 +2414,7 @@ const VERBS: Record<string, VerbHandler> = {
         tpl = here();
       }
       if (tpl) {
+        await rc.outflow(q, originOf(tpl));
         await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
         if (!rc.interactive || (await landed(rc, undefined, q))) return;
         await rc.navigate({ url: origin + '/' });
@@ -3780,7 +3803,7 @@ export class RuntimeImpl implements Runtime {
     // that action's (it set it off), until this step acts or catches up
     const own = (rc.label ? `${rc.label}: ` : '') + (step.src.length > 50 ? step.src.slice(0, 49) + '…' : step.src);
     rc.stepOwn = own;
-    rc.liveOk = undefined;
+    rc.newStep();
     rc.ctx.step = rc.rec.lazy?.step ?? own;
     // submit(confirm='token') is how agents naturally write it: approve, then run the step
     if (step.verb !== 'confirm') {
