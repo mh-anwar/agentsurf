@@ -10,6 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { Script } from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
@@ -21,7 +22,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -237,6 +238,12 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener('abort', done, { once: true });
   });
 }
+/** how long an agent's step looks again for a control that is not there yet */
+const LATE_TARGET_MS = 1200;
+/** steps after which a page may still be bringing something in */
+const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
+/** steps that only look: they are still worth running after one of them, or a wait, found nothing */
+const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -304,6 +311,8 @@ export class RunCtx {
   stepOwn?: string;
   /** the page whose beginning a find() that missed has shown in this run */
   startShown?: Page;
+  /** the step before this one in the call acted on the page or opened it */
+  acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
@@ -545,6 +554,7 @@ export class RunCtx {
     const tried = new Set<Tier>();
     let hops = 0;
     let blipped = false;
+    let asFile = false;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -575,6 +585,12 @@ export class RunCtx {
         if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {
           blipped = true;
           await sleep(500);
+          continue;
+        }
+        // a file (a PDF, a CSV) is read without the browser, which would only save it
+        if (e instanceof AwError && e.code === 'unsupported' && /is a file download/.test(e.message) && isBrowser(tier) && method === 'GET' && this.interactive && !tried.has('wire') && !outer?.aborted) {
+          tier = 'wire';
+          asFile = true;
           continue;
         }
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
@@ -660,7 +676,7 @@ export class RunCtx {
       // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
-      let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      let up = method === 'GET' && !pinned && !asFile ? await this.nextTier(tier) : undefined;
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
         const skip = await this.skipLight(page, req.url, up);
@@ -955,7 +971,7 @@ export class RunCtx {
         await this.live(build(r.act.n, r.act));
         return;
       } catch (e) {
-        if (e instanceof AwError && e.code === 'stale' && attempt === 0) {
+        if (e instanceof AwError && e.code === 'stale' && attempt < (this.interactive ? 3 : 1)) {
           await this.reread();
           continue;
         }
@@ -972,7 +988,7 @@ export class RunCtx {
     if (role && !testid) {
       const name = step.args.length ? step.args[0] : '*';
       const nthOpt = typeof step.opts.nth === 'number' ? step.opts.nth : undefined;
-      return resolveTarget(this.page, this.refs, typeof name === 'number' ? name : String(name), { verb: verb ?? step.verb, role, nth: nthOpt, near: step.opts.near !== undefined ? String(step.opts.near) : undefined });
+      return resolveTarget(this.page, this.refs, typeof name === 'number' ? name : String(name), { verb: verb ?? step.verb, role, nth: nthOpt, near: step.opts.near !== undefined ? String(step.opts.near) : undefined, agent: this.interactive });
     }
     if (!step.args.length && !testid) throw new AwError('bad_request', `${step.verb} needs a target: a number from the page or the visible text`);
     const near = step.opts.near !== undefined ? String(step.opts.near) : step.verb === 'click' && typeof step.args[1] === 'string' ? String(step.args[1]) : undefined;
@@ -983,7 +999,7 @@ export class RunCtx {
       if (r) return r;
     }
     const filled = this.interactive && step.verb === 'click' && this.rec.lastField ? actByFp(this.page, this.rec.lastField)?.act.form : undefined;
-    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled };
+    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled, agent: this.interactive, say: (what: string) => this.note(what) };
     if (step.opts._quoted && typeof step.args[0] === 'number') {
       // quoted digits: a control that reads exactly that ("2" in a row of page links) is what was written
       const label = String(step.args[0]);
@@ -1213,6 +1229,26 @@ const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|
  * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
  * there); everything else goes to chrome as before.
  */
+/** Does this parse as js() would run it: as it is, or as a function's body? Compiled only, never run. */
+function parses(code: string): boolean {
+  for (const c of [code, `(async()=>{\n${code}\n})`]) {
+    try {
+      new Script(c);
+      return true;
+    } catch {
+      // the other way, or not at all
+    }
+  }
+  return false;
+}
+
+/** Code escaped once too often on its way here (\\" for ", \\\\d for \\d) does not parse; with one level taken off it does. */
+function mendScript(code: string): string {
+  if (!code.includes('\\') || parses(code)) return code;
+  const less = code.replace(/\\(["'\\])/g, '$1');
+  return parses(less) ? less : code;
+}
+
 async function scriptHere(rc: RunCtx, code: string, what: string): Promise<void> {
   if (rc.rec.page?.tier === 'lightpanda' && rc.isLive() && !LAYOUT_JS.test(code)) return void (await rc.ensureLive());
   await needChrome(rc, what);
@@ -1798,7 +1834,8 @@ const VERBS: Record<string, VerbHandler> = {
       return;
     }
     if (arg) {
-      const range = sectionRange(rc.page, arg);
+      const range = sectionRange(rc.page, arg) ?? (rc.interactive ? nearestPart(rc.page, arg) : undefined);
+      if (range && 'as' in range) rc.note(`no section is called '${arg}'; this is ${range.as}`);
       if (!range) throw new AwError('bad_request', `no section called '${arg}'`, renderOutline(rc.page).text);
       rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: range.from, to: range.to, links }).text);
       return;
@@ -2315,7 +2352,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async js(rc, step) {
-    const code = str(step.args[0]);
+    const code = mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -2332,7 +2369,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
   async peek(rc, step) {
-    const code = str(step.args[0]);
+    const code = mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3124,7 +3161,8 @@ export class RuntimeImpl implements Runtime {
         }
       };
       // in a test run a step waits for its target to appear, as an assertion does (AGENTSURF_SETTLE=test)
-      const waitMs = rc.isLive() ? rc.rt.opts.targetWaitMs : 0;
+      // an agent's step right after another one that acted or opened the page: a menu or a list may still be on its way in
+      const waitMs = !rc.isLive() ? 0 : rc.interactive && rc.page.tier === 'chrome' && rc.acted ? Math.max(rc.rt.opts.targetWaitMs, LATE_TARGET_MS) : rc.rt.opts.targetWaitMs;
       let waits = 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
         tag('poll:target');
@@ -3144,6 +3182,21 @@ export class RuntimeImpl implements Runtime {
       if (n === undefined) throw e;
       await aimedStep(rc, step, handler, n);
     }
+  }
+
+  /** Run the steps that only look, up to the first that does more; how many were run. */
+  private async lookOn(rc: RunCtx, steps: Step[]): Promise<number> {
+    let n = 0;
+    for (const step of steps) {
+      if (!LOOKS.has(step.verb) || !rc.rec.page || rc.ctx.signal?.aborted) break;
+      n++;
+      try {
+        await this.execStep(rc, step);
+      } catch (e) {
+        rc.emit(`✗ ${step.src} — ${e instanceof AwError ? e.message : shortError(e)}`);
+      }
+    }
+    return n;
   }
 
   private async runLocked(session: string, program: string, opts: RunOptions): Promise<RunResult> {
@@ -3174,6 +3227,7 @@ export class RuntimeImpl implements Runtime {
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
+    let looked = 0;
     for (const step of steps) {
       if (signal.aborted) {
         failed = { step, err: new AwError('timeout', 'the run was cancelled or timed out') };
@@ -3183,12 +3237,15 @@ export class RuntimeImpl implements Runtime {
         rc.lastStep = step === steps[steps.length - 1];
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
+        rc.acted = ACTS.has(step.verb);
         done++;
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
+        // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
+        if (rc.interactive && (err.code === 'bad_request' || err.code === 'timeout') && (step.verb === 'wait' || LOOKS.has(step.verb))) looked = await this.lookOn(rc, steps.slice(done + 1));
         break;
       }
     }
@@ -3226,7 +3283,7 @@ export class RuntimeImpl implements Runtime {
     if (failed) {
       head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
-      const notRun = steps.slice(done + 1);
+      const notRun = steps.slice(done + 1 + looked);
       if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
     } else if (steps.length > 1) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));

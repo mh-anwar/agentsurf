@@ -13,6 +13,7 @@
 //   {[x] label}15        checkbox ( (x) for radio ); check(15) / uncheck(15)
 //   ! text               alert, error or dialog content
 
+import { likeness, loose, nameScore, PART } from './names.ts';
 import { actText, blockText, words } from './blocks.ts';
 import { clipToTokens, estimateTokens } from './tokens.ts';
 import type { Act, Block, Page, Region } from './types.ts';
@@ -765,7 +766,11 @@ export function sectionRange(page: Page, name: string): { from: number; to: numb
     const score = t === q ? 3 : t.startsWith(q) ? 2 : t.includes(q) ? 1 : 0;
     if (score > bestScore) [best, bestScore] = [i, score];
   });
-  if (best < 0) return undefined;
+  return best < 0 ? undefined : sectionAt(page, best);
+}
+
+/** From the heading at `best` to the next one of its level or above. */
+function sectionAt(page: Page, best: number): { from: number; to: number } {
   const lv = page.blocks[best].lv ?? 1;
   let to = page.blocks.length;
   for (let j = best + 1; j < page.blocks.length; j++) {
@@ -776,6 +781,37 @@ export function sectionRange(page: Page, name: string): { from: number; to: numb
     }
   }
   return { from: best, to };
+}
+
+/**
+ * No heading has the name read('…') was given: the heading that is spelled a little differently, else the line that says
+ * it (up to the next heading), else the one heading that is clearly closest. `as` says which.
+ */
+export function nearestPart(page: Page, name: string): { from: number; to: number; as: string } | undefined {
+  const bs = page.blocks;
+  const clip = (b: Block): string => blockText(b).slice(0, 80);
+  const heads = bs.flatMap((b, i) => (b.k === 'h' && isContent(b.r) ? [{ i, s: nameScore(blockText(b), name) }] : []));
+  const spelled = heads.filter((h) => h.s > PART).sort((a, b) => b.s - a.s)[0];
+  if (spelled) return { ...sectionAt(page, spelled.i), as: `the section "${clip(bs[spelled.i])}"` };
+  const till = (i: number): number => {
+    const next = bs.findIndex((b, j) => j > i && b.k === 'h');
+    return next < 0 ? bs.length : next;
+  };
+  const want = loose(name);
+  // a line that starts with it reads like a label; a short one more so
+  const lines = bs.flatMap((b, i) => {
+    const at = b.k !== 'h' && isContent(b.r) ? ` ${loose(blockText(b))} `.indexOf(` ${want} `) : -1;
+    return at < 0 || want.length < 3 ? [] : [{ i, v: (at ? 1000 : 0) + Math.min(999, blockText(b).length) }];
+  });
+  if (lines.length) {
+    const i = lines.sort((a, b) => a.v - b.v)[0].i;
+    return { from: i, to: till(i), as: 'from the line that has those words on' };
+  }
+  const seen = new Map<string, number>();
+  for (const h of heads) for (const w of new Set(loose(blockText(bs[h.i])).split(' '))) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const close = heads.map((h) => ({ i: h.i, s: likeness(blockText(bs[h.i]), name, (w) => Math.log(2 + heads.length / (1 + (seen.get(w) ?? 0)))) })).sort((a, b) => b.s - a.s);
+  if (close.length && close[0].s >= 0.6 && (close.length === 1 || close[1].s < close[0].s)) return { ...sectionAt(page, close[0].i), as: `the closest, "${clip(bs[close[0].i])}"` };
+  return undefined;
 }
 
 export function renderOutline(page: Page): Rendered {
