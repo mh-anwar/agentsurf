@@ -104,6 +104,16 @@ it('one address for everything: what a page asks by itself does not vouch for th
   assert.equal(await l.leaving(gql('Cart', 'query Cart { x }'), 'p'), undefined);
 });
 
+it('a transfer confirmed with the password is told to the guard with its fields, a sign-in without', async () => {
+  const seen: unknown[] = [];
+  const l = new Ledger();
+  l.fresh({ checkStep: async (i: { fields?: string[] }) => (seen.push(i.fields), { ok: true }) } as never);
+  l.begin('p', at);
+  await l.leaving(json('/api/x', { amount: 5, iban: 'DE00', password: 'x' }), 'p');
+  await l.leaving(json('/login', { card_number: '7', password: 'x' }), 'p');
+  assert.deepEqual(seen, [['amount', 'iban', 'password'], []]);
+});
+
 it('a GraphQL batch and an operation without a name are known by the change they make', async () => {
   const seen: (string | undefined)[] = [];
   const l = new Ledger();
