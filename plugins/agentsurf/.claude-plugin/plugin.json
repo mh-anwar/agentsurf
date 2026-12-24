@@ -1,0 +1,12 @@
+{
+  "name": "agentsurf",
+  "displayName": "agentsurf",
+  "version": "0.1.2",
+  "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
+  "author": { "name": "agentsurf", "url": "https://github.com/mh-anwar/agentsurf" },
+  "homepage": "https://github.com/mh-anwar/agentsurf",
+  "repository": "https://github.com/mh-anwar/agentsurf",
+  "license": "MIT",
+  "keywords": ["browser", "web", "mcp", "testing", "scraping"],
+  "mcpServers": "./mcp.json"
+}
