@@ -17,6 +17,7 @@ import { estimateTokens } from '../tokens.ts';
 import { AwError, type Act, type Block } from '../types.ts';
 import { extractRow, fieldHint, SELECTORS, type CollectedRow, type Selector } from './collect.ts';
 import { matches, rankedItems, recordBlocks } from './index.ts';
+import { handOver, isEvidenceOption, printCollected, rowCost, wantsEvidence } from './shape.ts';
 import { expandUrls, hasRange, type UrlRange } from './range.ts';
 
 const str = (a: unknown) => (a === undefined || a === null ? '' : String(a));
@@ -211,12 +212,13 @@ const OURS = new Set(['urls', 'pages', 'delay', 'max', 'from', 'diff', 'key']);
 async function collectOver(rc: RunCtx, step: Step, spec: string): Promise<void> {
   const fields: Record<string, Selector> = Object.create(null);
   for (const [k, v] of Object.entries(step.opts)) {
-    if (OURS.has(k) && !SELECTORS.has(String(v))) continue;
+    if ((OURS.has(k) && !SELECTORS.has(String(v))) || isEvidenceOption(k, v)) continue;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k) || !SELECTORS.has(String(v))) throw new AwError('bad_request', `invalid collection field '${k}': use text, link, url, money, or number`, fieldHint(k));
     fields[k] = v as Selector;
   }
   if (step.args.length || !Object.keys(fields).length || Object.keys(fields).length > 12) throw new AwError('bad_request', "collect needs 1–12 named fields, e.g. collect(name='link', price='money', urls='/list?page={1..9}')");
   if (step.opts.diff !== undefined) throw new AwError('bad_request', 'diff= compares one list that follows its Next links; it does not work over a range of addresses');
+  const full = wantsEvidence(step);
   const seen = new Set<string>();
   const rows: CollectedRow[] = [];
   let duplicates = 0;
@@ -243,7 +245,7 @@ async function collectOver(rc: RunCtx, step: Step, spec: string): Promise<void> 
         row.values[k] = null;
         (row.errors ??= {})[k] = 'redacted';
       }
-      const est = estimateTokens(JSON.stringify(row)) + 2;
+      const est = rowCost(row, full);
       if (need + est > room) {
         if (!first) return { fresh: ids.size, full: true };
         omitted++;
@@ -272,5 +274,5 @@ async function collectOver(rc: RunCtx, step: Step, spec: string): Promise<void> 
       next: goOn ? { from: w.next! + 1, url: w.range.at(w.next!), run: again(step, { from: w.next! + 1 }) } : null,
     },
   };
-  rc.emit(JSON.stringify(result, (_k, v) => (typeof v === 'string' ? rc.guard.redact(v) : v)));
+  if (!handOver(step, result)) rc.emit(printCollected(result, full, (s) => rc.guard.redact(s)));
 }

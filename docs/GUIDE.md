@@ -66,7 +66,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `find('words')` | only the lines of this page that match |
 | `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
-| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage; in a table, a field named after a column (`amount='money'`) is that cell |
+| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
@@ -841,9 +841,23 @@ open('shop.example/catalog'); collect(name='link', price='money', href='url', pa
 
 `collect` extracts repeated lists, table rows and cards without a model call. Name 1–12 fields
 using `text` (whole row), `link` (link label), `url` (link destination), `money` (currency-prefixed
-number), or `number`. Missing or ambiguous values are `null` with per-field errors. Every extracted
-value includes the source quote; every row includes its page URL and block hash. Monetary numbers
-use US/UK punctuation; `currencies` retains the observed marker ($ is not assumed to mean USD).
+number), or `number`. Missing or ambiguous values are `null` with per-field errors. Monetary numbers
+use US/UK punctuation; `currency` retains the observed marker ($ is not assumed to mean USD).
+
+The result is JSON that names the columns once and each page's address once:
+
+```
+{"columns":["name","price"],"currency":{"price":"£"},"pages":[
+{"url":"https://shop.example/catalog","rows":[
+["Oak desk",90],
+["Pine chair",null]],"errors":["row 2, price: ambiguous"]}],
+"coverage":{"complete":false,"stop":"page_limit",…}}
+```
+
+Rows in `errors` are counted from 1 within their page. A column with prices in several currencies is followed by one that
+names each (`price currency`). `evidence=1` gives the long form instead: `rows` with `values`, the source quote of
+every value (`evidence`), `currencies`, and the page URL and block hash of every row. It is about five times as long.
+
 Numbers that exceed the safe range or fail an exact decimal round trip become invalid, rather
 than silently rounding. Currency markers participate in semantic comparisons. Leading refund signs and qualified markers
 such as CA$ are preserved. Unsupported space-grouped or accounting notation is rejected as a whole.

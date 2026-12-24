@@ -53,20 +53,20 @@ after(async () => {
 const rowsOf = (text: string) => JSON.parse(text.slice(text.indexOf('{"schema"')).split('\n')[0]!);
 
 test('collect: a field named after a table column is that cell', async () => {
-  const d = rowsOf((await run('/table', "collect(number='text', bill_to='text', net='money', tax='money')")).text);
+  const d = rowsOf((await run('/table', "collect(number='text', bill_to='text', net='money', tax='money', evidence=1)")).text);
   assert.deepEqual(d.rows[1].values, { number: 'INV-2', bill_to: 'Customer 2', net: 20, tax: 2.5 });
   assert.equal(d.rows[1].errors, undefined);
   assert.equal(d.coverage.invalid, 0);
 });
 
 test('collect: an empty cell is missing, never its neighbour', async () => {
-  for (const row of rowsOf((await run('/gaps', "collect(net='money', tax='money')")).text).rows) {
+  for (const row of rowsOf((await run('/gaps', "collect(net='money', tax='money', evidence=1)")).text).rows) {
     assert.equal(row.values.net, null, JSON.stringify(row));
     assert.ok(row.errors.net);
     assert.ok(row.values.tax > 0);
   }
   // the empty cells at the end of a row are not in its line at all
-  for (const row of rowsOf((await run('/ends', "collect(net='money', tax='money')")).text).rows) {
+  for (const row of rowsOf((await run('/ends', "collect(net='money', tax='money', evidence=1)")).text).rows) {
     assert.ok(row.values.net > 0, JSON.stringify(row));
     assert.equal(row.values.tax, null);
   }

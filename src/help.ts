@@ -78,7 +78,8 @@ cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a sto
   extract: {
     about: 'structured rows across pages, comparing a list between visits, opening many links',
     text: `records('words', pages=3) - matching list items / rows, following Next
-collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; rules: text, link, url, money, number. In a table a field named after a column is that cell: collect(customer='text', amount='money'). Check coverage.complete.
+collect(name='link', price='money', pages=3) - JSON; rules: text, link, url, money, number. In a table a field named after a column is that cell: collect(customer='text', amount='money'). Check coverage.complete.
+  {"columns":["name","price"],"currency":{"price":"$"},"pages":[{"url":"…","rows":[["Desk",90],["Lamp",null]],"errors":["row 2, price: missing …"]}],"coverage":{"complete":false,"stop":"page_limit",…}}: each row has its values in the order of columns; null is a value that was not found, and errors says why. Prices in several currencies get a column of their own ("price currency"). evidence=1: every row as an object with its source quotes.
 collect(..., diff='catalog', key='href') - what was added, removed or changed since the last complete collection with that name
 each('link words', find='words', n=8) - open matching links at once and show the matching lines of each
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.

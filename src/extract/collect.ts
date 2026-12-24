@@ -8,6 +8,7 @@ import type { RunCtx } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
 import { AwError, type Act, type Block, type Inline, type Page } from '../types.ts';
 import { nextLink, recordBlocks } from './index.ts';
+import { handOver, isEvidenceOption, printCollected, rowCost, wantsEvidence } from './shape.ts';
 
 export type Selector = 'text' | 'link' | 'url' | 'money' | 'number';
 export interface CollectedRow {
@@ -192,7 +193,7 @@ function extractFields(page: Page, block: Block, fields: Record<string, Selector
 export async function collect(rc: RunCtx, step: Step): Promise<void> {
   const fields: Record<string, Selector> = Object.create(null);
   for (const [key, value] of Object.entries(step.opts)) {
-    if (['pages', 'diff', 'key'].includes(key)) continue;
+    if (['pages', 'diff', 'key'].includes(key) || isEvidenceOption(key, value)) continue;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) || !SELECTORS.has(String(value))) {
       throw new AwError('bad_request', `invalid collection field '${key}': use text, link, url, money, or number`, fieldHint(key));
     }
@@ -213,6 +214,8 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 10) {
     throw new AwError('bad_request', 'collect pages must be an integer from 1 to 10');
   }
+  const full = wantsEvidence(step);
+  const print = () => printCollected(result, full, (s) => rc.guard.redact(s));
   const rows: CollectedRow[] = [];
   const sources: { url: string; records: number }[] = [];
   const seen = new Set<string>();
@@ -258,7 +261,7 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       if (seen.has(identity)) { duplicates++; continue; }
       seen.add(identity);
       if (row.errors) invalid++;
-      const cost = estimateTokens(JSON.stringify(row)) + 2;
+      const cost = rowCost(row, full);
       if (cost > left) { omitted++; continue; }
       left -= cost;
       rows.push(row);
@@ -291,8 +294,9 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       found: seen.size, returned: rows.length, duplicates, invalid, omitted, truncated, next, sources,
     },
   };
+  if (handOver(step, result)) return;
   // Long URLs and quotes can exceed the metadata reserve; shed whole rows and keep the receipt.
-  while (estimateTokens(JSON.stringify(result)) > rc.remaining && rows.length) {
+  while (estimateTokens(print()) > rc.remaining && rows.length) {
     rows.pop();
     result.coverage.returned = rows.length;
     result.coverage.omitted++;
@@ -306,13 +310,13 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       const compared = compareCollection(rows, fields, key, scope, rc.rec.collections?.find(([name]) => name === diff)?.[1]);
       result.changes = compared.changes;
       snapshot = compared.snapshot;
-      if (estimateTokens(JSON.stringify(result)) > rc.remaining) {
+      if (estimateTokens(print()) > rc.remaining) {
         result.changes = { status: 'withheld', reason: 'diff exceeds output budget' };
         snapshot = undefined;
       }
     }
   }
-  const output = JSON.stringify(result, (_key, value) => typeof value === 'string' ? rc.guard.redact(value) : value);
+  const output = print();
   if (estimateTokens(output) > rc.remaining) throw new AwError('bad_request', 'collection coverage exceeds the output budget; raise budget');
   rc.emit(output);
   // Advance a baseline only after its complete result fits and has been emitted.

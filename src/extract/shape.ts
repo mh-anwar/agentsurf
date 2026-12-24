@@ -58,6 +58,8 @@ export function printCollected(r: Collected, full: boolean, redact: (s: string) 
     if (have) have.push(row);
     else pages.set(at, [row]);
   }
+  // a page without items is shown empty; one whose rows did not fit, or that led elsewhere, is in the coverage
+  for (const s of r.coverage.sources ?? []) if (s.records && !pages.get(redact(s.url))?.length) pages.delete(redact(s.url));
   const body = [...pages].map(([url, rows]) => {
     const errors = rows.flatMap((row, i) => errorsOf(row, i + 1));
     return `{"url":${json(url)},"rows":[${rows.length ? '\n' : ''}${rows.map((row) => json(columns.map((c) => c.of(row)))).join(',\n')}]${errors.length ? `,"errors":${json(errors)}` : ''}}`;
