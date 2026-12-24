@@ -1,0 +1,210 @@
+// search() where the page shows no search box: each way of finding the site's search, on a small site of its own; what
+// must not pass for results; and web results that stay on the site.
+
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { compile, createAgentsurf, parseHtml, type Runtime } from '../src/index.ts';
+import { createRuntime } from '../src/runtime.ts';
+import { createJar, createWireEngine, encodeForm } from '../src/net/index.ts';
+import { createGuard, defaultPolicy } from '../src/guard/index.ts';
+import { MemoryStore } from '../src/store/index.ts';
+import { search, SearchState, toBlocks } from '../src/search/index.ts';
+import { answerFor, saysSearch } from '../src/sitesearch.ts';
+import { refuseButton, searchLinks, searchOpeners } from '../src/findsearch.ts';
+import type { Atlas, Engine, SearchResult } from '../src/types.ts';
+
+const at = 'https://shop.example/';
+const page = (body: string, url = at) => compile(parseHtml(`<!doctype html><title>t</title>${body}`), url, { tier: 'wire' });
+const filler = Array.from({ length: 12 }, (_, i) => `<p>Offer ${i} of the week</p>`).join('');
+const results = (q: string) => `<title>Results</title><main><h1>Results for ${q}</h1><ul><li><a href="/a">${q} one</a></li><li><a href="/b">${q} two</a></li></ul></main>`;
+
+describe('did the search answer?', () => {
+  const home = page(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`);
+  const judge = (body: string, url: string, strict = false) => answerFor([home], page(body, url), 'kettle', strict);
+  it('results, none, only the words again, or no answer at all', () => {
+    assert.equal(judge(results('kettle'), at + 's?q=kettle'), 'results');
+    assert.equal(judge('<main><h1>Search</h1><p>No results for kettle</p></main>', at + 's?q=kettle'), 'none');
+    assert.equal(judge('<main><h1>Suche</h1><p>Leider keine Treffer</p></main>', at + 's?q=kettle'), 'none');
+    assert.equal(judge('<main><h1>Results for kettle</h1><p>Teapot, blue</p></main>', at + 's?q=kettle'), 'echo');
+    assert.equal(judge('<main><h1>Our story</h1><p>Founded in 1902</p></main>', at + 's?q=kettle'), undefined);
+  });
+  it('the front page again is no answer, whatever its address says and whatever it happens to be about', () => {
+    assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + '?searchButton=kettle'), undefined);
+    assert.equal(judge(`<nav><a href="/sale">Kettles</a></nav><main>${filler}<p>Our kettle of the year</p></main>`, at + 'search?q=kettle'), undefined);
+  });
+  it('an address nobody called a search has to show results, not say there is nothing', () => {
+    assert.equal(judge(results('kettle'), at + 'search?q=kettle', true), 'results');
+    assert.equal(judge('<main><p>Page kettle was not found</p></main>', at + 'search?q=kettle', true), undefined);
+  });
+});
+
+describe('what says it is the search', () => {
+  const act = (l: string, o = {}) => ({ l, ...o });
+  it('in several languages, and not what only has the word in it', () => {
+    for (const l of ['Search', 'Suche öffnen', 'Rechercher', 'Buscar', 'search (icon)', 'Поиск', '検索', 'Zoeken', 'Pesquisar', 'Ara']) assert.ok(saysSearch(act(l)) > 0, l);
+    for (const l of ['Research', 'Job search', 'Close search', 'Search engine marketing', 'Find a store', 'Sale', 'Voice search']) assert.equal(saysSearch(act(l)), 0, l);
+    assert.equal(saysSearch(act('unlabeled button', { tid: 'site-search-toggle' })), 1);
+  });
+  it('buttons that open it, links that lead to it', () => {
+    const p = page('<header><button aria-label="Open search"><svg></svg></button><a href="/suche.html">Alles</a><a href="/research">Research</a><a href="/search?q=red+mugs">red mugs</a><a href="https://other.example/search">Search</a></header>');
+    assert.deepEqual(searchOpeners(p).map((a) => a.l), ['Open search']);
+    assert.deepEqual(searchLinks(p), [at + 'suche.html']);
+  });
+  it('a cookie dialog is only ever refused', () => {
+    const dialog = (buttons: string) => page(`<div class="cookie-consent"><p>We and our partners use cookies to show you ads.</p>${buttons}</div>`);
+    assert.equal(refuseButton(dialog('<button onclick="1">Accept all</button><button onclick="1">Reject all</button>'))?.l, 'Reject all');
+    assert.equal(refuseButton(dialog('<button onclick="1">Accept all</button><button onclick="1">Settings</button>')), undefined);
+  });
+});
+
+type Answer = (u: URL, res: ServerResponse, req: IncomingMessage) => string | undefined;
+const servers: Server[] = [];
+/** A site of its own (what is learned is learned per origin). */
+async function site(answer: Answer): Promise<{ base: string; hits: string[] }> {
+  const hits: string[] = [];
+  const srv = createServer((req, res) => {
+    const u = new URL(req.url!, 'http://x');
+    if (!/favicon/.test(u.pathname)) hits.push(u.pathname + u.search);
+    res.setHeader('content-type', 'text/html; charset=utf-8');
+    const body = answer(u, res, req);
+    if (body === undefined) res.statusCode = 404;
+    res.end(`<!doctype html>${body ?? '<title>Gone</title><p>There is no such page here</p>'}`);
+  });
+  servers.push(srv);
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  return { base: `http://127.0.0.1:${(srv.address() as AddressInfo).port}`, hits };
+}
+
+let rt: Runtime & { deps: { atlas?: Atlas; search?: unknown } };
+let n = 0;
+before(async () => {
+  rt = (await createAgentsurf({ store: 'memory:', cache: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } })) as unknown as typeof rt;
+  rt.deps.search = async () => ({ results: [{ title: 'Elsewhere', url: 'https://other.example/w', snippet: 'web', source: 'bing' }], used: ['bing'], failed: [] });
+});
+after(async () => {
+  await rt.close();
+  for (const s of servers) s.close();
+});
+const ask = async (base: string, q: string) => (await rt.run(`f${n++}`, `open('${base}/'); search('${q}')`, { interactive: true })).text;
+
+/** a page whose magnifier brings up a field that does not say what it is for */
+const icon = (extra = '') => `<title>Laden</title><header><button id=b aria-label="Suche öffnen"><svg width=20 height=20></svg></button></header><main>${filler}</main><div id=box></div>${extra}
+  <script>b.onclick=()=>setTimeout(()=>{box.innerHTML='<input id=i type=text>';i.focus();i.onkeydown=(e)=>{if(e.key==='Enter')location.href='/treffer?wort='+encodeURIComponent(i.value)}},300)</script>`;
+
+describe("finding a site's search", () => {
+  it('behind an icon, in a field that appears only then; the next time it goes straight there', async () => {
+    const s = await site((u) => (u.pathname === '/' ? icon() : u.pathname === '/treffer' ? results(u.searchParams.get('wort')!) : undefined));
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /searched this site: its search is behind \[Suche öffnen\]/);
+    assert.match(t, /Results for kettle/);
+    s.hits.length = 0;
+    assert.match(await ask(s.base, 'red mug'), /went straight to this site's search[\s\S]*Results for red mug/);
+    assert.deepEqual(s.hits, ['/treffer?wort=red%20mug']);
+  });
+  it('with a cookie dialog over the page, which is not agreed to', async () => {
+    const dialog = `<div id=ck class="cookie-consent" role=dialog style="position:fixed;inset:0;background:#fff"><p>We use cookies for ads.</p><button onclick="fetch('/agreed');ck.remove()">Accept all</button></div>`;
+    const s = await site((u) => (u.pathname === '/' ? icon(dialog) : u.pathname === '/treffer' ? results(u.searchParams.get('wort')!) : undefined));
+    assert.match(await ask(s.base, 'kettle'), /Results for kettle/);
+    assert.ok(!s.hits.includes('/agreed'));
+  });
+  it('when the page is only drawn once the cookie dialog is refused', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/treffer') return results(u.searchParams.get('wort')!);
+      if (u.pathname !== '/') return undefined;
+      return `<title>Laden</title><div id=ck class="cookie-consent" role=dialog><p>We use cookies for ads and to know you better.</p><button id=y>Accept all</button><button id=no>Reject all</button></div><main>${filler}</main><div id=box></div>
+        <script>no.onclick=()=>{ck.remove();box.innerHTML='<input id=i type=search>';i.onkeydown=(e)=>{if(e.key==='Enter')location.href='/treffer?wort='+i.value}}</script>`;
+    });
+    assert.match(await ask(s.base, 'kettle'), /typed into this site's search box[\s\S]*Results for kettle/);
+  });
+  it('on a search page that a link leads to, without a browser', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/') return `<title>Biblioteca</title><nav><a href="/buscar.html">Buscar</a></nav><main>${filler}</main>`;
+      if (u.pathname === '/buscar.html') return '<title>Buscar</title><main><form action="/res"><input type=hidden name=l value=es><input name=texto type=search></form></main>';
+      return u.pathname === '/res' ? results(u.searchParams.get('texto')!) : undefined;
+    });
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /searched this site: its search is on its search page \/buscar\.html/);
+    assert.match(t, /Results for kettle/);
+  });
+  it('at the usual address, when nothing on the page tells', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Blog</title><main>${filler}</main>` : u.pathname === '/search' ? results(u.searchParams.get('q')!) : undefined));
+    assert.match(await ask(s.base, 'kettle'), /its search is at \/search\?q=…[\s\S]*Results for kettle/);
+  });
+  it('in a box that Enter does nothing in, by the button beside it', async () => {
+    const s = await site((u) => {
+      if (u.pathname === '/') return `<title>Shop</title><main><div><input id=i type=search placeholder="Search products"><button id=go aria-label="Search">Go</button></div>${filler}</main><script>go.onclick=()=>{location.href='/r/'+i.value}</script>`;
+      return u.pathname.startsWith('/r/') ? results(u.pathname.slice(3)) : undefined;
+    });
+    assert.match(await ask(s.base, 'kettle'), /typed into this site's search box[\s\S]*Results for kettle/);
+  });
+});
+
+describe('what is not a search is not called one', () => {
+  it('a form that brings the front page back: no claim, nothing learned', async () => {
+    const front = `<title>State</title><form action="/"><input type=search name=searchButton></form><main>${filler}<p>How to apply</p></main>`;
+    const s = await site((u) => (u.pathname === '/' ? front : undefined));
+    const t = await ask(s.base, 'apply');
+    assert.match(t, /note: no search box found on/);
+    assert.doesNotMatch(t, /searched this site|typed into/);
+    assert.equal((await rt.deps.atlas!.site(s.base))?.found, undefined);
+  });
+  it('a page for every address, that repeats the words', async () => {
+    const s = await site((u) => `<title>App</title><main><p>Nothing at ${decodeURIComponent(u.search)} yet</p><p>Welcome</p></main>`);
+    assert.match(await ask(s.base, 'kettle'), /note: no search box found on/);
+  });
+  it('no results is an answer of the site, and is shown as one', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : '<title>Search</title><main><h1>Search</h1><p>No results found. Check the spelling.</p></main>'));
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /note: searched this site;/);
+    assert.match(t, /No results found/);
+  });
+  it('a search the site refuses is said to be refused, and not tried in other ways', async () => {
+    const s = await site((u, res) => {
+      if (u.pathname === '/') return `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>`;
+      res.statusCode = 403;
+      return '<title>Denied</title><p>Access denied</p>';
+    });
+    const t = await ask(s.base, 'kettle');
+    assert.doesNotMatch(t, /note: searched this site/);
+    assert.ok(!s.hits.some((h) => h.startsWith('/search')), s.hits.join(' '));
+  });
+});
+
+describe('web results in place of a search the site does not have', () => {
+  const wire = createWireEngine({ polite: false });
+  const fake = { ...wire, open: async (_: unknown, req: { url: string }) => (new URL(req.url).pathname === '/' ? { url: req.url, status: 200, doc: parseHtml(`<title>Club</title><main>${filler}</main>`), bytes: 1, ms: 1, contentType: 'text/html' } : { url: req.url, status: 404, doc: parseHtml('<title>Gone</title><p>gone</p>'), bytes: 1, ms: 1, contentType: 'text/html' }) } as unknown as Engine;
+  const run = async (web: SearchResult[]) => {
+    const asked: string[] = [];
+    const r = createRuntime({
+      store: new MemoryStore(),
+      engines: { wire: fake },
+      createJar,
+      createGuard: (st) => createGuard(defaultPolicy('local'), st),
+      encodeForm,
+      search: async (q) => (asked.push(q), { results: web, used: ['bing'], failed: [] }),
+      searchBlocks: (rs, q) => toBlocks(rs, q),
+    });
+    const text = (await r.run('w', "open('https://club.example/'); search('kettle')", { interactive: true })).text;
+    await r.close();
+    return { text, asked };
+  };
+  it('are asked for from that site only, and the first note says so', async () => {
+    const { text, asked } = await run([{ title: 'Kettle night', url: 'https://club.example/k', snippet: 's', source: 'bing' }]);
+    assert.deepEqual(asked, ['kettle site:club.example']);
+    assert.match(text.split('\n')[1], /note: no search box found on club\.example; these are web results for that site only/);
+  });
+  it('are never widened to the whole web by themselves', async () => {
+    const { text, asked } = await run([]);
+    assert.deepEqual(asked, ['kettle site:club.example']);
+    assert.match(text, /web search has nothing from that site for these words; search\('kettle', site='web'\) searches everywhere/);
+  });
+  it('an engine that answers from other sites is passed over for the next', async () => {
+    const hit = (url: string): SearchResult => ({ title: 'kettle', url, snippet: 'kettle', source: 'x' });
+    const engine = (name: string, res: SearchResult[]) => ({ name, siteOp: true, available: () => true, search: async () => res });
+    const out = await search('kettle site:club.example', { fetch: async () => { throw new Error('no net'); }, width: 1, verticals: false, state: new SearchState(), providers: [engine('a', [hit('https://other.example/1')]), engine('b', [hit('https://club.example/1'), hit('https://other.example/2')])] });
+    assert.deepEqual(out.results.map((r) => r.url), ['https://club.example/1']);
+    assert.match(out.failed[0].why, /all 1 results were outside site:club\.example/);
+  });
+});
