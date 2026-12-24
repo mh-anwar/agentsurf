@@ -11,7 +11,7 @@
 // The stream-json transcript is parsed to count tool calls and the size of what tools returned.
 
 import { spawn } from 'node:child_process';
-import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, accessSync, constants, createWriteStream } from 'node:fs';
+import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, accessSync, constants, createWriteStream, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -298,8 +298,9 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
     const session = `aw-${randomUUID().slice(0, 8)}`;
     const sessionLog = join(root, 'browser-sessions.jsonl');
     writeFileSync(sessionLog, '');
+    const closedAt = join(root, 'closed-at.json');
     writeFileSync(join(binDir, 'agent-browser'), `#!/usr/bin/env node
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 let session = process.env.AGENT_BROWSER_SESSION;
@@ -310,6 +311,12 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i].startsWith('--session=')) { session = scoped(args[i].slice(10)); args[i] = '--session=' + session; }
 }
 if (session) appendFileSync(${JSON.stringify(sessionLog)}, JSON.stringify(session) + '\\n');
+if (${JSON.stringify(!!input.finalPage)} && args.includes('close')) {
+  // the agent is about to close its browser: note which page it was on
+  const get = (what) => spawnSync(${JSON.stringify(BIN.agentBrowser)}, [...(session ? ['--session', session] : []), 'get', what], { encoding: 'utf8', timeout: 5000 }).stdout?.trim() ?? '';
+  const url = get('url');
+  if (/^https?:/.test(url)) writeFileSync(${JSON.stringify(closedAt)}, JSON.stringify({ url, title: get('title') }));
+}
 const result = spawnSync(${JSON.stringify(BIN.agentBrowser)}, args, { stdio: 'inherit', env: process.env });
 if (result.error) { process.stderr.write(String(result.error) + '\\n'); process.exit(1); }
 process.exit(result.status ?? 1);
@@ -323,7 +330,8 @@ process.exit(result.status ?? 1);
       if (!last) return undefined;
       const get = (what: string) => runText(BIN.agentBrowser, ['--session', last, 'get', what], { ...process.env, ...env }, cwd);
       const url = (await get('url')).match(/https?:\S+/)?.[0];
-      return url ? { url, title: (await get('title')).trim() } : undefined;
+      if (url) return { url, title: (await get('title')).trim() };
+      return existsSync(closedAt) ? (JSON.parse(readFileSync(closedAt, 'utf8')) as FinalPage) : undefined;
     };
     cleanup = async () => {
       const sessions = new Set<string>([session, ...readFileSync(sessionLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string)]);
