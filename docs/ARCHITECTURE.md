@@ -173,6 +173,27 @@ and the agent is told that in-page state was reset.
 
 Forking a session is copying its record.
 
+## Protocol versions, and asking the person
+
+`src/server/mcp.ts` serves two generations of MCP side by side, chosen per request. A request with a version in
+`params._meta` (2026-07-28, `modern.ts`) stands alone; anything else belongs to a version with an `initialize` handshake.
+Over HTTP the new version has no protocol sessions, so the server mints session names (`default~<96 random bits>`) that the
+agent passes back.
+
+**The interface for a question is one function**, `AskPerson` in `src/guard/ask.ts`: a `Question` in, an `Answer` out, and only
+`'yes'` lets a step go on. `McpCore` supplies it per run (`AskingRunOptions.ask`) when the client can show a form; the guard calls
+it from `checkStep()`. Code that judges the real request instead of the button calls `guard.checkStep()` with what is sent
+(or `ask` itself), and needs no knowledge of MCP. Without an `ask`, the guard refuses with a token.
+
+- The run waits in memory at the step it reached; nothing is replayed. `requestState` is a random key to that waiting run,
+  tied to the tenant and to the call's arguments. That is why a server with several workers does not ask.
+- The run's time limit stands still during a question (`RunClock`). An engine's own timer around a paused request does not:
+  whoever holds a request must stop that timer itself.
+- After a yes on a live page the runtime reads the page again and refuses if the step is no longer the approved one.
+- "Yes" is one exact value of a required field without a default. An accepted empty form is not an approval: clients exist
+  that accept forms by themselves.
+- Page text reaches the question only through `pageWords()`.
+
 ## Conventions for all code
 
 - TypeScript run directly by Node ≥ 22.15 (type stripping). **Erasable syntax only**: no `enum`,
