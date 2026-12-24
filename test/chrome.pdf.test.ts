@@ -47,7 +47,7 @@ describe('a PDF in Chrome', { skip: findBrowser() ? false : 'no Chromium' }, () 
     // a guard that enforces: this one host may be opened or asked for anything, no other
     const policy = defaultPolicy('local');
     policy.allow = ['127.0.0.1'];
-    rt = await createAgentsurf({ store: 'memory:', atlas: false, policy, env: { ...process.env, AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    rt = await createAgentsurf({ store: 'memory:', atlas: false, policy, fileRoots: [home], env: { ...process.env, AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
   });
   after(async () => {
     await rt?.close();
@@ -71,9 +71,10 @@ describe('a PDF in Chrome', { skip: findBrowser() ? false : 'no Chromium' }, () 
 
   it('is read from a HAR file too, recorded and replayed, without asking the site again', async () => {
     const id = `har${++n}`;
-    const rec = await rt.run(id, `engine('chrome'); route(har='pdf.har', update=1); open('${base}/once.pdf'); route(har='pdf.har', off=1); view()`, { interactive: true });
+    const file = join(home, 'pdf.har');
+    const rec = await rt.run(id, `engine('chrome'); route(har='${file}', update=1); open('${base}/once.pdf'); route(har='${file}', off=1); view()`, { interactive: true });
     assert.match(rec.text, /PDF, \d+ pages?/);
-    const again = await rt.run(id, `route(har='pdf.har'); open('${base}/once.pdf'); view()`, { interactive: true });
+    const again = await rt.run(id, `route(har='${file}'); open('${base}/once.pdf'); view()`, { interactive: true });
     assert.match(again.text, /PDF, \d+ pages?/);
     assert.equal(asked, 1);
     assert.deepEqual(reached, []);
