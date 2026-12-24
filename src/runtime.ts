@@ -1950,6 +1950,7 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
+    rc.passed = undefined;
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
@@ -2044,7 +2045,9 @@ const VERBS: Record<string, VerbHandler> = {
     if (enginePage && rc.interactive && (await sectionSearch(rc, q))) return;
     const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
     if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
-      if (await searchHere(rc, q)) return;
+      const found = await searchHere(rc, q);
+      rc.passed = undefined;
+      if (found) return;
       const here = originOf(rc.page.url);
       noBox = new URL(here).host.replace(/^www\./, '');
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
