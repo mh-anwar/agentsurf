@@ -45,14 +45,19 @@ masked, at most 8 fields are written out, and the names of the rest are listed, 
 The existing rules decide (`src/guard/actions.ts`), now fed with the request's own address, method and field names. **Every rule by
 button name stays as it is, in every engine;** this check comes on top. A step the user has approved by name is not asked about twice.
 
-- **Chrome that we started: held.** The request is paused in the browser and the call ends with the question. `confirm('…')`
-  releases that very request. The same step written after `confirm` is skipped, or it would send a second one.
+- **Chrome that we started, a script's request: held.** The request is paused in the browser and the call ends with the question.
+  `confirm('…')` releases that very request.
+- **Chrome, a form submission: kept and sent as it was.** While a page's own navigation is paused, the page answers nothing, so nobody could look
+  at it before deciding. The submission is therefore answered with "204 No Content", which leaves the page standing, and its address,
+  body and headers stay in memory. `confirm` sends exactly those, with no new click. (A form with a file is stopped, and the step repeated.)
+- After `confirm` has sent the request, the same step written right behind it is skipped, or it would send a second one.
 - **Script engine, Lightpanda, and a browser that outlives us** (the user's own, a remote one): **stopped, not held.** The token then
   approves the same content once, when the step is repeated. Plain HTTP already sees the request before it is sent.
 - **Firefox and WebKit:** the rule by name only, as today.
 
 Why not hold everywhere: Chrome *sends* a paused request when the debugging session detaches or interception is switched off
-(measured below). If agentsurf died while holding one in a browser that lives on, an unapproved order would go out.
+(measured below). If agentsurf died while holding one in a browser that lives on, an unapproved order would go out. A browser we
+started dies with us first.
 
 **The page gives up while waiting** (its own timeout, or it moves on): the held request is dead and nothing was sent. `confirm` says so, and the
 approval stays valid for one request with exactly that content. Any other acting step, or 10 minutes, drops the held request; looking
@@ -73,6 +78,10 @@ the user can take its place.
 | interception patterns set again | no |
 | page closed, context disposed, page navigates away | no |
 | page aborts it, then we continue it | no: the browser reports `ERR_ABORTED` and refuses |
+| our process killed outright, browser started by us | no, 0 of 8 |
+
+While a **form submission** was paused, reading the page got no answer within 3 s (2 of 2); a paused `fetch()` does not block the page. Answering
+the submission with 204 left the page as it was, and nothing reached the server.
 
 ## False stops
 
