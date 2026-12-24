@@ -12,6 +12,7 @@
 
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
+import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
@@ -775,6 +776,8 @@ export class RunCtx {
   private reusable(loaded: Loaded): FetchedDoc | undefined {
     const f = loaded.fetched;
     if (!f || f.status !== 200 || !loaded.doc || loaded.escalate?.startsWith('bot wall') || SELF_CHECK.test(loaded.doc.meta.title ?? '')) return undefined;
+    // (a test measures and counts what the site itself does)
+    if (!this.interactive || measures(this.program)) return undefined;
     if (this.ctx.own || this.rt.opts.userBrowser || this.ctx.net || this.ctx.emulate || f.bytes.length > MAX_HAVE) return undefined;
     return f;
   }

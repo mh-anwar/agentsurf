@@ -338,7 +338,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           // Navigation always checks the origin: GET links may perform actions, or reflect a
           // previous mutation. Reuse a body only when the origin confirms its validator.
           const r = await cache.fetch(cache.key(url.href, variant), (cond) => originRequest(ctx, url, method, { ...headers, ...cond }, undefined, signal), signal, !req.read);
-          hop = r.hop;
+          // (the shared answer names the address its first reader asked for, with that reader's #fragment)
+          hop = r.hop.url === url.href ? r.hop : { ...r.hop, url: url.href };
           cached = r.via !== 'miss';
           if (r.via === 'revalidated') events.push('304 Not Modified'); // cached is set: the page notes add 'from shared cache'
         } else {

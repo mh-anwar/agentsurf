@@ -312,6 +312,8 @@ export class PageDriver {
   private navOverride: NavOverride | undefined;
   /** the next main document, already fetched for this navigation (NavRequest.have): answered from here, once */
   private have: FetchedDoc | undefined;
+  /** the request that was answered with it */
+  private haveId = '';
   /** lightpanda: the networkId of the main document whose response was a redirect (its next request is the hop) */
   private redirectNet = '';
   private noisyDoc = -1;
@@ -847,7 +849,7 @@ export class PageDriver {
         if (have && !redirect && p.request?.method === 'GET' && sameUrl(have.url, url)) {
           const responseHeaders = Object.entries(have.headers).filter(([k]) => !NOT_REPLAYED.test(k)).map(([name, value]) => ({ name, value }));
           const done = await s.send('Fetch.fulfillRequest', { requestId: id, responseCode: have.status, responseHeaders, body: Buffer.from(have.bytes.buffer, have.bytes.byteOffset, have.bytes.byteLength).toString('base64') }).then(() => true, () => false);
-          if (done) return; // (headers the browser would not take: it asks the site itself)
+          if (done) return void (this.haveId = String(p.networkId ?? '')); // (headers the browser would not take: it asks the site itself)
         }
         await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
         return;
@@ -1762,6 +1764,11 @@ export class PageDriver {
 
   takeEvents(): string[] {
     return this.events.splice(0);
+  }
+
+  /** This document came from `have`: how long the site takes to send it is not known. */
+  replayed(): boolean {
+    return !!this.haveId && this.doc.requestId === this.haveId;
   }
 
   /** The next main-frame request for `url` was already approved by the caller; optionally reshape it, or answer it with `have`. */

@@ -40,6 +40,10 @@ before(async () => {
     if (path === '/app2') return html(SHELL(DRAW));
     if (path === '/again') return html(SHELL(count('/again') === 1 ? 'location.reload()' : DRAW));
     if (path === '/read') return html(`<!doctype html><title>Read</title><link rel="stylesheet" href="/hide.css"><script src="/x.js"></script><main><h1>Short</h1><p>${'plain words here '.repeat(20)}</p><p class="s">hidden offer</p></main>`);
+    if (path === '/hash') {
+      if (req.headers['if-none-match'] === '"h"') return void res.writeHead(304, { etag: '"h"' }).end();
+      return html(SHELL(`document.getElementById('root').innerHTML='<main><h1>Route '+location.hash.slice(2)+'</h1><p>'+'drawn by its script '.repeat(20)+'</p></main>'`), 200, { etag: '"h"', 'cache-control': 'max-age=60' });
+    }
     if (path === '/hide.css') return void res.writeHead(200, { 'content-type': 'text/css' }).end('.s{display:none}');
     if (path === '/wall') return html('<!doctype html><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform/x.js"></script><p>Checking</p>', 403, { server: 'cloudflare', 'cf-mitigated': 'challenge' });
     res.writeHead(404).end();
@@ -103,6 +107,35 @@ test('a bot wall is not tried in the light engine; the real browser asks the sit
     assert.equal(rt.metrics().ghost_opens, 0);
     assert.equal(rt.metrics().chrome_opens, 1);
     assert.equal(count('/wall'), 2, 'a refused page is never replayed into the browser');
+  } finally {
+    await rt.close();
+  }
+});
+
+test('an app routed by #fragment opens on the route asked for, also when its HTML is shared between sessions', { skip: !browser }, async () => {
+  const rt = await boot({ ghost: false });
+  try {
+    const a = await rt.run('a', `open('${base}/hash#/orders')`, { interactive: true });
+    assert.match(a.text, /Route orders/);
+    const b = await rt.run('b', `open('${base}/hash#/users')`, { interactive: true });
+    assert.match(b.text, /Route users/);
+    assert.equal(b.stats.url, `${base}/hash#/users`);
+  } finally {
+    await rt.close();
+  }
+});
+
+test('load times are the site\'s own: a program that measures loads from the site, and a replayed page says it has none', { skip: !browser }, async () => {
+  const rt = await boot({ ghost: false });
+  try {
+    hits.length = 0;
+    const a = await rt.run('a', `open('${base}/app'); perf()`, { interactive: true });
+    assert.equal(count('/app'), 2, a.text);
+    assert.match(a.text, /TTFB \d/);
+    await rt.run('b', `open('${base}/app')`, { interactive: true });
+    const later = (await rt.run('b', 'perf()', { interactive: true })).text;
+    assert.match(later, /not available: TTFB.*reload\(\) measures it/);
+    assert.match((await rt.run('b', 'reload(); perf()', { interactive: true })).text, /TTFB \d/);
   } finally {
     await rt.close();
   }
@@ -194,6 +227,7 @@ function fakeBrowser(deaf: number): { exe: string; starts: () => string[]; done:
   const dir = mkdtempSync(join(tmpdir(), 'agentsurf-fake-'));
   const log = join(dir, 'starts');
   writeFileSync(log, '');
+  writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}'); // whatever a package.json further up says
   const exe = join(dir, 'chrome');
   writeFileSync(
     exe,
