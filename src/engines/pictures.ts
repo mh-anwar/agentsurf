@@ -39,8 +39,8 @@ export interface PicturesWanted {
   failed: string[];
   /** the part of the page the picture shows, in page coordinates; none: all of it */
   box?: { x: number; y: number; w: number; h: number };
-  /** backgrounds too: they are put on the page until restorePictures() */
-  css?: boolean;
+  /** backgrounds too: they are put on the page until restorePictures(), each address marked with this (markPicture) */
+  css?: string;
   ms: number;
   /** at most this many blocked pictures are fetched */
   max?: number;
@@ -51,14 +51,22 @@ export interface PicturesReport {
   missing: string[];
   /** a canvas is in the box, and pictures were blocked when it was drawn */
   canvas: boolean;
-  /** backgrounds were put on the page for the picture */
-  styled: number;
+  /** the marked addresses of backgrounds put on the page for the picture: they load on their own, the caller waits for them */
+  styled: string[];
 }
+
+/**
+ * The browser keeps one style image per address and document, so a background answered with the blank picture stays blank
+ * under its own address. It is asked for as `…?aw-pic=N` instead; the driver sends the request to the real address.
+ */
+const MARK = /[?&]aw-pic=\d+(?=#|$)/;
+export const unmarkPicture = (url: string): string => (url.includes('aw-pic=') ? url.replace(MARK, '') : url);
 
 /**
  * Runs INSIDE the page, in each frame that asks for it. Self-contained: sent as text.
  * An <img> asks for its picture again when its own src is set to what it already is; the page sees nothing else change.
- * A stylesheet keeps the blank answer for good, so an element with a blocked background gets it from a temporary sheet.
+ * A stylesheet keeps the blank answer for good, so an element with a blocked background gets it from a temporary sheet
+ * under a marked address.
  */
 export async function loadPictures(win: any, o: PicturesWanted): Promise<PicturesReport> {
   const doc = win.document;
@@ -124,7 +132,7 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
     const k = kind(el);
     const attr = k === 'video' ? 'poster' : k === 'image' ? (el.hasAttribute('href') ? 'href' : 'xlink:href') : el.hasAttribute('src') ? 'src' : 'srcset';
     const came = new Promise((r) => {
-      if (k === 'video') return r(probe(urlOf(el), false));
+      if (k === 'video') return r(0); // (a poster says nothing when it is there)
       el.addEventListener('load', r, { once: true });
       el.addEventListener('error', r, { once: true });
     });
@@ -135,22 +143,6 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
     } else if (attr === 'xlink:href') el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', el.getAttribute('xlink:href'));
     else el.setAttribute(attr, el.getAttribute(attr));
     return came;
-  };
-  const probes = new Map<string, Promise<boolean>>();
-  const probe = (url: string, cors: boolean): Promise<boolean> => {
-    const key = (cors ? '1' : '0') + url;
-    let p = probes.get(key);
-    if (!p) {
-      p = new Promise<boolean>((r) => {
-        const im = new win.Image();
-        if (cors) im.crossOrigin = 'anonymous';
-        im.onload = () => (im.decode ? im.decode().then(() => r(true), () => r(true)) : r(true));
-        im.onerror = () => r(false);
-        im.src = url;
-      });
-      probes.set(key, p);
-    }
-    return p;
   };
   let asked = 0;
   const max = o.max || 400;
@@ -200,53 +192,42 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
   for (const [el, was] of lazy) if (el.getAttribute('loading') === 'eager') el.setAttribute('loading', was);
 
   // ── backgrounds, masks, borders, list markers, pictures as content ──
-  let styled = 0;
+  const styled = new Set<string>();
   if (o.css && (blank.size || failed.size)) {
     const props = ['background-image', 'mask-image', 'border-image-source', 'list-style-image', 'content'];
-    const urls = (v: string): string[] => {
-      const out: string[] = [];
-      const re = /url\("((?:[^"\\]|\\.)*)"\)/g;
-      for (let m = re.exec(v); m; m = re.exec(v)) out.push(m[1].replace(/\\(.)/g, '$1'));
-      return out;
-    };
     const rules: string[] = [];
     const marks: any[] = [];
-    const waits: Promise<any>[] = [];
-    const want = new Set<string>();
-    const got = new Set<string>();
     let seen = 0;
     for (const el of every('*')) {
       if (seen++ > 20000) break;
-      if (!near(el, 200) || !shown(el)) continue;
-      let id = '';
+      if (!near(el, 0) || !shown(el)) continue;
+      const id = String(marks.length + 1);
+      let mine = false;
       for (const part of ['', '::before', '::after']) {
         const cs = win.getComputedStyle(el, part || null);
         if (part && (cs.content === 'none' || cs.content === 'normal')) continue;
         for (const prop of props) {
           const v = cs.getPropertyValue(prop);
           if (!v || v.indexOf('url(') < 0) continue;
-          let mine = false;
-          for (const u of urls(v)) {
-            const b = bare(u);
-            if (blank.has(b)) {
-              mine = true;
-              // (a mask is fetched with CORS, so it is another request than a background's)
-              want.add(u);
-              waits.push(probe(u, prop === 'mask-image').then((ok) => void (ok && got.add(u))));
-            } else if (failed.has(b) && near(el, 0)) missing.add(u);
-          }
-          if (!mine) continue;
-          if (!id) {
-            id = String(marks.length + 1);
-            marks.push([el, id]);
-          }
-          rules.push(`[data-aw-pic="${id}"]${part}{${prop}:${v} !important;transition:none !important}`);
+          let changed = false;
+          const now = v.replace(/url\("((?:[^"\\]|\\.)*)"\)/g, (all: string, raw: string) => {
+            const url = raw.replace(/\\(.)/g, '$1');
+            const at = bare(url);
+            if (failed.has(at)) missing.add(url);
+            if (!blank.has(at)) return all;
+            changed = true;
+            const marked = at + (at.indexOf('?') < 0 ? '?' : '&') + o.css;
+            styled.add(marked);
+            return `url(${JSON.stringify(marked + url.slice(at.length))})`;
+          });
+          if (!changed) continue;
+          mine = true;
+          rules.push(`[data-aw-pic="${id}"]${part}{${prop}:${now} !important;transition:none !important}`);
         }
       }
+      if (mine) marks.push([el, id]);
     }
     if (rules.length) {
-      await within(Promise.all(waits));
-      for (const u of want) if (!got.has(u)) missing.add(u);
       const sheet = new win.CSSStyleSheet();
       sheet.replaceSync(rules.join('\n'));
       for (const [el, id] of marks) el.setAttribute('data-aw-pic', id);
@@ -256,12 +237,11 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
         for (const [el] of marks) el.removeAttribute('data-aw-pic');
         win.__awPicsOff = undefined;
       };
-      styled = marks.length;
     }
   }
   const canvas = blank.size > 0 && every('canvas').some((el) => el.width * el.height >= 1024 && near(el, 0) && shown(el));
-  if (styled || asked) await within(new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r))));
-  return { missing: [...missing], canvas, styled };
+  if (styled.size || asked) await within(new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r))));
+  return { missing: [...missing], canvas, styled: [...styled] };
 }
 
 /** How many shown pictures take their size from the blank one. Runs in the page. */
