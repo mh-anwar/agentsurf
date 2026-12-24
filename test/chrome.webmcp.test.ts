@@ -74,6 +74,7 @@ const PAGES: Record<string, string> = {
   '/latedraft': html(`${DRAFT} addEventListener('load', () => setTimeout(() => { toolManager.registerTool(${draftTool(FLIGHTS)}); toolManager.registerTool(${draftTool(PING)}); }, 450));`),
   '/later': html(`${CURRENT} addEventListener('load', () => setTimeout(() => document.modelContext.registerTool(${FLIGHTS}), 2500));`),
   '/native': html(`if (document.modelContext) { document.modelContext.registerTool(${FLIGHTS}); document.modelContext.registerTool(${PING}); }`),
+  '/nativedraft': html(`if (window.toolManager) { toolManager.registerTool(${draftTool(FLIGHTS)}); toolManager.registerTool(${draftTool(PING)}); }`),
   '/hostile': html(HOSTILE),
   '/shop': html(SHOP),
   '/plain': '<!doctype html><title>Plain</title><main><h1>Plain</h1><p>Nothing special.</p><script>document.title = "Plain";</script></main>',
@@ -126,7 +127,7 @@ test('a site is announced once, also when another of its pages has the same tool
   assert.doesNotMatch(await open('once', '/again'), /offers tools/);
 });
 
-test("Chromium's own document.modelContext, where the browser gives it to the page", async (t) => {
+test("Chromium's own document.modelContext and window.toolManager, whichever the browser has", async (t) => {
   const { findBrowser } = await import('../src/engines/chrome/launch.ts');
   const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -135,16 +136,20 @@ test("Chromium's own document.modelContext, where the browser gives it to the pa
   if (!real || process.platform === 'win32') return t.skip('needs a browser and a shell');
   const dir = mkdtempSync(join(tmpdir(), 'aw-webmcp-'));
   const sh = join(dir, 'chrome.sh');
-  writeFileSync(sh, `#!/bin/sh\nexec '${real}' --enable-features=WebMCP "$@"\n`, { mode: 0o755 });
+  writeFileSync(sh, `#!/bin/sh\nexec '${real}' --enable-features=WebMCP,WebMCPv2 "$@"\n`, { mode: 0o755 });
   const was = process.env.AGENTSURF_CHROME;
   process.env.AGENTSURF_CHROME = sh; // read when the browser is launched
   const own = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
   try {
-    const r = (await own.run('n', `engine('chrome'); open('${base}/native')`)).text;
-    if ((await own.run('n', "peek('typeof document.modelContext')")).text.includes('undefined')) return t.skip('this Chromium has no document.modelContext');
-    assert.match(r, LINE);
-    assert.match((await own.run('n', "tools('search_flights')")).text, /search_flights\(from: string, to: string, max\?: number\)/);
-    assert.match((await own.run('n', "call('search_flights', from='YYZ', to='LIS')")).text, /2 flights YYZ-LIS: AW101/);
+    await own.run('n', `engine('chrome'); open('${base}/plain')`);
+    const has = (await own.run('n', "peek('[document.modelContext && `native`, window.toolManager && window.ToolSource && `nativedraft`].filter(Boolean).join()')")).text.match(/native(?:draft)?/g) ?? [];
+    if (!has.length) return t.skip('this Chromium has neither');
+    t.diagnostic(`tested for real: ${has.join(', ')}`);
+    for (const page of has) {
+      assert.match((await own.run(page, `engine('chrome'); open('${base}/${page}')`)).text, LINE, page);
+      assert.match((await own.run(page, "tools('search_flights')")).text, /search_flights\(from: string, to: string, max\?: number\)/, page);
+      assert.match((await own.run(page, "call('search_flights', from='YYZ', to='LIS')")).text, /2 flights YYZ-LIS: AW101/, page);
+    }
     assert.doesNotMatch((await own.run('p', `engine('chrome'); open('${base}/plain')`)).text, /offers tools/);
   } finally {
     if (was === undefined) delete process.env.AGENTSURF_CHROME;
