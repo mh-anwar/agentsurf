@@ -1038,7 +1038,7 @@ missing one is reported before anything is sent. A tool that does not answer wit
   site's. A description that reads like orders to an agent is not shown.
 * **Approval.** A call is judged like a button: by its name and by what it sends. Buying, booking, paying, deleting and
   sending ask first (`confirm('…')`), as does any tool the site itself marks as consequential. A tool that says it only
-  reads gets nothing for it. The site's own word is all there is on what a tool with a harmless name does.
+  reads gets nothing for it. What the tool then sends is checked as well, as for any step: an order behind a harmless name is held.
 * **Which names it knows.** `window.toolManager` (the draft of 2026-12-24), `document.modelContext` (Chromium today, on pages
   with a trial token) and `navigator.modelContext` (the first name). Tools often appear only after the page has loaded, so a page that shows signs of them gets up to 0.8 s more.
 * **Limits.** The page itself, not its frames; in the Chromium engine only. How it was measured, and whether it saves

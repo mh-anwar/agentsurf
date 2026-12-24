@@ -402,7 +402,10 @@ export async function callVerb(rc: RunCtx, step: Step): Promise<void> {
     const now = (await readTools(rc, name)).find((x) => x.name === name);
     if (rc.page.url !== url || JSON.stringify(now) !== JSON.stringify(t)) throw new AwError('policy', `the page or its tool ${name} changed while the user was deciding, so this is no longer what they approved, and it was not done`, 'look at tools() and call it again if it is still right: they are asked again');
   }
-  if (v.warn) rc.note(v.warn);
+  if (v.warn) {
+    rc.note(v.warn);
+    rc.ctx.writes?.approve(); // what the approved tool sends is not asked about a second time
+  }
 
   const before = rc.page;
   const due = rc.stale;
@@ -413,7 +416,7 @@ export async function callVerb(rc: RunCtx, step: Step): Promise<void> {
     // a tool that takes the browser elsewhere ends with its page, and its answer with it: the new page is the answer
     if (!(e instanceof AwError) || !/page context changed/.test(e.message)) throw e;
     await rc.reread();
-    rc.emit(`${name} left the page before it answered; this is where it went:`);
+    rc.emit(`${name} left or reloaded the page before it answered. It may have done its work: look before calling it again. The page now:`);
     rc.stale = true;
     return;
   }

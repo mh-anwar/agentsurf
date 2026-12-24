@@ -40,7 +40,7 @@ about sites that write their own.
 **Setup.** `node bench/webmcp/run.ts`, then `report.ts`. Find a product in one variant, say its price, put one in the cart, stop. Claude Haiku through `claude -p`,
 isolated as in `bench/baselines/run-agent.ts`. Six shops. The two arms differ only in the line on open (`AGENTSURF_PAGE_TOOLS=0` removes it);
 they ran one after the other, taking turns to go first. Success is read from the shop: the cart holds that variant, once, and nothing else, and the
-price in the answer is the cart's. In all 40 runs the server was connected and no request was refused for rate. Nothing was bought and no personal data typed.
+price in the answer is the cart's. In all 40 runs the server was connected and no request was refused for asking too often. Nothing was bought and no personal data typed.
 
 | Mean per task | Line on | Line off | Difference (95% interval) | On lower / higher |
 |---|---|---|---|---|
@@ -68,6 +68,9 @@ is where tools can matter, but it is five pairs, picked after the fact, and task
 
 The one task both failed (a Beardbrand T-shirt) is a product the shop's own search does not return.
 
+**Which build.** The tasks ran on commit b308e02, before safe writes were merged. Afterwards only `create_cart` was tried again: on two shops, twice each, old build
+against new, with the same answers. In one more try the shop reloaded its page during the call, so the answer was lost although the cart was right; agentsurf now says so.
+
 ## What it costs
 
 | Text | Tokens (agentsurf's estimate) | When |
@@ -90,7 +93,9 @@ per site. A saving is likely where tools get used but is not shown by 20 pairs. 
 Names, descriptions, schemas, answers and error messages are the site's text: cleaned, cut to length, labelled, and left out when they read like orders to an agent.
 A call is judged by the guard like a button press. A tool that calls itself harmless gains nothing; one that calls itself consequential waits for approval.
 
-- **What this cannot see:** a tool with a harmless name that does something else. The name, the arguments and the site's own marks are all there is to judge by.
+- **A harmless name does not hide an order.** What a tool sends is judged once more as it leaves the browser ([safe writes](SAFE-WRITES.md)), and held when it
+  looks like an order. Approving a call by its name covers what it sends, so nobody is asked twice.
+- **What this cannot see:** a request whose address and fields look as harmless as the tool's name.
 - **A false alarm on every one of these shops:** the description of `show_variant` is withheld, as something that reads like instructions to an agent. Its name and
   parameters are shown and it can be called. The check is shared with the rest of agentsurf and was not loosened for this.
 
