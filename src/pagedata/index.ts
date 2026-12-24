@@ -64,6 +64,10 @@ export interface Source {
   onPage?: number;
   /** from the page's own site */
   own?: boolean;
+  /** 0 for the answer that came last, then 1, 2 … */
+  age?: number;
+  /** what an id in its address stands for, by another answer of this page: "ITV1" for /channels/htpp/schedule */
+  whose?: string;
   /** short values beside the list: page, next, total */
   beside: [string, string][];
   raw: string;
@@ -176,6 +180,29 @@ export function isShown(s: Source, text: string): boolean {
   s.onPage = best;
   return best * 2 >= Math.min(some.length, 6);
 }
+/** the last part of an address with letters in it: what several answers of one kind share (/a1/schedule, /b2/schedule) */
+const kind = (s: Source): string => new URL(s.url).host + ' ' + (new URL(s.url).pathname.split('/').filter((x) => /[a-z]{2}/i.test(x)).pop() ?? '');
+
+const ID_FIELD = /^(?:_?id|uuid|guid|slug|code|key|sid)$/i;
+const NAME_FIELD = /^(?:name|title|label|display_?name|full_?name)$/i;
+
+/** id -> name, for every object of these answers that has both */
+export function namesOfIds(srcs: Pick<Source, 'value'>[]): Map<string, string> {
+  const out = new Map<string, string>();
+  let left = 20_000;
+  const look = (v: J, depth: number): void => {
+    if (v === null || typeof v !== 'object' || depth > 8 || left-- < 0) return;
+    if (!Array.isArray(v)) {
+      const es = Object.entries(v);
+      const name = es.find(([k, x]) => NAME_FIELD.test(k) && typeof x === 'string' && x.trim() && x.length <= 80)?.[1] as string | undefined;
+      if (name) for (const [k, x] of es) if (ID_FIELD.test(k) && (typeof x === 'string' || typeof x === 'number') && String(x).length > 1 && !out.has(String(x))) out.set(String(x), name.trim());
+    }
+    for (const c of Object.values(v)) look(c, depth + 1);
+  };
+  for (const s of srcs) look(s.value, 0);
+  return out;
+}
+
 const names = (v: string) => v.length > 3 && v.length < 200 && !/^https?:|^[0-9a-f-]{16,}$/i.test(v);
 
 export const pageText = (page: Pick<Page, 'blocks' | 'title'>) => [page.title, ...page.blocks.map(blockText)].join('\n').toLowerCase();
@@ -187,22 +214,35 @@ export async function sources(rc: RunCtx): Promise<Source[]> {
   const eng = rc.engine(p.tier);
   if (!eng.pageData || !eng.live?.(rc.ctx.id)) return [];
   const got = await eng.pageData(rc.ctx);
-  const out = got.filter((d): d is PageData & { text: string } => d.text !== undefined).map((d) => toSource({ ...d, text: rc.guard.redact(d.text) })).filter((s): s is Source => !!s);
+  const out = got.filter((d): d is PageData & { text: string } => d.text !== undefined).flatMap((d, age) => {
+    const s = toSource({ ...d, text: rc.guard.redact(d.text) });
+    return s ? [{ ...s, age }] : [];
+  });
   const text = pageText(p);
   const site = siteOf(p.url);
   for (const s of out) {
     s.shown = isShown(s, text);
     s.own = siteOf(s.url) === site;
   }
+  // answers of one kind (a schedule for each channel) stand together, the last one that came first
+  const kinds = new Map<string, Source[]>();
+  for (const s of out) kinds.set(kind(s), [...(kinds.get(kind(s)) ?? []), s]);
+  const ids = [...kinds.values()].some((k) => k.length > 1) ? namesOfIds(out) : undefined;
+  if (ids?.size) for (const s of out) s.whose = new URL(s.url).pathname.split('/').reverse().map((x) => ids.get(x)).find(Boolean);
   const w = (s: Source) => (s.shown ? 4 : 0) + (s.own ? 2 : 0) + (s.rows ? 1 : 0);
-  return nameAll(out).sort((a, b) => w(b) - w(a) || (b.rows?.length ?? 0) - (a.rows?.length ?? 0));
+  const best = new Map([...kinds].map(([k, xs]) => [k, [Math.max(...xs.map(w)), Math.max(...xs.map((x) => x.rows?.length ?? 0))]]));
+  const of = (s: Source) => best.get(kind(s))!;
+  return nameAll(out).sort((a, b) => of(b)[0] - of(a)[0] || of(b)[1] - of(a)[1] || (kind(a) < kind(b) ? -1 : kind(a) > kind(b) ? 1 : a.age! - b.age!));
 }
 
 // ───────────────────────────── data() ─────────────────────────────
 
+/** its name, and whose it is when the page says so: "htpp/schedule (ITV1)" */
+const titled = (s: Source): string => s.name + (s.whose && !s.name.toLowerCase().includes(s.whose.toLowerCase()) ? ` (${clip(s.whose, 40)})` : '');
+
 function about(s: Source): string {
   const what = s.rows ? `${s.rows.length}${s.total ? ` of ${s.total}` : ''} row${s.rows.length === 1 ? '' : 's'}: ${clip(Object.keys(s.rows[0]).slice(0, 12).join(', '), 160)}` : `one object: ${clip(Object.keys(s.value as object).slice(0, 12).join(', '), 160)}`;
-  return `${s.name}${shownQuery(s.url)} - ${what}`;
+  return `${titled(s)}${shownQuery(s.url)} - ${what}`;
 }
 
 /** The page's own answers with what is in them; settings, trackers and widgets of other sites by name only. */
@@ -261,6 +301,7 @@ async function again(rc: RunCtx, src: Source, change: [string, string][]): Promi
   if (!next) throw new AwError('net', `${src.name} did not answer with JSON this time`);
   if (text === src.raw) rc.note(`the same answer as without ${names}: this address may not know ${change.length === 1 ? 'it' : 'them'}`);
   next.name = src.name;
+  next.whose = src.whose;
   return next;
 }
 
@@ -280,6 +321,7 @@ async function data(rc: RunCtx, step: Step): Promise<void> {
   }
   const lc = arg.toLowerCase();
   let hits = !arg ? srcs : srcs.filter((s) => s.name.toLowerCase() === lc);
+  if (!hits.length) hits = srcs.filter((s) => s.whose?.toLowerCase() === lc);
   if (!hits.length) hits = srcs.filter((s) => s.url.toLowerCase().includes(lc));
   if (!hits.length && /^\d+$/.test(arg) && srcs[Number(arg) - 1]) hits = [srcs[Number(arg) - 1]];
   if (!hits.length) throw new AwError('bad_request', `the page loaded nothing called '${clip(arg, 40)}'`, `it has: ${srcs.map((s) => s.name).join(', ')}`);
@@ -287,12 +329,15 @@ async function data(rc: RunCtx, step: Step): Promise<void> {
   if (find && !change.length && hits.length > 1) src = hits.find((s) => s.rows && rowsWith(s.rows, find).length) ?? src;
   // page=2 is for the list that is asked by page
   else if (change.length && hits.length > 1) src = hits.find((s) => change.every(([k]) => new RegExp(`[?&]${k.replace(/[^\w-]/g, '.')}=`, 'i').test(s.url))) ?? src;
+  // one of several of a kind: which one this is, and what the others are called
+  const alike = srcs.filter((s) => s !== src && kind(s) === kind(src));
+  if (alike.length && src.name.toLowerCase() !== lc) rc.note(`${titled(src)} is ${src.age! < Math.min(...alike.map((s) => s.age!)) ? 'the last' : 'one'} of ${alike.length + 1} the page loaded; the others: ${clip(alike.map(titled).join(', '), 240)}`);
   if (change.length) src = await again(rc, src, change);
   show(rc, src, find, str(step.opts.fields));
 }
 
 function show(rc: RunCtx, src: Source, find: string, fields: string): void {
-  let head = `${src.name}${shownQuery(src.url)}`;
+  let head = `${titled(src)}${shownQuery(src.url)}`;
   let value: J = src.value;
   if (src.rows) {
     const rows = find ? rowsWith(src.rows, find) : src.rows;

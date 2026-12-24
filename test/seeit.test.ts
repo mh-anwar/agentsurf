@@ -131,3 +131,29 @@ describe('a part that is folded away', () => {
     assert.match(a.first, /Le Creuset/);
   });
 });
+
+// ── 4. radiotimes ──
+const json = (v: unknown): Answer => (_q, s) => void s.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(v));
+pages['/api/channels'] = json({ groups: [{ label: 'Popular', items: [{ id: 'htfy', name: 'BBC Two' }, { id: 'htpp', name: 'ITV1' }, { id: 'hthg', name: 'Channel 4' }] }] });
+pages['/api/htfy/schedule'] = json(['Gardens from Above', 'Countryfile Special', 'The Robe', 'High Society', 'Highland Christmas'].map((title, i) => ({ title, start: `0${i}:00` })));
+pages['/api/htpp/schedule'] = json(['Morning News', 'Lorraine Live', 'Loose Talk'].map((title, i) => ({ title, start: `0${i}:30` })));
+pages['/api/hthg/schedule'] = json(['Frasier Again', 'Countdown Final', 'Come Dine Here', 'Bake Off Extra'].map((title, i) => ({ title, start: `0${i}:15` })));
+pages['/guide'] = page('Guide', `<h1>Guide</h1><button onclick="load('htfy')">BBC Two</button><button onclick="load('htpp')">ITV1</button><button onclick="load('hthg')">Channel 4</button><ul id=l></ul><script>
+fetch('/api/channels').then(r=>r.json());const load=id=>fetch('/api/'+id+'/schedule').then(r=>r.json()).then(d=>{l.innerHTML=d.map(x=>'<li>'+x.start+' '+x.title+'</li>').join('')});load('htfy')</script>`);
+
+describe('several answers of one kind', () => {
+  for (const engine of ['chrome', 'ghost']) {
+    it(`data() takes the last one and says whose it is (${engine})`, async () => {
+      const a = await visit('/guide', engine);
+      assert.match((await a.go("data('schedule')")).text, /^htfy\/schedule|^schedule.*: 5 rows/m);
+      await a.go("click('Channel 4'); find('Frasier')");
+      const r = await a.go("click('ITV1'); find('Lorraine'); data('schedule')");
+      assert.match(r.text, /^htpp\/schedule \(ITV1\): 3 rows/m, r.text);
+      assert.match(r.text, /htpp\/schedule \(ITV1\) is the last of 3 the page loaded; the others: hthg\/schedule \(Channel 4\), htfy\/schedule \(BBC Two\)/);
+      assert.match((await a.go("data('channel 4')")).text, /hthg\/schedule \(Channel 4\): 4 rows/);
+      const named = await a.go("data('htfy/schedule', find='robe')");
+      assert.match(named.text, /htfy\/schedule \(BBC Two\): 1 of 5 rows/);
+      assert.doesNotMatch(named.text, /note:/, 'asked for by its own name');
+    });
+  }
+});
