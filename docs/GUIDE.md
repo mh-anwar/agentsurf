@@ -771,7 +771,7 @@ agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them),
   paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
   only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
 - A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
-- agentsurf never loads fonts, media and trackers, and images only when asked: a real visitor's page is heavier. The last
+- agentsurf never loads fonts, media and trackers, and images only of local pages or when asked: a real visitor's page is heavier. The last
   line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
 - Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
   route change (`pushState`) does not start a new measurement.

@@ -168,6 +168,8 @@ export class PwDriver {
   /** backgrounds asked for under a marked address (../pictures.ts), and whether they came */
   private markedCame = new Map<string, boolean>();
   private markedSeq = 0;
+  /** (a request sent on to another address answers with that one from then on) */
+  private markedAsks = new WeakMap<object, string>();
 
   url = 'about:blank';
   loading = false;
@@ -450,6 +452,7 @@ export class PwDriver {
     const req = route.request();
     const asked: string = req.url();
     const url = unmarkPicture(asked);
+    if (url !== asked) this.markedAsks.set(req, asked);
     const abort = () => route.abort('blockedbyclient').catch(noop);
     let mainDoc = false;
     try {
@@ -529,8 +532,8 @@ export class PwDriver {
   }
 
   private markedDone(req: any, ok: boolean): void {
-    const url = String(req.url());
-    if (unmarkPicture(url) !== url) this.markedCame.set(url, ok);
+    const url = this.markedAsks.get(req);
+    if (url) this.markedCame.set(url, ok);
   }
 
   /** Fetch the refused pictures in `box` of the main frame and wait for them; restorePictures() takes backgrounds off again. */

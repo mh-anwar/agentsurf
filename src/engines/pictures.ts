@@ -141,7 +141,12 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
       el.setAttribute('sizes', '100vw');
       el.removeAttribute('sizes');
     } else if (attr === 'xlink:href') el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', el.getAttribute('xlink:href'));
-    else el.setAttribute(attr, el.getAttribute(attr));
+    else {
+      const v = el.getAttribute(attr);
+      // WebKit does not try an address again that failed (a refused picture, not a blank one) until it has changed
+      if (k === 'img' && el.complete && !el.naturalWidth) el.removeAttribute(attr);
+      el.setAttribute(attr, v);
+    }
     return came;
   };
   let asked = 0;
