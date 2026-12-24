@@ -76,9 +76,12 @@ describe('who shares a helper', { skip }, () => {
     assert.match((await go(h, `open('${base}/'); ${buy}`, byFile)).out, /read.?only/i);
     assert.equal(count.posts - before, 3);
     // files are found from the folder the call was made in
-    const drop = "drop('note.txt', on='Add')";
-    assert.match((await go(h, `open('${base}/'); ${drop}`, { cwd: own })).out, /note\.txt/);
-    assert.match((await go(h, `open('${base}/'); ${drop}`)).out, /no such file/);
+    const drop = "drop('Add', 'note.txt')";
+    const there = await go(h, `open('${base}/'); ${drop}`, { cwd: own });
+    assert.equal(there.code, 0, there.out);
+    const elsewhere = await go(h, `open('${base}/'); ${drop}`);
+    assert.equal(elsewhere.code, 1);
+    assert.match(elsewhere.out, /no such file/);
     assert.ok((await status(h)).length <= 5, 'the number of helpers is limited');
   });
 

@@ -3,7 +3,7 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readdirSync, symlinkSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { repeatable } from '../src/run.ts';
 import { alive, base, dir, finish, go, home, kids, only, root, run, setUp, skip, start, status, until } from './stayopen.helpers.ts';
@@ -31,6 +31,9 @@ describe('the helper', { skip }, () => {
     assert.equal(bad.code, 1);
     assert.equal(badPlain.code, 1);
     assert.equal(bad.out.split('\n')[0], badPlain.out.split('\n')[0]);
+    // the failure is repeated as the last line, and on stderr when stdout is a pipe (the tests' are sockets)
+    assert.match(bad.out, /\nfailed: click\('No such thing'\) — [^\n]+\n$/);
+    assert.equal(bad.out.split('\n').at(-2), badPlain.out.split('\n').at(-2));
     const json = await go(h, "find('count')", {}, '--json', '--stats');
     assert.match(JSON.parse(json.out).text, /count 3/);
     assert.deepEqual(Object.keys(JSON.parse(json.out)), ['ok', 'text', 'stats']);
@@ -42,6 +45,20 @@ describe('the helper', { skip }, () => {
     assert.ok(!alive(st.pid) || (await until('gone', () => !alive(st.pid)), true));
     assert.match((await run(h, ['status'])).out, /no helper is running/);
     assert.ok(!existsSync(join(plain, 'run')), 'a plain run leaves no trace of helpers');
+  });
+
+  test('the usage log has the same fields as without a helper, and one id for the session', async () => {
+    const h = home();
+    const log = join(h, 'usage.jsonl');
+    const env = { AGENTSURF_USAGE_LOG: log };
+    await go(h, `open('${base}/')`, { env });
+    await go(h, "click('Add')", { env });
+    await go(h, "click('Add')", { env: { ...env, AGENTSURF_STAY_OPEN: '0' } });
+    const lines = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines.length, 3);
+    assert.deepEqual(lines.map((l) => [l.via, l.test, l.v]), Array(3).fill(['shell', true, lines[2].v]));
+    assert.match(lines[0].sid, /\w{6,}/);
+    assert.equal(new Set(lines.map((l) => l.sid)).size, 1);
   });
 
   test('a helper killed between calls, and one killed during a call', async () => {
