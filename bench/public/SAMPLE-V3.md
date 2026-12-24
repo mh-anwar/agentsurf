@@ -57,3 +57,11 @@ Probes are repeated once, minutes apart, before a site is dropped.
 
 `sample-v3.json` and the filter's output hold ids, sites and codes, never task text: the runner looks the text up in the CSV. **Do not look up the text of
 `sealed-v3` ids.** The runner does not print it, nor the judge's reasons.
+
+## Added on 2026-12-24, after the draw and before the baseline
+
+The rule for `refused` keeps a site that lets in one of the two probes. Of the sites drawn, stock headless Chromium was let in and plain HTTP too at 38 of 60 in `dev-v3` and
+63 of 80 in `sealed-v3`; only plain HTTP at 19 and 16; only Chromium at 3 and 1. **This favours a tool that can fetch pages without Chromium, as agentsurf does.** Getting in is part of the
+job, but it is not the same as working a page well. So every v3 comparison reports accuracy twice: on all tasks, and on the tasks whose site let both probes in
+(`data/webbench-sites.jsonl`, latest look: status under 400, no robot check, and at least 200 characters in Chromium). The second is the fairer measure of the tools' handling of
+pages. This was decided from the probe alone. Two smoke tasks had been run by then, and one of them (the same site answering 403 to two tools) is what prompted the count.
