@@ -13,7 +13,7 @@ export interface SearchOptions {
   /** results wanted (default 10, max 50) */
   n?: number;
   fetch: Fetcher;
-  /** opens a page in a real browser; used only when no web engine answers a plain request with something about the query */
+  /** opens a page in a real browser; asked as soon as two big engines have refused a plain request, or none is left to ask */
   browse?: Fetcher;
   /** engines asked through `browse`, in order (default: Bing, Brave) */
   browseProviders?: SearchProvider[];
@@ -138,6 +138,9 @@ function timeout<T>(p: Promise<T>, ms: number, name: string): Promise<T> {
 /** small or regional indexes: better than nothing, but not an answer to stop at when a browser can ask a big one */
 const SECOND_RATE = new Set(['seznam', 'mwmbl']);
 
+/** the browser has answered: how long the plain requests still out are waited for */
+const STRAGGLERS_MS = 250;
+
 export async function search(q: string, opts: SearchOptions): Promise<SearchOutput> {
   const n = Math.min(Math.max(1, Math.floor(opts.n ?? 10)), 50);
   const pq = parseQuery(q);
@@ -184,6 +187,42 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
   // backends that understand site: get the query as typed; the rest get it stripped (and we post-filter)
   const queryFor = (p: Provider) => (p.siteOp ? pq.raw : pq.text || pq.raw);
 
+  const big = (r: Run) => r.p.kind === 'web' && !SECOND_RATE.has(r.p.family!);
+  /** stops the browser's search when a plain one was answered well after all */
+  const giveUp = new AbortController();
+  let asking: Promise<void> | undefined;
+  /** told when the browser has results while plain requests are still out */
+  let browserDone = () => {};
+  /** Ask one or two engines in a real browser, as a person would. Once per search. */
+  const askBrowser = (): Promise<void> => (asking ??= inBrowser());
+  const inBrowser = async (): Promise<void> => {
+    if (!opts.browse) return;
+    const browse: Fetcher = (req) => opts.browse!({ ...req, signal: giveUp.signal });
+    for (const p of opts.browseProviders ?? browserProviders()) {
+      const name = `${p.name} (browser)`;
+      const cooling = state.coolingFor(name);
+      if (cooling) {
+        failed.push({ name, why: `skipped: rate-limited recently, cooling down ${cooling}s` });
+        continue;
+      }
+      try {
+        const res = await timeout(p.search(pq.raw, { n: perN, fetch: browse }), 12_000, p.name);
+        if (giveUp.signal.aborted) return;
+        if (!res.length || offTopic(res, pq.text)) {
+          failed.push({ name, why: res.length ? 'answered with results about something else' : 'no results' });
+          continue;
+        }
+        runs.push({ p: Object.assign(Object.create(p), p, { name }) as Provider, weight: 1.5, results: res, ms: 0 });
+        browserDone();
+        return;
+      } catch (e) {
+        if (giveUp.signal.aborted) return;
+        failed.push({ name, why: why(e) });
+        if (e instanceof AwError && e.code === 'blocked') state.strike(name, (e as { retryAfterSec?: number }).retryAfterSec);
+      }
+    }
+  };
+
   await new Promise<void>((resolve) => {
     let done = false;
     const pending = new Map<string, number>();
@@ -200,6 +239,18 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
       resolve();
     };
     const deadlineTimer = setTimeout(finish, deadlineMs);
+    browserDone = () => {
+      if (done) return;
+      clearTimeout(graceTimer);
+      graceTimer = setTimeout(finish, STRAGGLERS_MS);
+    };
+    // big engines that refused a plain request, and those still out
+    let refused = 0;
+    const refusal = (p: Provider) => {
+      if (SECOND_RATE.has(p.family!)) return;
+      refused++;
+      if (refused >= 2) void askBrowser();
+    };
 
     const nextWeb = (): Provider | undefined => {
       // prefer a backend we have not tried yet; same-family fallbacks only when nothing else is left
@@ -233,6 +284,7 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
           if (isWeb && Array.isArray(res) && offTopic(res, pq.text)) {
             failed.push({ name: p.name, why: `answered with ${res.length} results about something else` });
             state.strike(p.family!);
+            refusal(p);
             fallback();
           } else if (Array.isArray(res) && res.length) {
             runs.push({ p, weight, results: res, ms: Date.now() - at });
@@ -249,7 +301,10 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
           failed.push({ name: p.name, why: why(e) });
           // refusals and repeated server errors both mean "leave this backend alone for a while"
           if (e instanceof AwError && (e.code === 'blocked' || (e.code === 'net' && /HTTP 5\d\d/.test(e.message)))) state.strike(p.family!, (e as { retryAfterSec?: number }).retryAfterSec);
-          if (isWeb) fallback();
+          if (isWeb) {
+            if (e instanceof AwError && (e.code === 'blocked' || e.code === 'net')) refusal(p);
+            fallback();
+          }
           if (!pending.size) finish();
         },
       );
@@ -262,25 +317,14 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
       if (!p) break;
       launch(p, p.weight ?? 1, true);
     }
+    // every big engine is cooling down from a refusal: nothing to learn from asking the small ones first
+    if (web.length && ![...usedFamilies].some((f) => !SECOND_RATE.has(f) && web.some((p) => p.family === f))) void askBrowser();
     if (!pending.size) finish();
   });
 
-  // no engine answered a plain request properly: ask one or two of them in a real browser, as a person would
-  if (opts.browse && !runs.some((r) => r.p.kind === 'web' && !SECOND_RATE.has(r.p.family!))) {
-    for (const p of opts.browseProviders ?? browserProviders()) {
-      try {
-        const res = await timeout(p.search(pq.raw, { n: perN, fetch: opts.browse }), 12_000, p.name);
-        if (!res.length || offTopic(res, pq.text)) {
-          failed.push({ name: `${p.name} (browser)`, why: res.length ? 'answered with results about something else' : 'no results' });
-          continue;
-        }
-        runs.push({ p: Object.assign(Object.create(p), p, { name: `${p.name} (browser)` }) as Provider, weight: 1.5, results: res, ms: 0 });
-        break;
-      } catch (e) {
-        failed.push({ name: `${p.name} (browser)`, why: why(e) });
-      }
-    }
-  }
+  // a big engine answered a plain request after all: the browser is not needed. Otherwise it is asked now, if it was not before
+  if (runs.some(big)) giveUp.abort();
+  else await askBrowser();
 
   let results = dropStrays(fuse(runs), pq.text);
   if (pq.sites.length || pq.notSites.length) {

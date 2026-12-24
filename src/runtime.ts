@@ -1435,7 +1435,7 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   const id = `${rc.ctx.id}~search`;
   rc.fetches++;
   try {
-    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
   } finally {
     await eng.release(id).catch(() => {});
   }
