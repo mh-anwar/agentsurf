@@ -1088,7 +1088,10 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   ];
   // Two rows of a list side by side read as neighbours, and the last one as the end: what is left out of it is counted.
   const shownRows = new Map<number, number>();
-  for (const i of order) if (blocks[i].g !== undefined && !blocks[i].hd) shownRows.set(blocks[i].g!, (shownRows.get(blocks[i].g!) ?? 0) + 1);
+  const size = new Map<number, number>();
+  for (const b of blocks) if (b.g !== undefined && !b.hd) size.set(b.g, (size.get(b.g) ?? 0) + 1);
+  // (a list of a few links is not taken for a list of results)
+  for (const i of order) if (blocks[i].g !== undefined && !blocks[i].hd && size.get(blocks[i].g!)! >= 6) shownRows.set(blocks[i].g!, (shownRows.get(blocks[i].g!) ?? 0) + 1);
   const leftOut = (from: number, to: number): number => {
     let n = 0;
     for (let j = from; j < to; j++) if (blocks[j].g !== undefined && !blocks[j].hd && (shownRows.get(blocks[j].g!) ?? 0) >= 2) n++;
