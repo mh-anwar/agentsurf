@@ -5,7 +5,7 @@ is about steps instead.
 
 ## What a fresh agent loses calls on
 
-36 runs of Claude Haiku with an empty memory, on the 18 tasks of `bench/trails/tasks.ts`: 3.4 calls a task. Read by hand:
+36 runs of Claude Haiku with an empty memory, on the 18 tasks of `bench/trails/tasks.ts`: 3.6 calls a task. Read by hand:
 
 - **Failed steps do not repeat between tasks.** They were confirmations asked for on purpose (checkout, "Remove"), waits
   for a text the page words differently, and a wrong kind of control. A table of "wrong name → right name" would have had

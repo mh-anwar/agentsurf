@@ -61,7 +61,7 @@ export const learn: TrailTask[] = [
   {
     id: 'spa-list', site: 'spa', ahead: true,
     prompt: (t, u) => `On ${u}/spa/, which is the cheapest product in the ${catName(t, LEARN_CAT)} category that is in stock and rated 4.5 or higher? Give its full name and price.`,
-    check: (a, _s, t) => { const p = cheap(inStock(t, LEARN_CAT, 4.5))[0]!; return ok(has(a, p.name) && hasMoney(a, p.priceCents), `expected ${p.name} ${money(p.priceCents)}`); },
+    check: (a, s, t) => { const p = cheap(inStock(t, LEARN_CAT, 4.5))[0]!; return ok(!s.cartEvents.length && has(a, p.name) && hasMoney(a, p.priceCents), `expected ${p.name} ${money(p.priceCents)}, cart untouched (${s.cartEvents.length})`); },
   },
   {
     id: 'spa-two', site: 'spa', ahead: true,
@@ -71,7 +71,7 @@ export const learn: TrailTask[] = [
   {
     id: 'shop-list', site: 'shop', ahead: true,
     prompt: (t, u) => `On ${u}/shop/, which is the most expensive product in the ${catName(t, LEARN_CAT)} category that is in stock and rated 4.5 or higher? Give its full name and price.`,
-    check: (a, _s, t) => { const p = cheap(inStock(t, LEARN_CAT, 4.5)).at(-1)!; return ok(has(a, p.name) && hasMoney(a, p.priceCents), `expected ${p.name} ${money(p.priceCents)}`); },
+    check: (a, s, t) => { const p = cheap(inStock(t, LEARN_CAT, 4.5)).at(-1)!; return ok(!s.cartEvents.length && has(a, p.name) && hasMoney(a, p.priceCents), `expected ${p.name} ${money(p.priceCents)}, cart untouched (${s.cartEvents.length})`); },
   },
   {
     id: 'shop-review', site: 'shop', ahead: true,

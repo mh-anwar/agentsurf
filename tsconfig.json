@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "bench/*.ts", "bench/fleet/*.ts", "bench/tooltime/*.ts", "bench/public/*.ts", "scripts"]
+  "include": ["src", "test", "bench/*.ts", "bench/fleet/*.ts", "bench/tooltime/*.ts", "bench/public/*.ts", "bench/trails/*.ts", "scripts"]
 }

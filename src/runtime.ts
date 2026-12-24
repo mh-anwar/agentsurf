@@ -3203,8 +3203,8 @@ export class RuntimeImpl implements Runtime {
   private verbs: Record<string, VerbHandler> = { ...VERBS };
   private locks = new Map<string, Promise<unknown>>();
   private subs = new Set<(e: RunEvent) => void>();
-  /** told of every step of a program that ran, and of the run's end before the session is saved (src/sitemem); never fail a run */
-  readonly hooks: { step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean): Promise<void> | void }[] = [];
+  /** told of every step of a program before it runs and once it ran, and of the run's end before the session is saved (src/sitemem, src/trails); never fail a run */
+  readonly hooks: { before?(rc: RunCtx, step: Step): void; step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean, failed?: { step: Step; err: AwError }): Promise<void> | void }[] = [];
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
   private avail = new Map<Tier, Promise<boolean>>();
   /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
@@ -3524,10 +3524,15 @@ export class RuntimeImpl implements Runtime {
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
         const was = await beforeStep(rc, step);
+        for (const h of this.hooks) {
+          try {
+            h.before?.(rc, step);
+          } catch {}
+        }
         await this.execStep(rc, step);
         rc.acted = ACTS.has(step.verb);
         done++;
-        for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
+        for (const h of this.hooks) await Promise.resolve().then(() => h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
@@ -3551,7 +3556,7 @@ export class RuntimeImpl implements Runtime {
     }
     this.count('steps', done);
     if (failed) this.count('errors');
-    for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
+    for (const h of this.hooks) await Promise.resolve().then(() => h.end?.(rc, !failed, failed)).catch(() => {});
 
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';

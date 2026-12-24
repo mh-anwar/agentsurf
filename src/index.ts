@@ -271,6 +271,9 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./docs/index.ts')).register(rt);
   (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
   if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
+  // on this machine whatever store the sessions are in; only in this process when they are not kept either
+  const kept = typeof config.store !== 'object' && !/^memory:/.test(config.store ?? env.AGENTSURF_STORE ?? '');
+  (await import('./trails/index.ts')).register(rt, env, kept ? { dir: join(env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'trails') } : {});
   return rt;
 }
 

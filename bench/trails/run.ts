@@ -5,10 +5,10 @@
 //   node bench/trails/run.ts report --out bench/out/trails --base empty --other trails
 //
 // Every run of `learn` gets a private copy of the taught store, so runs never teach each other. The arms differ in one
-// thing, the trails in that copy: `empty` has none, `trails` has what was learned, `stale` has them with names the site
-// no longer uses. What else was learned (the engine a page needs) is the same in all of them.
+// thing, the trails: `empty` has none; `repair` is told after a failed step, `ahead` on arriving at a page, `trails` both;
+// `stale` is `trails` with names the site no longer uses. What else was learned (the engine a page needs) is the same in all of them.
 
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { loadavg, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -19,7 +19,7 @@ import { paired, type Metric } from '../public/stats.ts';
 import type { Row } from '../public/summary.ts';
 import { startFarm } from '../sites/farm.ts';
 import { learn, teach } from './tasks.ts';
-import { spoil } from './spoil.ts';
+import { prepare } from './spoil.ts';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -41,6 +41,7 @@ const { values, positionals } = parseArgs({
 const out = resolve(values.out!);
 mkdirSync(join(out, 'transcripts'), { recursive: true });
 const taught = join(out, 'taught.db');
+const taughtTrails = join(out, 'taught-trails');
 const results = join(out, 'results.jsonl');
 /** the farm's port is part of a site's name, so it must be the same when teaching and when learning */
 const PORT = 4710;
@@ -54,18 +55,20 @@ export interface TrailRow extends Row {
 }
 
 const extra = Object.fromEntries(values.env!.split(',').filter(Boolean).map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]));
+/** what each arm shows; all of them learn */
+const MODE: Record<string, string> = { empty: 'both', repair: 'repair', ahead: 'ahead', trails: 'both', stale: 'both' };
 const variant = (home: string, name: string): McpVariant => ({
   id: name,
   server: 'agentsurf',
   label: name,
-  spec: { command: process.execPath, args: [resolve(values.build!), 'mcp'], env: { AGENTSURF_STORE: `sqlite:${join(home, 'state.db')}`, AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_TRAILS: '1', ...extra } },
+  spec: { command: process.execPath, args: [resolve(values.build!), 'mcp'], env: { AGENTSURF_STORE: `sqlite:${join(home, 'state.db')}`, AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_TRAILS: MODE[name] === 'both' ? '1' : (MODE[name] ?? '1'), ...extra } },
 });
 
 /** Only what is learned of sites may pass from one agent to the next. */
-function keepLearned(db: string, trails: boolean): void {
+function keepLearned(db: string): void {
   if (!existsSync(db)) return;
   const d = new DatabaseSync(db);
-  d.exec(`DELETE FROM aw_kv WHERE ns NOT IN ('atlas'${trails ? ", 'trails'" : ''})`);
+  d.exec("DELETE FROM aw_kv WHERE ns <> 'atlas'");
   d.close();
 }
 
@@ -85,24 +88,40 @@ async function one(home: string, name: string, prompt: string, label: string) {
   const load = loadavg()[0]!;
   const r = await runAgentTask({ tool: 'agentsurf', prompt, model: values.model, maxTurns: 25, timeoutMs: 300_000, outDir: join(out, 'transcripts'), label, mcp: () => variant(home, name) });
   const said = answers(r.transcriptPath);
-  return { r, load, failed: said.filter((s) => /^✗ /m.test(s)).length, shown: said.filter((s) => /worked here before/.test(s)).length };
+  return { r, load, failed: said.filter((s) => /^✗ /m.test(s)).length, shown: said.filter((s) => /worked here before|\(from memory\)/.test(s)).length };
 }
 
 if (positionals[0] === 'teach') {
   const farm = await startFarm({ port: PORT, seed: Number(values.seed) });
-  const home = mkdtempSync(join(tmpdir(), 'aw-teach-'));
+  const picked = teach.filter((x) => (!values.tasks || values.tasks.split(',').includes(x.id)) && !(values.local && x.live));
+  // the local sites are one origin and are taught in turn; the live ones have files of their own, so two lanes can go side by side
+  const live = picked.filter((t) => t.live);
+  const lanes = [picked.filter((t) => !t.live), live.filter((_, i) => i % 2 === 0), live.filter((_, i) => i % 2 === 1)].filter((l) => l.length);
   try {
-    for (const t of teach.filter((x) => (!values.tasks || values.tasks.split(',').includes(x.id)) && !(values.local && x.live))) {
-      farm.reset();
-      const { r, failed } = await one(home, 'teach', t.prompt(farm.truth, farm.url), `teach-${t.id}`);
-      keepLearned(join(home, 'state.db'), true);
-      appendFileSync(join(out, 'teach.jsonl'), JSON.stringify({ task: t.id, calls: r.toolCalls, failed, answer: r.answer.slice(0, 300), error: r.error }) + '\n');
-      console.error(`taught ${t.id.padEnd(14)} calls=${r.toolCalls} failed=${failed} ${r.answer.replace(/\s+/g, ' ').slice(0, 110)}`);
-    }
-    copyFileSync(join(home, 'state.db'), taught);
+    await Promise.all(lanes.map(async (lane) => {
+      const home = mkdtempSync(join(tmpdir(), 'aw-teach-'));
+      try {
+        for (const t of lane) {
+          if (!t.live) farm.reset();
+          const { r, failed } = await one(home, 'teach', t.prompt(farm.truth, farm.url), `teach-${t.id}`);
+          keepLearned(join(home, 'state.db'));
+          appendFileSync(join(out, 'teach.jsonl'), JSON.stringify({ task: t.id, calls: r.toolCalls, failed, answer: r.answer.slice(0, 300), error: r.error }) + '\n');
+          console.error(`taught ${t.id.padEnd(14)} calls=${r.toolCalls} failed=${failed} ${r.answer.replace(/\s+/g, ' ').slice(0, 110)}`);
+        }
+        if (existsSync(join(home, 'trails'))) cpSync(join(home, 'trails'), taughtTrails, { recursive: true });
+        if (!existsSync(taught)) copyFileSync(join(home, 'state.db'), taught);
+        else {
+          const d = new DatabaseSync(taught);
+          d.prepare('ATTACH ? AS lane').run(join(home, 'state.db'));
+          d.exec('INSERT OR IGNORE INTO aw_kv (ns, k, v, exp) SELECT ns, k, v, exp FROM lane.aw_kv');
+          d.close();
+        }
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    }));
   } finally {
     await farm.close();
-    rmSync(home, { recursive: true, force: true });
   }
 }
 
@@ -126,9 +145,11 @@ if (positionals[0] === 'run') {
             const home = mkdtempSync(join(tmpdir(), 'aw-trail-'));
             try {
               if (existsSync(taught)) copyFileSync(taught, join(home, 'state.db'));
-              keepLearned(join(home, 'state.db'), arm !== 'empty');
-              // the taught farm had another port than this shard's
-              spoil(join(home, 'state.db'), { from: `:${PORT}`, to: `:${PORT + shard * 10}`, stale: arm.startsWith('stale') });
+              if (arm !== 'empty') {
+                cpSync(taughtTrails, join(home, 'trails'), { recursive: true });
+                // the farm the agents learned on had another port than this shard's
+                prepare(join(home, 'trails'), { from: `:${PORT}`, to: `:${PORT + shard * 10}`, stale: arm === 'stale' });
+              }
               const prompt = task.prompt(farm.truth, farm.url);
               const { r, load, failed, shown } = await one(home, arm, prompt, `${task.id}--${arm}--r${repeat}`);
               const c = r.error && !r.answer ? { pass: false, why: r.error } : task.check(r.answer, farm.state(), farm.truth);
