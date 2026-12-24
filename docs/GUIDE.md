@@ -64,6 +64,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
 | `find('words')` | only the lines of this page that match |
+| `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
@@ -72,6 +73,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
+| `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
