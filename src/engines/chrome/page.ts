@@ -1419,6 +1419,8 @@ export class PageDriver {
     };
     for (const r of this.netLog.values()) {
       if (!/^https?:/i.test(r.url)) continue;
+      // the browser's own request for a tab icon: a full Chrome makes it, the headless shell does not
+      if (r.type === 'Other' && /^https?:\/\/[^/]+\/favicon\.ico$/i.test(r.url)) continue;
       const type = typeWord(r.type);
       if (r.ours) {
         skipped.set(type, (skipped.get(type) ?? 0) + 1);
