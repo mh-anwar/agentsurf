@@ -248,7 +248,7 @@ function viaWire(rc: RunCtx): void {
 
 async function allowed(rc: RunCtx, w: Want): Promise<void> {
   const u = new URL(w.url);
-  if (w.typed) rc.outflow(u.pathname + u.search, u.origin);
+  if (w.typed) await rc.outflow(u.pathname + u.search, u.origin);
   const v = await rc.guard.checkStep({ verb: 'open', origin: rc.rec.page && /^https?:/.test(rc.rec.page.url) ? new URL(rc.rec.page.url).origin : undefined, dest: w.url, method: 'GET' });
   if (!v.ok) throw new AwError('policy', v.reason);
   if (v.warn) rc.note(v.warn);

@@ -607,6 +607,8 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
         mint: (name) => (HANDLE_RE.test(name) ? undefined : `${name.slice(0, 90)}~${randomBytes(12).toString('base64url')}`),
         sessionId: (name) => `${tenant}/m/${name}`,
         forkId: (ref) => forkRef(tenant, 'm', ref),
+        // several workers: the answer may arrive at another one than the run is waiting in
+        holds: nWorkers === 1,
         signal: sig?.signal,
         run: (s, p, o) => gated(tenant, 'mcp', s, p, o),
       });
@@ -798,6 +800,7 @@ function createServer(runtime: Runtime, opts: HttpOptions): HttpServer {
     if (closing) return closing;
     closing = (async () => {
       draining = true;
+      void core.hangUp();
       if (ourWorker) process.off('message', onIpc);
       const closed = server ? new Promise<void>((r) => server!.close(() => r())) : Promise.resolve();
       server?.closeIdleConnections();

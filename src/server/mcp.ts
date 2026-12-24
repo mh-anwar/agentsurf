@@ -4,11 +4,14 @@
 // `McpCore.handle`, together with a `CallContext` that says who is calling and how tool-level
 // session names map to runtime session ids. The core never touches sockets or streams.
 
+import { randomBytes } from 'node:crypto';
 import { AwError } from '../types.ts';
 import type { RunOptions, RunResult, Runtime, ToolSpec } from '../types.ts';
 import { VERSION } from '../version.ts';
 import { CACHE, Meta, MODERN_PROTOCOL_VERSIONS, isModern, readEnvelope } from './modern.ts';
 import type { Envelope } from './modern.ts';
+import type { Answer, AskPerson, AskingRunOptions, Question } from '../guard/ask.ts';
+import { ASK_MS, LATE_MS, canAsk, form, readAnswer } from './questions.ts';
 
 // ───────────────────────────── protocol constants ─────────────────────────────
 
@@ -213,9 +216,39 @@ export interface CallContext {
    * 2026-07-28, which has no protocol sessions). undefined: the name is already one. The agent is told and passes it on.
    */
   mint?(name: string): string | undefined;
+  /** the way back to a client with a handshake that takes requests of ours (stdio); absent: it is never asked anything */
+  peer?: Peer;
+  /** false: the client's next request may reach another process, so a run cannot wait here for an answer (a cluster) */
+  holds?: boolean;
 }
 
+export interface Peer {
+  send(message: unknown): void;
+  /** set at the handshake: this client shows questions to a person */
+  canAsk?: boolean;
+}
+
+/** One tools/call while its run lasts, across the requests a question splits it into. */
+interface Talk {
+  ac: AbortController;
+  /** who called, and with what: only the same call may go on */
+  of: string;
+  done: Promise<CallToolResult | undefined>;
+  ask?: AskPerson;
+  /** the question the run is waiting on (2026-07-28) */
+  open?: { token: string; form: Record<string, unknown>; end(a: Answer): void };
+  /** every requestState given out for it */
+  tokens: string[];
+  /** tells the attached request that a question is open */
+  wake?(): void;
+}
+
+const ASK_KEY = 'approval';
+const identity = (a: ToolArgs, ctx: CallContext) => JSON.stringify([ctx.tenant ?? '', a.run, a.session, a.budget ?? null, a.fork ?? null]);
+
 export interface McpOptions {
+  /** how long a person has to answer a question (default 5 minutes) */
+  askTimeoutMs?: number;
   serverName?: string;
   serverVersion?: string;
   instructions?: string;
@@ -236,6 +269,14 @@ export class McpCore {
    * target) never takes one of these, or it would wipe the agent's work there. Oldest dropped past MAX_NAMED.
    */
   #named = new Set<string>();
+  /** requestState -> the call it goes on with */
+  #talks = new Map<string, Talk>();
+  /** ends every open question as nobody's */
+  #questions = new Set<() => void>();
+  /** connection + our request id -> what to do with the client's response */
+  #sent = new Map<string, (m: Record<string, unknown>) => void>();
+  #asked = 0;
+  #hungUp = false;
 
   constructor(runtime: Runtime, opts: McpOptions = {}) {
     this.runtime = runtime;
@@ -283,8 +324,11 @@ export class McpCore {
     const replyId: JsonRpcId | null = validId ? (id as JsonRpcId) : null;
 
     if (typeof m.method !== 'string') {
-      // A response from the client (we never send requests) or garbage. Responses get no reply.
-      if (hasId && ('result' in m || 'error' in m)) return undefined;
+      // A response from the client (to a question of ours, or to nothing we know) or garbage. Responses get no reply.
+      if (hasId && ('result' in m || 'error' in m)) {
+        this.#sent.get(`${ctx.conn ?? ''}\u0000${id}`)?.(m);
+        return undefined;
+      }
       return rpcError(replyId, RpcCode.InvalidRequest, 'Invalid Request: missing "method"');
     }
     if (m.jsonrpc !== '2.0') {
@@ -335,8 +379,11 @@ export class McpCore {
     const ok = (result: unknown): JsonRpcResponse => ({ jsonrpc: '2.0', id, result });
     switch (method) {
       case 'initialize': {
+        const protocolVersion = negotiateVersion(params.protocolVersion);
+        // questions came with 2025-06-18
+        if (ctx.peer) ctx.peer.canAsk = protocolVersion >= '2025-06-18' && canAsk(params.capabilities);
         const result: Record<string, unknown> = {
-          protocolVersion: negotiateVersion(params.protocolVersion),
+          protocolVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: this.#info(),
         };
@@ -368,15 +415,28 @@ export class McpCore {
     return { name: t.name, description: t.description, inputSchema: t.inputSchema };
   }
 
-  async #call(id: JsonRpcId, params: Record<string, unknown>, ctx: CallContext, _env?: Envelope): Promise<JsonRpcResponse | undefined> {
+  async #call(id: JsonRpcId, params: Record<string, unknown>, ctx: CallContext, env?: Envelope): Promise<JsonRpcResponse | undefined> {
     const spec = this.tool();
     if (typeof params.name !== 'string') return rpcError(id, RpcCode.InvalidParams, `Invalid params: "name" is required (the tool is "${spec.name}")`);
     if (params.name !== spec.name) return rpcError(id, RpcCode.InvalidParams, `Unknown tool: "${params.name}". This server has one tool, "${spec.name}"`);
     const parsed = parseToolArgs(params.arguments, spec);
     // Argument errors are tool errors, not protocol errors, so the model sees them and can fix the call.
     if (!parsed.ok) return { jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: `error (bad_request): ${parsed.message}` }], isError: true } };
-    const { run, budget, fork } = parsed.args;
-    let session = parsed.args.session;
+    if (env && params.requestState !== undefined) return this.#resume(id, params, parsed.args, ctx);
+    const talk: Talk = { ac: new AbortController(), of: identity(parsed.args, ctx), tokens: [], done: Promise.resolve(undefined) };
+    const signal = talk.ac.signal;
+    const peer = ctx.peer;
+    if (env) {
+      if (ctx.holds !== false && canAsk(env.capabilities)) talk.ask = (q) => this.#open(signal, (end) => this.#hold(talk, q, end));
+    } else if (peer?.canAsk) talk.ask = (q) => this.#open(signal, (end) => this.#send(peer, ctx.conn, q, end));
+    talk.done = this.#run(talk, parsed.args, ctx);
+    return this.#follow(talk, id, ctx);
+  }
+
+  /** The run behind a call: it may outlast the request that started it, while a person is deciding. */
+  async #run(talk: Talk, args: ToolArgs, ctx: CallContext): Promise<CallToolResult | undefined> {
+    const { run, budget, fork } = args;
+    let session = args.session;
     // A call for a session that another call is still using (the model sent them in parallel): queueing it would let it
     // replace the page under the first one, so it runs in a copy of the session under a free name, and says so.
     let moved: string | undefined;
@@ -400,22 +460,9 @@ export class McpCore {
     }
     this.#busy.set(sid, (this.#busy.get(sid) ?? 0) + 1);
 
-    const key = `${ctx.conn ?? ''}\u0000${typeof id}:${id}`;
-    const ac = new AbortController();
-    const outer = ctx.signal;
-    const onOuter = () => ac.abort(outer?.reason);
-    if (outer) {
-      if (outer.aborted) ac.abort(outer.reason);
-      else outer.addEventListener('abort', onOuter, { once: true });
-    }
-    this.#inflight.set(key, ac);
-    let cancelled = false;
-    const onCancel = () => {
-      if (ac.signal.reason instanceof ServerError && ac.signal.reason.code === 'cancelled_by_client') cancelled = true;
-    };
-    ac.signal.addEventListener('abort', onCancel, { once: true });
+    const signal = talk.ac.signal;
     try {
-      const opts: RunOptions = { signal: ac.signal, interactive: true };
+      const opts: AskingRunOptions = { signal, interactive: true };
       if (budget !== undefined) opts.budget = budget;
       if (ctx.tenant !== undefined) opts.tenant = ctx.tenant;
       if (fork !== undefined) opts.fork = ctx.forkId(fork);
@@ -423,26 +470,122 @@ export class McpCore {
         opts.fork = moved;
         opts.refork = true;
       }
+      if (talk.ask) opts.ask = talk.ask;
       const runFn: RunFn = ctx.run ?? ((s, p, o) => this.runtime.run(s, p, o));
-      const ran = await raceAbort(() => runFn(sid, run, opts), ac.signal);
-      const result = minted === undefined ? ran : { ...ran, text: `session='${session}' (new; pass it in every call to continue here)\n${ran.text}` };
+      const result = await raceAbort(() => runFn(sid, run, opts), signal);
       if (moved !== undefined) {
-        const was = parsed.args.session;
-        const note = `note: session '${was}' was busy with another call, so this ran in a copy of it, session='${session}' (pass it to continue there). Parallel calls need different session names`;
-        return { jsonrpc: '2.0', id, result: toCallResult({ ...result, text: `${note}\n${result.text}` }) };
+        const note = `note: session '${args.session}' was busy with another call, so this ran in a copy of it, session='${session}' (pass it to continue there). Parallel calls need different session names`;
+        return toCallResult({ ...result, text: `${note}\n${result.text}` });
       }
-      return { jsonrpc: '2.0', id, result: toCallResult(result) };
+      if (minted !== undefined) return toCallResult({ ...result, text: `session='${session}' (new; pass it in every call to continue here)\n${result.text}` });
+      return toCallResult(result);
     } catch (e) {
-      if (cancelled) return undefined; // cancelled requests get no response
+      // cancelled requests get no response
+      if (signal.reason instanceof ServerError && signal.reason.code === 'cancelled_by_client') return undefined;
       if (!(e instanceof AwError || e instanceof ServerError)) this.#log(`agentsurf mcp: run failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
-      return { jsonrpc: '2.0', id, result: errorResult(e) };
+      return errorResult(e);
     } finally {
-      outer?.removeEventListener('abort', onOuter);
-      if (this.#inflight.get(key) === ac) this.#inflight.delete(key);
       const left = (this.#busy.get(sid) ?? 1) - 1;
       if (left > 0) this.#busy.set(sid, left);
       else this.#busy.delete(sid);
+      if (talk.tokens.length) setTimeout(() => talk.tokens.forEach((t) => this.#talks.delete(t)), LATE_MS).unref();
     }
+  }
+
+  /** Wait on behalf of one request until the run ends or stops for a question. While attached, the request's end is the run's. */
+  async #follow(talk: Talk, id: JsonRpcId, ctx: CallContext): Promise<JsonRpcResponse | undefined> {
+    const key = `${ctx.conn ?? ''}\u0000${typeof id}:${id}`;
+    const outer = ctx.signal;
+    const onOuter = () => talk.ac.abort(outer?.reason);
+    if (outer?.aborted) onOuter();
+    else outer?.addEventListener('abort', onOuter, { once: true });
+    this.#inflight.set(key, talk.ac);
+    try {
+      const asked = new Promise<void>((resolve) => {
+        talk.wake = resolve;
+        if (talk.open) resolve();
+      });
+      await Promise.race([talk.done, asked]);
+      const q = talk.open;
+      if (q) return { jsonrpc: '2.0', id, result: { resultType: 'input_required', inputRequests: { [ASK_KEY]: { method: 'elicitation/create', params: { mode: 'form', ...q.form } } }, requestState: q.token } };
+      const result = await talk.done;
+      return result && { jsonrpc: '2.0', id, result };
+    } finally {
+      outer?.removeEventListener('abort', onOuter);
+      if (this.#inflight.get(key) === talk.ac) this.#inflight.delete(key);
+    }
+  }
+
+  /**
+   * The client repeats a call that stopped for a question, with the person's answer beside the arguments. The state it
+   * brings is only a key to what is kept here; it opens nothing for another tenant or another call, and answers once.
+   */
+  #resume(id: JsonRpcId, params: Record<string, unknown>, args: ToolArgs, ctx: CallContext): Promise<JsonRpcResponse | undefined> | JsonRpcResponse {
+    const state = params.requestState;
+    const talk = typeof state === 'string' ? this.#talks.get(state) : undefined;
+    if (!talk || talk.of !== identity(args, ctx)) {
+      return rpcError(id, RpcCode.InvalidParams, 'Invalid params: no question is open for this requestState (it was asked too long ago, the server was restarted, or it belongs to another call). Look at the page to see where things stand before doing the step again');
+    }
+    const given = params.inputResponses;
+    const answer = given && typeof given === 'object' ? (given as Record<string, unknown>)[ASK_KEY] : undefined;
+    // without an answer the same question is given again; an answer to an earlier question changes nothing
+    const open = talk.open;
+    if (answer !== undefined && open && open.token === state) open.end(readAnswer(answer));
+    return this.#follow(talk, id, ctx);
+  }
+
+  /** Put one question and wait: `put` shows it and returns how to take it back. */
+  #open(signal: AbortSignal, put: (end: (a: Answer) => void) => (answered: boolean) => void): Promise<Answer> {
+    if (this.#hungUp || signal.aborted) return Promise.resolve('gone');
+    return new Promise((resolve) => {
+      let over = false;
+      let close: ((answered: boolean) => void) | undefined;
+      const end = (a: Answer) => {
+        if (over) return;
+        over = true;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', gone);
+        this.#questions.delete(gone);
+        close?.(a !== 'timeout' && a !== 'gone');
+        resolve(a);
+      };
+      const gone = () => end('gone');
+      const timer = setTimeout(() => end('timeout'), this.#opts.askTimeoutMs ?? ASK_MS);
+      signal.addEventListener('abort', gone, { once: true });
+      this.#questions.add(gone);
+      close = put(end);
+      if (over) close(true);
+    });
+  }
+
+  /** Revision 2026-07-28: the question is the answer to the request; the run waits for the request to come back. */
+  #hold(talk: Talk, q: Question, end: (a: Answer) => void): () => void {
+    const token = randomBytes(18).toString('base64url');
+    talk.open = { token, form: form(q), end };
+    talk.tokens.push(token);
+    this.#talks.set(token, talk);
+    talk.wake?.();
+    return () => (talk.open = undefined);
+  }
+
+  /** Versions with a handshake: a request to the client while its own is still open. */
+  #send(peer: Peer, conn: string | undefined, q: Question, end: (a: Answer) => void): (answered: boolean) => void {
+    const id = `ask-${++this.#asked}`;
+    const key = `${conn ?? ''}\u0000${id}`;
+    this.#sent.set(key, (m) => end('error' in m ? 'dismissed' : readAnswer(m.result)));
+    peer.send({ jsonrpc: '2.0', id, method: 'elicitation/create', params: form(q) });
+    return (answered) => {
+      this.#sent.delete(key);
+      if (!answered) peer.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'no longer needed' } });
+    };
+  }
+
+  /** Nobody is there to ask any more: open questions end unapproved, new ones are not put. Resolves when their runs are done. */
+  async hangUp(): Promise<void> {
+    this.#hungUp = true;
+    const waiting = [...new Set(this.#talks.values())].map((t) => t.done);
+    for (const gone of [...this.#questions]) gone();
+    await Promise.allSettled(waiting);
   }
 
   #notification(method: string, params: unknown, ctx: CallContext): void {
