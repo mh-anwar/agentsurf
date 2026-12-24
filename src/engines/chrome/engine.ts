@@ -761,16 +761,42 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     const MAX_W = 1024;
     if (a.w !== undefined) await relayout(d);
+    const at = a.full ? await d.run<number[]>('[scrollX,scrollY]') : undefined;
     try {
       return await capture(d, a, out, MAX_W);
     } finally {
       await d.restorePictures();
+      if (at && tallWindows.delete(d)) {
+        await tallWindow(d, d.viewport.height);
+        tallWindows.delete(d);
+        await d.run(`scrollTo({left:${at[0]},top:${at[1]},behavior:'instant'})`);
+      }
     }
+  }
+
+  /**
+   * A page longer than this is captured whole in a window as tall as the picture: asked for what lies beyond the window, the
+   * browser never answers on some long pages (Wikipedia's), and the page is lost.
+   */
+  const LONG_PAGE = 16_000;
+  const tallWindows = new WeakSet<PageDriver>();
+  async function tallWindow(d: PageDriver, height: number): Promise<void> {
+    const e = d.ctx?.emulate;
+    tallWindows.add(d);
+    await d.s.send('Emulation.setDeviceMetricsOverride', { width: d.viewport.width, height, deviceScaleFactor: e?.dpr ?? 1, mobile: !!e?.mobile });
+    await d.run("scrollTo({left:0,top:0,behavior:'instant'})");
+    await relayout(d);
   }
 
   async function capture(d: PageDriver, a: Extract<Action, { do: 'shot' }>, out: Out, MAX_W: number): Promise<Loaded['image'] | undefined> {
     let clipRect: { x: number; y: number; width: number; height: number; scale: number } | undefined;
+    // only for what reaches past the visible part: on some long pages (Wikipedia's) the browser never answers that request
     let beyond = false;
+    const view = async (): Promise<{ pageX: number; pageY: number }> => {
+      const m = await d.s.send<any>('Page.getLayoutMetrics');
+      const v = m.cssVisualViewport ?? m.visualViewport;
+      return { pageX: v?.pageX ?? 0, pageY: v?.pageY ?? 0 };
+    };
     // the pictures this one shows come first: they decide where everything else is
     const see = async (box: { x: number; y: number; w: number; h: number }) => d.tellPictures(await d.showPictures({ box, css: true }));
     if (a.n !== undefined) {
@@ -778,26 +804,27 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       const r = await d.call<any>('rect', a.n);
       if (r.w < 1 || r.h < 1) throw new AwError('bad_request', 'that element has no visible box to capture');
       clipRect = { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.w, height: Math.min(r.h, 6000), scale: Math.min(1, MAX_W / r.w) };
-      beyond = true;
+      const at = await view();
+      beyond = r.x < at.pageX || r.y < at.pageY || r.x + r.w > at.pageX + d.viewport.width || r.y + clipRect.height > at.pageY + d.viewport.height;
     } else if (a.full) {
+      const content = async (): Promise<{ width: number; height: number }> => {
+        const m = await d.s.send<any>('Page.getLayoutMetrics');
+        return m.cssContentSize ?? m.contentSize;
+      };
+      const long = (await content()).height > LONG_PAGE;
+      if (long) await tallWindow(d, 8000);
       await see({ x: 0, y: 0, w: 20_000, h: 8000 });
-      const m = await d.s.send<any>('Page.getLayoutMetrics');
-      const size = m.cssContentSize ?? m.contentSize;
+      const size = await content();
       const height = Math.min(size.height, 8000);
       if (size.height > height) d.note(`the page is ${Math.round(size.height)} px tall; the screenshot shows the first ${height} px`);
       clipRect = { x: 0, y: 0, width: size.width, height, scale: Math.min(1, MAX_W / size.width) };
-      beyond = true;
+      beyond = !long;
     } else {
       const v = d.viewport;
-      const view = async () => {
-        const m = await d.s.send<any>('Page.getLayoutMetrics');
-        return m.cssVisualViewport ?? m.visualViewport ?? { pageX: 0, pageY: 0 };
-      };
       const at = await view();
-      await see({ x: at.pageX ?? 0, y: at.pageY ?? 0, w: v.width, h: v.height });
+      await see({ x: at.pageX, y: at.pageY, w: v.width, h: v.height });
       const vv = await view();
-      clipRect = { x: vv.pageX ?? 0, y: vv.pageY ?? 0, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
-      beyond = true;
+      clipRect = { x: vv.pageX, y: vv.pageY, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
     }
     // a file is full size; so is a picture at a width of its own (shot(widths=…)) that is not also a file
     const small = a.w !== undefined && !a.file ? 1 : clipRect.scale;

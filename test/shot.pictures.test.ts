@@ -65,6 +65,7 @@ const SITE: Record<string, string> = {
   '/shadow': page('<div id="h"></div><script>document.getElementById("h").attachShadow({mode:"open"}).innerHTML="<style>div{width:300px;height:200px;background:url(/orange.png)}img{display:block}</style><img src=/red.png><div></div>"</script>'),
   '/frame': page('<iframe src="http://frames.example/plain" width="400" height="500" style="border:0;display:block"></iframe>'),
   '/text': page('<p>words</p>'),
+  '/long': page('<img src="/red.png" alt="top"><div style="height:7000px"></div><img src="/purple.png" loading="lazy" alt="far"><div style="height:30000px"></div>'),
 };
 
 let server: Server;
@@ -186,6 +187,14 @@ describe('pictures in a screenshot', { concurrency: false }, () => {
     assert.doesNotMatch(again.text, /canvas, so/);
     await shows(again, [[150, 100, RED]], 'canvas after reload');
     await shows(await run('canvas2', `engine('chrome'); open('${far('/canvas')}'); shot()`), [[150, 100, RED]], 'canvas in one call');
+  });
+
+  it('the visible part and the first 8000 px of a very long page, which stays where it was', async () => {
+    await text('long', '/long');
+    await shows(await run('long', 'shot()'), [[150, 100, RED]], 'long');
+    await run('long', "js('scrollTo(0,500)')");
+    await shows(await run('long', 'shot(full=1)'), [[150, 100, RED], [150, 7300, PURPLE], [150, 7900, WHITE]], 'long full');
+    assert.equal((await run('long', "js('[innerWidth,innerHeight,scrollY].join()')")).value, '1280,800,500');
   });
 
   it('counts what is still missing, not the counting pixel', async () => {
