@@ -7,10 +7,15 @@
 import { AwError } from '../types.ts';
 import type { RunOptions, RunResult, Runtime, ToolSpec } from '../types.ts';
 import { VERSION } from '../version.ts';
+import { CACHE, Meta, MODERN_PROTOCOL_VERSIONS, isModern, readEnvelope } from './modern.ts';
+import type { Envelope } from './modern.ts';
 
 // ───────────────────────────── protocol constants ─────────────────────────────
 
-/** Newest first. The first entry is what we answer when a client asks for something unknown. */
+/**
+ * Versions that begin with an `initialize` handshake, newest first. The first entry is what we answer when a client asks
+ * for something unknown. The versions without a handshake are in modern.ts; both are served side by side, per request.
+ */
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 export const LATEST_PROTOCOL_VERSION = SUPPORTED_PROTOCOL_VERSIONS[0];
 
@@ -203,6 +208,11 @@ export interface CallContext {
   signal?: AbortSignal;
   /** replaces runtime.run (limits, metrics); must return the runtime's own promise */
   run?: RunFn;
+  /**
+   * A full session name for a bare one, where the transport has nothing else to tell two clients apart by (HTTP since
+   * 2026-07-28, which has no protocol sessions). undefined: the name is already one. The agent is told and passes it on.
+   */
+  mint?(name: string): string | undefined;
 }
 
 export interface McpOptions {
@@ -256,6 +266,7 @@ export class McpCore {
   async handle(payload: unknown, ctx: CallContext): Promise<JsonRpcResponse | JsonRpcResponse[] | undefined> {
     if (!Array.isArray(payload)) return this.handleMessage(payload, ctx);
     if (payload.length === 0) return rpcError(null, RpcCode.InvalidRequest, 'Invalid Request: empty batch');
+    if (payload.some(isModern)) return rpcError(null, RpcCode.InvalidRequest, 'Invalid Request: this protocol version has no batches; send one message at a time');
     const outs = await Promise.all(payload.map((m) => this.handleMessage(m, ctx)));
     const answered = outs.filter((o): o is JsonRpcResponse => o !== undefined);
     return answered.length ? answered : undefined;
@@ -289,10 +300,34 @@ export class McpCore {
       return rpcError(replyId, RpcCode.InvalidParams, 'Invalid params: "params" must be an object');
     }
     try {
+      if (isModern(m)) return await this.#modern(replyId as JsonRpcId, m.method, (params ?? {}) as Record<string, unknown>, ctx);
       return await this.#request(replyId as JsonRpcId, m.method, (params ?? {}) as Record<string, unknown>, ctx);
     } catch (e) {
       this.#log(`agentsurf mcp: ${m.method} failed: ${e instanceof Error ? e.stack || e.message : String(e)}`);
       return rpcError(replyId, RpcCode.InternalError, 'Internal error');
+    }
+  }
+
+  #info(): { name: string; version: string } {
+    return { name: this.#opts.serverName ?? 'agentsurf', version: this.#opts.serverVersion ?? VERSION };
+  }
+
+  /** A request of revision 2026-07-28: it carries its own version and capabilities, and nothing before it counts. */
+  async #modern(id: JsonRpcId, method: string, params: Record<string, unknown>, ctx: CallContext): Promise<JsonRpcResponse | undefined> {
+    const e = readEnvelope(params);
+    if (!e.ok) return { jsonrpc: '2.0', id, error: e.error };
+    const ok = (result: object, cache?: typeof CACHE): JsonRpcResponse => ({ jsonrpc: '2.0', id, result: { resultType: 'complete', ...result, ...cache, _meta: { [Meta.serverInfo]: this.#info() } } });
+    switch (method) {
+      case 'server/discover':
+        return ok({ supportedVersions: MODERN_PROTOCOL_VERSIONS, capabilities: { tools: {} }, ...(this.#opts.instructions ? { instructions: this.#opts.instructions } : {}) }, CACHE);
+      case 'tools/list':
+        return ok({ tools: [this.#listedTool()] }, CACHE);
+      case 'tools/call': {
+        const r = await this.#call(id, params, ctx, e.env);
+        return r && 'result' in r ? ok(r.result as object) : r;
+      }
+      default:
+        return rpcError(id, RpcCode.MethodNotFound, `Method not found: ${method}`);
     }
   }
 
@@ -303,7 +338,7 @@ export class McpCore {
         const result: Record<string, unknown> = {
           protocolVersion: negotiateVersion(params.protocolVersion),
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: this.#opts.serverName ?? 'agentsurf', version: this.#opts.serverVersion ?? VERSION },
+          serverInfo: this.#info(),
         };
         if (this.#opts.instructions) result.instructions = this.#opts.instructions;
         return ok(result);
@@ -333,7 +368,7 @@ export class McpCore {
     return { name: t.name, description: t.description, inputSchema: t.inputSchema };
   }
 
-  async #call(id: JsonRpcId, params: Record<string, unknown>, ctx: CallContext): Promise<JsonRpcResponse | undefined> {
+  async #call(id: JsonRpcId, params: Record<string, unknown>, ctx: CallContext, _env?: Envelope): Promise<JsonRpcResponse | undefined> {
     const spec = this.tool();
     if (typeof params.name !== 'string') return rpcError(id, RpcCode.InvalidParams, `Invalid params: "name" is required (the tool is "${spec.name}")`);
     if (params.name !== spec.name) return rpcError(id, RpcCode.InvalidParams, `Unknown tool: "${params.name}". This server has one tool, "${spec.name}"`);
@@ -345,6 +380,8 @@ export class McpCore {
     // A call for a session that another call is still using (the model sent them in parallel): queueing it would let it
     // replace the page under the first one, so it runs in a copy of the session under a free name, and says so.
     let moved: string | undefined;
+    const minted = ctx.mint?.(session);
+    if (minted !== undefined) session = minted;
     let sid = ctx.sessionId(session);
     if (COPY_NAME_RE.test(session) && !this.#named.has(sid)) {
       if (this.#named.size >= MAX_NAMED) this.#named.delete(this.#named.values().next().value!);
@@ -387,7 +424,8 @@ export class McpCore {
         opts.refork = true;
       }
       const runFn: RunFn = ctx.run ?? ((s, p, o) => this.runtime.run(s, p, o));
-      const result = await raceAbort(() => runFn(sid, run, opts), ac.signal);
+      const ran = await raceAbort(() => runFn(sid, run, opts), ac.signal);
+      const result = minted === undefined ? ran : { ...ran, text: `session='${session}' (new; pass it in every call to continue here)\n${ran.text}` };
       if (moved !== undefined) {
         const was = parsed.args.session;
         const note = `note: session '${was}' was busy with another call, so this ran in a copy of it, session='${session}' (pass it to continue there). Parallel calls need different session names`;
