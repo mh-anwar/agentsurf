@@ -136,6 +136,10 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
   let more = 0;
   let visited = 0;
   const read = new Set<string>();
+  /** rows without the words: how many in all, the first few, and how many since the last line shown */
+  let others = 0;
+  let gap = 0;
+  const first: string[] = [];
   /** the budget ran out while the pager still had a page to read */
   let unread = false;
   for (;;) {
@@ -145,16 +149,25 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     const recs = recordBlocks(page, 1).filter(b => !b.hd);
     for (const item of rankedItems(recs)) {
       const b = item[0];
-      if (seen.has(b.hx) || !(item.length === 1 ? matches(b, q) : matches({ i: item.flatMap((x) => [...x.i, ' ']) } as Block, q))) continue;
+      if (seen.has(b.hx)) continue;
       seen.add(b.hx);
+      if (!(item.length === 1 ? matches(b, q) : matches({ i: item.flatMap((x) => [...x.i, ' ']) } as Block, q))) {
+        others++;
+        gap++;
+        if (first.length < 3) first.push(rowTitle(b, rc));
+        continue;
+      }
       total++;
       const line = item.map((x) => renderLine(x, rc.refs, { maxWords: 60 })).join(' — ');
-      const est = estimateTokens(line) + 1;
-      if (est > left) {
+      const est = estimateTokens(line) + 1 + (gap ? 4 : 0);
+      // (once one does not fit, the ones after it are left out too: they would look like its neighbours)
+      if (more || est > left) {
         more++;
         continue;
       }
       left -= est;
+      if (gap && lines.length) lines.push(`… +${gap} ${gap === 1 ? 'row' : 'rows'}`);
+      gap = 0;
       lines.push(line);
     }
     if (visited >= pages) break;
@@ -194,11 +207,19 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
   }
   const head = `${dropped}${total} record${total === 1 ? '' : 's'}${q.length ? ` matching '${str(step.args[0])}'` : ''}${visited > 1 ? ` over ${visited} pages` : ''}`;
   if (!total) {
-    rc.emit(`${head}. ${seen.size || q.length ? `No records matched across ${visited} page${visited === 1 ? '' : 's'}; search('exact item name') uses this site's search when available.` : `No repeated items found here; try find('words') or view().`}`);
+    rc.emit(`${head}. ${seen.size || q.length ? `No records matched across ${visited} page${visited === 1 ? '' : 's'}${others ? ` (${others} without it: records() shows them)` : ''}; search('exact item name') uses this site's search when available.` : `No repeated items found here; try find('words') or view().`}`);
     return;
   }
   const tail = [more ? `+${more} more` : '', unread ? `page ${visited + 1} not read` : ''].filter(Boolean).join(', ');
+  if (others) lines.push(`(${others} without '${str(step.args[0])}' left out, the first: ${first.join(' · ')}; records() shows them all)`);
   rc.emit([head + ':', ...lines, ...(tail ? [`… ${tail} (raise budget, or narrow with words)`] : [])].join('\n'));
+}
+
+/** A row by its name alone: its first link, or its first words. */
+function rowTitle(b: Block, rc: RunCtx): string {
+  const cut = (s: string) => (s.length > 60 ? s.slice(0, 59).trimEnd() + '…' : s);
+  const link = b.i.find((x): x is Act => typeof x !== 'string' && x.k === 'link' && x.l.length > 3);
+  return link ? `[${cut(link.l)}]${rc.refs.of(link)}` : cut(blockText(b).split(' | ')[0]);
 }
 
 // ───────────────────────────── each ─────────────────────────────

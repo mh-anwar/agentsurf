@@ -42,7 +42,7 @@ import { keepPictures } from './pictures/page.ts';
 import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -638,6 +638,13 @@ export class RunCtx {
     return b;
   }
 
+  /** the real browser automatic escalation can end in, if there is one */
+  async realBrowser(): Promise<Tier | undefined> {
+    const up = await this.nextTier('wire');
+    const top = isLight(up) ? await this.nextTier(up) : up;
+    return isBrowser(top) ? top : undefined;
+  }
+
   async nextTier(t: Tier): Promise<Tier | undefined> {
     const ladder = this.rt.ladder;
     // either light engine stands on the light rung: the next one up from it is the browser
@@ -676,6 +683,8 @@ export class RunCtx {
     // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
     let have: FetchedDoc | undefined;
     const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
+    // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
+    let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -762,6 +771,15 @@ export class RunCtx {
         this.rt.count('replays_dropped');
         continue;
       }
+      if (plain && isBrowser(tier) && REFUSED.has(loaded.status) && !browserWall(loaded)) {
+        // the browser got the same answer: it is final, and the site is not asked twice for its next pages
+        await this.engine(tier).release(this.ctx.id).catch(() => {});
+        this.rt.refusedBoth.set(originOf(req.url), Date.now());
+        ({ loaded, page } = plain);
+        this.wallSeen = plain.wall;
+        tier = 'wire';
+        break;
+      }
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
@@ -788,6 +806,11 @@ export class RunCtx {
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
       if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
+      // many sites refuse whatever is not a browser and let one in: an ordinary visitor's browser asks once
+      if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && refusedPlain(loaded) && Date.now() - (this.rt.refusedBoth.get(originOf(req.url)) ?? 0) > REFUSED_FOR_MS && (await this.realBrowser())) {
+        plain = { loaded, page, wall: this.wallSeen };
+        loaded = { ...loaded, escalate: `HTTP ${loaded.status} over plain HTTP` };
+      }
       if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
@@ -810,7 +833,7 @@ export class RunCtx {
       if (tier === 'wire') {
         have = this.reusable(loaded);
         // a bot wall: the light script engine comes from the same address with less of a browser, and is refused again
-        if (isLight(up) && loaded.escalate?.startsWith('bot wall')) up = (await this.nextTier(up)) ?? up;
+        if (isLight(up) && (plain || loaded.escalate?.startsWith('bot wall'))) up = (await this.nextTier(up)) ?? up;
       }
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
@@ -3345,6 +3368,8 @@ export class RuntimeImpl implements Runtime {
   /** told of every step of a program that ran, and of the run's end before the session is saved (src/sitemem); never fail a run */
   readonly hooks: { step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean): Promise<void> | void }[] = [];
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
+  /** origins that refused plain HTTP and the browser alike, and when (RunCtx.navigate) */
+  readonly refusedBoth = new Map<string, number>();
   private avail = new Map<Tier, Promise<boolean>>();
   /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
   readonly ladder: Tier[];
@@ -3642,8 +3667,12 @@ export class RuntimeImpl implements Runtime {
         }
       }
       const n = await byName();
-      if (n === undefined) throw e;
-      await aimedStep(rc, step, handler, n);
+      if (n !== undefined) return aimedStep(rc, step, handler, n);
+      // text that nothing marks as a control, once on the page: a person would press it
+      const text = rc.interactive && step.verb === 'click' && rc.isLive() && step.opts.near === undefined && step.opts.nth === undefined ? await pressText(rc, step.args[0]) : undefined;
+      if (text === undefined) throw e;
+      await aimedStep(rc, step, handler, text);
+      rc.note(`nothing marks '${str(step.args[0])}' as a control; clicked the one place that says it`);
     }
   }
 
@@ -3923,6 +3952,17 @@ function goesUp(doc: Doc, status: number): boolean {
   // (a frame read in under its line may be the content the page seems to lack)
   const frames = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.l.startsWith('frame: ')));
   return !!page.shell || !!doc.meta.shadow || (!frames && !!needsScripts(page, doc));
+}
+
+const REFUSED = new Set([401, 403, 429]);
+/** a site that refused plain HTTP and the browser alike is asked by plain HTTP alone for this long */
+const REFUSED_FOR_MS = 600_000;
+
+/** A refusal that may be meant for programs only. Not one that names a wait or asks for a password: that is the same for all. */
+function refusedPlain(l: Loaded): boolean {
+  const h = l.headers ?? {};
+  // (Varnish answers "retry-after: 0", which names no wait)
+  return REFUSED.has(l.status) && !(h['retry-after'] && h['retry-after'] !== '0') && !h['www-authenticate'];
 }
 
 const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;

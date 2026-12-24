@@ -274,6 +274,17 @@ export async function textTarget(rc: RunCtx, target: unknown, miss: unknown): Pr
   return pool[0].n;
 }
 
+/**
+ * click('Search') where "Search" is a bare div: when exactly one visible element reads just that, it is what a person would
+ * press. The page view lists it as a control from then on, so the step goes the way of any button, approval included.
+ */
+export async function pressText(rc: RunCtx, target: unknown): Promise<number | undefined> {
+  if (typeof target !== 'string' || !squash(target) || target.length > 200) return undefined;
+  const r = await locate(rc, { text: target, press: true, within: (rc.rec as { within?: string }).within }).catch(() => undefined);
+  const hits = (r?.matches ?? []).filter((m) => m.visible && squash(m.text).toLowerCase() === squash(target).toLowerCase());
+  return hits.length === 1 && !hits[0].disabled ? hits[0].n : undefined;
+}
+
 const NOT_FILLABLE = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'group', 'region', 'dialog', 'img', 'heading']);
 const FITS: Record<string, (role: string) => boolean> = {
   fill: (r) => !NOT_FILLABLE.has(r),
