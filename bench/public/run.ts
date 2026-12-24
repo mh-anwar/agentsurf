@@ -1,7 +1,7 @@
-// Public-benchmark runner: a frozen WebVoyager sample on the live web, every tool, one agent model.
+// Public-benchmark runner: a frozen sample of WebVoyager or WebBench on the live web, every tool, one agent model.
 //
 //   node bench/public/run.ts --builds old=/path/dist/agentsurf.mjs,new=dist/agentsurf.mjs --split dev-v2 --repeats 3 --out dir
-//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2]
+//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3]
 //        [--limit N] [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25]
 //        [--repeats 1] [--timeout 300] [--out dir] [--shards N | --shard i/N] [--merge]
 //        [--rejudge [--unjudged-only]] [--summary-only]
@@ -23,8 +23,8 @@ import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS } from '../baselines/tools.ts';
 import { runAgentTask, type ToolId } from '../baselines/run-agent.ts';
-import { loadSample, SAMPLE_PATH, SAMPLE_V2_PATH, type PublicTask } from './sample.ts';
-import { judge, JUDGE_MODEL } from './judge.ts';
+import { sampleHash, sampleTasks, type PublicTask } from './sample.ts';
+import { blind, judge, JUDGE_MODEL, judgeRules, type Picture } from './judge.ts';
 import { summarize, type Row } from './summary.ts';
 import { buildVariant, depDifference, hashBuild, inspectBuild, parseBuilds, type Build } from './builds.ts';
 import { cellKey, infraReason, readJsonl, readResults, ResultsStore, shardDirs } from './store.ts';
@@ -55,7 +55,7 @@ const { values } = parseArgs({
   },
 });
 
-const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2'];
+const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2', 'dev-v3', 'sealed-v3'];
 const split = values.split ?? 'dev';
 if (!SPLITS.includes(split)) throw new Error(`--split must be one of ${SPLITS.join(', ')}`);
 const integer = (name: string, v: string, max: number) => {
@@ -73,14 +73,13 @@ if (builds && values.tools) throw new Error('give --builds or --tools, not both'
 const named = builds?.map((b) => b.name) ?? values.tools?.split(',').map((s) => s.trim()).filter(Boolean);
 const tools: string[] = named ?? ['agentsurf', 'playwright-mcp'];
 
-const sampleVersion = split.endsWith('-v2') ? 2 : 1;
-const sample = loadSample(sampleVersion);
-const sampleSha = createHash('sha256').update(readFileSync(sampleVersion === 2 ? SAMPLE_V2_PATH : SAMPLE_PATH)).digest('hex');
+const sampleVersion = split.endsWith('-v3') ? 3 : split.endsWith('-v2') ? 2 : 1;
+const sampleSha = sampleHash(sampleVersion);
 const sealed = split.startsWith('sealed') || split === 'all';
 
 // ── task selection: filter, then interleave across sites so --limit spreads out ──
 function selectTasks(): PublicTask[] {
-  let pick: PublicTask[] = sample.tasks.filter((t) => split === 'all' || t.split === split.replace('-v2', ''));
+  let pick: PublicTask[] = sampleTasks(sampleVersion).filter((t) => split === 'all' || t.split === split.replace(/-v\d$/, ''));
   if (values.sites) {
     const want = values.sites.split(',').map((s) => s.trim().toLowerCase());
     pick = pick.filter((t) => want.includes(t.site.toLowerCase()));
@@ -113,25 +112,12 @@ function extractAnswer(text: string): { answer: string; hasLine: boolean } {
  * marked: the judge cannot see it. (Before 2026-12-22 the judge got the last three results within 12k characters, and
  * failed right answers whose evidence was on an earlier page; `--rejudge` rebuilds this from the transcripts.)
  */
-function evidence(path: string, maxChars = 70_000): string {
-  const texts: string[] = [];
-  try {
-    for (const l of readFileSync(path, 'utf8').split('\n')) {
-      if (!l.includes('"tool_result"')) continue;
-      const d = JSON.parse(l);
-      if (d.type !== 'user' || !Array.isArray(d.message?.content)) continue;
-      for (const b of d.message.content) {
-        if (b.type !== 'tool_result') continue;
-        const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : Array.isArray(b.content) ? b.content : [];
-        const t = parts.map((p: any) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'image' ? '[a screenshot the agent saw; not available to you]' : '')).filter(Boolean).join('\n');
-        if (t.trim()) texts.push(t);
-      }
-    }
-  } catch {}
+function evidence(path: string, limits = { all: 70_000, last: 15_000, earlier: 8_000 }): string {
+  const texts = toolResults(path).map((parts) => parts.map((p) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'image' ? '[a screenshot the agent saw; not available to you]' : '')).filter(Boolean).join('\n')).filter((t) => t.trim());
   const out: string[] = [];
-  let left = maxChars;
+  let left = limits.all;
   for (let k = texts.length - 1; k >= 0 && left > 200; k--) {
-    const cap = Math.min(left, k === texts.length - 1 ? 15_000 : 8_000);
+    const cap = Math.min(left, k === texts.length - 1 ? limits.last : limits.earlier);
     const t = texts[k]!;
     out.unshift(t.length > cap ? t.slice(0, cap) + `\n… [${t.length - cap} more characters]` : t);
     left -= Math.min(t.length, cap);
@@ -139,8 +125,35 @@ function evidence(path: string, maxChars = 70_000): string {
   return out.join('\n--- next tool result ---\n');
 }
 
+type ResultPart = { type: string; text?: string; source?: { type?: string; media_type?: string; data?: string } };
+
+/** The content of every tool result in a transcript, oldest first. */
+function toolResults(path: string): ResultPart[][] {
+  const out: ResultPart[][] = [];
+  try {
+    for (const l of readFileSync(path, 'utf8').split('\n')) {
+      if (!l.includes('"tool_result"')) continue;
+      const d = JSON.parse(l);
+      if (d.type !== 'user' || !Array.isArray(d.message?.content)) continue;
+      for (const b of d.message.content) {
+        if (b.type !== 'tool_result') continue;
+        out.push(typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : Array.isArray(b.content) ? b.content : []);
+      }
+    }
+  } catch {}
+  return out;
+}
+
+/** v3: whole pages fit, so a tool that prints much is not judged on the first tenth of it; and nothing in it names the tool. */
+const evidenceV3 = (path: string) => blind(evidence(path, { all: 240_000, last: 80_000, earlier: 40_000 })).replaceAll('[a screenshot the agent saw; not available to you]', '[a picture]');
+
+/** The last pictures a tool returned, for the v3 judge. */
+function pictures(path: string, n = 3): Picture[] {
+  return toolResults(path).flat().filter((p) => p.type === 'image' && p.source?.type === 'base64' && p.source.data).slice(-n).map((p) => ({ media_type: p.source!.media_type!, data: p.source!.data! }));
+}
+
 function prompt(t: PublicTask): string {
-  return `${t.ques}\n\nStart URL: ${t.web}\nToday's date: ${today}\nThis browser connects from Canada, so a site may show a regional store, currency or units; treat those as acceptable and complete the task as closely as you can.\n\nWhen done, give your final answer on a line starting with ANSWER:`;
+  return `${t.ques}\n\nStart URL: ${t.web}\nToday's date: ${today}\nThis browser connects from Canada, so a site may show a regional store, currency or units; treat those as acceptable and complete the task as closely as you can.${sampleVersion === 3 ? ' Do not sign in, create an account, buy, book, post or send anything.' : ''}\n\nWhen done, give your final answer on a line starting with ANSWER:`;
 }
 
 async function judgeRow(r: Row): Promise<void> {
@@ -148,7 +161,8 @@ async function judgeRow(r: Row): Promise<void> {
     r.judge = { verdict: 'FAIL', reason: `no answer produced${r.error ? ` (${r.error.slice(0, 80)})` : ''}`, model: 'none', costUsd: 0 };
     return;
   }
-  r.judge = await judge({ ques: r.ques, site: r.site, web: r.web, ref: r.ref, refType: r.refType, answer: r.answer, lastPage: r.lastPage, today: r.date });
+  r.judge = await judge({ ques: r.ques, site: r.site, web: r.web, ref: r.ref, refType: r.refType, answer: r.refType === 'none' ? blind(r.answer) : r.answer, lastPage: r.lastPage, today: r.date,
+    ...(r.refType === 'none' ? { finalPage: r.finalPage ?? null, pictures: r.transcript ? pictures(r.transcript) : [] } : {}) });
 }
 
 /** Written whole or not at all: a reader never sees half a file. */
@@ -205,7 +219,7 @@ async function reread(): Promise<void> {
       const all = [...readResults(outDir).rows.values()].filter((r) => !values['unjudged-only'] || !r.judge || r.judge.error);
       console.error(`rejudging ${all.length} saved rows`);
       for (const r of all) {
-        if (r.transcript && existsSync(r.transcript)) r.lastPage = evidence(r.transcript);
+        if (r.transcript && existsSync(r.transcript)) r.lastPage = r.refType === 'none' ? evidenceV3(r.transcript) : evidence(r.transcript);
         await judgeRow(r);
         // laid over the row when read; the earlier verdicts stay, so a change of judge can be compared
         store.rejudge(cellKey(r), r.judge!, r.lastPage);
@@ -284,7 +298,7 @@ async function run(): Promise<void> {
   // (the parent of the shards has checked already)
   if (!builds && !process.env.AW_TOOLS_CHECKED) await checkTools(tools);
   const fixed = {
-    sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL,
+    sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL, ...(sampleVersion === 3 ? { judgeRules: judgeRules() } : {}),
     ...(checked ? { builds: Object.fromEntries(checked.map((b) => [b.name, b.sha256])) } : {}),
   };
 
@@ -365,7 +379,7 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
         try {
           const r = await runAgentTask({
             tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build && ((root) => buildVariant(build, join(root, 'agentsurf-home'))),
-            prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs,
+            prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs, finalPage: sampleVersion === 3,
             // a new name each attempt: an earlier attempt's transcript stays
             outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
           });
@@ -377,7 +391,7 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
           const a = extractAnswer(r.answer ?? '');
           group.push({
             ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
-            lastPage: evidence(r.transcriptPath), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
+            lastPage: sampleVersion === 3 ? evidenceV3(r.transcriptPath) : evidence(r.transcriptPath), ...(sampleVersion === 3 ? { finalPage: r.finalPage ?? null } : {}), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
             outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
             ...r.time, load, permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
           });
