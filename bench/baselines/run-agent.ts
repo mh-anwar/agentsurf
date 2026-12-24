@@ -187,7 +187,8 @@ async function prepareBrowserUse(common: string[], root: string, finalPage = fal
   const { command, args } = asked?.spec ?? BROWSER_USE;
   writeFileSync(cfgPath, JSON.stringify({ mcpServers: { 'browser-use': { type: 'stdio', command, args, env } } }, null, 2));
   const ready = (async () => {
-    for (let i = 0; i < 100; i++) {
+    // up to a minute: on a busy machine Chrome takes far longer than usual, and this is before the clock starts
+    for (let i = 0; i < 600; i++) {
       try {
         if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return;
       } catch {}
