@@ -30,7 +30,7 @@ const STYLE = `
 @keyframes grow{from{transform:scale(0)}to{transform:scale(1)}} .anim{transform:scale(0);animation:grow 100s}
 .grad{color:transparent;background:linear-gradient(red,blue);-webkit-background-clip:text;background-clip:text}
 .shadow{color:#fff;text-shadow:0 0 2px #000}
-.hero{position:relative} .hero h2{color:#fff}
+.hero{position:relative} .hero img{position:absolute;top:0;left:0;width:100%;height:100%} .hero h2{position:relative;color:#fff}
 :root{--off:none} .vr{display:var(--off)} .vd{display:var(--d)}
 @layer base{.l1{display:block} .l2{display:none}} .l1{display:none} .l2{display:block}
 .nest{ & .inner{display:none} } @supports not (display:grid){.sn{display:none}}
@@ -78,7 +78,7 @@ const CASES: [string, string, boolean[]][] = [
   ['color:transparent', '<p class=tr>MKtransparent</p>', [false]],
   ['gradient text (background-clip:text)', '<p class=grad>MKgradient</p>', [true]],
   ['white text with a shadow', '<p class=shadow>MKshadow</p>', [true]],
-  ['white text over a hero image', '<div class=hero><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt=""><h2>MKhero</h2></div>', [true]],
+  ['white text over a hero image', '<div class=hero><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==" alt=""><h2>MKhero</h2></div>', [true]],
   ['transform:scale(0)', '<p class=sc>MKscale</p>', [false]],
   ['scale:0', '<p class=scp>MKscaleprop</p>', [false]],
   ['scale(0) with an animation', '<p class=anim>MKanimated</p>', [true]],

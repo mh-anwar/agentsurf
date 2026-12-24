@@ -156,8 +156,9 @@ export function renderLine(b: Block, refs: Refs | null, o?: LineOpts): string {
   let s = inlineStr(o?.maxWords && b.k === 'row' && words(blockText(b)) > o.maxWords + 30 ? shortCells(b) : b, refs, o);
   // text is squashed when the page is read, but a block built elsewhere must not break the line either
   if (/[\n\r\u0085\u2028\u2029]/.test(s)) s = s.replace(/[\n\r\u0085\u2028\u2029]+/g, ' ');
-  if (!b.sus && b.r !== 'dialog' && b.k !== 'h' && b.k !== 'li' && b.k !== 'q' && OWN_LINE.test(s)) s = '\\' + s;
+  if (!b.sus && !b.dim && b.r !== 'dialog' && b.k !== 'h' && b.k !== 'li' && b.k !== 'q' && OWN_LINE.test(s)) s = '\\' + s;
   if (b.sus) s = '⚠ ' + s;
+  else if (b.dim) s = '⚠? ' + s;
   if (o?.maxWords && (b.k === 'p' || b.k === 'q' || b.k === 'li') && !b.g) {
     const w = words(s);
     if (w > o.maxWords + 12) {

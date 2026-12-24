@@ -1026,111 +1026,702 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       return el.parentElement;
     }
   };
-  /**
-   * Before text is said to have the colour of what is behind it: is something else drawn behind it, that is none of its
-   * ancestors? A picture or a dark box laid under a hero's text beside it, or in ::before. (Asked for the few that would be hidden.)
-   */
-  const underMemo = new WeakMap<any, boolean>();
-  let underLeft = 250; // elements asked about: a page where more would be hidden hides them on purpose
-  const laidUnder = (el: any, ink: number[]): boolean => {
-    let v = underMemo.get(el);
-    if (v === undefined) {
-      // an element without text of its own shows nothing in its colour: its children are asked themselves
-      let own = false;
-      for (let c = el.firstChild; c && !own; c = c.nextSibling) own = c.nodeType === 3 && /\S/.test(c.nodeValue);
-      v = own && underLeft-- > 0 && somethingUnder(el, ink);
-      underMemo.set(el, v);
-    }
-    return v;
-  };
-  const somethingUnder = (el: any, ink: number[]): boolean => {
-    const r = rectOf(el);
-    if (!r || !(r.width > 0)) return false;
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    const paints = (s: any): boolean => {
-      if (!s || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false;
-      if (String(s.backgroundImage || 'none') !== 'none') return true;
-      const c = rgba(String(s.backgroundColor || ''));
-      return !!c && c[3] > 0.3 && (Math.max(lum(c), lum(ink)) + 0.05) / (Math.min(lum(c), lum(ink)) + 0.05) >= INKLESS;
-    };
-    let left = 150;
-    for (let a = drawnIn(el), was = el, i = 0; a && i < 14 && left > 0; was = a, a = drawnIn(a), i++) {
-      try {
-        const v = viewOf(a);
-        for (const side of ['::before', '::after']) {
-          const s = v.getComputedStyle(a, side);
-          if (s && s.content !== 'none' && s.content !== 'normal' && s.position === 'absolute' && paints(s)) return true;
+  const INKLESS = 1.06;
+  /** a colour as the browser computes it, in any notation (oklch(…), color(srgb …)), as red, green, blue and alpha */
+  let pen: any = null;
+  const inks = new Map<string, number[] | null>();
+  const colour = (v: string): number[] | null => {
+    let c = inks.get(v);
+    if (c === undefined) {
+      c = rgba(v);
+      if (!c && v) try {
+        const g = penOf();
+        g.fillStyle = '#010203';
+        g.fillStyle = v;
+        if (g.fillStyle !== '#010203') {
+          g.clearRect(0, 0, 16, 16);
+          g.fillRect(0, 0, 16, 16);
+          const d = g.getImageData(0, 0, 1, 1).data;
+          c = [d[0], d[1], d[2], d[3] / 255];
         }
       } catch {}
-      const kids = (a.shadowRoot || a).children || [];
-      for (let k = 0; k < kids.length && left > 0; k++) {
-        const c = kids[k];
-        if (c === was || c.contains(el)) continue;
-        left--;
-        const b = rectOf(c);
-        if (!b || b.left > x || b.right < x || b.top > y || b.bottom < y) continue;
-        try {
-          if (c.matches(MEDIA_SEL) || c.querySelector(MEDIA_SEL) || paints(styleOf(c))) return true;
-        } catch {}
-      }
+      inks.set(v, c);
     }
-    return false;
+    return c;
   };
-  const INKLESS = 1.06;
-  const MEDIA_SEL = 'img,picture,video,canvas,svg,iframe,object,embed,[style*="background"]';
-  /** behind an element: { c: the opaque colour (null: cannot be told), over: something positioned may be between, text: a background clipped to text } */
-  const behindMemo = new WeakMap<any, { c: number[] | null; over: boolean; text: boolean }>();
-  const behind = (el: any): { c: number[] | null; over: boolean; text: boolean } => {
+  /** a canvas of our own, never on the page */
+  const penOf = (): any => pen || (pen = new win.OffscreenCanvas(16, 16).getContext('2d', { willReadFrequently: true }));
+  /** no person tells the two apart: next to no contrast, and the same hue */
+  const alike = (a: number[], b: number[]): boolean => {
+    const x = lum(a);
+    const y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < INKLESS && Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2])) <= 24;
+  };
+
+  /** the nearest colour an element's ancestors paint (null: a picture or gradient is there); over: something else may lie between */
+  const behindMemo = new WeakMap<any, { c: number[] | null; over: boolean; text: any }>();
+  const behind = (el: any): { c: number[] | null; over: boolean; text: any } => {
     let b = behindMemo.get(el);
     if (b) return b;
     const up = drawnIn(el);
-    let under: { c: number[] | null; over: boolean; text: boolean };
-    if (up) under = behind(up);
-    else {
-      // the canvas: white, unless the page asks for a dark scheme only
-      let dark = false;
-      try {
-        dark = /^dark\b/.test(String(styleOf(el)?.colorScheme || '')) && !/light/.test(String(styleOf(el)?.colorScheme || ''));
-      } catch {}
-      under = { c: dark ? null : [255, 255, 255, 1], over: false, text: false };
-    }
-    const s = styleOf(el);
-    b = { c: under.c, over: under.over, text: under.text };
+    const s = styled(el);
+    b = up ? { ...behind(up) } : { c: baseOf(s), over: viewOf(el) !== win, text: null };
     if (s) {
-      const clip = String(s.webkitBackgroundClip || s.backgroundClip || '');
-      if (clip === 'text') b.text = true;
-      const img = String(s.backgroundImage || 'none');
-      const c = rgba(String(s.backgroundColor || ''));
-      if (img !== 'none' || !c) b = { c: null, over: false, text: b.text };
-      else if (c[3] >= 1) b = { c, over: false, text: b.text };
-      else if (c[3] > 0) b.c = b.c ? blend(c, b.c) : null;
-      const pos = String(s.position || 'static');
-      if (pos === 'absolute' || pos === 'fixed') b.over = true;
-      else if (pos !== 'static') {
-        try {
-          if (el.querySelector(MEDIA_SEL)) b.over = true;
-        } catch {}
+      if (String(s.webkitBackgroundClip || s.backgroundClip || '') === 'text') b.text = el;
+      else if (String(s.backgroundImage || 'none') !== 'none') b.c = null;
+      else {
+        const c = colour(String(s.backgroundColor || ''));
+        if (!c) b.c = null;
+        else if (c[3] >= 1) b = { c, over: false, text: b.text };
+        else if (c[3] > 0) b.c = b.c ? blend(c, b.c) : null;
       }
+      if (String(s.position || 'static') !== 'static') b.over = true;
     }
     behindMemo.set(el, b);
     return b;
   };
-  const inkless = (el: any, cs: any): boolean => {
+  /** what a document is drawn on: white, or the dark grey of a page that asks for a dark scheme only */
+  const baseOf = (s: any): number[] => (/^(?:only )?dark$/.test(String((s && s.colorScheme) || '')) ? [18, 18, 18, 1] : [255, 255, 255, 1]);
+
+  // ── what is painted at a spot ──────────────────────────────────────────────────────────────────────────────
+  // For the few texts whose ancestors do not settle it (a picture, a gradient, a colour like the text's own): everything
+  // drawn under the text at a few points of it, in the order the browser paints it (z-index, stacking contexts, slots,
+  // frames), blended with its real opacity. A picture that cannot be read is anything between black and white, so the
+  // result is a range: a dark scrim over an unread photo still settles that white text shows.
+  type Range = { lo: number[]; hi: number[] };
+  /** where an element stands in the painting order: keys to compare entry by entry (level, then document order) */
+  type Place = { own: number[] | null; kids: number[]; pos: number[]; alpha: number; odd: boolean; fixed: boolean; flex: boolean };
+  type Stage = { rows: Map<number, any[]>; tall: any[]; at: Map<any, number>; end: Map<any, number>; whole: boolean };
+  const BAND = 64;
+  const stages = new Map<any, Stage>();
+  const styles = new Map<any, any>();
+  const styled = (el: any): any => {
+    let s = styles.get(el);
+    if (s === undefined) styles.set(el, (s = styleOf(el)));
+    return s;
+  };
+  const rects = new Map<any, any>();
+  const boxOf = (el: any): any => {
+    let r = rects.get(el);
+    if (r === undefined) rects.set(el, (r = rectOf(el)));
+    return r;
+  };
+  /** every element of a document in the order it is drawn, filed by the strips of the page it reaches into */
+  const stageOf = (d: any): Stage => {
+    let st = stages.get(d);
+    if (st) return st;
+    st = { rows: new Map(), tall: [], at: new Map(), end: new Map(), whole: true };
+    let i = 0;
+    const go = (el: any, depth: number): void => {
+      if (i > 30000 || depth > 600) {
+        st!.whole = false;
+        return;
+      }
+      st!.at.set(el, ++i);
+      const r = boxOf(el);
+      if (r && r.width > 0 && r.height > 0) {
+        const from = Math.floor(r.top / BAND);
+        const to = Math.floor(r.bottom / BAND);
+        if (to - from > 12) st!.tall.push(el);
+        else
+          for (let k = from; k <= to; k++) {
+            const row = st!.rows.get(k);
+            if (row) row.push(el);
+            else st!.rows.set(k, [el]);
+          }
+      }
+      let kids: any = null;
+      if (el.localName === 'slot') kids = el.assignedElements ? el.assignedElements() : null;
+      if (!kids || !kids.length) kids = (el.shadowRoot || el).children;
+      for (let k = 0; k < kids.length; k++) go(kids[k], depth + 1);
+      st!.end.set(el, i);
+    };
+    try {
+      go(d.documentElement, 0);
+    } catch {
+      st.whole = false;
+    }
+    stages.set(d, st);
+    return st;
+  };
+  const LAYERED = /transform|opacity|filter|perspective|isolation|mask|clip-path/;
+  const SVG = 'http://www.w3.org/2000/svg';
+  /** elements that paint something of their own besides a background */
+  const PAINTS: Record<string, 1> = { img: 1, canvas: 1, video: 1, iframe: 1, frame: 1, object: 1, embed: 1 };
+  const given_ = (v: any): boolean => !!v && v !== 'none' && v !== 'normal' && v !== 'auto';
+  const places = new Map<any, Place>();
+  const TOP: Place = { own: [], kids: [], pos: [], alpha: 1, odd: false, fixed: false, flex: false };
+  const placeOf = (el: any, st: Stage): Place => {
+    let p = places.get(el);
+    if (p) return p;
+    const up = drawnIn(el);
+    const P = up ? placeOf(up, st) : TOP;
+    const s = styled(el);
+    const at = st.at.get(el) || 0;
+    if (!s) p = { ...P, own: null };
+    else {
+      const pos = String(s.position || 'static');
+      const z = s.zIndex === 'auto' || s.zIndex === '' ? null : parseInt(s.zIndex, 10);
+      const o = parseFloat(s.opacity);
+      const layer = pos === 'fixed' || pos === 'sticky' || (z !== null && (pos !== 'static' || P.flex)) || o < 1 || given_(s.transform) || given_(s.translate) || given_(s.scale) || given_(s.rotate) || given_(s.filter) || given_(s.backdropFilter) || given_(s.perspective) || given_(s.clipPath) || given_(s.maskImage || s.webkitMaskImage) || given_(s.mixBlendMode) || s.isolation === 'isolate' || LAYERED.test(s.willChange || '') || /paint|layout|strict|content/.test(s.contain || '');
+      let own: number[] | null = null;
+      if (layer || pos !== 'static') own = P.pos.concat((layer && z) || 0, at);
+      else if (s.cssFloat && s.cssFloat !== 'none') own = P.kids.concat(-0.2, at);
+      p = {
+        own,
+        kids: own || P.kids,
+        pos: layer ? own! : P.pos,
+        alpha: P.alpha * (o >= 0 ? o : 1),
+        // drawn through something that changes its colours or its shape: what it looks like cannot be told
+        odd: P.odd || given_(s.mixBlendMode) || given_(s.clipPath) || given_(s.maskImage || s.webkitMaskImage) || /brightness|invert|contrast|opacity|hue|sepia|saturate/.test(s.filter || ''),
+        fixed: P.fixed || pos === 'fixed',
+        flex: /flex|grid/.test(s.display || ''),
+      };
+    }
+    places.set(el, p);
+    return p;
+  };
+  /** does a come before b in the painting order? */
+  const before = (a: number[], b: number[]): boolean => {
+    for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] < b[i];
+    return a.length < b.length;
+  };
+  const ANY: Range = { lo: [0, 0, 0, 1], hi: [255, 255, 255, 1] };
+  const over = (c: number[], a: number, u: Range): Range => {
+    const k = [c[0], c[1], c[2], c[3] * a];
+    return { lo: blend(k, u.lo), hi: blend(k, u.hi) };
+  };
+  /** something is there and may be any colour, or not be there after all */
+  const anything = (a: number, u: Range): Range => ({ lo: blend([0, 0, 0, a], u.lo), hi: blend([255, 255, 255, a], u.hi) });
+
+  /** a list split at its commas outside parentheses and quotes */
+  const lists = new Map<string, string[]>();
+  const parts = (v: string): string[] => {
+    let l = lists.get(v);
+    if (!l) lists.set(v, (l = splitSel(v).map((x) => x.trim())));
+    return l;
+  };
+  /**
+   * The colour of a gradient at a point of its box (0 to 1 across and down). Null: it cannot be told; then its colours alone
+   * decide, when they are all alike.
+   */
+  const gradients = new Map<string, { kind: string; angle: string; stops: { c: number[]; at: string }[] } | null>();
+  const gradientAt = (v: string, w: number, h: number, fx: number, fy: number, simple: boolean): number[] | null => {
+    let g = gradients.get(v);
+    if (g === undefined) {
+      const m = /^(?:-webkit-)?(repeating-)?(linear|radial|conic)-gradient\((.*)\)$/i.exec(v);
+      g = null;
+      if (m) {
+        const xs = parts(m[3]);
+        const stops: { c: number[]; at: string }[] = [];
+        let head = '';
+        let fine = true;
+        xs.forEach((x, i) => {
+          const q = /^((?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\((?:[^()]|\([^()]*\))*\)|#[0-9a-f]{3,8}|[a-z]+)\s*(.*)$/i.exec(x);
+          const c = q ? colour(q[1]) : null;
+          if (c) stops.push({ c, at: q![2] });
+          else if (i === 0) head = x;
+          else if (!/^-?[\d.]+%$/.test(x)) fine = false;
+        });
+        if (stops.length && fine) g = { kind: (m[1] || '') + m[2].toLowerCase(), angle: head, stops };
+      }
+      gradients.set(v, g);
+    }
+    if (!g) return null;
+    const first = g.stops[0].c;
+    if (g.stops.every((x) => Math.abs(x.c[3] - first[3]) < 0.02 && (first[3] < 0.02 || alike(x.c, first)))) return first;
+    if (g.kind !== 'linear' || !simple || !(w > 0) || !(h > 0)) return null;
+    let deg = 180;
+    const t = /^(-?[\d.]+)deg$/.exec(g.angle);
+    if (t) deg = parseFloat(t[1]);
+    else if (/^to /.test(g.angle)) {
+      const dx = /right/.test(g.angle) ? 1 : /left/.test(g.angle) ? -1 : 0;
+      const dy = /bottom/.test(g.angle) ? 1 : /top/.test(g.angle) ? -1 : 0;
+      deg = dx && dy ? (Math.atan2(dx * h, -dy * w) * 180) / Math.PI : dx ? dx * 90 : dy > 0 ? 180 : 0;
+    } else if (g.angle) return null;
+    const rad = (deg * Math.PI) / 180;
+    const sx = Math.sin(rad);
+    const sy = -Math.cos(rad);
+    const len = Math.abs(w * sx) + Math.abs(h * sy);
+    const f = ((fx - 0.5) * w * sx + (fy - 0.5) * h * sy) / len + 0.5;
+    // where the stops stand; those without a place share the way between their neighbours
+    const at = g.stops.map((x) => (/%/.test(x.at) ? parseFloat(x.at) / 100 : /px/.test(x.at) ? parseFloat(x.at) / len : NaN));
+    if (at[0] !== at[0]) at[0] = 0;
+    if (at[at.length - 1] !== at[at.length - 1]) at[at.length - 1] = 1;
+    for (let i = 1; i < at.length; i++) {
+      if (at[i] === at[i]) {
+        at[i] = Math.max(at[i], at[i - 1]);
+        continue;
+      }
+      let j = i;
+      while (at[j] !== at[j]) j++;
+      for (let k = i; k < j; k++) at[k] = at[i - 1] + ((at[j] - at[i - 1]) * (k - i + 1)) / (j - i + 1);
+    }
+    if (f <= at[0]) return first;
+    for (let i = 1; i < at.length; i++) {
+      if (f > at[i]) continue;
+      const k = at[i] > at[i - 1] ? (f - at[i - 1]) / (at[i] - at[i - 1]) : 1;
+      const p = g.stops[i - 1].c;
+      const q = g.stops[i].c;
+      const al = p[3] + (q[3] - p[3]) * k;
+      // (blended with the alpha multiplied in, as browsers do)
+      return al <= 0 ? [0, 0, 0, 0] : [0, 1, 2].map((n) => (p[n] * p[3] * (1 - k) + q[n] * q[3] * k) / al).concat(al);
+    }
+    return g.stops[g.stops.length - 1].c;
+  };
+
+  /** a picture's pixels, 16 by 16; null when they cannot be read (another site's, not loaded, blocked) */
+  const pictures = new Map<any, any>();
+  const pixels = (el: any): any => {
+    let d = pictures.get(el);
+    if (d !== undefined) return d;
+    d = null;
+    try {
+      const tag = el.localName;
+      const w = tag === 'canvas' ? el.width : el.naturalWidth;
+      const h = tag === 'canvas' ? el.height : el.naturalHeight;
+      if (pictures.size < 40 && (tag === 'canvas' || el.complete) && w > 0 && h > 0) {
+        const g = penOf();
+        g.clearRect(0, 0, 16, 16);
+        g.drawImage(el, 0, 0, 16, 16);
+        d = g.getImageData(0, 0, 16, 16).data;
+        let clear = true;
+        for (let i = 3; i < d.length && clear; i += 4) clear = d[i] < 8;
+        // all clear: a canvas drawn by the graphics card reads so as well, and so does the 24 by 24 blank that stands for a picture that was not downloaded
+        if (clear && (tag === 'canvas' || (w === 24 && h === 24))) d = null;
+      }
+    } catch {
+      d = null;
+      pen = null; // (a canvas that took another site's picture can never be read again)
+    }
+    pictures.set(el, d);
+    return d;
+  };
+
+  /** what one element paints at x, y, laid over u */
+  const painted = (el: any, x: number, y: number, a: number, odd: boolean, u: Range): Range => {
+    const s = styled(el);
+    const r = boxOf(el);
+    const tag = el.localName;
+    const start = u;
+    if (el.namespaceURI === SVG && tag !== 'svg') {
+      const f = String(s.fill || '');
+      if (f === 'none' || typeof el.isPointInFill !== 'function') return /^(?:image|foreignObject|use)$/.test(tag) ? anything(a, u) : u;
+      const c = colour(f);
+      const alpha = a * (parseFloat(s.fillOpacity) >= 0 ? parseFloat(s.fillOpacity) : 1);
+      try {
+        const m = el.getScreenCTM().inverse();
+        const pt = el.ownerSVGElement.createSVGPoint();
+        pt.x = x;
+        pt.y = y;
+        if (!el.isPointInFill(pt.matrixTransform(m))) return u;
+      } catch {
+        return anything(alpha, u);
+      }
+      return c && !odd ? over(c, alpha, u) : anything(alpha, u);
+    }
+    u = backdrop(s, r, x, y, a, u);
+    if (tag === 'img') {
+      const d = el.getAttribute('src') || el.currentSrc ? pixels(el) : undefined;
+      if (d) {
+        const i = 4 * (16 * Math.max(0, Math.min(15, Math.floor((16 * (y - r.top)) / r.height))) + Math.max(0, Math.min(15, Math.floor((16 * (x - r.left)) / r.width))));
+        u = over([d[i], d[i + 1], d[i + 2], d[i + 3] / 255], a, u);
+      } else if (d === null) u = anything(a, u);
+    } else if (tag === 'canvas') {
+      const d = pixels(el);
+      u = d && d[4 * 136 + 3] > 250 ? over([d[544], d[545], d[546], 1], a, u) : anything(a, u);
+    } else if (tag === 'video') {
+      if (el.currentSrc || el.poster || el.srcObject || el.firstElementChild) u = anything(a, u);
+    } else if (tag === 'iframe' || tag === 'frame' || tag === 'object' || tag === 'embed') u = anything(a, u);
+    return odd && u !== start ? anything(a, start) : u;
+  };
+  /** a style's background colour and pictures at x, y of the box r */
+  const backdrop = (s: any, r: any, x: number, y: number, a: number, u: Range): Range => {
+    if (String(s.webkitBackgroundClip || s.backgroundClip || '') === 'text') return u; // it is the text's colour
+    const c = colour(String(s.backgroundColor || ''));
+    if (!c) u = anything(a, u);
+    else if (c[3] > 0) u = over(c, a, u);
+    const img = String(s.backgroundImage || 'none');
+    if (img !== 'none') {
+      // the box is filled by one copy of it, as far as gradients go
+      const simple = /^(?:auto|cover|100%(?: 100%)?)(?:, (?:auto|cover|100%(?: 100%)?))*$/.test(String(s.backgroundSize || 'auto')) && !/fixed/.test(s.backgroundAttachment || '');
+      const xs = parts(img);
+      for (let i = xs.length - 1; i >= 0; i--) {
+        if (xs[i] === 'none') continue;
+        const g = gradientAt(xs[i], r.width, r.height, (x - r.left) / r.width, (y - r.top) / r.height, simple);
+        // (a pattern may leave the spot free: its colour is there or it is not)
+        if (!g) u = anything(a, u);
+        else if (simple) u = over(g, a, u);
+        else {
+          const v = over(g, a, u);
+          u = { lo: [0, 1, 2].map((n) => Math.min(u.lo[n], v.lo[n])).concat(1), hi: [0, 1, 2].map((n) => Math.max(u.hi[n], v.hi[n])).concat(1) };
+        }
+      }
+    }
+    return u;
+  };
+
+  /** the box of ::before or ::after, when it is laid over its element or the box that element is placed in */
+  const pseudoBox = (el: any, s: any): any => {
+    let a = el;
+    while (a && String((styled(a) || {}).position || 'static') === 'static' && !given_((styled(a) || {}).transform)) a = drawnIn(a);
+    const b = boxOf(a || el.ownerDocument.documentElement);
+    const as = styled(a || el) || {};
+    const w = parseFloat(s.width);
+    const h = parseFloat(s.height);
+    const left = b.left + (parseFloat(as.borderLeftWidth) || 0) + parseFloat(s.left) + (parseFloat(s.marginLeft) || 0);
+    const top = b.top + (parseFloat(as.borderTopWidth) || 0) + parseFloat(s.top) + (parseFloat(s.marginTop) || 0);
+    return w > 0 && h > 0 && left === left && top === top ? { left, top, width: w, height: h, right: left + w, bottom: top + h } : null;
+  };
+  const pseudos = new Map<any, { s: any; r: any; key: number[] }[]>();
+  const pseudosOf = (el: any, st: Stage): { s: any; r: any; key: number[] }[] => {
+    let ps = pseudos.get(el);
+    if (ps) return ps;
+    ps = [];
+    for (const side of ['::before', '::after']) {
+      let s: any = null;
+      try {
+        s = viewOf(el).getComputedStyle(el, side);
+      } catch {}
+      if (!s || s.content === 'none' || s.content === 'normal' || s.display === 'none' || s.visibility === 'hidden' || !/^(?:absolute|fixed)$/.test(s.position)) continue;
+      const none = colour(String(s.backgroundColor || ''));
+      if (none && none[3] === 0 && String(s.backgroundImage || 'none') === 'none') continue;
+      const r = pseudoBox(el, s);
+      if (!r) continue;
+      const P = placeOf(el, st);
+      const z = parseInt(s.zIndex, 10);
+      ps.push({ s, r, key: P.pos.concat(z === z ? z : 0, side === '::before' ? st.at.get(el)! + 0.1 : st.end.get(el)! + 0.1) });
+    }
+    pseudos.set(el, ps);
+    return ps;
+  };
+  const inside = (r: any, x: number, y: number): boolean => r.left <= x && r.right >= x && r.top <= y && r.bottom >= y;
+
+  /** a gradient of one colour: a point of it speaks for all */
+  const fades = (el: any, s: any): boolean => {
+    let v = fadeMemo.get(el);
+    if (v === undefined) {
+      const r = boxOf(el);
+      v = parts(String(s.backgroundImage)).every((g) => !/gradient/.test(g) || !!gradientAt(g, r.width, r.height, 0.5, 0.5, false));
+      fadeMemo.set(el, v);
+    }
+    return v;
+  };
+  const fadeMemo = new Map<any, boolean>();
+
+  /** everything painted under the text of el at x, y */
+  /** what an element paints, read once: where it stands in the order (null: only its ::before or ::after shows), and its colour when it is one opaque box */
+  type Paint = { key: number[] | null; full?: number[]; shaded: boolean; sides: { s: any; r: any; key: number[] }[] };
+  const paints = new Map<any, Paint | null>();
+  /** the background of the root, or of the body when the root has none, is painted on the page itself: under everything, however small the box */
+  const toCanvas = (c: any): boolean => {
+    const d = c.ownerDocument;
+    if (c === d.documentElement) return true;
+    const h = styled(d.documentElement);
+    return c === d.body && !!h && h.backgroundImage === 'none' && h.backgroundColor === 'rgba(0, 0, 0, 0)';
+  };
+  const paintOf = (c: any, st: Stage): Paint | null => {
+    let p = paints.get(c);
+    if (p !== undefined) return p;
+    p = null;
+    const s = styled(c);
+    const r = boxOf(c);
+    if (s && r && s.visibility === 'visible') {
+      const img = s.backgroundImage !== 'none';
+      const bg = s.backgroundColor;
+      const sides = pseudosOf(c, st);
+      const more = !!PAINTS[c.localName] || (c.namespaceURI === SVG && c.localName !== 'svg');
+      const own = img || more || bg !== 'rgba(0, 0, 0, 0)';
+      if (own || sides.length) {
+        p = { key: null, shaded: img && /gradient/.test(s.backgroundImage), sides };
+        if (own) {
+          const P = placeOf(c, st);
+          const flat = more || String(s.display || '').slice(0, 6) === 'inline';
+          const up = drawnIn(c);
+          p.key = toCanvas(c) ? [-2e9, st.at.get(c) || 0] : P.own ? P.own.concat(-1e9, 0) : (up ? placeOf(up, st).kids : []).concat(flat ? -0.1 : -0.3, st.at.get(c) || 0);
+          // what an opaque box of one colour lies on is of no matter
+          const f = !img && !more && P.alpha === 1 && !P.odd && s.backgroundClip !== 'text' ? colour(bg) : null;
+          if (f && f[3] >= 1) p.full = f;
+        }
+      }
+    }
+    paints.set(c, p);
+    return p;
+  };
+  let covered = false; // told by the last under(): a plain opaque box lies over the text there
+  let drawn = false; // … and a canvas that reads as empty is under it: a script may have drawn on it, or nothing did
+  let even = false; // … and nothing but its own ancestors, in one colour or an unread picture each, is under it
+  const under = (el: any, x: number, y: number): Range => {
+    const d = el.ownerDocument;
+    const st = stageOf(d);
+    let cover = false;
+    let same = true;
+    covered = even = drawn = false;
+    if (!st.whole) return ANY;
+    const view = viewOf(el);
+    const mine = placeOf(el, st);
+    const text = mine.kids.concat(-0.1, (st.at.get(el) || 0) + 0.05);
+    const kin = new Set<any>();
+    for (let a = el; a; a = drawnIn(a)) kin.add(a);
+    const found: { key: number[]; put: (u: Range) => Range; full?: number[] }[] = [];
+    const tried = new Set<any>();
+    const look = (c: any): void => {
+      if (tried.has(c)) return;
+      tried.add(c);
+      const p = paintOf(c, st);
+      if (!p) return;
+      const r = boxOf(c);
+      const P = placeOf(c, st);
+      // what is fixed to the window goes along with it: as large as the window, it is under every part of the page
+      const loose = P.fixed && !mine.fixed;
+      const all = (loose && r.width >= view.innerWidth * 0.9 && r.height >= view.innerHeight * 0.9) || (p.key !== null && p.key[0] === -2e9);
+      for (const q of p.sides) {
+        if ((!inside(q.r, x, y) && !all) || !before(q.key, text) || shut(c, x, y, kin)) continue;
+        same = false;
+        found.push({ key: q.key, put: (u) => (P.odd && !kin.has(c) ? anything(P.alpha, u) : backdrop(q.s, q.r, x, y, P.alpha * (parseFloat(q.s.opacity) >= 0 ? parseFloat(q.s.opacity) : 1), u)) });
+      }
+      if (!p.key || P.alpha === 0 || !(all || (!loose && inside(r, x, y)))) return;
+      if (!before(p.key, text)) {
+        // over the text: only what is plainly there and opaque counts, and not what is fixed to the window (a cookie notice, a menu bar)
+        if (cover || P.fixed || P.odd || P.alpha < 0.97 || el.contains(c)) return;
+        const v = painted(c, x, y, P.alpha, false, ANY);
+        if (v.hi[0] - v.lo[0] < 8 && (kin.has(c) || lifted(c, kin)) && !shut(c, x, y, kin)) cover = true;
+        return;
+      }
+      if (shut(c, x, y, kin)) return;
+      if (c.localName === 'canvas') drawn = true;
+      if (!kin.has(c) || (p.shaded && !fades(c, styled(c)))) same = false;
+      found.push({ key: p.key, full: p.full, put: (u) => painted(c, all ? r.left + r.width / 2 : x, all ? r.top + r.height / 2 : y, P.alpha, P.odd && !kin.has(c), u) });
+    };
+    // (its ancestors as well: what ::before of one paints may reach out of its box)
+    for (const list of [st.rows.get(Math.floor(y / BAND)) || [], st.tall]) for (const c of list) if (inside(boxOf(c), x, y)) look(c);
+    for (const c of kin) look(c);
+    if (d.body) look(d.body); // (its text may be placed outside of it)
+    for (const c of fixedOf(d, st)) look(c);
+    found.sort((p, q) => (before(p.key, q.key) ? -1 : 1));
+    let u: Range;
+    for (let i = found.length - 1; i >= 0; i--) {
+      const f = found[i].full;
+      if (!f) continue;
+      u = { lo: f, hi: f };
+      for (let k = i + 1; k < found.length; k++) u = found[k].put(u);
+      covered = cover;
+      even = same;
+      return u;
+    }
+    const frame = view !== win ? view.frameElement : null;
+    if (frame) {
+      const fr = boxOf(frame);
+      u = under(frame, fr.left + frame.clientLeft + x, fr.top + frame.clientTop + y);
+      u = backdrop(styled(frame), fr, 0, 0, 1, u);
+    } else {
+      const c = baseOf(styled(d.documentElement));
+      u = { lo: c, hi: c };
+    }
+    for (const f of found) u = f.put(u);
+    covered = cover;
+    even = same;
+    return u;
+  };
+  /** the opacity of an element with that of everything it is in */
+  const solidMemo = new Map<any, number>();
+  /** the elements read that are not fully opaque (boxHides) */
+  const thin = new Set<any>();
+  const solid = (el: any): number => {
+    if (!thin.size) return 1;
+    let v = solidMemo.get(el);
+    if (v === undefined) {
+      const up = drawnIn(el);
+      const o = thin.has(el) ? parseFloat(styled(el).opacity) : 1;
+      solidMemo.set(el, (v = (up ? solid(up) : 1) * (o >= 0 ? o : 1)));
+    }
+    return v;
+  };
+  /** the elements fixed to the window that paint something (a page-wide dark layer behind everything) */
+  const fixeds = new Map<any, any[]>();
+  const fixedOf = (d: any, st: Stage): any[] => {
+    let f = fixeds.get(d);
+    if (f) return f;
+    f = [];
+    const v = d.defaultView || win;
+    const from = Math.floor(0 / BAND);
+    const seen = new Set<any>();
+    for (const row of [st.rows.get(from) || [], st.tall]) {
+      for (const c of row) {
+        const r = boxOf(c);
+        if (seen.has(c) || r.width < v.innerWidth * 0.9 || r.height < v.innerHeight * 0.9) continue;
+        seen.add(c);
+        if (placeOf(c, st).fixed) f.push(c);
+      }
+    }
+    fixeds.set(d, f);
+    return f;
+  };
+  /** is c laid there on purpose (absolute, itself or in something that is)? Sections in the flow overlap by accident, above all while pictures are missing */
+  const lifted = (c: any, kin: Set<any>): boolean => {
+    for (let a = c; a && !kin.has(a); a = drawnIn(a)) if ((styled(a) || {}).position === 'absolute') return true;
+    return false;
+  };
+  /** is c cut off at x, y by a box around it that the text is not in? */
+  const shut = (c: any, x: number, y: number, kin: Set<any>): boolean => {
+    let abs = /^(?:absolute|fixed)$/.test(String((styled(c) || {}).position));
+    for (let a = drawnIn(c); a && !kin.has(a); a = drawnIn(a)) {
+      const s = styled(a);
+      if (!s) continue;
+      const holder = s.position !== 'static' || given_(s.transform);
+      if (abs && !holder) continue;
+      if (clipped(String(s.overflowX || '')) && !inside(boxOf(a), x, y)) return true;
+      abs = /^(?:absolute|fixed)$/.test(String(s.position));
+    }
+    return false;
+  };
+
+  /** the texts of the page and the placed boxes that paint a colour, noted while it is read; judged when all of it was seen (judgeInks) */
+  const inked: { el: any; node: LNode; cs: any; ctl: boolean }[] = [];
+  const placed = new Map<any, any[]>();
+  /** does anything that is none of its ancestors, or their ::before, lie over or under a text whose own colours are fine? */
+  const pseudoPaints = new Map<any, any[]>();
+  /** is it fixed to the window, or in something that is? */
+  const fixedMemo = new Map<any, boolean>();
+  const pinned = (el: any): boolean => {
+    let v = fixedMemo.get(el);
+    if (v === undefined) {
+      const up = drawnIn(el);
+      fixedMemo.set(el, (v = (!!up && pinned(up)) || (styled(el) || {}).position === 'fixed'));
+    }
+    return v;
+  };
+  const crossed = (el: any): boolean => {
+    const r = boxOf(el);
+    if (!r) return false;
+    let mine: boolean | undefined;
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    for (const c of placed.get(el.ownerDocument) || []) if (inside(boxOf(c), x, y) && !c.contains(el) && !el.contains(c) && (!pinned(c) || (mine ??= pinned(el)))) return true;
+    for (let a = el; a; a = drawnIn(a)) {
+      const s = styled(a);
+      if (!s || s.position === 'static') continue;
+      if (parseInt(s.zIndex, 10) < 0) return true; // under the backgrounds of what it is in
+      let has = pseudoPaints.get(a);
+      if (has === undefined) {
+        has = [];
+        for (const side of ['::before', '::after']) {
+          try {
+            const p = viewOf(a).getComputedStyle(a, side);
+            if (p.content !== 'none' && p.content !== 'normal' && p.position === 'absolute' && (p.backgroundImage !== 'none' || p.backgroundColor !== 'rgba(0, 0, 0, 0)')) {
+              const q = pseudoBox(a, p);
+              if (q) has.push(q);
+            }
+          } catch {}
+        }
+        pseudoPaints.set(a, has);
+      }
+      for (const q of has) if (inside(q, x, y)) return true;
+      const c = colour(String(s.backgroundColor || ''));
+      if (c && c[3] >= 1) break; // what lies behind an opaque box is of no matter
+    }
+    return false;
+  };
+  const judgeInks = (): void => {
+    for (const t of inked) {
+      const v = readInk(t.el, t.cs);
+      if (v > 1) t.node.q = v - 1;
+      if (v !== 1 || !t.node.c) continue;
+      // a control keeps it as its name; anywhere else it is only counted
+      const kids = t.node.c;
+      const short = t.ctl && kids.length < 4;
+      t.node.c = kids.map((k): LNode => (k.t !== '#text' || !/\S/.test(k.x || '') ? k : short ? { t: 'span', sr: 1, c: [k] } : { t: 'span', h: 1, c: [{ t: '#text', x: ' '.repeat(Math.min((k.x || '').length, 4000)) }] }));
+    }
+  };
+  /** 0: a person sees the text of el; 1: it has the colour of what is under it. Not certain: 2, that depends on a picture; 3, a box lies over it, or a canvas that may be empty under it; 4, it is all but transparent */
+  const readInk = (el: any, cs: any): 0 | 1 | 2 | 3 | 4 => {
     // a field is seen by its box: editors set its own text in no colour and draw a highlighted copy behind it
-    if (el.localName === 'textarea' || el.localName === 'input' || el.localName === 'select' || el.isContentEditable) return false;
-    if (!layout || !cs) return false;
-    const ink = rgba(String(cs.webkitTextFillColor || cs.color || ''));
-    if (!ink) return false;
-    if (String(cs.textShadow || 'none') !== 'none' || parseFloat(cs.webkitTextStrokeWidth || '0') > 0) return false;
+    if (!layout || !cs || el.localName === 'textarea' || el.localName === 'input' || el.localName === 'select' || el.isContentEditable) return 0;
+    // an element without text of its own shows nothing in its colour: its children are asked themselves
+    const own: any[] = [];
+    for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType === 3 && /\S/.test(c.nodeValue)) own.push(c);
+    if (!own.length) return 0;
+    const ink = colour(String(cs.webkitTextFillColor || cs.color || ''));
+    if (!ink) return 0;
     const b = behind(el);
-    if (b.text) return false;
-    if (ink[3] === 0) return true;
-    if (!b.c || b.over) return false;
-    const seen = ink[3] < 1 ? blend(ink, b.c) : ink;
-    const x = lum(seen);
-    const y = lum(b.c);
-    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < INKLESS && !laidUnder(el, ink);
+    if (ink[3] === 0 && !b.text && String(cs.textShadow || 'none') === 'none' && !(parseFloat(cs.webkitTextStrokeWidth) > 0)) return 1;
+    if (solid(el) * (b.text ? 1 : Math.max(ink[3], String(cs.textShadow || 'none') === 'none' ? 0 : 1)) < 0.05) return 4; // as good as gone, or on its way in
+    const plain = b.c && !b.text && ink[3] > 0.3 && !alike(blend(ink, b.c), b.c);
+    if (plain && !(b.over && crossed(el))) return 0;
+    // points of the text itself: along its first line, in its middle and at its end
+    const pts: number[][] = [];
+    try {
+      const g = el.ownerDocument.createRange();
+      const boxes: any[] = [];
+      for (const t of own) {
+        g.selectNodeContents(t);
+        const rs = g.getClientRects();
+        for (let i = 0; i < rs.length && boxes.length < 200; i++) if (rs[i].width > 0 && rs[i].height > 0) boxes.push(rs[i]);
+      }
+      if (!boxes.length) return 0; // not laid out: other rules say what that means
+      const one = (r: any, f: number) => pts.push([r.left + r.width * f, r.top + r.height / 2]);
+      one(boxes[0], 0.5);
+      one(boxes[0], 0.15);
+      one(boxes[0], 0.85);
+      if (boxes.length > 1) one(boxes[boxes.length - 1], 0.5);
+      if (boxes.length > 2) one(boxes[boxes.length >> 1], 0.5);
+    } catch {
+      return 0;
+    }
+    const lines: number[][] = [];
+    for (const m of String(cs.textShadow || 'none') === 'none' ? [] : parts(String(cs.textShadow))) {
+      const c = colour(m.replace(/(?:\s+-?[\d.]+px)+\s*$/, '').trim());
+      if (c) lines.push(c);
+    }
+    if (parseFloat(cs.webkitTextStrokeWidth) > 0) {
+      const c = colour(String(cs.webkitTextStrokeColor || ''));
+      if (c) lines.push(c);
+    }
+    let seen = 0;
+    let unsure = 0;
+    let lid = 0;
+    let canvas = false;
+    for (const [x, y] of pts) {
+      const u = under(el, x, y);
+      if (drawn) canvas = true;
+      if (covered) lid++;
+      // the usual text in a placed box: what its ancestors say holds at its middle, so it holds
+      else if (plain && !unsure && alike(blend(ink, u.lo), u.lo) === false && alike(blend(ink, u.hi), u.hi) === false && alike(u.lo, u.hi)) return 0;
+      let marks = ink[3] > 0 ? [ink].concat(lines) : lines;
+      if (b.text) {
+        // gradient text: its colour is the background of the element that is cut to its letters
+        const s = styled(b.text);
+        const r = boxOf(b.text);
+        const fill = parts(String(s.backgroundImage || 'none')).map((v) => (v === 'none' ? colour(String(s.backgroundColor)) : gradientAt(v, r.width, r.height, (x - r.left) / r.width, (y - r.top) / r.height, true)));
+        if (fill.some((c) => !c)) {
+          unsure++;
+          continue;
+        }
+        marks = marks.concat(fill as number[][]);
+      }
+      let no = true;
+      let yes = false;
+      for (const c of marks) {
+        const lo = blend(c, u.lo);
+        const hi = blend(c, u.hi);
+        const same = alike(lo, u.lo) && alike(hi, u.hi) && alike(u.lo, u.hi);
+        if (!same) no = false;
+        // outside the whole range of what may be under it
+        if (c[3] > 0.3 && !alike(lo, u.lo) && !alike(hi, u.hi) && (lum(c) > lum(u.hi) || lum(c) < lum(u.lo) || alike(u.lo, u.hi))) yes = true;
+        else if (!same && alike(u.lo, u.hi)) yes = true;
+      }
+      const lone = even && !covered && pts[0][0] === x && pts[0][1] === y;
+      if (yes) seen++;
+      else if (!no) unsure++;
+      // only its ancestors are under it, each in one colour: the other points would say the same
+      if (lone) return yes ? 0 : no ? 1 : canvas ? 3 : 2;
+    }
+    const need = pts.length > 3 ? 2 : 1;
+    if (seen + unsure < need) return 1;
+    if (lid > pts.length - need) return 3;
+    // a photo under text that stands well on the page's own colour is no reason for doubt
+    if (plain && seen + unsure >= need) return 0;
+    return seen >= need ? 0 : seen + unsure >= need ? (canvas ? 3 : 2) : 1;
   };
 
   const shows = (el: any): boolean => {
@@ -1138,7 +1729,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const all = el.getElementsByTagName('*');
       for (let i = 0; i < all.length && i < 400; i++) {
         const s = styleOf(all[i]);
-        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(all[i], s, (all[i].localName || '').toLowerCase()) && !inkless(all[i], s)) return true;
+        if (s && s.display !== 'none' && s.visibility === 'visible' && !noFont(all[i], s, (all[i].localName || '').toLowerCase())) return true;
       }
     } catch {}
     return false;
@@ -1154,17 +1745,48 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (!cs) return 0;
     if (cs.display === 'none') return 1;
     // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
-    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(el, cs, tag) || inkless(el, cs)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
+    if (cs.visibility === 'hidden' || cs.visibility === 'collapse' || noFont(el, cs, tag)) return shows(el) && !boxHides(el, cs, tag) ? 3 : 1;
     return boxHides(el, cs, tag);
   };
 
+  /** a clip-path that leaves nothing: a circle of no radius, a polygon of no area */
+  const noShape = (v: string): boolean => {
+    if (/^(?:circle|ellipse)\(\s*0(?:px|%)?[\s)]/.test(v)) return true;
+    const m = /^polygon\((?:\w+,\s*)?(.*)\)$/.exec(v);
+    if (!m) return false;
+    const ps = m[1].split(',').map((p) => p.trim().split(/\s+/));
+    const unit = /%/.test(m[1]) ? /^-?[\d.]+%$|^0(?:px)?$/ : /^-?[\d.]+px$|^0$/;
+    if (ps.some((p) => p.length !== 2 || !unit.test(p[0]) || !unit.test(p[1]))) return false;
+    let area = 0;
+    for (let i = 0; i < ps.length; i++) {
+      const q = ps[(i + 1) % ps.length];
+      area += parseFloat(ps[i][0]) * parseFloat(q[1]) - parseFloat(q[0]) * parseFloat(ps[i][1]);
+    }
+    return Math.abs(area) < 1e-6;
+  };
+
+  /** the position of the element boxHides() saw last ('' when it did not get that far) */
+  let lastPlace = '';
   /** what hides an element and everything in it, whatever its descendants declare */
   const boxHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
-    if (cs.opacity === '0') return 1;
+    const opacity = cs.opacity;
+    if (opacity === '0') return 1;
+    if (layout && opacity !== '1') thin.add(el);
     // scaled to nothing (a closed pop-over's resting state): no box to see; an animation may grow it from there
-    if ((zeroScale(String(cs.transform || '')) || zeroScale(String(cs.scale || ''))) && !(cs.animationName && cs.animationName !== 'none')) return 1;
-    const clip = cs.clip || '';
+    const transform = String(cs.transform || '');
+    if ((zeroScale(transform) || zeroScale(String(cs.scale || ''))) && !(cs.animationName && cs.animationName !== 'none')) return 1;
+    if (layout && transform && transform !== 'none' && !(cs.animationName && cs.animationName !== 'none')) {
+      // shrunk to a tenth or less: 16 px letters are 1.6 px
+      const m = /^matrix\(([^,]+),([^,]+),([^,]+),([^,]+)/.exec(transform);
+      if (m && Math.abs(Number(m[1]) * Number(m[4]) - Number(m[2]) * Number(m[3])) <= 0.0101) return 2;
+    }
+    // a pixel or two high: nobody reads it (an icon's name at most)
+    if (layout && !el.firstElementChild && el.firstChild && !PICTURE[tag] && parseFloat(cs.fontSize) <= 2) return 2;
+    const place = (lastPlace = String(cs.position || ''));
+    // (it cuts only what is placed)
+    const clip = layout && place !== 'absolute' && place !== 'fixed' ? '' : cs.clip || '';
     const clipPath = cs.clipPath || '';
+    if (layout && clipPath && clipPath !== 'none' && noShape(clipPath)) return 2;
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
     if (styleRules) {
       const k = ruleHides(el, cs, tag);
@@ -1179,7 +1801,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     } catch {}
     const indent = parseFloat(cs.textIndent);
     if (indent <= -999) return 2; // image-replacement text
-    const positioned = cs.position !== 'static';
+    const positioned = place !== 'static';
     const ox = cs.overflowX || cs.overflow;
     const oy = cs.overflowY || cs.overflow;
     const frame = tag === 'iframe' || tag === 'frame';
@@ -1199,6 +1821,8 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
           // parked off the top or left edge of the document, where no amount of scrolling reaches it
           const v = viewOf(el);
           if (r.right + (v.scrollX || 0) < -1 || r.bottom + (v.scrollY || 0) < -1) return 2;
+          // or so far to the right that nobody scrolls there
+          if ((cs.position === 'absolute' || cs.position === 'fixed') && r.left + (v.scrollX || 0) > Math.max(6000, 4 * (v.innerWidth || 0))) return 2;
         }
       }
     }
@@ -1429,7 +2053,9 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
 
     const cs = styleOf(el);
     const type = tag === 'input' ? String(el.type || '').toLowerCase() : '';
+    lastPlace = '';
     let hid = hiddenness(el, cs, tag);
+    const place = lastPlace;
     // a row's name that only assistive technology reads ("Chance of rain"): without it the row is bare figures
     if (hid === 1 && (tag === 'th' || (el.parentElement && el.parentElement.localName === 'th')) && cs && cs.display !== 'none' && cs.visibility === 'visible' && cs.position === 'absolute' && !el.hidden) hid = 2;
     if (hid && (keySink(el, cs) || ((type === 'checkbox' || type === 'radio') && laidOver(el, cs)))) hid = 0;
@@ -1574,6 +2200,17 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       pushChildren(el.childNodes);
     }
     if (kids.length) node.c = kids;
+    if (layout && cs) {
+      styles.set(el, cs);
+      let own = false;
+      for (let i = 0; i < kids.length && !own; i++) own = kids[i].t === '#text' && /\S/.test(kids[i].x || '');
+      if (own && !node.h && !node.sr) inked.push({ el, node, cs, ctl: !!(flags & F_NATIVE) || !!NATIVE[tag] });
+      if (place !== 'static' && (cs.backgroundImage !== 'none' || (colour(cs.backgroundColor) || ANY.lo)[3] > 0.3)) {
+        const list = placed.get(el.ownerDocument);
+        if (list) list.push(el);
+        else placed.set(el.ownerDocument, [el]);
+      }
+    }
 
     // An icon-only button is invisible in text. Give it the best name the markup offers.
     if (node.n && !(a && a['aria-label']) && (tag === 'button' || tag === 'a' || tag === 'summary' || node.p || (role && PRESSABLE[role])) && !hasText(node)) {
@@ -1688,6 +2325,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   if (doc.body) {
     const b = conv(doc.body, 0, 0);
     if (b) root.c!.push(b);
+    if (layout) judgeInks();
   }
   addHints();
   let url = '';
