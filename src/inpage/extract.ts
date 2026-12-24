@@ -1018,6 +1018,65 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const ch = (x: number) => (x / 255 <= 0.03928 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4);
     return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2]);
   };
+  /** what an element is drawn inside: its slot when a web component places it, the component when it is at the top of one */
+  const drawnIn = (el: any): any => {
+    try {
+      return el.assignedSlot || el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+    } catch {
+      return el.parentElement;
+    }
+  };
+  /**
+   * Before text is said to have the colour of what is behind it: is something else drawn behind it, that is none of its
+   * ancestors? A picture or a dark box laid under a hero's text beside it, or in ::before. (Asked for the few that would be hidden.)
+   */
+  const underMemo = new WeakMap<any, boolean>();
+  let underLeft = 250; // elements asked about: a page where more would be hidden hides them on purpose
+  const laidUnder = (el: any, ink: number[]): boolean => {
+    let v = underMemo.get(el);
+    if (v === undefined) {
+      // an element without text of its own shows nothing in its colour: its children are asked themselves
+      let own = false;
+      for (let c = el.firstChild; c && !own; c = c.nextSibling) own = c.nodeType === 3 && /\S/.test(c.nodeValue);
+      v = own && underLeft-- > 0 && somethingUnder(el, ink);
+      underMemo.set(el, v);
+    }
+    return v;
+  };
+  const somethingUnder = (el: any, ink: number[]): boolean => {
+    const r = rectOf(el);
+    if (!r || !(r.width > 0)) return false;
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    const paints = (s: any): boolean => {
+      if (!s || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false;
+      if (String(s.backgroundImage || 'none') !== 'none') return true;
+      const c = rgba(String(s.backgroundColor || ''));
+      return !!c && c[3] > 0.3 && (Math.max(lum(c), lum(ink)) + 0.05) / (Math.min(lum(c), lum(ink)) + 0.05) >= INKLESS;
+    };
+    let left = 150;
+    for (let a = drawnIn(el), was = el, i = 0; a && i < 14 && left > 0; was = a, a = drawnIn(a), i++) {
+      try {
+        const v = viewOf(a);
+        for (const side of ['::before', '::after']) {
+          const s = v.getComputedStyle(a, side);
+          if (s && s.content !== 'none' && s.content !== 'normal' && s.position === 'absolute' && paints(s)) return true;
+        }
+      } catch {}
+      const kids = (a.shadowRoot || a).children || [];
+      for (let k = 0; k < kids.length && left > 0; k++) {
+        const c = kids[k];
+        if (c === was || c.contains(el)) continue;
+        left--;
+        const b = rectOf(c);
+        if (!b || b.left > x || b.right < x || b.top > y || b.bottom < y) continue;
+        try {
+          if (c.matches(MEDIA_SEL) || c.querySelector(MEDIA_SEL) || paints(styleOf(c))) return true;
+        } catch {}
+      }
+    }
+    return false;
+  };
   const INKLESS = 1.06;
   const MEDIA_SEL = 'img,picture,video,canvas,svg,iframe,object,embed,[style*="background"]';
   /** behind an element: { c: the opaque colour (null: cannot be told), over: something positioned may be between, text: a background clipped to text } */
@@ -1025,7 +1084,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const behind = (el: any): { c: number[] | null; over: boolean; text: boolean } => {
     let b = behindMemo.get(el);
     if (b) return b;
-    const up = el.parentElement;
+    const up = drawnIn(el);
     let under: { c: number[] | null; over: boolean; text: boolean };
     if (up) under = behind(up);
     else {
@@ -1071,7 +1130,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const seen = ink[3] < 1 ? blend(ink, b.c) : ink;
     const x = lum(seen);
     const y = lum(b.c);
-    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < INKLESS;
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) < INKLESS && !laidUnder(el, ink);
   };
 
   const shows = (el: any): boolean => {
@@ -1435,6 +1494,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const own = String(el.getAttribute('href'));
       if (own.charAt(0) === '#' && ((probe && listens(el)) || (/^#[\w-]+$/.test(own) && own !== '#top' && !el.ownerDocument.getElementById(own.slice(1)) && !el.ownerDocument.getElementsByName(own.slice(1)).length))) node.p = 1;
     }
+    // text an agent asked to click that nothing marks as a control (src/checks/locate.ts, press)
+    if (!node.p && reg.press && reg.press.has(el) && !root && !(flags & F_NATIVE)) {
+      node.p = 1;
+      node.n = idOf(el);
+    }
     if (!node.p && !node.n && !root && !(flags & F_NATIVE) && probe && listens(el)) {
       // A listener on a big container is delegation ("clicks anywhere in here"), not a button.
       let size = 0;
@@ -1455,6 +1519,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     if (tag === 'canvas' || tag === 'video' || tag === 'audio') return node;
 
     const kids: LNode[] = [];
+    const boxes = layout && !!cs && /flex|grid/.test(String(cs.display || ''));
     const pre = !!(down & F_PRE);
     const pushChildren = (list: any) => {
       for (let i = 0; i < list.length; i++) {
@@ -1482,6 +1547,9 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
           }
           if (depth < 500) {
             const k = conv(c, depth + 1, down);
+            // two boxes side by side with nothing between them in the markup ("1" and "2.27" on a button): not one word
+            const last = kids[kids.length - 1];
+            if (k && !k.h && layout && last && !(last.t === '#text' && /\s$/.test(last.x || '')) && (boxes || !/^(?:inline|contents|none)$/.test(String((styleOf(c) || {}).display || 'inline')))) kids.push({ t: '#text', x: ' ' });
             if (k) kids.push(k);
           }
         }

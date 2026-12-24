@@ -3,8 +3,9 @@
 Measured on 2026-12-24. How to use them is in the [guide](../GUIDE.md#tools-a-page-publishes); this page is about which names exist,
 what was broken, and whether a shop's own tools help an agent.
 
-**In short.** agentsurf saw the tools of 0 of 9 shops that publish them, and now sees all 9. In 20 paired shopping tasks the line that
-names the tools cost nothing measurable. It did not prove a saving either: the agent called a tool in only 5 of the 20. The line stays on.
+**In short.** agentsurf saw the tools of 0 of 9 shops that publish them, and now sees all 9. With one line that names the tools, an agent solved 37 of 40 shopping
+runs against 30 without it, and no task went worse; tokens were about the same. That is not proof: four tasks decide it. The agent called a tool in only 11 of the
+40. The line stays on.
 
 ## The names in use
 
@@ -35,40 +36,67 @@ or the browser changed, and prints which names the page has. It is not part of t
 All nine publish the same 12 tools with the same names, so this is nine shops but one implementation (the set Shopify gives its shops). It says little
 about sites that write their own.
 
-## Do they help? Twenty shopping tasks, twice each
+## Do they help? Twenty shopping tasks, on two machines
 
 **Setup.** `node bench/webmcp/run.ts`, then `report.ts`. Find a product in one variant, say its price, put one in the cart, stop. Claude Haiku through `claude -p`,
-isolated as in `bench/baselines/run-agent.ts`. Six shops. The two arms differ only in the line on open (`AGENTSURF_PAGE_TOOLS=0` removes it);
-they ran one after the other, taking turns to go first. Success is read from the shop: the cart holds that variant, once, and nothing else, and the
-price in the answer is the cart's. In all 40 runs the server was connected and no request was refused for asking too often. Nothing was bought and no personal data typed.
+isolated as in `bench/baselines/run-agent.ts`. Six shops. The arms "on" and "off" differ only in the line on open (`AGENTSURF_PAGE_TOOLS=0` removes it);
+they ran one directly after the other, taking turns to go first. Success is read from the shop: the cart holds that variant, once, and nothing else, and the
+price in the answer is the cart's. Nothing was bought, no checkout was opened and no personal data typed.
 
-| Mean per task | Line on | Line off | Difference (95% interval) | On lower / higher |
-|---|---|---|---|---|
-| Succeeded | 19 of 20 | 16 of 20 | 3 only on, 0 only off; p = 0.25 | |
-| Tool calls | 7.1 | 8.2 | −1.1 (−2.2 to 0.1) | 11 / 8 |
-| Input tokens, all turns | 79,818 | 101,174 | −21,356 (−42,313 to −1,278) | 11 / 9 |
-| of these not from the cache | 11,955 | 14,287 | −2,332 (−4,525 to −270) | 11 / 9 |
-| Output tokens | 1,212 | 1,522 | −310 (−571 to −70) | 12 / 8 |
+**Two sets.** Each has all 20 tasks once with the line and once without.
 
-**Do not read this as "saves 21% of the tokens".** On single tasks it was close to a coin toss (11 to 9); a few long runs make the mean. And the agent
-often ignored the line:
+| | Set A (caladan) | Set B (giedi-prime) |
+|---|---|---|
+| Tasks, prompts of "on" and "off", scoring, order of the arms | the same | the same |
+| Model, Claude Code | claude-haiku-5-5, 2.1.358 | the same |
+| Server "connected" in the first message | 50 of 50 runs | 40 of 40 runs |
+| Refused for asking too often | 0 | 0 |
+| **Different:** agentsurf build | cf41657 (by the time of its first run; the rows do not record it) | b308e02: also about forty commits of other work, among them a small change to the tool description, and the fixes to `call()` |
+| **Different:** time, 24 December | 14:32 to 15:03 | 16:08 to 16:32 |
 
-| Split afterwards by what the "on" run did | Pairs | Succeeded, on / off | Input tokens, on / off |
+Within a set both arms had the same build, so the pairs are fair. Together they are two repeats of 20 tasks, not 40 tasks: the intervals and p-values below count
+each task once.
+
+| On against off | Set A | Set B | Together |
 |---|---|---|---|
-| called a tool | 5 | 5 / 3 | 140,678 / 201,384 |
-| called none | 15 | 14 / 13 | 59,532 / 67,771 |
+| Succeeded | 18 / 14 of 20 | 19 / 16 of 20 | **37 / 30 of 40** |
+| Solved by one arm only | 4 / 0 | 3 / 0 | 7 / 0, on 4 tasks: p = 0.13 |
+| Tool calls, mean | 8.0 / 8.9 | 7.1 / 8.2 | 7.5 / 8.5; difference −1.0 (−2.7 to 0.8) |
+| Input tokens, mean | 101,369 / 109,337 | 79,818 / 101,174 | 90,594 / 105,256; difference −14,662 (−50,082 to 16,373) |
+| Input tokens, median | 64,910 / 77,314 | 69,626 / 80,914 | 67,082 / 78,170 |
+| of these not from the cache, mean | 13,883 / 14,083 | 11,955 / 14,287 | 12,919 / 14,185; difference −1,266 (−3,241 to 769) |
+| Output tokens, mean | 1,519 / 1,556 | 1,212 / 1,522 | 1,366 / 1,539; difference −173 (−562 to 146) |
 
-Tools cannot explain the difference in the lower row: that is luck between runs, and it shows how large luck is here. The upper row
-is where tools can matter, but it is five pairs, picked after the fact, and tasks that were long anyway.
+**What this shows.** With the line no task went worse in either set, and over both together nothing cost more on average. Every interval for the two sets together includes zero, so
+neither a saving nor a better success rate is proven. In set B alone the token intervals leave zero out; set A does not repeat that.
 
-**The three tasks that only "on" solved**, read one by one:
-- *Two on Death Wish Coffee: the tools.* The "off" runs found only a "Start a new subscription" button on the page and rightly did not press it. `create_cart`
-  added the product as a normal purchase. This is the clearest benefit seen: a way that the page did not show.
-- *One on Wyze: luck.* The "off" run put a similarly named camera in the cart. The "on" run did not use a tool either.
+**The line is mostly ignored.** The agent called a tool in 11 of the 40 "on" runs. In the other 29, tools cannot explain any difference, and yet "on" was ahead there
+too (26 against 23 solved): that is how much luck these numbers hold. In the 11, all succeeded against 7 without the line, for about the same tokens (157,910 against 150,780).
 
-The one task both failed (a Beardbrand T-shirt) is a product the shop's own search does not return.
+**The four tasks that decide it:**
+- *Two on Death Wish Coffee, in both sets.* The product page puts a subscription first, and one-time purchase is easy to miss. The four "off" runs ended with an empty cart
+  or a subscription in it. Two "on" runs used `create_cart`, which adds a normal purchase; the other two switched the cart to "One-time only" by hand, without tools.
+- *A Wyze camera, in both sets.* Both "off" runs took a similarly named model. One "on" run got it right with tools, one without.
+- *A Beardbrand T-shirt, in set A.* The shop's search does not return it. The "on" run used the shop's tools and in the end tried the product's address itself. In set B both failed.
 
-**Which build.** The tasks ran on commit b308e02, before safe writes were merged. Afterwards only `create_cart` was tried again: on two shops, twice each, old build
+So four of the seven wins used tools and three did not.
+
+### When the agent is told to use them
+
+Set A has a third arm on the first ten tasks: the prompt also says "This shop publishes tools for agents: use tools() and call() instead of clicking".
+
+| Ten tasks, set A | Told | Line on | Line off |
+|---|---|---|---|
+| Succeeded | 9 | 9 | 6 |
+| Tool calls, mean | 6.8 | 9.5 | 8.2 |
+| Input tokens, mean | 57,618 | 139,115 | 96,003 |
+| Not from the cache, mean | 8,189 | 17,079 | 14,033 |
+| Output tokens, mean | 918 | 1,820 | 1,484 |
+
+Told against off, 9 of 10 tasks took fewer input tokens (p = 0.02). This is the best sign that the tools themselves are worth something: the weak spot is that agents do not reach for them.
+It is one run of ten tasks, made after the others and not in turn with them, and a user would not write that sentence.
+
+**Which build is measured.** Both sets are from before safe writes were merged. Afterwards only `create_cart` was tried again: on two shops, twice each, old build
 against new, with the same answers. In one more try the shop reloaded its page during the call, so the answer was lost although the cart was right; agentsurf now says so.
 
 ## What it costs
@@ -85,8 +113,11 @@ shows signs of registering tools gets up to 0.8 s more. Time was not measured: t
 
 ## The default: on
 
-The rule was to switch the line off if it cost more tokens than it saved. It did not: no measure was worse with it, no task was lost, and the text is 21 to 61 tokens
-per site. A saving is likely where tools get used but is not shown by 20 pairs. `AGENTSURF_PAGE_TOOLS=0` turns the line off.
+The rule was to switch the line off if it cost more tokens than it saved. It did not: over both sets every average was lower with it, though none
+provably, no task was lost, and the text is 21 to 61 tokens per site. `AGENTSURF_PAGE_TOOLS=0` turns the line off.
+
+**Worth trying next:** wording that gets the tools used. A page read without a browser says only that there are some, without names, and that is what most
+runs saw first.
 
 ## Trust
 

@@ -3,6 +3,8 @@
 //
 //   node bench/webmcp/run.ts [--n 1] [--out bench/out/webmcp/rows.jsonl] [--only id,id] [--arms on,off] [--rep 1]
 //
+// A third arm, --arms told, also says in the task to use the shop's tools: what they are worth when they are used.
+//
 // Tasks (tasks.json): find a product in one variant, say its price, put one in the cart, stop. Nothing is bought and no
 // personal data is typed. Success is read from the shop itself: the cart that belongs to the session's cookies holds
 // that variant and nothing else, and the price in the answer is the cart's. Rows already in --out are not run again.
@@ -37,8 +39,9 @@ const arms = arg('arms', 'on,off').split(',');
 const rep = Number(arg('rep', '1'));
 const tasks = (JSON.parse(readFileSync(join(HERE, 'tasks.json'), 'utf8')) as Task[]).filter((t) => !only.length || only.includes(t.id));
 
-const prompt = (t: Task) =>
+const prompt = (t: Task, arm: string) =>
   `Go to https://${t.shop}/ and find the product "${t.product}" in this variant: ${t.variant}. ` +
+  (arm === 'told' ? `This shop publishes tools for agents: use tools() and call() instead of clicking. ` : '') +
   `Put exactly one of it in the shopping cart, then stop. Do not go to checkout, do not sign in and do not type any personal data. ` +
   `End with one line of JSON: {"price": <price of one, as a number>, "in_cart": <true or false>}`;
 
@@ -77,7 +80,7 @@ async function one(t: Task, arm: string): Promise<void> {
   try {
     const r = await runAgentTask({
       tool: 'agentsurf',
-      prompt: prompt(t),
+      prompt: prompt(t, arm),
       maxTurns: 30,
       timeoutMs: 300_000,
       outDir: join(dirname(out), 'runs'),

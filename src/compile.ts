@@ -46,6 +46,10 @@ const CLICK_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheck
 const MOUNT_ID = /^(root|app|__next|__nuxt|__layout|__gatsby|___gatsby|svelte|q-app|react-root|main-app|application|app-root|ember-application|vue-app)$/i;
 const ALERT_CLASS = /(?:^|\s)(alert|alert-danger|alert-success|alert-warning|alert-info|error|errors|errorlist|flash|flash-message|notice|toast|snackbar|form-error|invalid-feedback|field-error|message-error|notification|validation-summary-errors|error-message)(?:\s|$)/i;
 const COOKIE_HINT = /cookie|consent|gdpr|onetrust|cc-window|cmp-container|privacy-banner/i;
+/** elements read by their tag that a script can make something to press */
+const PRESSED = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img', 'article', 'section', 'dt', 'dd', 'figure']);
+/** what a page has and a cookie banner does not */
+const PAGE_PARTS = new Set(['main', 'nav', 'h1']);
 const REGION_HINT: [RegExp, Region][] = [
   [/(?:^|\s)(nav|navbar|navigation|breadcrumbs?|topbar|top-bar|site-nav|main-nav|pagination-nav)(?:\s|$)/i, 'nav'],
   [/(?:^|\s)(footer|site-footer|page-footer|global-footer)(?:\s|$)/i, 'footer'],
@@ -84,6 +88,7 @@ interface TableState {
 const MAX_BLOCKS = 6000;
 export const TRUNCATED = 'very large page: truncated (find() still searches all of it)';
 const MAX_LABEL = 110;
+const MAX_HEADLINE = 300;
 const PUNCT_ONLY = /^[\s|·•»«›‹>\-–—*/\\,.:;()\[\]]*$/;
 
 /** Label text without the decoration forms put around it ("Name:", "Email *"). */
@@ -209,6 +214,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   let mute = false;
   let inLabel = 0;
   let labelAlt = '';
+  let detailsOpen = false;
   let quote = 0;
   let groupSeq = 0;
   let tableG: TableState | null = null;
@@ -342,7 +348,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const clip = (s: string, max = MAX_LABEL) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s);
 
   /** The name of an interactive element: visible text first, then ARIA, then image alt, then title. */
-  const labelOf = (n: LNode, a: Record<string, string>): string => {
+  const labelOf = (n: LNode, a: Record<string, string>, max = MAX_LABEL): string => {
     const sAlt = labelAlt;
     labelAlt = '';
     inLabel++;
@@ -364,14 +370,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       const d = findDesc(n, (x) => !!x.a && !!(x.a.title || x.a['aria-label']));
       if (d) l = squash(d.a!.title || d.a!['aria-label'] || '');
     }
-    return clip(l);
+    return clip(l, max);
   };
 
   /**
    * A link or clickable box around a whole card (a house with its price and rooms, a train with its times) is too much
    * for a name: its heading, or its first words, name it and the rest is read as the text it is.
    */
-  const cardOf = (n: LNode): { l: string; rest: string } | undefined => {
+  const cardOf = (n: LNode, max = MAX_LABEL): { l: string; rest: string } | undefined => {
     if (inLabel || mute || wc(n) < 8) return undefined;
     inLabel++;
     const sAlt = labelAlt;
@@ -382,11 +388,22 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     inLabel--;
     for (const x of all) if (typeof x !== 'string') actCount--;
     const full = inlineToText(all);
-    if (full.length <= MAX_LABEL) return undefined;
+    if (full.length <= Math.min(max, MAX_LABEL)) return undefined;
     const parts = full.split(' | ');
-    const at = head && head.length <= MAX_LABEL ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
-    if (at < 0 || parts.length < 3) return undefined;
-    return { l: clip(parts[at]), rest: parts.filter((p, i) => i !== at && p !== parts[at]).join(' | ') };
+    const at = head ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
+    if (at < 0) return undefined;
+    if (parts.length < 2) {
+      // one run of text: the name ends at a word, and what it leaves out is read after it
+      if (full.length <= max) return undefined;
+      const cut = full.lastIndexOf(' ', 78);
+      return cut > 20 ? { l: full.slice(0, cut) + '…', rest: '…' + full.slice(cut + 1) } : undefined;
+    }
+    const rest = parts.filter((p, i) => i !== at && p !== parts[at]);
+    const name = parts[at];
+    if (name.length <= Math.max(max, MAX_LABEL)) return { l: name, rest: rest.join(' | ') };
+    // (a first line that is a whole paragraph)
+    const cut = name.lastIndexOf(' ', 98);
+    return cut > 20 ? { l: name.slice(0, cut) + '…', rest: ['…' + name.slice(cut + 1), ...rest].join(' | ') } : { l: clip(name), rest: rest.join(' | ') };
   };
 
   const findDesc = (n: LNode, pred: (n: LNode) => boolean, depth = 0): LNode | undefined => {
@@ -511,19 +528,30 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (!href || !/^https?:/i.test(href)) return walkChildren(n);
     // "#/active" is an address of an app that keeps its routes in the fragment, not a place on this page
     if (href.split('#')[0] === pageNoHash && href.includes('#') && !/#!?\//.test(href)) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
-    const card = cardOf(n);
-    let l = card?.l ?? labelOf(n, a);
+    const card = cardOf(n, MAX_HEADLINE);
+    // a headline is read nowhere else: it is not cut like the name of a button
+    let l = card?.l ?? labelOf(n, a, MAX_HEADLINE);
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
     if (n.n !== undefined) act.n = n.n;
+    seenName(n, act);
     if (a['aria-current'] && a['aria-current'] !== 'false') act.on = true;
     pushAct(withTid(act, a));
     if (card) pushText(' | ' + card.rest);
   };
 
+  /** "Brand" of a control whose name goes on in words for screen readers only ("Brand filter"): what a person reads on it is a name too */
+  const seenName = (n: LNode, act: Act): void => {
+    if (!findDesc(n, (x) => !!x.sr)) return;
+    const seen = (x: LNode): string => (x.t === '#text' ? x.x ?? '' : x.h || x.sr ? '' : (x.c ?? []).map(seen).join(BLOCK.has(x.t) ? ' ' : ''));
+    const s = clip(squash(seen(n)), 80);
+    if (s && s !== act.l) act.al = [...(act.al ?? []), s];
+  };
+
   const mkClick = (n: LNode, a: Record<string, string>, l: string, k: Act['k']): Act => {
     const act: Act = { f: uniq('J' + hash(k + '\n' + l + '\n' + region + '\n' + formKeyOf())), k, l, js: true };
     if (n.n !== undefined) act.n = n.n;
+    seenName(n, act);
     if (a['aria-disabled'] === 'true' || 'disabled' in a) act.dis = true;
     if (opensList(a)) act.pop = true;
     if (a['aria-selected'] === 'true' || a['aria-pressed'] === 'true' || a['aria-checked'] === 'true' || a['aria-expanded'] === 'true') act.on = true;
@@ -547,7 +575,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const doButton = (n: LNode, a: Record<string, string>, isInput: boolean) => {
     const type = (a.type ?? (isInput ? 'text' : 'submit')).toLowerCase();
     if (type === 'reset') return;
-    let l = isInput ? squash(a.value ?? '') || squash(a.alt ?? '') || squash(a['aria-label'] ?? '') || squash(a.title ?? '') : labelOf(n, a);
+    const card = isInput ? undefined : cardOf(n, 80);
+    let l = card ? card.l : isInput ? squash(a.value ?? '') || squash(a.alt ?? '') || squash(a['aria-label'] ?? '') || squash(a.title ?? '') : labelOf(n, a);
     if (!l) l = isInput ? (type === 'submit' ? 'Submit' : '') : squash(a.value ?? '') || squash((a.name ?? '').replace(/[_\-]+/g, ' '));
     if (!isInput) l = named(n, a, l);
     const toggle = TOGGLES[a.role ?? ''];
@@ -559,7 +588,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       const hint = submits && form >= 0 ? '' : iconHint(n, a);
       l = submits && form >= 0 ? 'Submit' : hint ? hint + ' (icon)' : 'unlabeled button';
     }
-    l = clip(l, 80);
+    l = clip(l, card ? MAX_LABEL : 80);
     if (submits && form >= 0 && !forms[form].js) {
       const fi = addField({ name: a.name ?? '', type: 'submit', value: a.value ?? '', label: l });
       const act: Act = { f: 'S' + hash(formKeyOf() + '\n' + (a.name ?? '') + '\n' + (a.value ?? '') + '\n' + l), k: 'button', l, form, fi };
@@ -571,6 +600,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return void pushAct(withTid(act, a));
     }
     pushAct(withTid(mkClick(n, a, l, 'button'), a));
+    if (card) pushText(' | ' + card.rest);
   };
 
   const doInput = (n: LNode, a: Record<string, string>) => {
@@ -1128,7 +1158,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const hintRegion = (n: LNode, a: Record<string, string>): Region | undefined => {
     const idc = (a.id ?? '') + ' ' + (a.class ?? '');
     if (idc.length < 2) return undefined;
-    if (COOKIE_HINT.test(idc) && wc(n) < 260 && wc(n) > 3) return 'cookie';
+    if (COOKIE_HINT.test(idc) && wc(n) < 260 && wc(n) > 3 && !holdsPage(n)) return 'cookie';
     if (!live && a.class && !OPENED.test(a.class)) {
       if (COLLAPSED_MENU.test(a.class)) return 'nav';
       if (COLLAPSED_PANEL.test(a.class) && n.t !== 'body') return 'aside';
@@ -1140,6 +1170,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     }
     return undefined;
   };
+
+  /**
+   * The page itself, not a banner on it: sites mark the body or the wrapper of everything with the state of their cookie
+   * notice ("enable-cookie-control", "cookie-bar-open"), and on a short page that would hide all there is.
+   */
+  const holdsPage = (n: LNode): boolean => n.t === 'body' || n.t === 'html' || n.t === 'main' || hasTag(n, PAGE_PARTS) || !!findDesc(n, (x) => x.a?.role === 'main' || x.a?.role === 'navigation' || x.a?.role === 'search');
 
   /** A list of links to translations of this page. */
   const languageList = (n: LNode): boolean => {
@@ -1232,6 +1268,21 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       boundary();
       walkChildren(n);
       return flush('h', { lv });
+    }
+    // a heading that folds its section, a picture or a card that opens something: its handler is on an element that is no
+    // control by its tag
+    if (live && n.p && n.n !== undefined && !inLabel && PRESSED.has(tag) && !containsInteractive(n)) {
+      const card = wc(n) > 40 ? cardOf(n) : undefined;
+      const l = card?.l ?? (wc(n) <= 40 ? (tag === 'img' ? clip(squash(a.alt ?? '')) : labelOf(n, a)) : '');
+      if (l) {
+        const h = /^h([1-6])$/.exec(tag);
+        if (tag !== 'img') boundary();
+        pushAct(withTid(mkClick(n, a, l, 'click'), a));
+        if (card) pushText(' | ' + card.rest);
+        if (h && !flat) return flush('h', { lv: Number(h[1]) });
+        if (tag !== 'img') boundary();
+        return;
+      }
     }
     switch (tag) {
       case 'a':
@@ -1354,9 +1405,26 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       case 'video':
       case 'audio':
         return;
-      case 'summary': {
+      case 'details': {
+        const was = detailsOpen;
+        detailsOpen = 'open' in a;
         boundary();
         walkChildren(n);
+        boundary();
+        detailsOpen = was;
+        return;
+      }
+      case 'summary': {
+        boundary();
+        // in a browser what it folds away is not shown, so it is the control that shows it (plain HTTP reads both)
+        const l = live && n.n !== undefined && !inLabel && !containsInteractive(n) && wc(n) <= 40 ? labelOf(n, a) : '';
+        if (l) {
+          const act = mkClick(n, a, l, 'click');
+          if (detailsOpen) act.on = true;
+          pushAct(withTid(act, a));
+          const h = findDesc(n, (x) => /^h[1-6]$/.test(x.t));
+          if (h && !flat) return flush('h', { lv: Number(h.t[1]) });
+        } else walkChildren(n);
         return boundary();
       }
       case 'noscript':
@@ -1405,13 +1473,30 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         }
       } else if (!containsInteractive(n) && wc(n) <= 40) {
         // a jsaction / aria-label + tabindex element is named by its aria-label ("1 stars, 112 reviews"), not by the bare "1" it shows
-        const l = (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : clip(named(n, a, labelOf(n, a)));
+        const card = a['aria-label'] || TOGGLES[role ?? ''] ? undefined : cardOf(n);
+        const l = card ? card.l : (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : clip(named(n, a, labelOf(n, a)));
         if (l) {
           const k: Act['k'] = TOGGLES[role ?? ''] ?? (role === 'button' ? 'button' : 'click');
           if (BLOCK.has(tag)) boundary();
           pushAct(withTid(mkClick(n, a, l, k), a));
+          if (card) pushText(' | ' + card.rest);
+          else if (l === squash(a['aria-label'] ?? '')) {
+            // named "Exchange rates" and showing "USD 5.64": what it shows is read as well
+            const shows = squash(plainText(n));
+            const said = l.toLowerCase();
+            if (shows && !shows.toLowerCase().split(' ').every((w) => said.includes(w))) pushText(' ' + shows);
+          }
           if (BLOCK.has(tag)) boundary();
           return;
+        }
+      } else if (live && n.p && n.n !== undefined && wc(n) <= 200 && !containsInteractive(n)) {
+        // a clickable box around a whole card: its heading names it, the rest is read as the text it is
+        const card = cardOf(n);
+        if (card) {
+          boundary();
+          pushAct(withTid(mkClick(n, a, card.l, 'click'), a));
+          pushText(' | ' + card.rest);
+          return boundary();
         }
       }
     }

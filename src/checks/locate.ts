@@ -25,6 +25,8 @@ export interface LocSpec {
   within?: string;
   /** only controls (things you can click or type into) count when matching by name alone */
   actionable?: boolean;
+  /** with text: the one visible element that reads exactly that is something to press from now on (the extractor lists it) */
+  press?: boolean;
   /** return the scope's own elements (for text inside a scope) */
   roots?: boolean;
 }
@@ -355,6 +357,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
     const labelM = matcher(spec.label, spec.exact);
     const textM = matcher(spec.text, spec.exact);
     const out: LocMatch[] = [];
+    const exactly: any[] = [];
     const near: { role: string; name: string; visible: boolean }[] = [];
     const seen = new Set<string>();
     for (const el of els) {
@@ -386,6 +389,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
         const own = squash(el.innerText ?? el.textContent ?? '');
         if (!own || !textM(own)) continue;
         if ([...el.children].some((c: any) => textM(squash(c.innerText ?? c.textContent ?? '')))) continue;
+        if (spec.press && low(own) === low(squash(spec.text)) && visible(el) && !hiddenFromA11y(el)) exactly.push(el);
       }
       if (spec.level !== undefined) {
         const lv = attr(el, 'aria-level') || (/^h[1-6]$/.test(tagOf(el)) ? tagOf(el).slice(1) : '');
@@ -410,6 +414,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
       out.push(stateOf(el, role, name || nameOf(el, role)));
       if (out.length >= 200) break;
     }
+    if (exactly.length === 1) (reg.press ||= new WeakSet()).add(exactly[0]);
     const a = activeEl();
     const focus = a && a !== doc.body && a !== doc.documentElement ? { ...describe(a), tag: tagOf(a) } : undefined;
     return { matches: out, near, focus };

@@ -81,14 +81,14 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | Step | What it does |
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
-| `find('words')` | only the lines of this page that match |
+| `find('words')` | only the lines of this page that match; rows of a list left out between them are counted (`… +2 rows`) |
 | `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
-| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
+| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next"; with words, how many rows do not have them and the first three |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
-| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
+| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text. `click('Search')` also presses text that nothing marks as a control, when one place on the page says just that |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
@@ -1005,7 +1005,14 @@ data('lamps', set='filter[colour]=red')             parameter names that are not
 ```
 
 A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
-when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once,
+and so does one whose data has a price, a rating or the like that the page does not show, with the call that shows it.
+
+When the page loaded several answers of one kind (a schedule for each channel, `/a1/schedule` and `/b2/schedule`),
+`data('schedule')` is the one that came last. It says whose it is when the page's data has a name for the id, and names the others.
+
+A miss that the page's data cannot answer ends with one `next:` line where a step stands out: the first of the results, the
+further pages of the list, the site's own search, or the version of the site that was asked for.
 
 What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
 that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
@@ -1385,6 +1392,10 @@ Its first line is `blocked: this site shows a bot check (HTTP 403), not the page
 up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
 status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
 captchas. `agentsurf test` reports the status as before and decides nothing by it.
+
+Many sites refuse whatever is not a browser. When plain HTTP gets a 401, 403 or 429, an agent's `open()` asks once more in
+Chrome, as any visitor's browser would. If Chrome is refused too, that is the answer, and for ten minutes the site is asked by
+plain HTTP alone. A refusal that names a wait (`Retry-After`) or asks for a password is not tried again.
 
 What does work:
 
