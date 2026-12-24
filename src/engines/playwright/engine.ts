@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Action, Engine, Loaded, NavRequest, SessionCtx, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
+import { chose, noOption, pickOption } from '../../options.ts';
 import { picturesExpr } from '../../pictures/find.ts';
 import { hostMatcher, TRACKER_HOSTS } from '../chrome/blocklist.ts';
 import { parseChord, type Chord } from '../chrome/keys.ts';
@@ -456,6 +457,19 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await d.page.keyboard.press(pwKey(parseChord(spec)));
   }
 
+  /** An option of a native list; `custom` when the control is no such list. */
+  async function selectNative(d: PwDriver, id: number, wanted: string): Promise<{ custom?: boolean; tag: string }> {
+    const r = await d.call<any>('select', id, wanted);
+    if (r?.none) {
+      const p = pickOption(r.names, wanted, r.values);
+      const no = noOption(p, r.names, wanted);
+      if (p.at === undefined) throw new AwError('bad_request', no.msg, no.hint);
+      await d.call('select', id, wanted, p.at);
+      if (p.loose) d.note(chose(r.names[p.at], wanted));
+    }
+    return r ?? { tag: '' };
+  }
+
   async function fill(d: PwDriver, id: number, value: string, keys = false, hop = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
@@ -463,7 +477,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (p.to && !hop) return fill(d, p.to, value, keys, true);
     if (p.to || p.opens) throw new AwError('bad_request', 'that cannot be filled', 'click it, then fill the field it opens');
     if (p.kind === 'select') {
-      await d.call('select', id, text);
+      await selectNative(d, id, text);
       return;
     }
     if (p.kind === 'set') {
@@ -656,8 +670,9 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         return;
       case 'select':
         slot.committed = true;
-        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
-        if (r && r.custom) throw new AwError('bad_request', `that is a ${r.tag}, not a select`, 'click it to open the list, then click the option (select() on custom dropdowns needs the chrome engine)');
+        const r = await selectNative(d, action.n, String(action.value ?? ''));
+        if (r.custom && (r.tag === 'input' || r.tag === 'textarea')) throw new AwError('bad_request', 'that is a text field, not a list', 'fill() types into it');
+        if (r.custom) throw new AwError('bad_request', `that is a ${r.tag}, not a select`, 'click it to open the list, then click the option (select() on custom dropdowns needs the chrome engine)');
         return;
       case 'check':
         slot.committed = true;

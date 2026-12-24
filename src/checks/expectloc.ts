@@ -327,6 +327,8 @@ export async function locateTarget(rc: RunCtx, step: Step, opts: { actionable?: 
     }
     // fill aims at something that takes text, check at a box, select at a list: a "Show password" button next to the field is not a candidate
     const fits = FITS[step.verb];
+    // a choice inside a list has a name too, but nothing can be typed into it
+    if (step.verb === 'fill') vis = vis.filter((m) => m.role !== 'option');
     if (fits && vis.length > 1) {
       const narrowed = vis.filter((m) => fits(m.role));
       if (narrowed.length) vis = narrowed;

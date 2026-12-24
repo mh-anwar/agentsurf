@@ -34,6 +34,9 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
+import { chose, noOption, pickOption } from './options.ts';
+import { nameScore } from './names.ts';
+import { classifyStep } from './guard/actions.ts';
 import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
@@ -44,7 +47,7 @@ import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
-import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
+import { actByFp, allActs, liveId, loadSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
@@ -540,6 +543,7 @@ export class RunCtx {
     // secrets typed into script-engine pages come back in extracted values: never keep them
     for (const b of page.blocks) for (const x of b.i) if (typeof x !== 'string' && x.val) x.val = this.guard.redact(x.val);
     flagInjections(page, this.rt.deps.scoreInjection);
+    this.rec.formField = old && old.url === page.url ? (this.rec.lastField ?? this.rec.formField) : undefined;
     this.rec.page = page;
     this.rec.dirty = undefined;
     this.rec.lastField = undefined;
@@ -1014,6 +1018,10 @@ export class RunCtx {
   async checkLive(action: Action | StepInfo): Promise<void> {
     const info = 'do' in action ? liveStep(this.page, action, this.rec.lastField) : action;
     if (!info) return;
+    // nobody who chooses from a list or types means to press that: refused, not put to the user
+    if ('do' in action && (action.do === 'fill' || (action.do === 'select' && info.verb !== 'choose')) && classifyStep(info)) {
+      throw new AwError('policy', `[${info.label}] is a button, not ${action.do === 'fill' ? 'a field' : 'a list'}, and pressing it may not be undone: nothing was done`, `click('${str(info.label).replace(/'/g, "\\'")}') if that is what you mean`);
+    }
     const key = JSON.stringify(info);
     if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
     const v: AskVerdict = await this.guard.checkStep({ ...info, said: this.ctx.writes?.lastTime() });
@@ -1203,7 +1211,8 @@ export class RunCtx {
       const r = actByFp(this.page, step.opts._fp);
       if (r) return r;
     }
-    const filled = this.interactive && step.verb === 'click' && this.rec.lastField ? actByFp(this.page, this.rec.lastField)?.act.form : undefined;
+    const field = this.rec.lastField ?? this.rec.formField;
+    const filled = this.interactive && step.verb === 'click' && field ? actByFp(this.page, field)?.act.form : undefined;
     const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled, agent: this.interactive, say: (what: string) => this.note(what) };
     if (step.opts._quoted && typeof step.args[0] === 'number') {
       // quoted digits: a control that reads exactly that ("2" in a row of page links) is what was written
@@ -1240,6 +1249,8 @@ export class RunCtx {
         } catch {
           // no control reads that either: the answer about the number stands
         }
+        // digits in quotes that were never a number here are words: they are missed like any others, and the page's scripts may bring them
+        if (step.opts._quoted && !numbered) return resolveTarget(this.page, this.refs, label, o);
       }
     }
     return resolveTarget(this.page, this.refs, target, o);
@@ -1462,6 +1473,44 @@ function mendScript(code: string): string {
 async function scriptHere(rc: RunCtx, code: string, what: string): Promise<void> {
   if (rc.rec.page?.tier === 'lightpanda' && rc.isLive() && !LAYOUT_JS.test(code)) return void (await rc.ensureLive());
   await needChrome(rc, what);
+}
+
+const isText = (a: Act): boolean => (a.k === 'input' || a.k === 'textarea') && !a.pop;
+
+/** select() on a field to type in: that is what is done, and said. */
+async function typeInstead(rc: RunCtx, step: Step, act: Act, want: string): Promise<void> {
+  await VERBS.fill(rc, retarget(step, act));
+  rc.note(`{${act.l}} is a text field, not a list: typed "${clipUrl(want)}"`);
+}
+
+/**
+ * An agent's select(). Pages offer choices as links and buttons too; when there is no list by that name and one control can
+ * only be the choice meant, it is clicked, and the reply says so. Never one that buys, pays, sends or deletes.
+ */
+async function selectOrClick(rc: RunCtx, step: Step, want: string): Promise<void> {
+  const target = str(step.args[0]);
+  const before = new Set(allActs(rc.page).map((r) => r.act.f));
+  const url = rc.page.url;
+  try {
+    return await VERBS.select(rc, { ...step, opts: { ...step.opts, _plain: true } });
+  } catch (e) {
+    if (!(e instanceof AwError) || e.code !== 'bad_request' || !rc.rec.page || rc.page.url !== url || step.opts.near !== undefined || step.opts.nth !== undefined) throw e;
+    const opened = /opened no list of options/.test(e.message);
+    if (!opened && !MISSING_TARGET.test(e.message)) throw e;
+    // a field to type in of that very name
+    const field = opened ? [] : allActs(rc.page).filter((r) => isText(r.act) && !r.act.dis && (nameScore(r.act.l, target) >= 97 || r.act.al?.some((a) => nameScore(a, target) >= 97)));
+    if (field.length === 1) {
+      const at = retarget(step, field[0].act);
+      return VERBS.select(rc, { ...at, opts: { ...at.opts, _plain: true } });
+    }
+    if (opened) await rc.reread();
+    const hit = (opened ? offered(rc.page, target, want, before) : undefined) ?? (typeof step.args[0] === 'string' || step.opts._quoted ? offered(rc.page, target, want) : undefined);
+    const form = hit?.act.form === undefined ? undefined : rc.page.forms[hit.act.form];
+    if (!hit || classifyStep({ verb: 'click', label: hit.act.l, dest: hit.act.href ?? (hit.act.k === 'button' ? form?.action : undefined), method: hit.act.k === 'button' ? form?.method : undefined })) throw e;
+    const n = rc.refs.of(hit.act);
+    await VERBS.click(rc, { verb: 'click', args: [n], opts: {}, src: step.src });
+    rc.note(opened ? `clicked [${hit.act.l}]${n} in what '${target}' opened` : `'${target}' is no list here: clicked [${hit.act.l}]${n}`);
+  }
 }
 
 export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): Promise<void> {
@@ -2522,6 +2571,7 @@ const VERBS: Record<string, VerbHandler> = {
       return;
     }
     const want = str(step.args[1]);
+    if (rc.interactive && !step.opts._plain) return selectOrClick(rc, step, want);
     if (rc.isLive() && isLight(rc.page.tier) && !rc.rec.engine && rc.page.method === 'GET') {
       // the light script engine sets native selects only; a drop-down made of divs is opened and pressed in a browser
       const r = rc.resolve(step);
@@ -2530,7 +2580,11 @@ const VERBS: Record<string, VerbHandler> = {
         step = retarget(step, r.act);
       }
     }
-    if (rc.isLive()) return rc.liveOn(step, (n) => ({ do: 'select', n, value: want }));
+    if (rc.isLive()) {
+      const t = isLight(rc.page.tier) ? rc.resolve(step) : undefined;
+      if (t && !('portable' in t) && isText(t.act)) return typeInstead(rc, step, t.act, want);
+      return rc.liveOn(step, (n) => ({ do: 'select', n, value: want }));
+    }
     const r = rc.resolve(step);
     if ('portable' in r) throw new AwError('bad_request', `${r.n} is a link from an earlier page`);
     const { act, block } = r;
@@ -2540,13 +2594,24 @@ const VERBS: Record<string, VerbHandler> = {
     }
     if (act.k === 'radio') return void setChecked(rc, act, block, true);
     const f = fieldOf(rc.page, act);
+    const sent = act.k === 'button' && act.form !== undefined ? rc.page.forms[act.form] : undefined;
+    if ((act.k === 'button' || act.k === 'click') && classifyStep({ verb: sent ? 'submit' : 'click', label: act.l, dest: act.href ?? sent?.action, method: sent?.method })) {
+      throw new AwError('policy', `[${act.l}] is a button, not a list, and pressing it may not be undone: nothing was done`, `click('${act.l.replace(/'/g, "\\'")}') if that is what you mean`);
+    }
+    // a text field: where scripts may make a list of it a browser finds out, else it is one to type in
+    if (isText(act) && !act.js && !(rc.page.stats.scripts && (await rc.nextTier('wire')))) return typeInstead(rc, step, act, want);
     if (!f || act.js || !f.options) {
       await rc.escalate(`{${act.l}} is driven by JavaScript`);
       return rc.liveOn(retarget(step, act), (n) => ({ do: 'select', n, value: want }));
     }
-    const w = lc(want);
-    const opt = f.options.find((o) => lc(o.l) === w) ?? f.options.find((o) => lc(o.v) === w) ?? f.options.find((o) => lc(o.l).startsWith(w)) ?? f.options.find((o) => lc(o.l).includes(w));
-    if (!opt) throw new AwError('bad_request', `{${act.l}} has no option '${want}'`, 'options: ' + f.options.slice(0, 30).map((o) => o.l).join(' | '));
+    const names = f.options.map((o) => o.l);
+    const pick = pickOption(names, want, f.options.map((o) => o.v));
+    if (pick.at === undefined) {
+      const no = noOption(pick, names, want);
+      throw new AwError('bad_request', `{${act.l}}: ${no.msg}`, no.hint);
+    }
+    const opt = f.options[pick.at];
+    if (pick.loose) rc.note(chose(opt.l, want));
     if (!f.multiple) for (const o of f.options) o.s = undefined;
     opt.s = true;
     f.value = opt.v;
@@ -3633,9 +3698,9 @@ export class RuntimeImpl implements Runtime {
       // named only by aria-label, aria-labelledby or a label the view does not show: ask the page by accessible name
       if (!AIMED.has(step.verb) || !rc.rec.page || !/^https?:/.test(rc.rec.page.url)) throw e;
       const byName = async () => {
-        if (typeof step.args[0] !== 'string') return undefined;
+        if (typeof step.args[0] !== 'string' && !step.opts._quoted) return undefined;
         try {
-          return await locateTarget(rc, step);
+          return await locateTarget(rc, { ...step, args: [str(step.args[0]), ...step.args.slice(1)] });
         } catch {
           return undefined;
         }

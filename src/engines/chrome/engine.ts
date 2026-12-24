@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Action, ActOptions, Engine, EngineCaps, Loaded, NavRequest, SessionCtx, SnapshotOptions, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
+import { chose, noOption, pickOption } from '../../options.ts';
 import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
 import { connect, type CdpSession } from './cdp.ts';
@@ -370,6 +371,19 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     for (const ch of Array.from(text)) await pressKeys(d, ch === '\n' ? 'Enter' : ch);
   }
 
+  /** An option of a native list; `custom` when the control is no such list. */
+  async function selectNative(d: PageDriver, id: number, wanted: string): Promise<{ custom?: boolean; tag: string }> {
+    const r = await d.call<any>('select', id, wanted);
+    if (r?.none) {
+      const p = pickOption(r.names, wanted, r.values);
+      const no = noOption(p, r.names, wanted);
+      if (p.at === undefined) throw new AwError('bad_request', no.msg, no.hint);
+      await d.call('select', id, wanted, p.at);
+      if (p.loose) d.note(chose(r.names[p.at], wanted));
+    }
+    return r ?? { tag: '' };
+  }
+
   /** Custom dropdown (ARIA combobox / listbox: Radix, Headless UI, MUI, React-Select): open, find the option by name, click it, check. */
   async function selectCustom(d: PageDriver, id: number, wanted: string, tag: string): Promise<void> {
     const c = await d.call<any>('comboInfo', id);
@@ -377,14 +391,35 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (c.leaves) throw new AwError('bad_request', 'that is a link to another page, not a drop-down', 'click it to follow it');
     if (!c.open) await click(d, id);
     const t0 = Date.now();
-    let typed = false;
+    let typed = 0;
     let f: any;
+    let seen = '';
+    let loose = false;
+    let p: ReturnType<typeof pickOption> = {};
     for (;;) {
-      f = await d.call<any>('findOptions', c.t, wanted);
-      if (f.n || Date.now() - t0 > 1500) break;
+      f = await d.call<any>('findOptions', c.t, wanted).catch((e) => {
+        // the click led away: said, and never tried again
+        if (e instanceof AwError && e.code === 'stale') throw new AwError('bad_request', `that is a ${tag}, not a select, and clicking it changed the page`, 'read the page to see where it led');
+        throw e;
+      });
+      if (f.n) break;
+      // no option of that very name: one that can only be meant, once the list stands still (more may be on their way in)
+      const names = f.names.join('\n');
+      p = names && names === seen ? pickOption(f.names, wanted) : {};
+      seen = names;
+      const now = Date.now();
+      if (p.at !== undefined && now - t0 > 200 && (!c.input || (typed && now - typed > 250))) {
+        const exact = await d.call<any>('findOptions', c.t, f.names[p.at]);
+        if (exact.n) {
+          f = exact;
+          loose = true;
+          break;
+        }
+      }
+      if (now - t0 > 1500) break;
       // a searchable box lists nothing (or the wrong things) until something is typed
-      if (c.input && !typed && Date.now() - t0 > 250) {
-        typed = true;
+      if (c.input && !typed && now - t0 > 250) {
+        typed = now;
         await d.call('focus', c.t);
         await typeKeys(d, wanted);
         continue;
@@ -392,8 +427,17 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       await sleep(60);
     }
     if (!f.n) {
+      if (c.input && !f.count) {
+        // no list came: a field to type in, and that is what is done
+        await fill(d, c.t, wanted);
+        d.note(`that is a text field, not a list: typed "${clip(wanted, 60)}"`);
+        return;
+      }
+      // a step that fails leaves the field as it was
+      if (typed) await fill(d, c.t, c.value).catch(() => {});
       if (!f.count) throw new AwError('bad_request', `that is a ${tag}, not a select, and clicking it opened no list of options`, 'click it and read the page to see what it does');
-      throw new AwError('bad_request', `no option "${clip(wanted, 60)}"`, `options: ${f.names.join(' | ')}${f.count > f.names.length ? ' | …' : ''}`);
+      const no = noOption(p, f.names, wanted);
+      throw new AwError('bad_request', no.msg, no.hint);
     }
     if (f.disabled) throw new AwError('bad_request', `option "${clip(f.label, 60)}" is disabled`);
     await click(d, f.n);
@@ -404,7 +448,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (v.ok) break;
     }
     if (!v.ok) d.note(`clicked option "${clip(f.label, 60)}" but the control still reads "${clip(String(v.shows ?? ''), 60)}"; it may not have taken`);
-    else d.note(`chose option "${clip(f.label, 80)}"`);
+    else d.note(loose ? chose(f.label, wanted) : `chose option "${clip(f.label, 80)}"`);
   }
 
   /** A slider or stepper made of divs (ARIA): moved with the arrow keys, the one way in they all share, until it stands at the value. */
@@ -463,7 +507,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return fill(d, to, value, keys, 2);
     }
     if (p.kind === 'select') {
-      await d.call('select', id, text);
+      await selectNative(d, id, text);
       return;
     }
     if (p.kind === 'set') {
@@ -932,8 +976,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'select': {
         slot.committed = true;
-        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
-        if (r && r.custom) await selectCustom(d, action.n, String(action.value ?? ''), r.tag);
+        const r = await selectNative(d, action.n, String(action.value ?? ''));
+        if (r.custom) await selectCustom(d, action.n, String(action.value ?? ''), r.tag);
         return;
       }
       case 'check':

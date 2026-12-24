@@ -25,7 +25,7 @@ const WATCHED = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit'
 /** steps that go on filling in the same form: what it does is not decided yet */
 const STILL_FILLING = new Set(['fill', 'select', 'check', 'uncheck', 'submit', 'press', 'click', 'upload']);
 /** engine events about the action itself (chrome engine.ts, ghost actions.ts) */
-const OF_ACTION = /^(?:the field (?:now reads|holds at most|did not keep)|the [\w-]+ field (?:did not accept|\[)|the control did not change state|\[.*\] is still (?:un)?checked|clicked option .* may not have taken|the form was not s(?:en|ubmit)t)/;
+const OF_ACTION = /^(?:the field (?:now reads|holds at most|did not keep)|the [\w-]+ field (?:did not accept|\[)|the control did not change state|\[.*\] is still (?:un)?checked|clicked option .* may not have taken|the form was not s(?:en|ubmit)t|chose option ".*" for "|that is a text field, not a list)/;
 /** controls that answer outside the page: the clipboard, a printer, a sound, the pointer */
 const OUTSIDE = /\b(?:copy|copied|share|print|play|pause|mute|unmute|listen|zoom|full ?screen|download|save as)\b/i;
 

@@ -117,9 +117,13 @@ what changed.
 
 * **Custom dropdowns.** `select('Country', 'france')` also works when the control is an ARIA combobox or listbox (Radix, Headless
   UI, MUI, React-Select). If the list is closed, agentsurf clicks the control, waits up to 1.5 s for `role=option` items (also
-  ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text
-  (exact, then ignoring case, then a substring). A searchable box that lists nothing yet gets the text typed into it. A note says
-  which option was chosen; if the control does not show it afterwards, the note says so. A missing option lists what is on offer.
+  ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text.
+  A searchable box that lists nothing yet gets the text typed into it. If the control does not show the choice afterwards, a note says so.
+* **Which option.** In every kind of list the exact name counts first, then the value, then the words without signs and brackets
+  (`select('Add/Subtract', 'Subtract')` takes "(–) Subtract") or a part of the name, when exactly one option has it; the note says which
+  was chosen. When several would do, nothing is chosen and they are listed. `select()` on a text field types, and says so. Where the
+  choices are links or buttons, the one with that name is clicked if the words above it name the choice. A button that buys, pays,
+  sends or deletes is never pressed by `select()` or `fill()`.
   A target that opens no list is reported as "not a select". (Chrome engine only.)
 * **Divs that are controls.** An element with a `jsaction` attribute, or an `aria-label` and a `tabindex` of 0 or more, is numbered
   as clickable and named by its `aria-label` (Google Maps' `tr[aria-label="1 stars, 112 reviews"]`). So are elements with the
