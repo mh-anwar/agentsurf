@@ -1,0 +1,1 @@
+{"origin":"https://quotes.toscrape.com","legs":[{"id":"1vxirzk","steps":[{"v":"select","n":"Author"}],"shape":["m1wbbq","15lyoib","zkjvzd"],"next":"1ykd2bt","ok":2,"told":0,"at":1798146320087},{"id":"1ykd2bt","steps":[{"v":"select","n":"Tag"},{"v":"click","n":"Search"}],"shape":["m1wbbq","15lyoib","zkjvzd"],"ok":2,"told":0,"at":1798146320087}],"fixes":[]}

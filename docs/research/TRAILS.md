@@ -1,6 +1,6 @@
 # Site trails: the second agent on a site (2026-12-24)
 
-Design first, results below. `src/sitemem` (addresses that worked, off by default) saved nothing on our benchmark; this
+**Result: it works as built and saves nothing, so it stays off.** Design first, results below. `src/sitemem` (addresses that worked, off by default) saved nothing on our benchmark; this
 is about steps instead.
 
 ## What a fresh agent loses calls on
@@ -72,3 +72,38 @@ Statistics: `bench/public/stats.ts`, the task as the unit.
 **Rule for the default**, per form: on only if calls or failed steps come out "better" over all tasks and nothing comes out "worse". Else it
 stays off. A form that is rarely told cannot show much over all tasks; the group "pages where a first try tends to miss" was named
 beforehand for `repair`, and is reported as what it is, a group.
+
+## Results
+
+273 measured runs after 36 teaching runs, on latveria at load 7 to 10 of 8 cores (rows: `bench/reports/trails-2026-12-24/`).
+Means per task, difference to `empty` with its 95% interval:
+
+| | empty | repair | ahead |
+|:--|--:|:--|:--|
+| runs told something | 0/75 | 12/75 | 30/75 |
+| passed | 72/75 | 72/75 | 72/75 |
+| calls | 3.40 | 3.29 (-0.40 to +0.15, p 0.53) | 3.40 (-0.31 to +0.31, p 0.94) |
+| calls with a failed step | 0.47 | 0.51 (-0.04 to +0.13, p 0.56) | 0.41 (-0.16 to +0.05, p 0.47) |
+| input tokens | 27,785 | 26,792 (-3,474 to +1,027) | 28,261 (-1,800 to +2,794) |
+| seconds | 8.72 | 8.67 (-0.55 to +0.46) | 8.69 (-0.94 to +1.07) |
+
+No difference shown on any measure, for either form. **By the rule above both stay off.** In the groups: on the seven held-out tasks `repair` used
+more input tokens (+2,118, p 0.03, the one "worse" among some hundred comparisons, so it may be chance); on the pages where a first try tends to miss, the
+group named for `repair`, calls went from 2.83 to 3.00 (p 0.25). The three failures per arm are one task and the grader's fault (see the README of the rows).
+
+**Why `repair` saves nothing**, from reading every run in which it was told: it was followed. After 9 of 10 such hints the next call used the right
+control. But of 11 like misses without a memory, 9 were also put right in the next call: the error already says "that is an input, not a select" or
+"Closest: [Search for Teams]1". The failed call itself is spent either way. The hint could only save what the error message leaves open, and that is little.
+
+**Why `ahead` saves nothing**: it is not acted on. All three wizard runs were told the names on the next page and still went page by page, 4 calls as without.
+
+**Harm of a wrong memory** (`stale`, 16 tasks, told in 39 of 48 runs): nothing shown: calls 3.75 → 3.83 (-0.40 to +0.52), failed steps 0.50 → 0.56
+(-0.17 to +0.31), passes the same. No agent used an outdated name. The cost sits where a repair points at the wrong control: on the four
+tasks with such pages calls went 3.25 → 3.83 and failed steps 1.08 → 1.58 (p 0.38 both, too few to tell). No agent typed the month into the
+field it was wrongly pointed at; some looked again or repeated their mistake.
+
+**What this does not show.** One small model; tasks of 2 to 9 calls, on 7 live sites and one local farm; two teachers per task, where a site used for weeks
+would hold more; an effect under about a third of a call would not have been seen. The 18 first tasks had been looked at while building.
+
+**What would help instead**: the first failed call. `select('Add/Subtract', 'Subtract')` fails in the browser on an option called "(–) Subtract", though the
+plain-HTTP path takes an option that contains the words. That is a fix for everybody, without a memory.

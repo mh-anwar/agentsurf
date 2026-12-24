@@ -924,7 +924,8 @@ from a session that signed in. At most 8 addresses a site and 300 sites, 30 days
 
 ### Steps that worked (trails)
 
-Off by default; `AGENTSURF_TRAILS` turns it on: `repair`, `ahead`, or `1` for both ([measurements](research/TRAILS.md)).
+Off by default; `AGENTSURF_TRAILS` turns it on: `repair`, `ahead`, or `1` for both. In our benchmark neither saved calls or failed steps, so it is an
+experiment ([measurements](research/TRAILS.md)).
 
 - `repair`: a step fails because of the control it names, and in an earlier session something else worked on that page in its place:
   `note: in place of that step, click(14) on [2010] worked here before (from memory)`. The control is looked up on the page as it is now.

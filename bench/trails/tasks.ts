@@ -180,7 +180,8 @@ export const learn: TrailTask[] = [
   {
     id: 'arxiv-author', misses: true, site: 'arxiv', live: true, ahead: true, fresh: true,
     prompt: () => 'Use the advanced search of arXiv (https://arxiv.org/search/advanced) to find the paper by Devlin with "pre-training of deep bidirectional transformers" in the title. On which date was it first submitted?',
-    check: (a) => ok(/11 October,? 2018|October 11,? 2018|2018-10-11/i.test(a), 'expected 11 October 2018'),
+    // arXiv's search results say 10 October, the paper's own page 11 October
+    check: (a) => ok(/1[01] October,? 2018|October 1[01],? 2018|2018-10-1[01]/i.test(a), 'expected 10 or 11 October 2018'),
   },
   {
     id: 'quotes-other', site: 'quotes', live: true, ahead: true, fresh: true,
