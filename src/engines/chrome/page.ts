@@ -2236,7 +2236,7 @@ export class PageDriver {
   }
 
   /** the page at its last full read (extract): document, address, requests and changes counted until then */
-  private read?: { doc: number; within: number; req: number; at: number; tok: number; url: string };
+  read?: { doc: number; within: number; req: number; at: number; tok: number; url: string };
 
   /**
    * Is the page still what the last full read saw, and is that what the session holds (`url`)? Only when nothing was asked

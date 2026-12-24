@@ -173,6 +173,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       try {
         return await Promise.race([body(slot, fresh, deadline), aborted]);
       } catch (e) {
+        d.read = undefined; // what was read in this call never reached the session
         // A page in an unknown state is worth less than a fresh one: cookies and storage are safe in the session.
         if (ctx.signal?.aborted || d.crashed || (e instanceof AwError && e.code === 'gone')) pool.kill(slot, d.crashed || 'call abandoned');
         throw e;
