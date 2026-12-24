@@ -173,6 +173,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       try {
         return await Promise.race([body(slot, fresh, deadline), aborted]);
       } catch (e) {
+        d.read = undefined; // what was read in this call never reached the session
         // A page in an unknown state is worth less than a fresh one: cookies and storage are safe in the session.
         if (ctx.signal?.aborted || d.crashed || (e instanceof AwError && e.code === 'gone')) pool.kill(slot, d.crashed || 'call abandoned');
         throw e;
@@ -207,7 +208,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   /** leave room after settling to read the page and sync state */
   const settleBy = (deadline: number) => deadline - Math.min(1500, Math.max(200, (deadline - Date.now()) * 0.15));
 
-  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string): Promise<Loaded> {
+  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false): Promise<Loaded> {
     await d.finishDownloads(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
@@ -219,6 +220,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       bytes: 0,
       ms: 0,
     };
+    // after a wait or a script that only looked: the page as the session has it is not read once more
+    if (passive && !image && (await d.asRead(ctx.url))) {
+      await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
+      return { ...out, value, ms: Math.round(performance.now() - t0) };
+    }
     let isDoc = true;
     if (!HTML_MIME.test(mime) && /^https?:/i.test(d.url)) {
       // JSON, XML, plain text, an image: hand the bytes to a reader instead of Chromium's viewer DOM
@@ -535,11 +541,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     await sleep(60); // let the page act on it (smooth scrolling, a zoom animation)
   }
 
-  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number): Promise<void> {
+  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number, textMs?: number): Promise<void> {
     const before = await d.call<any>('scroll', to);
     if (to !== 'bottom') return;
     // lazy lists load when their end comes into view: let that happen, then see whether the page grew
-    await d.settle({ deadline: settleBy(deadline), since: Date.now() });
+    await d.settle({ deadline: settleBy(deadline), since: Date.now(), textMs });
     const after = await d.call<any>('scrollInfo').catch(() => undefined);
     if (after && after.h <= before.h + 2) d.note('reached the end of the page; nothing more loaded');
     else if (after) d.note(`more content loaded (page height ${Math.round(before.h)} → ${Math.round(after.h)} px)`);
@@ -613,10 +619,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     if (!a.text) {
       if (!a.ms) return;
-      const quiet = idleWatch(d, a.idleMs);
       for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
         if (d.crashed) throw new AwError('gone', d.crashed);
-        if (a.idleMs && !d.awaitsAnswer() && (await quiet())) return;
+        if (a.idleMs && (await d.rested(a.idleMs))) return;
         await sleep(Math.min(a.idleMs ? 100 : left, left));
       }
       return;
@@ -836,7 +841,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await hover(d, action.n);
         return;
       case 'scroll':
-        await scroll(d, action.to, deadline);
+        await scroll(d, action.to, deadline, d.ctx?.agent ? TEXT_STILL_MS : undefined);
         return;
       case 'wait':
         await wait(d, action, deadline, out);
@@ -974,6 +979,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const mark = d.mark();
           await d.markDom(mark);
           await span('act', () => perform(slot, action, deadline, out));
+          d.actedAt = Date.now();
           await span('land', () => d.land(settleBy(deadline), mark));
           d.pending = mark;
           if (d.policy) {
@@ -983,14 +989,17 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: Math.max(0, Math.round(d.bytes - bytes0)), ms: Math.round(performance.now() - t0), lazy: true };
         }
         d.pending = undefined;
+        // a wait, or a script that only looks something up, changes nothing: a page that is quiet need not be quiet once more
+        const passive = !!ctx.agent && !fresh && (action.do === 'wait' || (action.do === 'js' && !!action.reads));
         const before = d.mark();
         const watched = !!o?.outcome && (action.do === 'click' || (action.do === 'press' && action.key === 'Enter'));
         if (watched) outcome.add(d);
         const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out)).finally(() => outcome.delete(d));
+        if (!passive) d.actedAt = Date.now();
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
-          since,
+          since: passive ? undefined : since,
           mark: { req: before.req, nav: before.nav },
           textMs: ctx.agent ? TEXT_STILL_MS : undefined,
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,
@@ -999,7 +1008,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         d.setActing(false);
         const p = watched ? await readPulse(d, d.eventCount()) : {};
         if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
-        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value, passive);
         return p.idle ? { ...done, idle: true } : done;
       });
     },
@@ -1039,7 +1048,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             const lazy = !!d.pending;
             d.pending = undefined;
             if (lazy) d.setActing(true);
-            await d.settle({ deadline: settleBy(deadline), since: o?.since });
+            await d.settle({ deadline: settleBy(deadline), since: o?.since, textMs: ctx.agent ? TEXT_STILL_MS : undefined });
             d.setActing(false);
           }
         }

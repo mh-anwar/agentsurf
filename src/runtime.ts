@@ -35,7 +35,7 @@ import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
-import { afterJs, jsString, rawText } from './jsvalue.ts';
+import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -1457,6 +1457,16 @@ function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
   return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
 }
 
+/**
+ * The page rewrote its own address while the agent only waited or looked (a map adds where it is centred): it is still the
+ * page that was opened, and opening that address again finds it here.
+ */
+function stillOpened(rc: RunCtx, was: string): void {
+  const o = rc.rec.opened;
+  const now = rc.rec.page;
+  if (o && now && o.final === was && now.url !== was && now.method === 'GET' && originOf(now.url) === originOf(was)) o.final = now.url;
+}
+
 /** The page's own search box: a text field that says it searches (type=search, or its label, name or form says so). */
 export function searchBox(page: Page): Act | undefined {
   let best: { act: Act; s: number } | undefined;
@@ -2328,7 +2338,19 @@ const VERBS: Record<string, VerbHandler> = {
       // an agent's wait(3) is a guess at how long the page needs: in Chrome it ends once the page has gone quiet.
       // wait(timeout=3), a long pause and a test step are waited out.
       if (rc.interactive && typeof a === 'number' && ms > PAUSE_QUIET_MS && ms <= 10_000 && rc.page.tier === 'chrome') {
+        const was = rc.page.url;
         await rc.live({ do: 'wait', ms, idleMs: PAUSE_QUIET_MS });
+        return stillOpened(rc, was);
+      }
+      // the built-in script engine's page runs on its own clock and only while it is asked something: it lives through the
+      // pause at once, waiting in real time for the requests it makes (up to 4 s; past that the pause is waited out)
+      if (rc.interactive && typeof a === 'number' && ms > 0 && ms <= 10_000 && rc.page.tier === 'ghost') {
+        const t0 = Date.now();
+        await rc.live({ do: 'wait', ms });
+        const took = Date.now() - t0;
+        if (took < 3500 || took >= ms) return;
+        await pause(ms - took, rc.ctx.signal);
+        await rc.live({ do: 'wait', ms: 0 });
         return;
       }
       await pause(ms, rc.ctx.signal);
@@ -2415,7 +2437,9 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'js() runs in a real browser page');
     const before = rc.page;
     const due = rc.stale;
-    const res = await rc.live({ do: 'js', code });
+    const reads = rc.interactive && onlyReads(code);
+    const res = await rc.live({ do: 'js', code, ...(reads ? { reads } : {}) });
+    if (reads) stillOpened(rc, before.url);
     const text = jsString(res.value);
     rc.value = rc.guard.redact(text);
     rc.emit(rawText(clipTokens(text, rc.remaining)));

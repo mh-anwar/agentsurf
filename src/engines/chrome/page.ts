@@ -20,7 +20,7 @@ import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, 
 import { typeWord, watchInteractions, type Traffic } from '../../perf.ts';
 import { isOffline, netProfile, slowFactor } from '../../conditions.ts';
 import { addProblem, type Problem } from './problems.ts';
-import { span, tag, tracing } from '../../trace.ts';
+import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
 
@@ -151,6 +151,8 @@ const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
 const TEXTLESS = new Set(['Ping', 'Media', 'Font', 'CSPViolationReport', 'Prefetch', 'FedCM']);
 const MAX_EVENTS = 20;
+/** a look at the page that had to wait this long for its scripts found it busy (PageDriver.look) */
+const BUSY_MS = 150;
 
 function originOf(url: string): string {
   try {
@@ -224,6 +226,8 @@ const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
 
 /** The page's count of DOM mutation records so far (-1 before the helpers are in): LazyMark.dom, quietSince */
 const DOM_COUNT = '(self.__awq?self.__awq.n:-1)';
+/** the same with what a mutation observer does not see (waiter.ts): typed values, a stylesheet or picture that arrived */
+const CHANGES = '(self.__awq&&self.__awc?self.__awq.n+(self.__awq.ev||0):-1)';
 
 export class PageDriver {
   readonly cdp: Cdp;
@@ -255,6 +259,10 @@ export class PageDriver {
   // network
   private inflight = new Map<string, { t: number; type: string; loader: string; url: string }>();
   private lastNet = 0;
+  /** the same without what frames of other sites asked for (foreign) */
+  private lastOwnNet = 0;
+  /** loaders of documents in frames of other sites: the page view names such a frame and never reads into it */
+  private foreignLoaders = new Set<string>();
   /** last WebSocket activity (created, frame in or out) */
   private wsLast = 0;
   /** the same for sockets to the page's own site */
@@ -499,7 +507,8 @@ export class PageDriver {
       this.docMethods.clear();
       this.forcedPost.clear();
       for (const [id, r] of this.inflight) if (r.loader !== f.loaderId) this.inflight.delete(id);
-      this.lastNet = Date.now();
+      this.lastNet = this.lastOwnNet = Date.now();
+      this.foreignLoaders.clear();
       this.pokeChange();
       // this origin's saved localStorage has just been put back by the seed script: once is enough
       const origin = originOf(this.url);
@@ -626,7 +635,9 @@ export class PageDriver {
       const now = Date.now();
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
+      if (type === 'Document' && p.frameId !== this.mainFrame) this.foreignLoaders[this.ownSite(String(p.request?.url ?? '')) ? 'delete' : 'add'](String(p.loaderId ?? ''));
       this.lastNet = now;
+      if (!this.foreignLoaders.has(String(p.loaderId ?? ''))) this.lastOwnNet = now;
       this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? ''), url: String(p.request?.url ?? '') });
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
       if (this.netLog.size < 400 && !p.redirectResponse) {
@@ -679,8 +690,7 @@ export class PageDriver {
         row.size = Number(p.encodedDataLength) || 0;
         if (row.ts && p.timestamp) row.ms = (Number(p.timestamp) - row.ts) * 1000;
       } else this.unlogged.bytes += Number(p.encodedDataLength) || 0;
-      this.inflight.delete(p.requestId);
-      this.lastNet = Date.now();
+      this.answered(String(p.requestId));
       this.bytes += Number(p.encodedDataLength) || 0;
     });
     s.on('Network.loadingFailed', (p) => {
@@ -690,8 +700,7 @@ export class PageDriver {
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
       if (rec && rec.ts && p.timestamp) rec.ms = (Number(p.timestamp) - rec.ts) * 1000;
       if (!p.canceled && !OUR_BLOCK.test(String(p.errorText ?? '')) && !tabIcon(String(p.type ?? ''), rec?.url ?? '')) this.problem('request', 'error', `${rec?.method ?? 'GET'} FAILED ${String(p.errorText ?? 'failed').replace(/^net::/, '')} ${rec?.url ?? ''}`, p.type === 'Document');
-      this.inflight.delete(p.requestId);
-      this.lastNet = Date.now();
+      this.answered(String(p.requestId));
       if (p.type === 'Document' && !p.canceled && p.errorText && this.docMethods.has(p.requestId)) this.navError = String(p.errorText);
     });
 
@@ -1007,7 +1016,7 @@ export class PageDriver {
     const ended = (q: any) => {
       const row = this.netLog.get(String(q.requestId));
       if (row && q.encodedDataLength) row.size = Number(q.encodedDataLength);
-      if (this.inflight.delete(String(q.requestId))) this.lastNet = Date.now();
+      if (this.inflight.has(String(q.requestId))) this.answered(String(q.requestId));
     };
     w.on('Network.loadingFinished', ended);
     w.on('Network.loadingFailed', ended);
@@ -1874,7 +1883,7 @@ export class PageDriver {
   awaitsAnswer(): boolean {
     const now = Date.now();
     if (this.wsLast && now - this.wsLast < 3000) return true;
-    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && now - r.t <= 30_000) return true;
+    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && !this.beside(r) && now - r.t <= 30_000) return true;
     return false;
   }
 
@@ -1913,6 +1922,21 @@ export class PageDriver {
     return this.dclAt > 0 && now - this.dclAt > 3000 * this.slow;
   }
 
+  /** a request is over, answered or not */
+  private answered(id: string): void {
+    this.lastNet = Date.now();
+    if (!this.foreignLoaders.has(this.inflight.get(id)?.loader ?? '')) this.lastOwnNet = this.lastNet;
+    this.inflight.delete(id);
+  }
+
+  /**
+   * A request that cannot bring an agent's page anything to read, or not later than now: what a frame of another site
+   * loads, and a blob: or data: address, which comes from memory (the browser never reports a worker's as finished).
+   */
+  private beside(r: { loader: string; url: string }): boolean {
+    return this.foreignLoaders.has(r.loader) || /^(?:blob|data):/i.test(r.url);
+  }
+
   private ownSite(url: string): boolean {
     try {
       return registrable(new URL(url).hostname) === registrable(new URL(this.url).hostname);
@@ -1925,24 +1949,75 @@ export class PageDriver {
    * SettleOptions.textMs: is something under way that may still bring text? The site's own requests and sockets are; so is
    * another host's request made before the text last changed (an API on another domain, a script the page is built by).
    */
-  private textDue(now: number, changed: number): boolean {
+  private textDue(now: number, changed: number, maxAge = 5000 * this.slow): boolean {
     if (this.wsOwn && now - this.wsOwn < 3000) return true;
     for (const r of this.inflight.values()) {
-      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || now - r.t > 5000 * this.slow) continue;
+      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || this.beside(r) || now - r.t > maxAge) continue;
       if (r.t <= changed || this.ownSite(r.url)) return true;
     }
     return false;
   }
 
+  /** when something was last done to the page (engine.ts act), other than waiting and looking */
+  actedAt = 0;
+
+  /** when a look at the page last found its scripts busy */
+  private busyAt = 0;
+
+  /** Evaluate something short, and notice when the page's scripts kept it waiting: a page still computing is not at rest. */
+  private async look<T>(expr: string): Promise<T | undefined> {
+    const asked = Date.now();
+    const r = await this.run<[T, number]>(`((t)=>[${expr},performance.now()-t])(performance.now())`, { timeoutMs: 1000 }).catch(() => undefined);
+    const now = Date.now();
+    if (now - asked - (r?.[1] ?? 0) > BUSY_MS) this.busyAt = now;
+    return r?.[0];
+  }
+
+  /** the visible text as last looked at: its signature, the document it is of, when that was, and since when it has been so */
+  private seenText = { sig: '', doc: -1, at: 0, since: 0 };
+
+  /**
+   * Since when the visible text has been as it is (0: not known, or next to nothing there). It is looked at five times a
+   * second at most, and what was seen counts across calls: a wait(3) after an open goes on from where the open stopped.
+   */
+  private async textSince(): Promise<number> {
+    const was = this.seenText;
+    if (was.doc === this.docSeq && Date.now() - was.at < 200) return was.sig ? was.since : 0;
+    const doc = this.docSeq;
+    const sig = (await this.look<string>('__awh.textSig()')) ?? '';
+    const at = Date.now();
+    this.seenText = { sig, doc, at, since: sig && sig === was.sig && doc === was.doc && this.busyAt <= was.at ? was.since : at };
+    return sig ? this.seenText.since : 0;
+  }
+
+  /**
+   * For an agent's plain pause: has the page been at rest for `ms`, also before the pause began? Either nothing at all has
+   * been loading or changing, or its text has stood still and nothing is due that could change it. The time before the last
+   * action does not count: what was typed a moment ago may still be about to filter a list.
+   */
+  async rested(ms: number): Promise<boolean> {
+    if (Date.now() - this.actedAt < ms) return false;
+    if (this.loading && !this.dclAt) return false;
+    if (!this.awaitsAnswer() && this.netQuietFor() >= ms) {
+      const idle = (await this.look<number>('(__awh.watchDeep(),performance.now()-__awq.last)')) ?? 0;
+      if (idle >= ms && this.netQuietFor() >= ms && Date.now() - this.busyAt >= ms) return true;
+    }
+    const doc = this.docSeq;
+    const since = await this.textSince();
+    return since > 0 && this.seenText.at - Math.max(since, this.loadAt || this.dclAt) >= ms && doc === this.docSeq && (!this.loading || this.dclAt > 0) && !this.textDue(Date.now(), since, 30_000);
+  }
+
   private netIdle(now: number, since: number): number {
     if (this.wsLast && now - this.wsLast < 1200) return 0;
+    // (a test step waits for all of it, as before)
+    const agent = !!this.ctx?.agent;
     for (const [id, r] of this.inflight) {
-      if (STREAMING.has(r.type)) continue;
+      if (STREAMING.has(r.type) || (agent && this.beside(r))) continue;
       const age = now - r.t;
       if (age > 30_000) this.inflight.delete(id); // we missed its end
       else if (age <= 2000 * this.slow) return 0; // a young request is still in flight
     }
-    return now - Math.max(this.lastNet, since);
+    return now - Math.max(agent ? this.lastOwnNet : this.lastNet, since);
   }
 
   /**
@@ -1961,6 +2036,9 @@ export class PageDriver {
     let waitDom = 0;
     const ended = (why: string) => {
       if (!tr) return;
+      book('settle-load', waitLoad);
+      book('settle-net', waitNet);
+      book('settle-dom', waitDom);
       if (why === 'quiet') why = waitLoad >= waitNet && waitLoad >= waitDom && waitLoad > 0 ? 'load' : waitNet >= waitDom ? 'net' : 'dom';
       tag('settle:' + why);
     };
@@ -1978,21 +2056,12 @@ export class PageDriver {
     let domBusyFrom = 0;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
-    // the visible text: what it was at the last look, when that was, and since when it has been so
-    let text = '';
-    let looked = 0;
-    let textAt = 0;
-    const textStill = async (now: number): Promise<boolean> => {
-      if (!o.textMs || now - looked < 200) return false;
-      looked = now;
-      const t = await this.run<string>('__awh.textSig()', { timeoutMs: 1000 }).catch(() => '');
-      const at = Date.now();
-      if (!t || t !== text) {
-        text = t;
-        textAt = at;
-        return false;
-      }
-      return at - Math.max(textAt, loadedAt, since) >= o.textMs * this.slow && !this.loading && !this.popupUrl && loadedSeq === this.navSeq && !this.textDue(at, textAt);
+    const textStill = async (): Promise<boolean> => {
+      if (!o.textMs) return false;
+      const doc = this.docSeq;
+      const text = await this.textSince();
+      const from = Math.max(text, this.loadAt || loadedAt || this.dclAt, since);
+      return text > 0 && this.seenText.at - from >= o.textMs * this.slow && (!this.loading || this.dclAt > 0) && !this.popupUrl && doc === this.docSeq && !this.textDue(Date.now(), text);
     };
     for (;;) {
       const now = Date.now();
@@ -2005,6 +2074,11 @@ export class PageDriver {
         return;
       }
       if (!this.loaded(now)) {
+        // parsed, and only other hosts' late requests (an ad's frame) hold the load event back: the text is there
+        if (this.dclAt && (await textStill())) {
+          ended('text');
+          return;
+        }
         await sleep(Math.min(20, o.deadline - now));
         if (tr) waitLoad += Date.now() - now;
         continue;
@@ -2028,7 +2102,7 @@ export class PageDriver {
         ended('cap');
         return;
       }
-      if (await textStill(now)) {
+      if (await textStill()) {
         ended('text');
         return;
       }
@@ -2184,13 +2258,29 @@ export class PageDriver {
     throw last;
   }
 
+  /** the page at its last full read (extract): document, address, requests and changes counted until then */
+  read?: { doc: number; within: number; req: number; at: number; tok: number; url: string };
+
+  /**
+   * Is the page still what the last full read saw, and is that what the session holds (`url`)? Only when nothing was asked
+   * for or answered since and nothing in the page changed: what is not certain is read again.
+   */
+  async asRead(url: string | undefined): Promise<boolean> {
+    const r = this.read;
+    if (!r || r.url !== url || r.doc !== this.docSeq || r.within !== this.withinSeq || r.req !== this.counters.requests || this.lastNet >= r.at || this.events.length) return false;
+    return (await this.run<number>(`(__awh.watchDeep(),${CHANGES})`, { timeoutMs: 2000 }).catch(() => -1)) === r.tok;
+  }
+
   async extract(deadline: number): Promise<Extracted> {
     // without real boxes (Lightpanda invents them) visibility comes from styles alone, as in the ghost engine
     const opts = JSON.stringify({ layout: this.opts.caps?.layout !== false, styleRules: this.opts.lightpanda || undefined, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {
-        const r = await this.run<Extracted>(`(self.__awc&&__awc.mark(),__awx(window,${opts}))`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
+        const state = { doc: this.docSeq, within: this.withinSeq, req: this.counters.requests, at: Date.now() };
+        const got = await this.run<{ r: Extracted; tok: number }>(`(self.__awc&&__awc.mark(),{tok:${CHANGES},r:__awx(window,${opts})})`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
+        const r = got?.r;
+        this.read = r?.root && got.tok >= 0 ? { ...state, tok: got.tok, url: r.url } : undefined;
         if (r && r.root) return r;
         last = new AwError('internal', 'the page returned no document');
       } catch (e) {

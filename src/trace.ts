@@ -78,6 +78,15 @@ export function spanSync<T>(name: string, fn: () => T): T {
   }
 }
 
+/** Count `ms` of the open span under a name of its own (what a settle waited for: load, network, DOM). */
+export function book(name: string, ms: number): void {
+  if (!on || ms <= 0) return;
+  const f = als?.getStore();
+  if (!f) return;
+  f.bucket.ms[name] = (f.bucket.ms[name] ?? 0) + ms;
+  f.child += ms;
+}
+
 /** Count something about the open step (settle:dom, poll, …). */
 export function tag(name: string): void {
   if (!on) return;
@@ -86,7 +95,7 @@ export function tag(name: string): void {
 }
 
 /** Phases in the order the trace line prints them; anything else follows in name order. */
-const ORDER = ['launch', 'prewarm-wait', 'context', 'ghost-spawn', 'store', 'sync', 'nav', 'fetch', 'ghost', 'act', 'land', 'settle', 'extract', 'webmcp', 'compile', 'render', 'locate', 'checks', 'wait'];
+const ORDER = ['launch', 'prewarm-wait', 'context', 'ghost-spawn', 'store', 'sync', 'nav', 'fetch', 'ghost', 'act', 'land', 'settle', 'settle-load', 'settle-net', 'settle-dom', 'extract', 'webmcp', 'compile', 'render', 'locate', 'checks', 'wait'];
 
 /** `[act 35 settle 180(dom) extract 90 … other 87]` for a step that took `total` ms. */
 export function formatBucket(b: TraceBucket, total: number): string {

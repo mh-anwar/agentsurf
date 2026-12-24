@@ -29,6 +29,46 @@ export function rawText(s: string): string {
     .join('\n');
 }
 
+/** what a script may call and still only read the page */
+const READS = new Set(
+  ('querySelector querySelectorAll getElementById getElementsByTagName getElementsByClassName getElementsByName getAttribute hasAttribute closest matches contains item ' +
+    'map filter slice join push trim includes indexOf lastIndexOf find findIndex some every flatMap flat from reduce forEach keys values entries concat at sort reverse isArray of ' +
+    'split match matchAll test replace replaceAll startsWith endsWith substring substr toLowerCase toUpperCase toString padStart padEnd charAt stringify parse ' +
+    'String Number Boolean parseInt parseFloat decodeURIComponent encodeURIComponent getBoundingClientRect getComputedStyle getPropertyValue min max round floor ceil abs').split(' '),
+);
+
+/** do the arguments that start at `i` have a comma of their own? */
+function hasTwo(s: string, i: number): boolean {
+  for (let depth = 0; i < s.length; i++) {
+    if ('([{'.includes(s[i])) depth++;
+    else if (')]}'.includes(s[i]) && depth-- === 0) return false;
+    else if (s[i] === ',' && depth === 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Does this script only look something up (js('location.href'), a list of links as text)? Then there is nothing to wait for
+ * after it. Anything not plainly so counts as acting: an assignment, a call that is not on the list, await, a timer.
+ */
+export function onlyReads(code: string): boolean {
+  // strings go first; a quote inside a regular expression, or a template with code in it, is not taken apart
+  const bare = code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.)*`/g, '0').replace(/\bnew\s+(?:Set|Map|URL|URLSearchParams|Date|RegExp)\s*\(/g, ' (');
+  if (/['"`]/.test(bare) || /\/[^/\n]*['"`][^/\n]*\//.test(code)) return false;
+  if (/\b(?:new|await|async|delete|import|class|yield|eval|with|while|do)\b|\+\+|--/.test(bare)) return false;
+  // names of its own are fine (const a = …); writing to anything else is not
+  const rest = bare.replace(/\b(?:const|let|var)\s+[\w$]+\s*=(?!=)/g, ' ');
+  if (/(?:^|[^=!<>])=(?![=>])|>>=|<<=/.test(rest)) return false;
+  // a call by a computed name (el[k]()) or of what a call returned
+  // (a function written on the spot and run, (() => …)(), is neither)
+  const own = /^\s*\(\s*(?:function\b|\([\w$,\s]*\)\s*=>|[\w$]+\s*=>)/.test(rest);
+  if (/[\])]\s*\(/.test(own ? rest.replace(/\)\s*\(\s*\)\s*;?\s*$/, ')') : rest)) return false;
+  // text.replace(a, b) reads, location.replace(url) leaves the page
+  for (const m of rest.matchAll(/\breplace\s*\(/g)) if (!hasTwo(rest, m.index + m[0].length)) return false;
+  for (const m of rest.matchAll(/([\w$]+)\s*(?:\?\.)?\s*\(/g)) if (!READS.has(m[1]) && !/^(?:return|typeof|if|in|of|for|function)$/.test(m[1])) return false;
+  return true;
+}
+
 const sig = (p: Page) => `${p.url}\n${p.title}\n${p.blocks.map((b) => b.hx).join(',')}`;
 
 /**

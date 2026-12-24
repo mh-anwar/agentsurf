@@ -359,7 +359,8 @@ export type Action =
   | { do: 'forward' }
   | { do: 'drag'; n: number; to: number }
   /** ro: the code only reads (peek()): no settling, no page read afterwards */
-  | { do: 'js'; code: string; ro?: boolean }
+  /** reads: the script changes nothing (src/jsvalue.ts onlyReads), so there is no effect of it to wait for */
+  | { do: 'js'; code: string; ro?: boolean; reads?: boolean }
   | { do: 'log'; kind: 'console' | 'network'; match?: string; failed?: boolean; body?: boolean; n?: number }
   | { do: 'dialog'; accept: boolean; text?: string }
   /** ask the person at the browser to do something in this tab, and wait until the page changes (or waitMs passes) */
