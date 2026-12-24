@@ -17,6 +17,7 @@ import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
+import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
@@ -26,7 +27,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, entryRange, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -41,7 +42,7 @@ import { keepPictures } from './pictures/page.ts';
 import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -1537,7 +1538,7 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   const id = `${rc.ctx.id}~search`;
   rc.fetches++;
   try {
-    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
   } finally {
     await eng.release(id).catch(() => {});
   }
@@ -2196,6 +2197,13 @@ const VERBS: Record<string, VerbHandler> = {
   async read(rc, step) {
     const arg = step.args.length ? str(step.args[0]) : '';
     const links = step.opts.links === true || step.opts.links === 'true';
+    // fs.readFile is an entry of the page that is open before it is an address
+    const entry = rc.rec.page && /^[\w$]+(?:\.[\w$]+)+$/.test(arg) ? entryRange(rc.rec.page, arg) : undefined;
+    if (entry) {
+      rc.note(`'${arg}' is an entry on this page; as an address it is read('https://${arg}')`);
+      rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: entry.from, to: entry.to, links }).text);
+      return;
+    }
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
@@ -2606,10 +2614,11 @@ const VERBS: Record<string, VerbHandler> = {
 
   async hover(rc, step) {
     if (!rc.isLive()) await rc.escalate('hover needs a script engine');
-    await rc.liveOn(step, (n) => ({ do: 'hover', n }));
+    await rc.liveOn(step, (n) => ({ do: 'hover', n })).catch(async (e) => rc.live({ do: 'hover', n: await textTarget(rc, step.args[0], e) }));
   },
 
   async scroll(rc, step) {
+    if (step.opts.until !== undefined) return scrollUntil(rc, step, () => VERBS.scroll(rc, { ...step, args: ['bottom'], opts: {} }));
     // scroll(dy=600): turn the mouse wheel (down is positive), at x=, y= or the middle of the view; for pages that scroll in a canvas
     if (step.opts.dy !== undefined) {
       const dy = Number(step.opts.dy);
@@ -2626,6 +2635,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.escalate('scrolling loads more on this page');
     }
     const a = step.args[0];
+    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, `find('words') needs no scrolling; a list that loads more as it is scrolled: scroll(until='${a}')`);
     await rc.ensureLive();
     await rc.live({ do: 'scroll', to: typeof a === 'number' ? a : lc(str(a)) === 'top' ? 'top' : 'bottom' });
   },
@@ -2924,7 +2934,15 @@ const VERBS: Record<string, VerbHandler> = {
     if (step.args.length < 2) throw new AwError('bad_request', "drag needs two targets: drag('item', 'Done column')");
     await rc.escalate('dragging needs a script engine');
     const toStep: Step = { ...step, verb: 'drag', args: [step.args[1]], opts: {} };
+    await rc.ensureLive();
+    let to: number | undefined; // a drop target is seldom a control: the text it shows will do
+    try {
+      rc.resolve(toStep);
+    } catch (e) {
+      to = await textTarget(rc, step.args[1], e);
+    }
     await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => {
+      if (to !== undefined) return { do: 'drag', n, to };
       const r = rc.resolve(toStep);
       if ('portable' in r || r.act.n === undefined) throw new AwError('stale', 'the drop target is not on the live page');
       return { do: 'drag', n, to: r.act.n };

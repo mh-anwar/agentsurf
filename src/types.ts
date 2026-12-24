@@ -180,6 +180,13 @@ export interface NavRequest {
    * the stylesheets are not fetched.
    */
   hollow?: (doc: Doc, status: number) => boolean;
+  /**
+   * chrome: is this document, as it stands once parsed, all the caller wants of it? Then it is handed over at once, and
+   * nobody waits for the rest of the page to load and go quiet. (Web search: the results are in the HTML.)
+   */
+  enough?: (doc: Doc) => boolean;
+  /** gives this one request up (the call goes on) */
+  signal?: AbortSignal;
 }
 
 /** An HTML document as the site sent it (decoded from its content-encoding). Its cookies are in the session's jar. */

@@ -6,8 +6,9 @@ import { TRUNCATED } from '../compile.ts';
 import type { Step } from '../dsl.ts';
 import type { RunCtx } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
-import { AwError, type Act, type Block, type Page } from '../types.ts';
+import { AwError, type Act, type Block, type Inline, type Page } from '../types.ts';
 import { nextLink, recordBlocks } from './index.ts';
+import { handOver, isEvidenceOption, printCollected, rowCost, wantsEvidence } from './shape.ts';
 
 export type Selector = 'text' | 'link' | 'url' | 'money' | 'number';
 export interface CollectedRow {
@@ -38,6 +39,8 @@ interface CollectionResult {
   changes?: CollectionChanges;
 }
 export const SELECTORS = new Set(['text', 'link', 'url', 'money', 'number']);
+/** budget= is the run's own setting and is often tried here, when a list did not fit */
+export const fieldHint = (key: string): string | undefined => (key === 'budget' ? "budget is an argument of the tool, next to run (agentsurf run --budget 8000), not of collect()" : undefined);
 
 // Compare decimal digits, not a rounded floating-point approximation. Exponents are needed
 // only for Number.toString(), since input selectors accept ordinary decimal notation.
@@ -50,8 +53,51 @@ function decimalIdentity(value: string): string {
   return `${match[1]}${digits}:${Number(match[4] ?? 0) - (match[3]?.length ?? 0) + tail}`;
 }
 
+const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The cells of a table row: its content between the " | " separators. */
+function cellsOf(b: Block): Inline[][] {
+  const out: Inline[][] = [[]];
+  for (const x of b.i) {
+    if (typeof x !== 'string') { out[out.length - 1].push(x); continue; }
+    x.split(/\s*\|\s*/).forEach((s, i) => {
+      if (i) out.push([]);
+      if (s) out[out.length - 1].push(s);
+    });
+  }
+  return out;
+}
+
+/** The cell under the column a field is named after ("unit_price": "Unit price"). Only when row and header line up. */
+function columnCell(page: Page, block: Block, name: string): Inline[] | undefined {
+  if (block.k !== 'row' || block.g === undefined) return undefined;
+  const head = page.blocks.filter((b) => b.g === block.g && b.hd);
+  if (head.length !== 1) return undefined;
+  const names = cellsOf(head[0]).map((c) => plainName(blockText({ i: c })));
+  const cells = cellsOf(block);
+  const at = names.indexOf(plainName(name));
+  if (at < 0 || names.lastIndexOf(names[at]) !== at || cells.length > names.length) return undefined;
+  return cells[at] ?? []; // the empty cells at the end of a row are not written
+}
+
 /** Ambiguous fields are errors, not guesses. Currency numbers use explicit US/UK punctuation. */
 export function extractRow(page: Page, block: Block, fields: Record<string, Selector>): CollectedRow {
+  const row = extractFields(page, block, fields);
+  // a field named after a column of the table is that cell, not something from the whole row
+  for (const [name, selector] of Object.entries(fields)) {
+    const cell = columnCell(page, block, name);
+    if (!cell) continue;
+    const own = extractFields(page, { ...block, i: cell }, { [name]: selector });
+    for (const k of ['values', 'evidence', 'currencies', 'errors'] as const) {
+      delete row[k]?.[name];
+      if (own[k]?.[name] !== undefined) ((row[k] ??= {}) as Record<string, unknown>)[name] = own[k]![name];
+    }
+  }
+  for (const k of ['currencies', 'errors'] as const) if (row[k] && !Object.keys(row[k]!).length) delete row[k];
+  return row;
+}
+
+function extractFields(page: Page, block: Block, fields: Record<string, Selector>): CollectedRow {
   const row: CollectedRow = { values: {}, evidence: {}, source: { url: page.url, block: block.hx } };
   const text = blockText(block);
   const links = block.i.filter((x): x is Act => typeof x !== 'string' && x.k === 'link' && !!x.href);
@@ -147,9 +193,9 @@ export function extractRow(page: Page, block: Block, fields: Record<string, Sele
 export async function collect(rc: RunCtx, step: Step): Promise<void> {
   const fields: Record<string, Selector> = Object.create(null);
   for (const [key, value] of Object.entries(step.opts)) {
-    if (['pages', 'diff', 'key'].includes(key)) continue;
+    if (['pages', 'diff', 'key'].includes(key) || isEvidenceOption(key, value)) continue;
     if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) || !SELECTORS.has(String(value))) {
-      throw new AwError('bad_request', `invalid collection field '${key}': use text, link, url, money, or number`);
+      throw new AwError('bad_request', `invalid collection field '${key}': use text, link, url, money, or number`, fieldHint(key));
     }
     fields[key] = value as Selector;
   }
@@ -168,6 +214,8 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
   if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 10) {
     throw new AwError('bad_request', 'collect pages must be an integer from 1 to 10');
   }
+  const full = wantsEvidence(step);
+  const print = () => printCollected(result, full, (s) => rc.guard.redact(s));
   const rows: CollectedRow[] = [];
   const sources: { url: string; records: number }[] = [];
   const seen = new Set<string>();
@@ -213,7 +261,7 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       if (seen.has(identity)) { duplicates++; continue; }
       seen.add(identity);
       if (row.errors) invalid++;
-      const cost = estimateTokens(JSON.stringify(row)) + 2;
+      const cost = rowCost(row, full);
       if (cost > left) { omitted++; continue; }
       left -= cost;
       rows.push(row);
@@ -246,8 +294,9 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       found: seen.size, returned: rows.length, duplicates, invalid, omitted, truncated, next, sources,
     },
   };
+  if (handOver(step, result)) return;
   // Long URLs and quotes can exceed the metadata reserve; shed whole rows and keep the receipt.
-  while (estimateTokens(JSON.stringify(result)) > rc.remaining && rows.length) {
+  while (estimateTokens(print()) > rc.remaining && rows.length) {
     rows.pop();
     result.coverage.returned = rows.length;
     result.coverage.omitted++;
@@ -261,13 +310,13 @@ export async function collect(rc: RunCtx, step: Step): Promise<void> {
       const compared = compareCollection(rows, fields, key, scope, rc.rec.collections?.find(([name]) => name === diff)?.[1]);
       result.changes = compared.changes;
       snapshot = compared.snapshot;
-      if (estimateTokens(JSON.stringify(result)) > rc.remaining) {
+      if (estimateTokens(print()) > rc.remaining) {
         result.changes = { status: 'withheld', reason: 'diff exceeds output budget' };
         snapshot = undefined;
       }
     }
   }
-  const output = JSON.stringify(result, (_key, value) => typeof value === 'string' ? rc.guard.redact(value) : value);
+  const output = print();
   if (estimateTokens(output) > rc.remaining) throw new AwError('bad_request', 'collection coverage exceeds the output budget; raise budget');
   rc.emit(output);
   // Advance a baseline only after its complete result fits and has been emitted.

@@ -16,6 +16,7 @@ page in Node (one CDP round trip each, ~0.05-0.25 s per suite, plus CPU).
 | 7 | `auth()` basic-auth answers (`Fetch.authRequired`, `handleAuthRequests`) | Yes | Full interception while `net.auth` is set (we do not rely on patterns scoping `authRequired`) |
 | 8 | Downloads | No (`Browser.setDownloadBehavior` + `Page.downloadWillBegin`) | n/a |
 | 9 | Popups (`pool.ts`, closing windows) | Separate session, unaffected | n/a |
+| 10 | The bytes of a PDF opened as a page (`keepPdf`): asked later, Chrome gives its viewer's HTML. They are never fetched a second time: `Network.loadNetworkResource` is not intercepted, so its redirects would go round the guard (`test/chrome.pdf.test.ts`) | Yes, Document **responses**, one more round trip per document | Pattern `resourceType: Document, requestStage: Response` |
 
 `Network.*` (requests, HAR, settle logic) is independent of Fetch and unchanged.
 

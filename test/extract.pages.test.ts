@@ -116,7 +116,7 @@ test('a page whose items are not recognised as a list is no end of the list', as
   assert.match(r.text, /print number 6/);
   assert.match(r.text, /no list recognised on page 2:/);
   assert.match(r.text, /stopped at page 6 of 21/);
-  const c = (await run(`collect(name='link', urls='${base}/prose?offset={0..100..5}', delay=0)`, 20000)).text;
+  const c = (await run(`collect(name='link', urls='${base}/prose?offset={0..100..5}', delay=0, evidence=1)`, 20000)).text;
   const j = JSON.parse(c.slice(c.indexOf('{"schema"')));
   assert.deepEqual(j.coverage.unrecognized, [2]);
   assert.equal(j.coverage.complete, false);
@@ -125,19 +125,19 @@ test('a page whose items are not recognised as a list is no end of the list', as
 
 test('collect over a range: typed rows, coverage, how to go on', async () => {
   const json = (t: string) => JSON.parse(t.slice(t.indexOf('{"schema"')));
-  const all = json((await run(`open('${base}/list'); collect(name='link', price='money', urls='?offset={0..100..5}', delay=0)`, 20000)).text);
+  const all = json((await run(`open('${base}/list'); collect(name='link', price='money', urls='?offset={0..100..5}', delay=0, evidence=1)`, 20000)).text);
   assert.equal(all.rows.length, TOTAL);
   assert.equal(all.rows[22].values.price, 23);
   assert.equal(all.rows[22].source.url, `${base}/list?offset=20`);
   assert.equal(all.coverage.complete, true);
   assert.equal(all.coverage.stop, 'empty');
   assert.equal(all.coverage.next, null);
-  const part = json((await run(`collect(name='link', pages='${base}/list?offset={0..100..5}', max=1, delay=0)`)).text);
+  const part = json((await run(`collect(name='link', pages='${base}/list?offset={0..100..5}', max=1, delay=0, evidence=1)`)).text);
   assert.equal(part.coverage.complete, false);
   assert.equal(part.coverage.stop, 'page_limit');
   assert.equal(part.coverage.next.from, 2);
   assert.equal(json((await run(part.coverage.next.run)).text).rows[0].values.name, 'Print 6 ink');
-  const small = json((await run(`collect(name='link', urls='${base}/list?offset={0..100..5}', delay=0)`, 1200)).text);
+  const small = json((await run(`collect(name='link', urls='${base}/list?offset={0..100..5}', delay=0, evidence=1)`, 1200)).text);
   assert.equal(small.coverage.stop, 'budget');
   assert.equal(small.rows.length % 5, 0);
 });

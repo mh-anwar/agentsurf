@@ -9,7 +9,7 @@ Steps
 open(url) · search('query') (this site's search box, if any; site='web' for the web) · back()
 find('words') - matching lines of this page; use it instead of reading long pages
 records('words', pages=3) - matching list items/rows, following Next; words must all occur in ONE item. Use search('exact name') to locate a named item across a site
-collect(name='link', price='money', pages=3) - JSON rows with evidence and coverage; field rules: text, link, url, money, number. Check coverage.complete
+collect(name='link', price='money', pages=3) - JSON: columns, rows and coverage; field rules: text, link, url, money, number. Check coverage.complete
 each('link words', find='words', n=8) - open matching links at once; shows matching lines of each
 read() - full text from where the view stopped; read('Section name'); read(url)
 click(target) or click(x=,y=) · fill(target, 'text', keys=1 to type key by key) · select(target, 'option'; custom dropdowns too) · check(target) · uncheck(target) · submit() · press('Enter')
