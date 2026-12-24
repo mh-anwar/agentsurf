@@ -11,7 +11,7 @@ could come from any site.
 
 ## What it does now
 
-The ways, cheapest first. The first one whose page *answers the search* ends it. No new way starts after 12 s.
+The ways, cheapest first. The first one whose page *answers the search* ends it. All of it has about 8 s (below).
 
 1. What worked from this page before (the atlas), the form on the page, the address the page publishes (OpenSearch, `SearchAction`).
 2. Typing into the page's search box; if Enter does nothing, the button beside it.

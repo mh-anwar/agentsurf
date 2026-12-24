@@ -183,6 +183,8 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   const titled = page.title.split(/ [|–—:·-] /).map(plain).some((t) => t.includes(words) && !parts.has(t));
   const boxed = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && !!x.val && plain(x.val) === words));
   const shows = titled || boxed || lines.some(repeats);
+  // (a search that found nothing, said with a 404, still shows the question; a page that is gone does not)
+  if (page.status === 404 && !shows) return undefined;
   if (strict) return links.size >= 2 ? 'results' : undefined;
   const none = lines.some((b) => b.r !== 'header' && b.r !== 'nav' && blockText(b).length <= 240 && NOTHING.test(blockText(b)));
   // somewhere else, and nothing there shows the question: a page that happens to have the word in it

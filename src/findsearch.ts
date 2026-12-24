@@ -68,6 +68,17 @@ const MADE_UP = 'qzvxkjw';
 
 const isText = (act: Act): boolean => act.k === 'input' && !act.dis && (!act.type || /^(text|search)$/i.test(act.type));
 
+/**
+ * The box asks for something of its own ("Search your symptoms") and a button elsewhere on the page says just "Search": the
+ * site's search is behind that button.
+ */
+export function narrowBox(page: Page): boolean {
+  const box = searchBox(page);
+  if (!box || !/\b(?:your|my)\b/i.test(box.l)) return false;
+  const at = allActs(page).find((r) => r.act.f === box.f)!;
+  return allActs(page).some((r) => Math.abs(r.index - at.index) > 1 && (r.act.k === 'button' || r.act.k === 'click') && r.act.form === undefined && r.block.r !== 'footer' && saysSearch(r.act) === 3);
+}
+
 /** Type into the box and press Enter; when that sets nothing off, press the button beside it. False: no box, or it failed. */
 export async function typeSearch(rc: RunCtx, q: string, box = searchBox(rc.page)): Promise<boolean> {
   if (!box) return false;
@@ -248,16 +259,6 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
     else if (page && page.stats.scripts && titledSearch(page) && !titledSearch(from)) later.push({ t, page });
   }
 
-  if (!rc.interactive || !from.stats.scripts || !on()) return clock.soon(), back(rc, from);
-  // as a person would: in the browser, where the scripts have drawn what there is
-  if (rc.page.url !== from.url) await rc.navigate({ url: from.url });
-  if (!rc.isLive()) {
-    try {
-      await rc.escalate(NEEDS_SCRIPTS);
-    } catch {
-      return undefined;
-    }
-  }
   const typed = async (box: Act | undefined, was: Page[], where: string): Promise<Found | undefined> => {
     if (!(await typeSearch(rc, q, box))) return undefined;
     const taken = () => spells(rc.page.url, q) && !was.some((p) => spells(p.url, q));
@@ -268,11 +269,32 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
     clock.soon();
     return undefined;
   };
+  // a page that is linked as the search, or calls itself that, goes before looking for one on this page
+  // (what its HTML holds without the scripts is no result)
+  if (rc.interactive) {
+    for (const { t, page } of later) if (on() && (await go(t, [from, { ...page, url: fillTemplate(t, MADE_UP) }]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+    for (const url of new Set(pages)) {
+      if (!on() || later.some((x) => x.t.startsWith(url + '?'))) break;
+      await rc.navigate({ url }, { from: await rc.nextTier('wire') });
+      const got = await typed(searchBox(rc.page), [from, rc.page], `on its search page ${pathOnly(url)}`);
+      if (got) return got;
+    }
+  }
+  if (!rc.interactive || !from.stats.scripts || !on()) return clock.soon(), back(rc, from);
+  // as a person would: in the browser, where the scripts have drawn what there is
+  if (rc.page.url !== from.url) await rc.navigate({ url: from.url });
+  if (!rc.isLive()) {
+    try {
+      await rc.escalate(NEEDS_SCRIPTS);
+    } catch {
+      return undefined;
+    }
+  }
   const start = rc.page;
-  if (!searchBox(start) && !searchOpeners(start).length && !later.length && !pages.length) clock.soon();
+  if (!searchBox(start) && !searchOpeners(start).length) clock.soon();
   for (let round = 0; round < 2 && on(); round++) {
     // (the first was typed into already: a course finder, say, and the next one is the site's search)
-    const box = searchBoxes(rc.page)[tried && !round ? 1 : 0];
+    const box = !round && narrowBox(rc.page) ? undefined : searchBoxes(rc.page)[tried && !round ? 1 : 0];
     const hit = box ? await typed(box, [from, rc.page], '') : undefined;
     if (hit) return hit;
     // (a box that did not do it may be another one: "Search your symptoms" beside the site's search)
@@ -280,6 +302,8 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
       if (!on()) break;
       const before = rc.page;
       const opened = await openBox(rc, opener, before, clock.wait(2000));
+      // (it has a search, that much is sure now)
+      if (opened) clock.taken();
       const got = opened && (await typed(opened, [from, before, rc.page], `behind [${opener.l}]`));
       if (got) return got;
       if (rc.page.url !== before.url) await rc.navigate({ url: from.url }, { from: rc.page.tier });
@@ -298,14 +322,6 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
     } catch {
       break;
     }
-  }
-  // (what its HTML holds without the scripts is no result)
-  for (const { t, page } of later) if (on() && (await go(t, [from, { ...page, url: fillTemplate(t, MADE_UP) }]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
-  for (const url of new Set(pages)) {
-    if (!on() || later.some((x) => x.t.startsWith(url + '?'))) break;
-    await rc.navigate({ url }, { from: start.tier });
-    const got = await typed(searchBox(rc.page), [from, rc.page], `on its search page ${pathOnly(url)}`);
-    if (got) return got;
   }
   return back(rc, from);
 }

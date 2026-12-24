@@ -19,7 +19,7 @@ import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
-import { findSearch, NEEDS_SCRIPTS, searchBox, SearchClock, typeSearch } from './findsearch.ts';
+import { findSearch, narrowBox, NEEDS_SCRIPTS, searchBox, SearchClock, typeSearch } from './findsearch.ts';
 import { answerFor, fewerWords, fillTemplate, knowsSearch, namesAny, openSearchLink, openSearchTemplate, respell, samePageAgain, spells, templateFrom } from './sitesearch.ts';
 import { arranged } from './arranged.ts';
 import { actText, blockText, words } from './blocks.ts';
@@ -1744,7 +1744,8 @@ async function landed(rc: RunCtx, was: Page | Page[] | undefined, q: string, wai
   const from = was ? [was].flat() : [];
   const answer = () => answerFor(from, rc.page, q);
   const good = () => !!answer() && answer() !== 'echo';
-  if (rc.page.status >= 400 || rc.wallSeen) return false;
+  // (404 is also how some sites say that a search found nothing: read like any other answer)
+  if ((rc.page.status >= 400 && rc.page.status !== 404) || rc.wallSeen) return false;
   // the page itself again, as plain HTTP reads it: this address does not search, and the scripts have a box to type into
   if (!rc.isLive() && from.length === 1 && !answer() && samePageAgain(from[0], rc.page)) return false;
   // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
@@ -1863,6 +1864,13 @@ const order = (rc: RunCtx): string => {
   const how = rc.interactive && rc.rec.page ? arranged(rc.rec.page, (a) => rc.refs.of(a)) : undefined;
   return how ? `; ${how}` : '';
 };
+/** …and that it shows none that names the words, with a shorter search to try */
+const nameless = (rc: RunCtx, q: string): string => {
+  if (!rc.interactive || !rc.rec.page || namesAny(rc.page, q) || answerFor([], rc.page, q) !== 'echo') return '';
+  const cite = (w: string) => `'${w.replace(/'/g, "\\'")}'`;
+  const short = fewerWords(q);
+  return `, but no result shown names ${cite(q)}${short ? `; fewer words often help: search(${cite(short)})` : ''}`;
+};
 const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}${order(rc)}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
 
 /**
@@ -1886,22 +1894,38 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
     return true;
   };
   const learn = (t: string | undefined, pages = [asked]) => {
-    if (t && answerFor([from], rc.page, q) === 'results') for (const p of new Set(pages)) learnSearch(rc, p, t);
+    const got = answerFor([from], rc.page, q);
+    // (its own search took the words, whatever it found this time)
+    if (t && (got === 'results' || (got === 'echo' && rc.page.status < 400 && spells(rc.page.url, q)))) for (const p of new Set(pages)) learnSearch(rc, p, t);
   };
   const short = rc.interactive ? fewerWords(q) : undefined;
   const cite = (w: string) => `'${w.replace(/'/g, "\\'")}'`;
-  /** The reply's line; with it, when no result names the words, what to do about that. */
-  const tell = (how: string) => webNote(rc, rc.interactive && answerFor([from], rc.page, q) === 'echo' && !namesAny(rc.page, q) ? `${how}, but no result shown names ${cite(q)}${short ? `; fewer words often help: search(${cite(short)})` : ''}` : how, q);
-  /** The site's search took the words and has nothing about them: ask it once for the two most telling ones. */
-  const less = async (): Promise<void> => {
+  /** The two most telling words, asked at the same address: results for them? */
+  const fewer = async (): Promise<'yes' | 'no' | 'not asked'> => {
     const at = rc.page;
-    const to = short && respell(at.url, q, short);
-    if (to && clock.left() > 0) {
-      await rc.navigate({ url: to });
-      if ((await landed(rc, [from, at], short!, 2500)) && answerFor([from, at], rc.page, short!) === 'results') return webNote(rc, `this site's search has nothing for ${cite(q)}; these are its results for ${cite(short!)}`, q);
-      if (rc.page.url !== at.url) await rc.navigate({ url: at.url });
-    }
-    webNote(rc, `this site's search led here, but nothing on the page is about ${cite(q)}${to ? `, nor is there for ${cite(short!)}` : ''}: ${short && !to ? `fewer words often help: search(${cite(short)})` : 'try one other word, or its menus'}`, q);
+    const to = short && clock.left() > 500 ? respell(at.url, q, short) : undefined;
+    if (!to) return 'not asked';
+    await rc.navigate({ url: to });
+    return (await landed(rc, [from, at], short!, 1500)) && answerFor([from, at], rc.page, short!) === 'results' ? 'yes' : 'no';
+  };
+  const insteadOf = () => webNote(rc, `this site's search has nothing for ${cite(q)}; these are its results for ${cite(short!)}`, q);
+  /** The reply's line; with it, when the site has nothing for the words or no result names them, what to do about that. */
+  const tell = async (how: string): Promise<void> => {
+    const got = rc.interactive ? answerFor([from], rc.page, q) : undefined;
+    if (got === 'results') delete rc.rec.noSearch?.[here];
+    if (got !== 'none' || !short) return webNote(rc, how + nameless(rc, q), q);
+    const second = await fewer();
+    if (second === 'yes') return insteadOf();
+    webNote(rc, `${how}: it has nothing for ${cite(q)}${second === 'no' ? ` nor for ${cite(short)} (shown)` : `; fewer words often help: search(${cite(short)})`}`, q);
+  };
+  /** The site's search took the words to a page with nothing about them: ask it once for the two most telling ones. */
+  const less = async (): Promise<void> => {
+    const second = await fewer();
+    if (second === 'yes') return insteadOf();
+    // twice for nothing: the next search() here does not go through it again
+    const was = rc.rec.noSearch?.[here];
+    (rc.rec.noSearch ??= {})[here] = { why: "this site's own search showed nothing", on: '', at: Date.now(), tries: (was?.tries ?? 0) + (second === 'no' ? 2 : 1) };
+    webNote(rc, `this site's search led here, but nothing on the page is about ${cite(q)}${second === 'no' ? ` nor, asked again, about ${cite(short!)}` : ''}: ${short && second !== 'no' ? `fewer words often help: search(${cite(short)})` : 'try one other word, or its menus'}`, q);
   };
   // where the site's own box led to another page that has not a word about the search: shown when no way does better
   let unsure: string | undefined;
@@ -1914,7 +1938,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;
   if (known) {
     await rc.navigate({ url: fillTemplate(known, q) });
-    if (await landed(rc, from, q, clock.wait(3000))) return tell('searched this site'), true;
+    if (await landed(rc, from, q, clock.wait(3000))) return await tell('searched this site'), true;
     learnSearch(rc, from.url, undefined);
     await rc.navigate({ url: from.url });
   }
@@ -1924,14 +1948,17 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
     // a form that only looks like one (its script does the search) brings the same page back: type into the box then
     if ((await landed(rc, from, q, clock.wait(3000))) || (!rc.interactive && !samePageAgain(from, rc.page))) {
       learn(form);
-      tell('searched this site');
+      await tell('searched this site');
       return true;
     }
     const no = rc.interactive && own ? rc.refusedBy() : undefined;
     if (no) return `this site refused its own search (${no.line.replace(/^blocked: /, '').split(/[.;:]/)[0]})`;
     if (rc.page.url !== from.url) dead = rc.page.url;
-    if (own) maybe();
-    else {
+    if (own) {
+      maybe();
+      // its own form took the words to another page, drawn and read: that is its search, and no other way leads elsewhere
+      if (unsure && rc.isLive() && rc.interactive) return await less(), true;
+    } else {
       // remembered from another page of the site, and no search after all
       form = undefined;
       await rc.navigate({ url: from.url });
@@ -1947,7 +1974,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
     if (await again()) return searchHere(rc, q, clock);
     if (await landed(rc, from, q, clock.wait(3000))) {
       learn(said);
-      tell('searched this site');
+      await tell('searched this site');
       return true;
     }
     await rc.navigate({ url: back });
@@ -1962,10 +1989,10 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   if (form && rc.page.url !== from.url) await rc.navigate({ url: from.url });
   if (form) await rc.escalate(NEEDS_SCRIPTS);
   const shown = rc.page;
-  const typed = await typeSearch(rc, q);
+  const typed = !(rc.interactive && narrowBox(rc.page)) && (await typeSearch(rc, q));
   if (typed && ((await landed(rc, [from, shown], q, rc.page.url === dead ? 0 : clock.wait(spells(rc.page.url, q) ? 3000 : 2000))) || (!rc.interactive && (!form || pageSig(rc.page) !== pageSig(shown))))) {
     if (rc.page.url !== from.url) learn(templateFrom(rc.page.url, q), [asked, from.url]);
-    tell("typed into this site's search box");
+    await tell("typed into this site's search box");
     return true;
   }
   if (typed) {
@@ -1979,7 +2006,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   if (found?.unsure) return await less(), true;
   if (found) {
     if (rc.page.url !== from.url) learn(found.template ?? templateFrom(rc.page.url, q));
-    tell(found.where ? `searched this site: its search is ${found.where}` : "typed into this site's search box");
+    await tell(found.where ? `searched this site: its search is ${found.where}` : "typed into this site's search box");
     return true;
   }
   if (!unsure) return false;
@@ -2289,7 +2316,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
     };
     if (rc.passed?.went === q && siteArg === undefined && rc.rec.page) {
-      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first${order(rc)}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first${nameless(rc, q)}${order(rc)}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
       rc.passed = undefined;
       return;
     }
@@ -2307,14 +2334,14 @@ const VERBS: Record<string, VerbHandler> = {
       if (rc.interactive) web = new Meanwhile(rc, only, q, count);
       // looked for once in this session, all ways, for nothing: not again, unless this is another page and it has a box
       const before = rc.interactive ? rc.rec.noSearch?.[here] : undefined;
-      const skip = before && Date.now() - before.at < NO_SEARCH_MS && (before.on === pathOf(start) || !searchBox(rc.page));
+      const skip = before && before.tries > 1 && Date.now() - before.at < NO_SEARCH_MS && (!before.on || before.on === pathOf(start) || !searchBox(rc.page));
       const found = skip ? false : await searchHere(rc, q, web?.clock);
       rc.passed = undefined;
       // back() leads to the page searched from, not to the ways tried on the way
       rc.rec.history = found === true && rc.page.url !== start ? [...past, start] : past;
       if (found === true) return web?.drop();
       if (skip) useless = `${before.why} earlier in this session, so it was not tried again`;
-      else if (rc.interactive) (rc.rec.noSearch ??= {})[here] = { why: found || `no search box was found on ${noBox}`, on: pathOf(start), at: Date.now() };
+      else if (rc.interactive) (rc.rec.noSearch ??= {})[here] = { why: found || `no search box was found on ${noBox}`, on: pathOf(start), at: Date.now(), tries: 2 };
       if (found) useless = found;
       query = only;
     }

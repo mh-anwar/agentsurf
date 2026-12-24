@@ -191,10 +191,15 @@ What saves calls, without being asked:
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
   build a URL from it types into the search box and presses Enter. With no box on the page it looks where people do: a
   link to a search page, the usual addresses (`/search?q=`), the button or icon that opens the box, in many languages. The
-  note says which it was (`note: searched this site: its search is behind [Open search]`). It takes 12 s at most, and a
-  cookie dialog in the way is refused, never agreed to.
+  note says which it was (`note: searched this site: its search is behind [Open search]`). It takes about 8 s
+  at most, web results in its place included, and a cookie dialog in the way is refused, never agreed to. A site where
+  nothing was found is not looked through again in the same session, unless the page has a search box.
 * A search counts only when the page it led to answers it: results about the words, or the site saying there are none.
-  When the site's own search leads to a page with nothing about them, the note says that these may not be its results.
+  When its results do not name the words, the note says so and gives a shorter search to try. A search of three words or
+  more that comes back with nothing is made once more with its two most telling parts (`these are its results for 'pop-up
+  Los Angeles'`).
+* The same line says how the page sorts and narrows its results, from the page's own controls: `sorted by relevance;
+  [Newest]14 sorts by date`. A page without such controls gets no word: its first result may not be the newest.
 * A site with no search to be found gets web results from that site only (`note: no search box found on …; these are web
   results for that site only`), or none; `search('…', site='web')` searches everywhere.
 * In an agent's call, `open(url); search('…')` does not draw a page it only passes through: when its HTML says where the

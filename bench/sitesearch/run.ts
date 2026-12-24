@@ -129,7 +129,7 @@ async function child(): Promise<void> {
     }
     const web = !!p?.url.startsWith('search:');
     const refused = /refuses|robot|human check|blocked|HTTP 4(?:01|03|29)/i.test(r.text.slice(0, 400)) && (!p || web || p.status >= 400 || !!why);
-    const claims = !web && r.ok && !/may not be its results|nothing on the page is about/.test(r.text) && /search(?:ed)? this|this site's search|this part of the site/i.test(r.text);
+    const claims = !web && r.ok && !/may not be its results|nothing on the page is about|no result shown names|has nothing for/.test(r.text) && /search(?:ed)? this|this site's search|this part of the site/i.test(r.text);
     const name = (u: string) => registrable(new URL(u).hostname).split('.')[0];
     const strangers = web ? p!.blocks.flatMap((b) => b.i).filter((x) => typeof x !== 'string' && x.href && name(x.href) !== name(site.url)).length : 0;
     let againMs: number | undefined;

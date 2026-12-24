@@ -83,8 +83,8 @@ export interface SessionRecord {
   opened?: { url: string; final: string; at: number };
   /** what the usage log calls this session: random, so it says nothing about the session's name, the machine or the user */
   logId?: string;
-  /** sites whose own search did not work in this session: origin -> why, the page (path) it was looked for on, and when */
-  noSearch?: Record<string, { why: string; on: string; at: number }>;
+  /** sites whose own search did not work in this session: origin -> why, the page (path) it was looked for on, when, and how often (from the second time on it is not tried) */
+  noSearch?: Record<string, { why: string; on: string; at: number; tries: number }>;
   /** the address (path) where a new title came without new content (RunCtx.outlastRoute) */
   retitles?: string;
   /** the page the engines recognised as a bot wall, and by what */

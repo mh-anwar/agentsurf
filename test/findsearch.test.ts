@@ -224,6 +224,18 @@ describe('what is not a search is not called one', () => {
     const s = await site((u) => `<title>App</title><main><p>Nothing at ${decodeURIComponent(u.search)} yet</p><p>Welcome</p></main>`);
     assert.match(await ask(s.base, 'kettle'), /note: no search box found on/);
   });
+  it('nothing found, said with a 404, is an answer; a page that is gone is none', async () => {
+    const front = `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>`;
+    const said = await site((u, res) => (u.pathname === '/' ? front : ((res.statusCode = 404), `<title>${u.searchParams.get('q')} | Shop</title><main><p>No results found.</p></main>`)));
+    assert.match(await ask(said.base, 'kettle'), /note: searched this site;/);
+    const gone = await site((u, res) => (u.pathname === '/' ? front : ((res.statusCode = 404), '<title>404 | Shop</title><main><p>Sorry, we could not find that page.</p></main>')));
+    assert.match(await ask(gone.base, 'kettle'), /note: no search box found on/);
+  });
+  it('a box for something else goes after the button that says just "Search"', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>Health</title><header><button id=b>Search</button></header><main><p>Check</p><p>Now</p><form action="/symptoms"><input type=search name=symptom aria-label="Search your symptoms"></form>${filler}</main><div id=box></div><script>document.forms[0].onsubmit=(e)=>{e.preventDefault();location.href='/symptoms'};b.onclick=()=>{box.innerHTML='<input id=i type=text aria-label="Ask us">';i.onkeydown=(e)=>{if(e.key==='Enter')location.href='/treffer?wort='+i.value}}</script>` : u.pathname === '/treffer' ? results(u.searchParams.get('wort')!) : undefined));
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /Results for kettle/);
+  });
   it('no results is an answer of the site, and is shown as one', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : '<title>Search</title><main><h1>Search</h1><p>No results found. Check the spelling.</p></main>'));
     const t = await ask(s.base, 'kettle');

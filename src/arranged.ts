@@ -9,8 +9,8 @@ import type { Act, Block, Page } from './types.ts';
 type Kind = 'relevance' | 'date' | 'other';
 
 const RELEVANCE = /^(?:most relevant|relevan(?:ce|cy|t)|best match(?:es)?|relevanz|beste treffer|pertinence|(?:más )?relevan(?:cia|tes?)|(?:mais )?relev[aâ]n(?:cia|tes?)|(?:più )?rilevan(?:za|ti)|relevantie|relevans|trafno[sś][cć]|(?:по )?релевантност[иь]|相关(?:度|性)?|関連(?:度|性)?順?|관련도?순?|정확도순?)$/iu;
-const DATE = /^(?:newest|latest|most recent|recent|(?:newest|latest|most recent|recent)(?: items?| articles?| results?)? first|newest to oldest|new to old|(?:by )?date(?: (?:added|published|posted))?|(?:date )?posted|(?:date )?published|recently (?:added|published)|publi(?:sh|cation) date|neue?ste(?: zuerst)?|aktuellste|datum|(?:les )?plus r[eé]cents?|(?:los )?m[aá]s recientes?|fecha|(?:os )?mais recentes?|data|(?:i )?più recenti|nieuwste|nyeste|senaste|najnowsze|(?:сначала )?новые|по дате|最新|新着順?|新しい順|최신순?)$/iu;
-const OTHER = /^(?:oldest(?: first)?|old to new|(?:most )?(?:popular|viewed|read)|popularity|(?:top|highest|best) rat(?:ed|ing)|rating|price.*|(?:lowest|highest) price.*|(?:name|title|alphabetical)(?: \(?a.z\)?)?|a.z|z.a|featured|recommended|trending|best ?sell(?:ing|ers?)|älteste|beliebteste|preis.*)$/iu;
+const DATE = /^(?:newest(?: date)?|latest|most recent|recent|(?:newest|latest|most recent|recent)(?: items?| articles?| results?)? first|newest to oldest|new to old|(?:by )?date(?: (?:added|published|posted))?|(?:date )?posted|(?:date )?published|recently (?:added|published)|publi(?:sh|cation) date|neue?ste(?: zuerst)?|aktuellste|datum|(?:les )?plus r[eé]cents?|(?:los )?m[aá]s recientes?|fecha|(?:os )?mais recentes?|data|(?:i )?più recenti|nieuwste|nyeste|senaste|najnowsze|(?:сначала )?новые|по дате|最新|新着順?|新しい順|최신순?)$/iu;
+const OTHER = /^(?:oldest(?: first| date)?|old to new|(?:most )?(?:popular|viewed|read)|popularity|(?:top|highest|best) rat(?:ed|ing)|rating|price.*|(?:lowest|highest) price.*|(?:name|title|alphabetical)(?: \(?a.z\)?)?|a.z|z.a|featured|recommend(?:ed)?|trending|best ?sell(?:ing|ers?)|älteste|beliebteste|preis.*)$/iu;
 const SORT = /(?:^|\b)(?:sort(?:ed|ing)?(?: (?:results|order))?(?: by)?|order(?:ed)? by|sortier(?:en|t)?(?: nach)?|sortierung|trier(?: par)?|tri par|ordenar(?: por)?|ordina(?:re)?(?: per)?|sorteer(?: op)?|sorter(?: efter)?|sortera(?: p[aå])?|sortuj|сортиров\p{L}*|排序|並び替え|정렬)[\s:]*/iu;
 const PERIOD = /^(?:(?:in |the )*(?:last|past)(?: \d+)? (?:hours?|days?|weeks?|months?|years?)|(?:last|past) 24 hours|letzte[nrs]? (?:\d+ )?(?:tage?n?|woche|monat|jahr)|(?:derni[eè]re?s?) (?:\d+ )?(?:jours|semaine|mois|ann[eé]e)|[uú]ltim[oa]s? (?:\d+ )?(?:d[ií]as?|semana|mes|a[ñn]o)|za (?:nedelyu|mesyats))$/iu;
 const PLACE = /^(?:.{0,20}\b)?(?:edition|location|region|country|city|near|where|ort|standort|lieu|ville|ubicaci[oó]n|ciudad|localiza[cç][aã]o)\b.{0,20}$/iu;
@@ -59,7 +59,7 @@ function sorting(page: Page, ref: (a: Act) => number): string | undefined {
 
   // choices side by side: one line, or lines next to each other
   // ("Latest" in the site's menu is a part of the site)
-  const near = acts.filter((r) => r.block.r !== 'nav' && r.block.r !== 'header' && (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click' || r.act.k === 'radio') && kindOf(r.act.l));
+  const near = acts.filter((r) => r.block.r !== 'nav' && r.block.r !== 'header' && (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click' || r.act.k === 'radio' || r.act.k === 'check') && kindOf(r.act.l));
   for (const first of near) {
     const row = near.filter((r) => r.index >= first.index && r.index <= first.index + 3);
     const kinds = new Set(row.map((r) => kindOf(r.act.l)));
@@ -80,12 +80,12 @@ function sorting(page: Page, ref: (a: Act) => number): string | undefined {
   const menu = acts.map((r) => ({ r, says: bare([r.act.l, r.act.val ?? ''].join(' ')) })).find(({ r, says }) => {
     if (r.act.k !== 'button' && r.act.k !== 'click' && r.act.k !== 'input') return false;
     const rest = says.replace(SORT, '').trim();
-    return rest !== says ? !rest || !!kindOf(rest) : !!r.act.pop && !!kindOf(says) && announced(r.index);
+    return rest !== says ? !rest || !!kindOf(rest) : (!!r.act.pop || r.act.k === 'input') && !!kindOf(r.act.k === 'input' ? r.act.val ?? '' : says) && announced(r.index);
   });
   if (menu) {
-    const rest = menu.says.replace(SORT, '').trim();
+    const rest = (menu.r.act.k === 'input' ? bare(menu.r.act.val ?? '') : menu.says).replace(SORT, '').trim();
     const kind = kindOf(rest) ?? said;
-    return kind ? `sorted by ${say(rest || kind, kind)}${kind === 'date' ? '' : `; [${cut(menu.r.act.l)}]${ref(menu.r.act)} changes that`}` : `[${cut(menu.r.act.l)}]${ref(menu.r.act)} sorts them`;
+    return kind ? `sorted by ${say(rest || kind, kind)}${kind === 'date' ? '' : `; [${cut(menu.r.act.l)}]${ref(menu.r.act)} changes that`}` : `[${cut(menu.r.act.l)}]${ref(menu.r.act)} changes the order`;
   }
 
   // only the choice made is to be read, by itself on its line ("Posted" with an address that says the same)
