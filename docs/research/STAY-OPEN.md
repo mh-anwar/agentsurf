@@ -42,4 +42,26 @@ once the answer has been sent; the signal says that the session's next call has 
 
 ## Measurements
 
-MEASUREMENTS
+`node scripts/stay-open-bench.mjs 60` on 2026-12-24: 8 cores, load 0 to 1, Chromium 159, pages from a local server, the packaged
+build. Each pair is the same second or later call with and without the helper, one right after the other, in alternating order.
+
+| Page and call | Pairs | Without | With | Without / with, median pair (range) |
+|:--|--:|--:|--:|--:|
+| plain HTML, `find()` (no browser) | 18 | 149 ms | 49 ms | 3.1 (2.8 to 3.3) |
+| a counter, `click()` | 18 | 1,085 ms | 354 ms | 3.1 (3.0 to 3.4) |
+| a table of 400 rows, `click(); find()` | 18 | 1,327 ms | 445 ms | 3.0 (1.3 to 3.2) |
+
+The very first call, which starts the helper, took 232 ms with and 202 ms without (one call each). On the open web the gain
+is larger by whatever it takes to load the page again. At a load of 34 to 43 on the same machine the ratios were 2.6 and 5.5
+for the first two pages (3 pairs each).
+
+Memory while idle (proportional set size of the whole process tree): 52 MB with no browser page, 416 MB with one page, 601 MB
+with four. An idle helper with four pages used 0.03 s of processor time in 5 s. With the limit set to 20 s, none of its 16
+processes, its socket or its browser folder was left afterwards.
+
+## What it does not cover
+
+* An agent whose shell has a different environment in every call gets a helper each time, and no open page. That is the price
+  of never sharing one by mistake; `agentsurf status` shows it.
+* A helper belongs to the container, job or systemd scope of the call that started it, and ends with it.
+* Windows has no helper.

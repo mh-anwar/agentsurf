@@ -13,7 +13,7 @@ const rows = Array.from({ length: 400 }, (_, i) => `<tr><td>Item ${i}</td><td>${
 const pages = {
   static: ['<main><h1>Plain</h1><p>words here</p></main>', "find('words')"],
   counter: ['<main><p id=n>count 0</p><button onclick="n.textContent=\'count \'+(++c)">Add</button><script>var c=0</script></main>', "click('Add')"],
-  table: [`<main><button onclick="document.title='x'+(++c)">Sort</button><table>${rows}</table><script>var c=0</script></main>`, "click('Sort'); find('Item 39')"],
+  table: [`<main><p id=n>sorted 0</p><button onclick="n.textContent='sorted '+(++c)">Sort</button><table>${rows}</table><script>var c=0</script></main>`, "click('Sort'); find('Item 39')"],
 };
 const site = createServer((q, r) => r.setHeader('content-type', 'text/html').end(`<title>${q.url}</title>${pages[q.url.slice(1)]?.[0] ?? ''}`));
 await new Promise((ok) => site.listen(0, '127.0.0.1', ok));
