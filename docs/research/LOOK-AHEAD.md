@@ -79,4 +79,21 @@ upper bound from recorded behaviour, itself below 0.4: an agent may come back al
 
 ## Live comparison
 
+### Plan, written before the run
+
+- **Builds.** old = `c3b1808`, new = this branch. `bench/public/run.ts`, split `dev-v2` (70 tasks), 1 repeat, 2 shards, both builds back
+  to back on each task. Machine: latveria or giedi-prime, whichever has the lower load at the start; machine and load are recorded.
+- **What decides.** Model turns, tool calls and input tokens per task, paired by task (bootstrap interval and sign-flip test of
+  `bench/public/stats.ts`). Every machine is loaded by other work, which hardly touches these three. Seconds are reported with the
+  load and decide nothing.
+- **Kept only if** turns or calls fall with p < 0.05, input tokens per task do not rise, and passes do not drop. Otherwise the
+  code goes.
+- **More repeats.** If turns or tokens come out unclear, repeats 2 and 3 are added, for both builds. One repeat has misled this
+  project before (+29% tokens that were noise).
+- **Timeouts.** Above about 3% of the runs, the run stops and waits for a quieter hour; its rows are not used.
+- **Waste.** For every reply that got the page: was it followed by the final answer or by another page (used), or by another look
+  at the same page (wasted)? Counted on a few tasks first. If waste dominates there, a smaller size is tried before the full run.
+
+### Result
+
 Not run yet.
