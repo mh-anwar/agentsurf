@@ -835,7 +835,7 @@ const STOP = new Set('a an and are as at be by for from has have in is it its of
 
 export function terms(s: string): string[] {
   const out: string[] = [];
-  for (const raw of s.toLowerCase().split(/[^\p{L}\p{N}$€£%.]+/u)) {
+  for (const raw of s.toLowerCase().split(/[^\p{L}\p{N}\p{Sc}%.]+/u)) {
     let w = raw.replace(/^[.]+|[.]+$/g, '');
     if (!w || STOP.has(w)) continue;
     if (w.length > 4) {
@@ -858,6 +858,17 @@ export interface Hit {
 }
 
 /** BM25 over the page's blocks, plus a bonus for the query appearing verbatim. No model involved. */
+/**
+ * Does the word `w` of a page answer to the word `t` of a query? The same word; for a bare currency or percent sign any
+ * amount with it ('£': "£14.19"); for a number the amount it is in ('14.19': "£14.19", "14.19€"; '359': "359.99").
+ */
+export function sameWord(w: string, t: string): boolean {
+  if (w === t) return true;
+  if (/^[\p{Sc}%]+$/u.test(t)) return w.includes(t);
+  if (w.length <= t.length) return false;
+  return w.replace(/^\p{Sc}+|[\p{Sc}%]+$/gu, '') === t || (w.includes('.') && w.split('.').includes(t));
+}
+
 export function rank(page: Page, query: string): Hit[] {
   const q = [...new Set(terms(query))];
   if (!q.length) return [];
@@ -878,9 +889,7 @@ export function rank(page: Page, query: string): Hit[] {
     let matched = 0;
     for (const t of q) {
       let tf = 0;
-      // find('$') means "prices": a bare currency or percent sign matches any amount; '359.99' matches '$359.99'
-      const symbol = /^[$€£%]+$/.test(t);
-      for (const w of d) if (w === t || (t.length >= 4 && w.startsWith(t)) || (symbol && w.includes(t)) || (w.length > t.length && /^[$€£]/.test(w) && w.replace(/^[$€£]+/, '') === t) || (w.length > t.length && w.includes('.') && w.split('.').includes(t))) tf++;
+      for (const w of d) if (sameWord(w, t) || (t.length >= 4 && w.startsWith(t))) tf++;
       if (!tf) continue;
       matched++;
       const n = df.get(t) ?? 1;
