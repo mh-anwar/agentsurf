@@ -97,7 +97,7 @@ const pages: [string, string][] = [
 const LIMIT = Number(arg('--limit') ?? 0);
 if (LIMIT) pages.splice(LIMIT);
 const home = mkdtempSync(join(tmpdir(), 'lp-place-'));
-const env = { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_NO_SANDBOX: '1' } as Record<string, string | undefined>;
+const env = { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_NO_SANDBOX: '1' } as Record<string, string | undefined>;
 delete env.AGENTSURF_CDP;
 
 const results: Record<string, Record<string, any>> = {};

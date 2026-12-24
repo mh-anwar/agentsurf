@@ -205,7 +205,7 @@ export const MCP_VARIANTS: McpVariant[] = [
     label: 'agentsurf',
     // fresh in-memory store per run (no carry-over between runs) unless AW_BASELINE_STORE=sqlite:<file> asks for a warm
     // one (bench/run.ts then keeps only what was learned about sites); the local farm is on 127.0.0.1
-    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: process.env.AW_BASELINE_STORE ?? 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+    spec: { command: 'node', args: [join(REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: process.env.AW_BASELINE_STORE ?? 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
   },
   {
     id: 'agentsurf-lightpanda',
@@ -215,7 +215,7 @@ export const MCP_VARIANTS: McpVariant[] = [
     spec: {
       command: 'node',
       args: [join(REPO, 'src/cli.ts'), 'mcp'],
-      env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN },
+      env: { AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_LIGHT: 'lightpanda', AGENTSURF_LIGHTPANDA: LIGHTPANDA_BIN },
     },
   },
   // other checkouts of this repo (a version before a change, or a variant of it): AW_AGENTSURF_REF, _REF2, _REF3 name them
@@ -223,7 +223,7 @@ export const MCP_VARIANTS: McpVariant[] = [
     id: `agentsurf-ref${n}`,
     server: 'agentsurf',
     label: `agentsurf at AW_AGENTSURF_REF${n}`,
-    spec: { command: 'node', args: [join(process.env[`AW_AGENTSURF_REF${n}`] ?? REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
+    spec: { command: 'node', args: [join(process.env[`AW_AGENTSURF_REF${n}`] ?? REPO, 'src/cli.ts'), 'mcp'], env: { AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' } },
   })),
 ];
 

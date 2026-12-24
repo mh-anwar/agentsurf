@@ -938,6 +938,48 @@ export function installHelpers(win: any): void {
     },
 
     /** the start of what the page says, for a timeout message */
+    /** html('part'): one element as HTML, by id, CSS selector or text (the smallest element with it, and what it stands in) */
+    html(o: { n?: number; part?: string }): { html: string; of: number } | null {
+      const squash = (s: any) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      let el: any = o.n !== undefined ? node(o.n) : null;
+      let of = 1;
+      if (o.n === undefined && o.part === undefined) el = doc.querySelector('main,[role=main]') || doc.body;
+      else if (o.n === undefined) {
+        let all: any[] = [];
+        try {
+          all = Array.from(doc.querySelectorAll(o.part));
+        } catch {}
+        el = all[0];
+        of = all.length;
+        if (!el) {
+          const want = squash(o.part);
+          of = 1;
+          for (let at: any = want && doc.body; at; ) {
+            if (!squash(at.textContent).includes(want)) break;
+            if (!/^(?:script|style|noscript|template)$/.test(tagOf(at))) el = at;
+            at = Array.from(at.children).find((c: any) => !/^(?:script|style|noscript|template)$/.test(tagOf(c)) && squash(c.textContent).includes(want));
+          }
+          // the words alone say little: up to the element that holds them with their neighbours, while that stays small
+          while (el && el.parentElement && el.parentElement !== doc.documentElement && el.parentElement !== doc.body && el.parentElement.outerHTML.length <= 1500) el = el.parentElement;
+        }
+      }
+      if (!el) return null;
+      const c = el.cloneNode(true);
+      const each = [c].concat(Array.from(c.querySelectorAll ? c.querySelectorAll('*') : []));
+      for (const e of each) {
+        if (e !== c && /^(?:script|style|noscript|template)$/.test(tagOf(e))) {
+          e.remove();
+          continue;
+        }
+        if (tagOf(e) === 'svg') e.textContent = '';
+        for (const a of Array.from(e.attributes || []) as any[]) {
+          if (tagOf(e) === 'input' && a.name === 'value' && /password/i.test(e.getAttribute('type') || '')) e.setAttribute('value', '');
+          else if (a.value.length > 200) e.setAttribute(a.name, a.value.slice(0, 80) + '…');
+        }
+      }
+      return { html: String(c.outerHTML).replace(/<!--[^]*?-->/g, '').replace(/[ \t]*\n\s*/g, '\n').replace(/[ \t]{2,}/g, ' '), of };
+    },
+
     glance(): string {
       return String((doc.body && doc.body.innerText) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     },

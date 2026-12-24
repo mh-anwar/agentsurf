@@ -75,3 +75,47 @@ export function detectBotWall(r: WallInput): string | undefined {
   }
   return undefined;
 }
+
+// ───────────────────────────── what the agent is told ─────────────────────────────
+
+/** Said by a check itself, to the visitor in front of it (not "we use a captcha", which any page may say). */
+const CHECK_TEXT = /verify (?:that )?you(?:'|’)?(?:re| are) (?:a )?human|verifying you are human|are you a (?:human|robot)\?|confirm (?:that )?you(?:'|’)?(?:re| are) (?:not a (?:ro)?bot|(?:a )?human)|unusual traffic from your (?:computer|network)|checking (?:your browser before|if the site connection is secure)|enable javascript and cookies to continue|enable js and disable any ad blocker|press (?:and|&) hold|(?:complete|solve) the (?:security check|captcha|challenge) (?:to|below)|making sure you(?:'|’)re not a (?:ro)?bot|access to this page has been denied|enter the characters you see below/i;
+const CHECK_TITLE = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|attention required|verify(?:ing)? you are human|are you a (?:human|robot)|robot check|checking your browser|(?:security check|captcha)\s*$)/i;
+
+export interface Shown {
+  status: number;
+  title: string;
+  /** the text of the page's content, without its menus */
+  text: string;
+  /** links and buttons on the whole page */
+  acts: number;
+  /** it has a form to sign in or to fill in */
+  form: boolean;
+}
+
+/**
+ * Is this page the site's refusal and not the page that was asked for? `wall`: what the engines recognised it by (a
+ * vendor, a challenge's title), if they did. A page with its content on it is never one, whatever its status: a paywall
+ * with the article (402), an application served with a 403, an article about captchas.
+ */
+export function refusal(p: Shown, wall?: string): 'check' | 'refused' | 'limited' | undefined {
+  const no = p.status === 402 || p.status === 403 || p.status === 429;
+  const says = CHECK_TITLE.test(p.title) || CHECK_TEXT.test(p.text);
+  // Akamai's "Access Denied" and a bare 402 are refusals; there is nothing to check a visitor with
+  const checks = says || (!!wall && wall !== '402 blocked' && wall !== 'akamai' && !/^access denied/i.test(wall));
+  if (no) {
+    if (p.text.length >= 1200 || (p.form && !says)) return undefined;
+    return checks ? 'check' : p.status === 429 ? 'limited' : 'refused';
+  }
+  // with another status only a page that is nothing but the check: no content, no menus, no form
+  if (p.text.length >= 600 || p.form) return undefined;
+  if (wall && wall !== '402 blocked' && wall !== 'captcha') return checks ? 'check' : 'refused';
+  return says && p.acts <= 6 ? 'check' : undefined;
+}
+
+/** The first line of a reply that ends on such a page. */
+export function blockedLine(kind: 'check' | 'refused' | 'limited', status: number): string {
+  const http = status >= 400 ? ` (HTTP ${status})` : '';
+  if (kind === 'check') return `blocked: this site shows a bot check${http}, not the page`;
+  return kind === 'limited' ? `blocked: this site is limiting requests${http}, it did not send the page` : `blocked: this site refused the page${http}`;
+}

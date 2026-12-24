@@ -640,7 +640,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       ].filter(Boolean).join(' and ');
       const quiet = a.idleMs && end - Date.now() > 0 ? '; nothing more is on its way' : '';
       const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
-      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
+      // (a wait that ran its time is told how to go on by the runtime, which knows what the call has left: waitMissed)
+      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, quiet ? `read() shows the page; ${again} waits the full time` : 'read() shows the page');
     }
     if (!a.text) {
       if (!a.ms) return;

@@ -29,7 +29,7 @@ const proxy = createServer((_, res) => {
 });
 await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
 const run = async (program, env = {}) => (await promisify(execFile)(process.execPath, [bundle, 'run', program], {
-  env: { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CHROME_ENGINE: '0', AGENTSURF_USAGE_LOG: '', ...env },
+  env: { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CHROME_ENGINE: '0', AGENTSURF_USAGE_LOG: '', ...env },
   timeout: 20_000,
 })).stdout;
 try {

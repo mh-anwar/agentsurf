@@ -39,6 +39,8 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
 **From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
 `agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
+A run that fails exits with 1 and repeats its failure as the last line (`failed: click('Pay') — nothing clickable matches …`);
+when its output goes into a pipe the line is also on stderr, so `| head`, `| tail` and `| grep` do not hide it.
 
 ### Reporting a bug
 
@@ -62,6 +64,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
 | `find('words')` | only the lines of this page that match |
+| `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage; in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
@@ -70,6 +73,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
+| `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
 | `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
@@ -768,10 +772,13 @@ route(har='trace.har')                             # answer requests from that f
   for the password); `auth(user, pass, origin='https://x.example')` names the origin instead. The password may be a
   `{{secret:name}}` handle, revealed only for an origin the secret is bound to; it is never printed. A password typed
   literally is kept in the session record, so prefer a handle.
-* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause of at most 30 s. The variants hold until
+* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause. The variants hold until
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
-  `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
+  `timeout=` (seconds) is how long to wait, also past the 20 s a step gets by default, up to 50 s for one agent's call
+  (counted from its start; 60 s for a step of `agentsurf test`): Codex, Cursor's command line and other clients on the MCP
+  SDK's default drop a tool call after 60 s. A wait cut short by that says so and names the step that goes on; the page
+  stays open meanwhile. A timeout names what was awaited and the start of what the page says instead. In an
   agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text or an address with no `timeout=` stops
   once nothing more is on its way: the page has been at rest for 2 s, or has written no new word for 6 s although it goes
   on polling. An unanswered request, a question to a socket and a visible "Loading…" are waited for (up to 12 s, 8 s);
@@ -1075,6 +1082,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
+| `AGENTSURF_USAGE_LOG=/file`, `AGENTSURF_USAGE_TEST=1` | keep a usage log, one JSON line per run over the shell or MCP; `agentsurf usage` sums it up. A line has the time, the agentsurf version, `shell` or `mcp`, a random id shared by the runs of one session and used nowhere else, the site's host, the step names, whether it worked, engine, size and duration, and for a failure its wording with quoted text and numbers masked. Never page content, what was typed, or an address past the host. The second marks runs of a benchmark or a test, which the summary leaves out (set by agentsurf's own; assumed under `node --test`) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
 ## Lightpanda engine (optional)
@@ -1147,7 +1155,16 @@ as you, so keep the allow list as narrow as the work needs.
 Some sites, and above all search engines, refuse automated visitors, and an address that has made many automated requests
 gets flagged. Google's `/sorry` captcha is the common case: from a flagged address it is shown to every engine, agentsurf's
 included. agentsurf detects walls and tells the agent plainly; it does not solve captchas or evade detection with stealth
-patches. What does work:
+patches.
+
+In an agent's call (MCP, `agentsurf run`, REST) a reply that ends on such a page is not a success and never starts with `ok:`.
+Its first line is `blocked: this site shows a bot check (HTTP 403), not the page` (or `refused the page` for a plain 402 or
+403, `is limiting requests` for a 429), and the second is one next step: the user's own browser when the extension was set
+up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
+status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
+captchas. `agentsurf test` reports the status as before and decides nothing by it.
+
+What does work:
 
 - **`search('...')` never needs Google's own pages.** It asks keyed APIs first (Brave API, SearXNG, Serper, Tavily, and
   Google's Programmable Search JSON API with `AGENTSURF_GOOGLE_CSE_KEY` and `AGENTSURF_GOOGLE_CSE_CX`), then Bing, Brave,

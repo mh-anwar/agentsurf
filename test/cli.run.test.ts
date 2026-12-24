@@ -34,3 +34,25 @@ test('run: what is wrong with the arguments is said, and --help names both ways'
   assert.equal(run(['run', '-f', 'x.aw', 'view()']).code, 2);
   assert.match(run(['--help']).out, /-f, --file FILE[\s\S]*read it from stdin/);
 });
+
+test('a failed run repeats its failure, short, as the last line, and a pipe does not hide it', () => {
+  const page = join(dir, 'page.html');
+  writeFileSync(page, `<title>Orders</title><main><h1>Orders</h1>${'<p>An order of usb hubs</p>'.repeat(300)}</main>`);
+  const program = `open('file://${page}'); view(); click('Pay the bill')`;
+  const env = { ...process.env, AGENTSURF_HOME: dir, AGENTSURF_STORE: 'memory:', AGENTSURF_USAGE_LOG: '', AGENTSURF_ALLOW_FILE: '1' };
+  const sh = (tail: string, p = program) => spawnSync('sh', ['-c', `"${process.execPath}" "${cli}" run -f - ${tail}`], { input: p, encoding: 'utf8', env });
+  const FAILED = /^failed: (?:open|click)\(.* — .{5,160}$/;
+  const whole = run(['run', '-f', '-'], program);
+  assert.equal(whole.code, 1);
+  assert.match(whole.out.split('\n')[0], /^✗ /);
+  assert.match(whole.out.trimEnd().split('\n').at(-1)!, FAILED);
+  assert.match(sh('| tail -1').stdout.trim(), FAILED);
+  for (const filter of ['| head -1', '| grep -c nothing', '| tail -1']) {
+    const r = sh(filter);
+    assert.match(r.stderr.trim(), FAILED, `${filter}: ${r.stderr}`);
+  }
+  // nothing is added to a run that worked, to one line that says it already, or to JSON
+  assert.equal(sh('| cat', "help('bug')").stderr, '');
+  assert.doesNotMatch(sh('| cat', "help('bug')").stdout, /failed:/);
+  assert.doesNotThrow(() => JSON.parse(run(['run', '--json', program]).out));
+});
