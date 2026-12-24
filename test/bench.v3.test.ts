@@ -164,7 +164,7 @@ describe('the page at the end', () => {
     // slow to answer, dies of an interrupt, does not leave by itself
     writeFileSync(server, `import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
 writeFileSync(process.argv[2], String(process.pid)); let calls = 0;
-createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); calls++; const text = m.params?.name === 'web' ? '* tab 1: T - https://x.org/' + calls : 'echo ' + m.id;
+createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); calls++; const text = m.id === 7 ? 'echo ' + m.id : m.params._meta?.version === 'new' && !m.params._meta.progressToken ? '* tab 1: T - https://x.org/' + calls : 'the fields every request needs are missing';
   setTimeout(() => console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text }] } })), 300); });
 setInterval(() => {}, 1000);`);
     const endings: Record<string, (pid: number) => void> = {
@@ -177,7 +177,7 @@ setInterval(() => {}, 1000);`);
       const child = spawn(process.execPath, [new URL('../bench/baselines/final-page.ts', import.meta.url).pathname, out, 'agentsurf', '--', process.execPath, server, pidFile], { stdio: ['pipe', 'pipe', 'inherit'] });
       let said = '';
       const reply = new Promise<void>((resolve) => child.stdout.on('data', (c) => { said += c; if (said.includes('\n')) resolve(); }));
-      child.stdin.write('{"jsonrpc":"2.0","id":7,"method":"x"}\n');
+      child.stdin.write('{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"web","_meta":{"version":"new","progressToken":3}}}\n');
       await reply;
       child.stdin.end();
       end(child.pid!);

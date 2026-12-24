@@ -38,7 +38,8 @@ export async function readFinalPage(path: string, waitMs = 10_000): Promise<Fina
     if (Date.now() > until) return undefined;
     await new Promise((r) => setTimeout(r, 50));
   }
-  const p = JSON.parse(readFileSync(path, 'utf8')) as Partial<FinalPage>;
+  const p = JSON.parse(readFileSync(path, 'utf8')) as Partial<FinalPage> & { said?: string };
+  if (!p.url && process.env.AW_FINAL_PAGE_DEBUG) console.error(`no page address: ${p.said}`);
   return p.url ? { url: p.url, title: p.title ?? '' } : undefined;
 }
 
@@ -61,18 +62,30 @@ async function wrap(out: string, how: string, command: string, args: string[]): 
       if (!line.includes(`"${ID}"`)) continue;
       try {
         const d = JSON.parse(line);
-        if (d.id === ID) answered((d.result?.content ?? []).map((c: { text?: string }) => c.text ?? '').join('\n'));
+        if (d.id === ID) answered((d.result?.content ?? []).map((c: { text?: string }) => c.text ?? '').join('\n') || `an empty answer: ${line.slice(0, 400)}`);
       } catch {}
     }
   });
-  process.stdin.on('data', (c) => server.stdin.write(c));
+  // Newer protocol versions want fields (_meta) in every request: the client's own last call shows which
+  let meta: Record<string, unknown> | undefined, sent = '';
+  process.stdin.on('data', (c: Buffer) => {
+    server.stdin.write(c);
+    sent += c.toString('utf8');
+    for (let nl; (nl = sent.indexOf('\n')) >= 0; sent = sent.slice(nl + 1)) {
+      if (!sent.slice(0, nl).includes('"tools/call"')) continue;
+      try {
+        const { progressToken: _, ...rest } = JSON.parse(sent.slice(0, nl)).params?._meta ?? {};
+        meta = Object.keys(rest).length ? rest : undefined;
+      } catch {}
+    }
+  });
   const finish = async () => {
     if (ended) return;
     ended = true;
     asking = true;
-    server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ID, method: 'tools/call', params: { name: ask.tool, arguments: ask.args } }) + '\n');
-    const text = await Promise.race([answer, gone.then(() => ''), new Promise<string>((r) => setTimeout(() => r(''), 6_000))]);
-    writeFileSync(`${out}.tmp`, JSON.stringify(ask.read(text) ?? {}));
+    server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ID, method: 'tools/call', params: { name: ask.tool, arguments: ask.args, ...(meta ? { _meta: meta } : {}) } }) + '\n');
+    const text = await Promise.race([answer, gone.then(() => 'the server had gone'), new Promise<string>((r) => setTimeout(() => r('no answer in 6 s'), 6_000))]);
+    writeFileSync(`${out}.tmp`, JSON.stringify(ask.read(text) ?? { said: text.slice(0, 500) }));
     renameSync(`${out}.tmp`, out);
     // closing its input is how a client says goodbye; the server closes its browser then
     server.stdin.end();

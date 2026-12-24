@@ -162,7 +162,7 @@ async function judgeRow(r: Row): Promise<void> {
     return;
   }
   r.judge = await judge({ ques: r.ques, site: r.site, web: r.web, ref: r.ref, refType: r.refType, answer: r.refType === 'none' ? blind(r.answer) : r.answer, lastPage: r.lastPage, today: r.date,
-    ...(r.refType === 'none' ? { finalPage: r.finalPage ?? null, pictures: r.transcript ? pictures(r.transcript) : [] } : {}) });
+    ...(r.refType === 'none' ? { finalPage: r.finalPage ? { url: r.finalPage.url, title: blind(r.finalPage.title) } : null, pictures: r.transcript ? pictures(r.transcript) : [] } : {}) });
 }
 
 /** Written whole or not at all: a reader never sees half a file. */
