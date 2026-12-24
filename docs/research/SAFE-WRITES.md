@@ -16,7 +16,17 @@ A request counts when all three hold:
   suggestions, GraphQL queries). For what the agent's own script sends (`js`, `peek`, `call`, `init`) only a request that says itself
   that it reads, a GraphQL query or `…/search`, goes unasked; an address that merely sounds like telemetry or a question does not.
 
-Requests answered by `route()` or a HAR file never left, so they do not count either.
+Requests answered by `route()` or a HAR file never left, so they do not count either, nor what agentsurf asks for itself (its web search).
+
+**All of these go to the approval check. A receipt, and the stop before a repeat, need more: a sign that the request is an act.** Real pages post counters, risk scores and
+heartbeats on nearly every step, and a line about each teaches agents to skip the one that matters. The signs (`src/writes/act.ts`):
+- it is consequential by the existing rules, or a form submission that carries more than search words;
+- it carries something the agent typed into a field that is no search box (kept as a keyed hash, passwords not at all);
+- the agent's own script names its address;
+- on the page's own site: a password field, `DELETE`, or an address or operation that names an act (`/cart/add`, `AddToCart`). A button that names one ("Save changes") counts
+  when nothing else the step sent shows it better.
+
+A request without any of them is not mentioned, then or later.
 
 ## "The same request"
 
@@ -135,6 +145,18 @@ was enough**. The new build used more: 28 thousand tokens against 22 in the bare
 *Found afterwards, by reading the answers:* in the bare set the old build's agent told its user "the order was not placed" in 11 of 15 runs, although the shop had saved it every
 time. With the receipts it never did: 8 said placed, 7 said they could not confirm it. Not planned, labelled by one reader who knew the build.
 
+**Receipts on real sites** (`live.ts`, 40 flows on public sites without an account: open, search, follow a link, play, scroll; nothing sent). Half the sites were looked at while
+the rule was written, the other half was run once, after it was committed:
+
+| | flows with a receipt | receipt lines per flow | requests named per flow |
+|:--|--:|--:|--:|
+| looked at, before → after | 10 → **0** of 20 | 0.60 → 0 | 1.05 → 0 |
+| held out, before → after | 8 → **0** of 20 | 0.45 → 0 | 0.75 → 0 |
+
+0 of 40 still allows for up to about 7 in 100. 14 of the 120 calls failed (a control not found, a refusal), the same with both builds, so some flows were shorter. What it costs: of
+the 20 consequential forms above, sent with approvals off, 19 still get a receipt; `[Go]` sending `POST /rpc` no longer does. The 40 forms, 24 flows and 60 double-order
+visits came out as before.
+
 **Time per page** (`pairs.ts time`, 40 pairs, a busy machine): open +4 ms (95% -10 to 12), click +2 ms (-9 to 7), of about 450 and 400 ms. No measurable cost. The tool description is unchanged by this
 work.
 
@@ -145,7 +167,8 @@ work.
 - **A 200 can carry an error.** Bodies are not read; the receipt states the status, not success.
 - **Not every write is a request we see:** WebSocket messages, GETs that change things under a neutral address, and requests a page delays
   beyond the window.
-- **A consequential request with a neutral address and neutral fields** gets a receipt, not a question (2 of 20 above).
+- **A consequential request with a neutral address and neutral fields** gets no question (2 of 20 above), and no receipt either when its button is neutral too and nothing in it was
+  typed by the agent.
 - **A page's own button whose request sounds like a question or telemetry** (`/order/check`) gets neither, unless its name says what it does.
 - **The name of a control that a script presses** counts in Chrome only, not in the script engine or Lightpanda.
 - **Beacons** never leave Chrome or the script engine at all, so a page that orders by beacon does not work there.

@@ -1092,7 +1092,8 @@ sent: POST /order → 500: it may have gone through
 sent: POST /api/order → no answer (connection lost): it may have gone through
 ```
 
-It covers plain HTTP, the script engine and Chrome. Telemetry, autosave, searches sent by POST and what a page sends by itself are left out. The session keeps the
+It covers plain HTTP, the script engine and Chrome, and only what you would call sending: an order, a message, a form, something that carries what the agent typed, or, on the
+page's own site, an address or button that names an act (`/cart/add`, "Save changes"). Pages post counters and statistics all day; those get no line. The session keeps the
 address, the status and a keyed hash, never what was typed. The status is all it knows: a 200 can still carry an error message.
 
 **No blind repeat.** If an agent's next step would send the same request after an unclear answer (5xx, dropped, timed out, none yet), it is stopped once and
