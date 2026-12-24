@@ -60,6 +60,8 @@ export interface Source {
   total?: number;
   /** the page shows what is in it, as far as text can tell */
   shown?: boolean;
+  /** fields worth knowing of that the rows on the page have and the page does not show, and the field that names a row */
+  extra?: { fields: string[]; by: string };
   /** how many of the rows are in the page's text */
   onPage?: number;
   /** from the page's own site */
@@ -172,13 +174,77 @@ export function isShown(s: Source, text: string): boolean {
   // by the field that tells the rows apart (a name, a title): "keyboards" on every row says nothing about one of them
   const some = s.rows.slice(0, 500);
   let best = 0;
+  let by = '';
   for (const k of Object.keys(s.rows[0])) {
     const vs = some.map((r) => r[k]).filter((v): v is string => typeof v === 'string' && names(v));
     if (vs.length < some.length * 0.8 || new Set(vs).size < vs.length * 0.8) continue;
-    best = Math.max(best, vs.filter((v) => text.includes(v.trim().toLowerCase())).length);
+    const on = vs.filter((v) => text.includes(v.trim().toLowerCase())).length;
+    if (on > best) [best, by] = [on, k];
   }
   s.onPage = best;
-  return best * 2 >= Math.min(some.length, 6);
+  const shown = best * 2 >= Math.min(some.length, 6);
+  if (shown && best >= 3) {
+    const fields = beyond(some.filter((r) => typeof r[by] === 'string' && text.includes((r[by] as string).trim().toLowerCase())).slice(0, 40), text);
+    if (fields.length) s.extra = { fields, by };
+  }
+  return shown;
+}
+
+/** fields people ask for by these names; dates are left out, because a page writes them another way than its data does */
+const CLEAR = /(?:^|[_.])(?:(?:min|max|lowest|highest|sale|list|regular|original|unit|base)[a-z]*_)*(?:[a-z]+_)?(?:price|cost|fee|fare|salary|wage|rating|score|review_count|reviews|stock|inventory|quantity|capacity|seats|phone|telephone|email|address|discount|calories|mileage)(?:_(?:min|max|from|to|low|high|value|average|avg|count|range))?$/;
+const snake = (k: string): string => k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+
+/** What of a value a page could show, as it would be written: 3350 as "3350", "3,350" and "33.50". */
+function written(v: J): string[] {
+  if (typeof v === 'number') return [String(v), v.toFixed(2), v.toLocaleString('en-US'), ...(Number.isInteger(v) && v >= 100 ? [(v / 100).toFixed(2)] : [])];
+  if (typeof v === 'string') return v.trim() ? [v.trim().toLowerCase()] : [];
+  return v !== null && typeof v === 'object' ? Object.values(v).flatMap((x) => (x !== null && typeof x === 'object' ? [] : written(x))) : [];
+}
+
+/** At most three fields with a clear name whose values stand in many of these rows and nowhere on the page. */
+export function beyond(rows: JObj[], text: string): string[] {
+  const at = new Map<string, { has: number; hidden: number; values: Set<string> }>();
+  const look = (o: JObj, depth: number): void => {
+    for (const [k, v] of Object.entries(o)) {
+      if (v === null || typeof v === 'boolean' || v === MASK) continue;
+      const nested = isObj(v) && Object.values(v).some((x) => isObj(x));
+      if (CLEAR.test(snake(k)) && !Array.isArray(v) && !nested) {
+        const said = written(v);
+        if (!said.length || said[0].length > 60 || /^https?:/.test(said[0])) continue;
+        let f = at.get(k);
+        if (!f) at.set(k, (f = { has: 0, hidden: 0, values: new Set() }));
+        f.has++;
+        f.values.add(said.join(' '));
+        if (!said.some((x) => text.includes(x))) f.hidden++;
+      } else if (isObj(v) && depth < 3) look(v, depth + 1);
+    }
+  };
+  for (const r of rows) look(r, 0);
+  // available_max_price beside max_price tells little more
+  for (const k of [...at.keys()]) if ([...at.keys()].some((x) => x !== k && snake(k).endsWith('_' + snake(x)))) at.delete(k);
+  const out = [...at].filter(([, f]) => f.values.size > 1 && f.hidden >= 2 && f.hidden * 3 >= f.has && f.has * 2 >= rows.length).map(([k]) => k);
+  return out.length <= 5 ? out.slice(0, 3) : [];
+}
+
+/** The call that shows them says which they are. */
+function sayExtra(s: Source): string | undefined {
+  return s.extra && `in its data and not on the page: data(${quote(s.name)}, fields=${quote([s.extra.by, ...s.extra.fields].join(','))})`;
+}
+
+/** A field by its name, or by the last part of its name when it stands deeper in the row (ticket.max_price). */
+function fieldOf(o: JObj, want: string, depth = 0): J | undefined {
+  const own = Object.keys(o).find((k) => k.toLowerCase() === want);
+  if (own !== undefined) return o[own];
+  const dot = want.indexOf('.');
+  if (dot > 0) {
+    const head = Object.keys(o).find((k) => k.toLowerCase() === want.slice(0, dot));
+    return head !== undefined && isObj(o[head]) ? fieldOf(o[head], want.slice(dot + 1), 3) : undefined;
+  }
+  if (depth < 3) for (const v of Object.values(o)) {
+    const x = isObj(v) ? fieldOf(v, want, depth + 1) : undefined;
+    if (x !== undefined) return x;
+  }
+  return undefined;
 }
 /** the last part of an address with letters in it: what several answers of one kind share (/a1/schedule, /b2/schedule) */
 const kind = (s: Source): string => new URL(s.url).host + ' ' + (new URL(s.url).pathname.split('/').filter((x) => /[a-z]{2}/i.test(x)).pop() ?? '');
@@ -348,7 +414,15 @@ function show(rc: RunCtx, src: Source, find: string, fields: string): void {
   }
   const want = fields.split(/[,\s]+/).filter(Boolean).map((f) => f.toLowerCase());
   if (want.length) {
-    const pick = (o: JObj): JObj => Object.fromEntries(Object.entries(o).filter(([k]) => want.includes(k.toLowerCase())));
+    const pick = (o: JObj): JObj =>
+      Object.fromEntries([
+        ...Object.entries(o).filter(([k]) => want.includes(k.toLowerCase())),
+        // (asked for by a name that stands deeper in the row)
+        ...want.filter((f) => !Object.keys(o).some((k) => k.toLowerCase() === f)).flatMap((f): [string, J][] => {
+          const v = fieldOf(o, f);
+          return v === undefined ? [] : [[f, v]];
+        }),
+      ]);
     const cut = Array.isArray(value) ? (value as JObj[]).map(pick) : pick(value as JObj);
     const none = Array.isArray(cut) ? !cut.some((r) => Object.keys(r).length) : !Object.keys(cut).length;
     if (none) throw new AwError('bad_request', `no field called ${want.join(' or ')}`, `fields: ${Object.keys(src.rows?.[0] ?? (src.value as JObj)).join(', ').slice(0, 300)}`);
@@ -402,6 +476,8 @@ export function partShown(s: Source): string | undefined {
   if (s.total) return `this list is data(${name}): ${s.rows.length} of ${s.total} rows; data(${name}, ${pager ?? 'page'}=…) reads on`;
   const on = s.onPage ?? 0;
   if (s.rows.length <= 500 && s.rows.length - on >= 3 && on < s.rows.length * 0.9) return `this page shows ${on} of the ${s.rows.length} rows it loaded: data(${name}) has them all`;
+  // its own answer says that this was all
+  if (s.beside.some(([k, v]) => /more|next/i.test(k) && /^(?:false|0|)$/.test(v))) return undefined;
   return pager ? `this list is data(${name}), asked with ${shownQuery(s.url)}; data(${name}, ${pager}=…) reads on` : undefined;
 }
 
@@ -418,10 +494,12 @@ async function sayPart(rc: RunCtx, ok: boolean): Promise<void> {
   const mem = (rc.rec.data ??= {});
   if (mem.looked === state) return;
   mem.looked = state;
-  const s = (await sources(rc)).find((x) => x.rows && x.rows.length >= 8 && partShown(x));
+  const s = (await sources(rc)).find((x) => x.rows && ((x.rows.length >= 8 && partShown(x)) || x.extra));
   if (!s || mem.said === s.url) return;
   mem.said = s.url;
-  rc.note(partShown(s)!);
+  const part = s.rows!.length >= 8 ? partShown(s) : undefined;
+  const extra = sayExtra(s);
+  rc.note(part && extra ? `${part}; ${extra}` : part ?? (s.extra ? `this list is data(${quote(s.name)}); ${extra}` : ''));
 }
 
 function withHint(own: VerbHandler): VerbHandler {

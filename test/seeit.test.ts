@@ -157,3 +157,21 @@ describe('several answers of one kind', () => {
     });
   }
 });
+
+// ── 5. eventbrite ──
+const EVENTS = ['Fillmore Slim', 'Reindeer Games', 'Secret Comedy Show', 'Lips and Lashes Brunch'].map((name, i) => ({ id: 1000 + i, name, start_date: '2026-12-26', url: `https://x.example/${i}`, tags: [{ price: 1 }], tickets: { is_free: false, minimum_ticket_price: { currency: 'USD', value: 3000 + i * 111 }, maximum_ticket_price: { currency: 'USD', value: 6587 + i * 131 } } }));
+pages['/api/events'] = json({ events: EVENTS, page_size: 4, has_more_items: false });
+pages['/events'] = page('Events', `<h1>This weekend</h1><ul id=l></ul><script>fetch('/api/events?page_size=4').then(r=>r.json()).then(d=>{l.innerHTML=d.events.map(e=>'<li><a href="/e/'+e.id+'">'+e.name+'</a> From $'+(e.tickets.minimum_ticket_price.value/100).toFixed(2)+'</li>').join('')})</script>`);
+
+describe('data with more in it than the page shows', () => {
+  for (const engine of ['chrome', 'ghost']) {
+    it(`the few clear fields are named, once, with the call that shows them (${engine})`, async () => {
+      const a = await visit('/events', engine);
+      assert.match(a.first, /this list is data\('events'\); in its data and not on the page: data\('events', fields='name,maximum_ticket_price'\)/, a.first);
+      assert.doesNotMatch(a.first, /reads on/, 'the answer said there is no more');
+      const r = await a.go("data('events', fields='name,maximum_ticket_price')");
+      assert.match(r.text, /Fillmore Slim.*6587/, r.text);
+      assert.doesNotMatch((await a.go('view()')).text, /in its data/);
+    });
+  }
+});
