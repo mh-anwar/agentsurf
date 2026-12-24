@@ -13,7 +13,7 @@ export interface SearchOptions {
   /** results wanted (default 10, max 50) */
   n?: number;
   fetch: Fetcher;
-  /** opens a page in a real browser; asked as soon as two big engines have refused a plain request, or none is left to ask */
+  /** opens a page in a real browser; asked as soon as two big engines have refused a plain request and none has answered, or none is left to ask */
   browse?: Fetcher;
   /** engines asked through `browse`, in order (default: Bing, Brave) */
   browseProviders?: SearchProvider[];
@@ -249,7 +249,7 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
     const refusal = (p: Provider) => {
       if (SECOND_RATE.has(p.family!)) return;
       refused++;
-      if (refused >= 2) void askBrowser();
+      if (refused >= 2 && !runs.some(big)) void askBrowser();
     };
 
     const nextWeb = (): Provider | undefined => {

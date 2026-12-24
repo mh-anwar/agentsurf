@@ -59,6 +59,18 @@ describe('web search in a real browser', () => {
     assert.deepEqual(out.used, ['b']);
   });
 
+  it('two refusals after an answer start none', async () => {
+    let asked = 0;
+    const out = await search('red pandas', {
+      ...base, state: new SearchState(), graceMs: 200,
+      providers: [engine('a', 5, hits('a')), engine('b', 40, wall()), engine('c', 50, wall())],
+      browse: async (req) => (asked++, page(req)),
+      browseProviders: [viaBrowser('big', hits('big'))],
+    });
+    assert.equal(asked, 0);
+    assert.deepEqual(out.used, ['a']);
+  });
+
   it('gives the browser up when a plain engine answers after all, and keeps its results out', async () => {
     let gaveUp = false;
     const out = await search('red pandas', {
