@@ -31,7 +31,7 @@ export interface LintOptions {
  * rt.register('name') in src/ is here.
  */
 export const EXTRA_VERBS: ReadonlySet<string> = new Set([
-  'overflow', 'audit', 'perf', 'record', 'imgdiff', 'records', 'collect', 'map', 'program', 'programs', 'schedule', 'viewport',
+  'overflow', 'look', 'audit', 'perf', 'record', 'imgdiff', 'records', 'collect', 'map', 'program', 'programs', 'schedule', 'viewport',
   'images', 'download',
   'exec', 'request', 'as', 'mail', 'screenshot', 'snapshot',
 ]);

@@ -282,7 +282,7 @@ setTimeout(function(){fetch('/leak-done?ua='+encodeURIComponent(navigator.userAg
   for (const [step, check] of [
     ['shot()', (r: { images?: unknown[]; text: string }) => assert.equal(r.images?.length, 1)],
     ['click(x=10, y=10)', () => {}],
-    ['pdf()', (r: { text: string }) => assert.match(r.text, /saved PDF: .*\.pdf/)],
+    ['pdf()', (r: { text: string }) => assert.match(r.text, /saved .*\.pdf/)],
     ["emulate('iPhone 15')", (r: { text: string }) => assert.match(r.text, /emulating iphone 15/i)],
   ] as const) {
     it(`${step} moves a lightpanda page to chrome`, async () => {

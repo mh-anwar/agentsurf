@@ -105,14 +105,16 @@ read('llms') opens the site's /llms.txt (read('llms-full') for the long one)`,
 schedule() - what the user's scheduled programs found last; schedule('name', n=3) for recent runs. Schedules are added by the user on the command line (agentsurf schedule add NAME "daily 09:00" "program"), never from here.`,
   },
   shots: {
-    about: 'screenshots at several widths, numbered screenshots, PDF, GIF recording',
-    text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot(save=1) keeps the file and prints its path · shot(pdf=1) / pdf() saves a PDF
-shot(widths='375,768,1280', save=1) one picture per width · shot(annotate=1) draws the element numbers of the text view on the picture
+    about: 'screenshots saved to a file, at several widths, numbered; PDF, GIF recording',
+    text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot('pics/home.png') also saves it, full size, and prints the path (.png .jpg .webp .pdf; a relative name is in the working directory; it never replaces a file) · shot(12, 'btn.png') · shot(save=1) picks a name in the downloads folder · shot(pdf=1) / pdf() saves a PDF
+The page's pictures are loaded for it; a note counts those still missing.
+shot('home.png', widths='375,768,1280') one picture per width: home-375.png … · shot(annotate=1) draws the element numbers of the text view on the picture
 record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path`,
   },
   checks: {
-    about: 'layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
-    text: `overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
+    about: 'look() checks a page in one step; layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
+    text: `look('localhost:3000', widths='390,1280') - one step to check a page (without an address: the open one): per width a saved picture and what overflows, is covered or cut off; then console errors and failed requests. full=1 whole page, path='home.png' names the files, allow='favicon' ignores matching lines
+overflow() - does the page scroll sideways, and which elements stick out (at most 5 lines); overflow(clipped=1) adds text cut off by its box; overflow(widths='375,768')
 audit() - a built-in WCAG 2.2 AA subset (not axe-core): alt, labels, names, lang, title, ids, headings, main, tabindex, contrast, target size, aria-hidden. audit('contrast,names') limits it; audit('target24') is the strict 24 px target rule (opt-in); audit(axe=1) runs axe-core if it is installed
 expect(overflow=0) · expect(audit=0) · expect(audit='names,alt') · expect(console=0) (console='warn' includes warnings) · expect(requests=0); allow='favicon,hot-update' ignores matching lines; all=1 covers every page of the session
 perf() - TTFB, FCP, LCP and its element, layout shift (CLS), blocking time (TBT), slowest interaction (INP), requests and KB of the open page; emulate(throttle='slow4g', cpu='mid') and reload() first for a phone's numbers
@@ -157,7 +159,7 @@ const ALIASES: Record<string, string> = {
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
   shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
-  overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
+  look: 'checks', overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
   engine: 'engines', chrome: 'engines', firefox: 'engines', webkit: 'engines', safari: 'engines',
   test: 'testing', tests: 'testing', matrix: 'testing', conditions: 'testing',
   bugs: 'bug', report: 'bug',

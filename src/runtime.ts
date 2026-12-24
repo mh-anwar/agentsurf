@@ -36,6 +36,7 @@ import { describeThrottle, isOffline, slowFactor, withConditions } from './condi
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
+import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -321,6 +322,8 @@ export class RunCtx {
   label = '';
   /** the last js() value whole (RunOptions.value) */
   value?: string;
+  /** the caller reads files here (RunOptions.files): pictures are saved, and with 'only' not returned */
+  files?: 'also' | 'only';
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -902,6 +905,7 @@ export class RunCtx {
     this.lastBytes = loaded.bytes;
     this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
+    for (const w of loaded.warn ?? []) this.note(w);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
       this.rt.rememberPrePage(this.ctx.id, p);
@@ -2665,10 +2669,10 @@ const VERBS: Record<string, VerbHandler> = {
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
   },
 
-  /** shot() · shot(12) one element · shot(full=1) whole page · shot(pdf=1) · shot(save=1) also keep the file */
+  /** shot() · shot('name.png') saved · shot(12) one element · shot(full=1) whole page · shot(pdf=1) */
   async shot(rc, step) {
-    // shot(widths='375,768', save=1) and shot(annotate=1) are in src/checks
-    const more = step.opts.widths !== undefined || truthy(step.opts.annotate) ? rc.rt.verbHandler('shot_more') : undefined;
+    // files, widths= and annotate= are in src/checks/shot.ts; without that pack only the picture itself
+    const more = rc.rt.verbHandler('shot_more');
     if (more) return more(rc, step);
     const n = typeof step.args[0] === 'number' || typeof step.args[0] === 'string';
     const pdf = truthy(step.opts.pdf);
@@ -2679,7 +2683,7 @@ const VERBS: Record<string, VerbHandler> = {
       if ('portable' in r) throw new AwError('bad_request', `${r.n} is from an earlier page`);
       target = r.act.n;
     }
-    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf, save: truthy(step.opts.save) });
+    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf });
     if (res.value) rc.note(res.value);
     if (!pdf) rc.note('screenshot attached');
   },
@@ -3586,7 +3590,9 @@ export class RuntimeImpl implements Runtime {
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
+    rc.ctx.pictures = wantsPictures(steps);
     rc.tenant = opts.tenant;
+    rc.files = opts.files;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;

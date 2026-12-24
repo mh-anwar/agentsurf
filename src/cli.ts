@@ -251,7 +251,7 @@ async function main() {
     attachUsageLog(rt, 'shell');
     survivePipe();
     try {
-      const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true });
+      const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true, files: f.json ? 'also' : 'only' });
       if (f.json) console.log(JSON.stringify(r, null, 2));
       else {
         console.log(r.text);

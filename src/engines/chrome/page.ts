@@ -23,12 +23,17 @@ import { addProblem, type Problem } from './problems.ts';
 import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
+import { CANVAS_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export const WORLD = 'agentsurf';
 
 export interface DriverOptions {
   viewport: { width: number; height: number };
   images: boolean;
+  /** pages on this machine and private addresses have their pictures from the start */
+  localPictures?: boolean;
+  /** requests go through a proxy: names are not looked up here */
+  proxied?: boolean;
   isTracker: (host: string) => boolean;
   /** the tracker host list isTracker was built from (also given to the browser as a block list) */
   trackerHosts?: readonly string[];
@@ -343,6 +348,17 @@ export class PageDriver {
   private authTried = new Set<string>();
   /** origin of the last main-frame request: a credentials prompt from it is the page's own */
   private navOrigin = '';
+
+  /** pictures of this document answered with the blank one: address -> the frame that asked */
+  private blanked = new Map<string, string>();
+  /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
+  private picturesOn = false;
+  /** frames a background was put on for a screenshot (restorePictures takes it off) */
+  private styledFrames: string[] = [];
+  /** backgrounds asked for under a marked address (unmarkPicture): request id -> address, address -> did it come */
+  private markedAsks = new Map<string, string>();
+  private markedCame = new Map<string, boolean>();
+  private markedSeq = 0;
   /** how JS dialogs are answered (the agent changes it with dialog()) */
   dialogAnswer: { accept: boolean; text: string } = { accept: true, text: '' };
   private downloads = new Map<string, { name: string; url: string; state: 'running' | 'done' | 'failed'; path: string; bytes: number }>();
@@ -491,6 +507,10 @@ export class PageDriver {
       this.url = String(f.url ?? '') + String(f.urlFragment ?? '');
       this.docSeq++;
       this.consoleLog = [];
+      this.blanked.clear();
+      this.markedAsks.clear();
+      this.markedCame.clear();
+      this.picturesOn = false;
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -588,7 +608,7 @@ export class PageDriver {
       const e = p.entry ?? {};
       if (e.source === 'javascript') return; // already seen as console or exception
       if (e.source === 'network' && tabIcon('Other', String(e.url ?? ''))) return;
-      this.pushConsole(String(e.level ?? 'info') === 'warning' ? 'warning' : String(e.level ?? 'info'), `${oneLine(e.text)}${e.url ? ` (${clip(String(e.url), 100)})` : ''}`);
+      this.pushConsole(String(e.level ?? 'info') === 'warning' ? 'warning' : String(e.level ?? 'info'), `${oneLine(e.text)}${e.url ? ` (${clip(unmarkPicture(String(e.url)), 100)})` : ''}`);
     });
     s.on('Runtime.exceptionThrown', (p) => {
       {
@@ -643,6 +663,13 @@ export class PageDriver {
       const now = Date.now();
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
+      if (type === 'Image' && p.request) {
+        const real = unmarkPicture(String(p.request.url ?? ''));
+        if (real !== p.request.url) {
+          this.markedAsks.set(String(p.requestId), p.request.url);
+          p.request.url = real;
+        }
+      }
       if (type === 'Document' && p.frameId !== this.mainFrame) this.foreignLoaders[this.ownSite(String(p.request?.url ?? '')) ? 'delete' : 'add'](String(p.loaderId ?? ''));
       this.lastNet = now;
       if (!this.foreignLoaders.has(String(p.loaderId ?? ''))) this.lastOwnNet = now;
@@ -682,6 +709,10 @@ export class PageDriver {
         rec.mime = String(p.response?.mimeType ?? '');
         rec.protocol = String(p.response?.protocol ?? '');
       }
+      if (p.response && this.markedAsks.has(String(p.requestId))) {
+        p.response.url = unmarkPicture(String(p.response.url ?? ''));
+        if (Number(p.response.status) >= 400 && !/^image\//i.test(String(p.response.mimeType ?? ''))) this.markedCame.set(this.markedAsks.get(String(p.requestId))!, false);
+      }
       if (Number(p.response?.status) >= 400 && !tabIcon(type, rec?.url ?? String(p.response?.url ?? ''))) this.problem('request', 'error', `${rec?.method ?? 'GET'} ${p.response.status} ${p.response.url ?? rec?.url ?? ''}`, type === 'Document' && p.frameId === this.mainFrame);
       if (type === 'EventSource') this.inflight.delete(p.requestId);
       if (type === 'Document' && p.frameId === this.mainFrame && p.requestId === p.loaderId) {
@@ -693,6 +724,7 @@ export class PageDriver {
     });
     s.on('Network.loadingFinished', (p) => {
       if (this.gateIds.delete(String(p.requestId))) return;
+      this.markedDone(String(p.requestId), true);
       const row = this.netLog.get(p.requestId);
       if (row) {
         row.size = Number(p.encodedDataLength) || 0;
@@ -703,6 +735,7 @@ export class PageDriver {
     });
     s.on('Network.loadingFailed', (p) => {
       if (this.gateIds.delete(String(p.requestId))) return;
+      this.markedDone(String(p.requestId), false);
       const rec = this.netLog.get(p.requestId);
       if (rec && !p.canceled) rec.failed = String(p.blockedReason ? 'blocked' : p.errorText ?? 'failed').replace(/^net::/, '');
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
@@ -754,7 +787,11 @@ export class PageDriver {
   /** A paused request of the page, or of one of its workers that has interception of its own (`s` answers it). */
   private async onPaused(p: any, s: CdpSession): Promise<void> {
     const id = p.requestId;
-    const url: string = p.request?.url ?? '';
+    const asked: string = p.request?.url ?? '';
+    const url = p.resourceType === 'Image' ? unmarkPicture(asked) : asked;
+    // a background loaded for a screenshot: everything below, and the site, sees its real address
+    if (url !== asked) p.request.url = url;
+    const goOn = url !== asked ? { requestId: p.requestId, url } : { requestId: p.requestId };
     const fail = () => s.send('Fetch.failRequest', { requestId: id, errorReason: 'BlockedByClient' }).catch(noop);
     try {
       const type: string = p.resourceType ?? 'Other';
@@ -791,12 +828,13 @@ export class PageDriver {
       const routed = route?.pass ? undefined : route;
       const har = routed ? undefined : this.harFor(p, mainDoc);
       if (!mainDoc && !routed && !har?.answer) {
-        if (type === 'Image' && !this.opts.images && !this.opts.lightpanda) {
+        if (type === 'Image' && !this.opts.lightpanda && !(await this.wantsPictures())) {
           this.counters.blocked++;
+          if (this.blanked.size < 3000) this.blanked.set(url, String(p.frameId ?? ''));
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
-        if (BLOCKED_TYPES.has(type) || (type === 'Image' && !this.opts.images)) {
+        if (BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
           this.counters.blocked++;
           await fail();
           return;
@@ -884,11 +922,22 @@ export class PageDriver {
       }
       if (route?.delay) await sleep(route.delay);
       if (har && (await this.serveHar(p, har, s, mainDoc))) return;
-      await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
+      await s.send('Fetch.continueRequest', goOn).catch(noop);
     } catch (e) {
       // A guard that throws has not said yes.
       if (p.resourceType === 'Document' && p.frameId === this.mainFrame) this.policy = { url, reason: `policy check failed: ${(e as Error).message}` };
       await fail();
+    }
+  }
+
+  /** Are this document's pictures fetched? On this machine and private addresses always; elsewhere when a step needs them. */
+  private wantsPictures(): boolean | Promise<boolean> {
+    if (this.opts.images || this.picturesOn || this.ctx?.pictures) return true;
+    if (!this.opts.localPictures) return false;
+    try {
+      return localHost(new URL(this.navOrigin || this.url).hostname, !this.opts.proxied);
+    } catch {
+      return false;
     }
   }
 
@@ -911,6 +960,102 @@ export class PageDriver {
       }
     }
     return v;
+  }
+
+  // ───────────────────────────── pictures (../pictures.ts) ─────────────────────────────
+
+  /**
+   * Fetch the blocked pictures in `box` (page coordinates; none: the whole page) and wait for them and for the ones still
+   * on their way. Backgrounds (css) stay on the page until restorePictures().
+   */
+  async showPictures(o: Pick<PicturesWanted, 'box' | 'max'> & { css?: boolean } = {}): Promise<PicturesReport> {
+    const none: PicturesReport = { missing: [], canvas: false, styled: [] };
+    if (this.opts.lightpanda) return none;
+    this.picturesOn = true;
+    const failed: string[] = [];
+    for (const r of this.netLog.values()) if (r.type === 'Image' && !r.ours && (r.failed || (r.status >= 400 && !/^image\//i.test(r.mime ?? '')))) failed.push(r.url);
+    // the browser remembers the blank answers: an empty memory cache makes it ask again
+    if (this.blanked.size) await this.s.send('Network.setCacheDisabled', { cacheDisabled: true }).then(() => this.s.send('Network.setCacheDisabled', { cacheDisabled: false })).catch(noop);
+    const end = Date.now() + PICTURES_MS;
+    const css = o.css ? `aw-pic=${++this.markedSeq}` : undefined;
+    const byFrame = new Map<string, string[]>([[this.mainFrame, []]]);
+    for (const [url, frame] of this.blanked) byFrame.has(frame) ? byFrame.get(frame)!.push(url) : byFrame.set(frame, [url]);
+    const reports = await Promise.all(
+      [...byFrame].slice(0, 12).map(async ([frame, blank]) => {
+        const main = frame === this.mainFrame;
+        const box = main ? o.box : await this.frameView(frame, o.box);
+        if (!main && !box) return none;
+        const want: PicturesWanted = { ...o, css, box, blank, failed, ms: PICTURES_MS };
+        const r = await this.inFrame<PicturesReport>(frame, `(${loadPictures.toString()})(self,${JSON.stringify(want)})`).catch(() => none);
+        if (r.styled.length) this.styledFrames.push(frame);
+        return r;
+      }),
+    );
+    const styled = reports.flatMap((r) => r.styled);
+    while (styled.some((u) => !this.markedCame.has(u)) && Date.now() < end) await sleep(20);
+    if (styled.length) await this.run('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))', { awaitPromise: true, timeoutMs: 1000 }).catch(noop);
+    const late = styled.filter((u) => !this.markedCame.get(u)).map(unmarkPicture);
+    const missing = [...new Set([...reports.flatMap((r) => r.missing), ...late])].filter((u) => {
+      try {
+        return !this.opts.isTracker(new URL(u).hostname);
+      } catch {
+        return true;
+      }
+    });
+    return { missing, canvas: reports.some((r) => r.canvas), styled };
+  }
+
+  private markedDone(id: string, ok: boolean): void {
+    const url = this.markedAsks.get(id);
+    if (url === undefined) return;
+    this.markedAsks.delete(id);
+    if (!this.markedCame.has(url)) this.markedCame.set(url, ok);
+  }
+
+  /** What to say of a screenshot whose pictures are not all there. */
+  tellPictures(r: PicturesReport): void {
+    if (r.missing.length) this.warn(missingNote(r.missing));
+    if (r.canvas) this.warn(CANVAS_NOTE);
+  }
+
+  async restorePictures(): Promise<void> {
+    for (const frame of this.styledFrames.splice(0)) await this.inFrame(frame, 'self.__awPicsOff&&self.__awPicsOff()').catch(noop);
+  }
+
+  /** Pictures were blocked on this document, and none have been asked for since. */
+  get picturesBlocked(): boolean {
+    return this.blanked.size > 0 && !this.picturesOn;
+  }
+
+  /** How many pictures on the page have the blank one's size. */
+  async blankSized(): Promise<number> {
+    return this.run<number>(`(()=>{var __name=(f)=>f;return (${blankSized.toString()})(self,${JSON.stringify([...this.blanked.keys()])})})()`, { timeoutMs: 3000 }).catch(() => 0);
+  }
+
+  /** The part of a frame that shows on the page, in the frame's own page coordinates; undefined when it is outside `box`. */
+  private async frameView(frame: string, box: PicturesWanted['box']): Promise<PicturesWanted['box']> {
+    const view = await this.inFrame<{ x: number; y: number; w: number; h: number }>(frame, '({x:scrollX,y:scrollY,w:innerWidth,h:innerHeight})').catch(() => undefined);
+    if (!view?.w || !view.h) return undefined;
+    if (!box) return view;
+    try {
+      const { backendNodeId } = await this.s.send<{ backendNodeId: number }>('DOM.getFrameOwner', { frameId: frame });
+      const { model } = await this.s.send<{ model: { border: number[] } }>('DOM.getBoxModel', { backendNodeId });
+      const at = await this.run<{ x: number; y: number }>('({x:scrollX,y:scrollY})');
+      const q = model.border;
+      const [x, y, r, b] = [Math.min(q[0], q[6]) + at.x, Math.min(q[1], q[3]) + at.y, Math.max(q[2], q[4]) + at.x, Math.max(q[5], q[7]) + at.y];
+      if (r < box.x || x > box.x + box.w || b < box.y || y > box.y + box.h) return undefined;
+    } catch {
+      // a frame inside a frame, or gone: load what it shows
+    }
+    return view;
+  }
+
+  /** Evaluate in the engine's isolated world of one frame. */
+  private async inFrame<T>(frame: string, expression: string): Promise<T> {
+    const contextId = frame === this.mainFrame ? await this.world() : (await this.s.send<{ executionContextId: number }>('Page.createIsolatedWorld', { frameId: frame, worldName: WORLD })).executionContextId;
+    const r = await this.s.send<any>('Runtime.evaluate', { expression: `(()=>{var __name=(f)=>f;return ${expression}})()`, contextId, awaitPromise: true, returnByValue: true }, PICTURES_MS + 5000);
+    if (r.exceptionDetails) throw new AwError('internal', `page script failed: ${clip(oneLine(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text), 300)}`);
+    return r.result?.value;
   }
 
   // ───────────────────────────── WebSockets (wsgate.ts) ─────────────────────────────
@@ -1439,7 +1584,7 @@ export class PageDriver {
 
   /** What the open document has asked the network for, for perf(): requests and bytes by type. */
   traffic(): Traffic {
-    const out: Traffic = { types: [], skipped: [], images: this.opts.images };
+    const out: Traffic = { types: [], skipped: [], images: this.opts.images || !this.blanked.size };
     const types = new Map<string, { type: string; n: number; bytes: number }>();
     const skipped = new Map<string, number>();
     let largest: NetRow | undefined;
@@ -1777,6 +1922,15 @@ export class PageDriver {
   /** How many events wait to be told (a dialog answered, a download): one more after an action is an effect of it. */
   eventCount(): number {
     return this.events.length;
+  }
+
+  /** Said with the call's own result, not with the page (Loaded.warn). */
+  warn(text: string): void {
+    if (!this.warnings.includes(text)) this.warnings.push(text);
+  }
+  private warnings: string[] = [];
+  takeWarnings(): string[] {
+    return this.warnings.splice(0);
   }
 
   takeEvents(): string[] {

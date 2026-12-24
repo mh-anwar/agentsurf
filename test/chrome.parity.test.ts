@@ -129,10 +129,10 @@ describe('chrome parity verbs', { concurrency: false }, () => {
 
   it('pdf and screenshots can be kept as files', async () => {
     const t = await go('pdf1', "pdf(); shot(save=1)");
-    const pdf = /saved PDF: (\S+\.pdf)/.exec(t);
+    const pdf = /saved (\S+\.pdf)/.exec(t);
     assert.ok(pdf, t);
     assert.ok(readFileSync(pdf[1]).subarray(0, 4).toString() === '%PDF');
-    const jpg = /saved screenshot: (\S+\.jpg)/.exec(t);
+    const jpg = /saved (\S+\.jpg) \(1280x800\)/.exec(t);
     assert.ok(jpg && existsSync(jpg[1]), t);
   });
 });

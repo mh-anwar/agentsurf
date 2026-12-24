@@ -74,7 +74,9 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
-| `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
+| `view()` · `links('words')` | whole page again, URLs |
+| `shot()` · `shot('home.png')` · `shot(12)` · `shot(full=1)` · `shot(pdf=1)` | a screenshot, also saved to a file, of one element, of the whole page, a PDF (see [Screenshots](#screenshots)) |
+| `look('localhost:3000', widths='390,1280')` | check a page in one step: a picture per width, layout faults, console errors, failed requests ([more](#checking-a-page-in-one-step)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
@@ -464,22 +466,56 @@ substring, case-insensitively), and an anchored one on a control to click (`/^De
 
 Four kinds of check that a Playwright suite usually carries as code. Each is a step an agent can run and an
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
-fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
-downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
-on its own for a run whose tests take screenshots, check layout, accessibility, console, requests or performance (`--images`
-forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
+fetched without a browser is reopened in it (the result says so), the way `emulate()` does. The page's
+pictures are loaded for them (see [Pictures in screenshots](#pictures-in-screenshots)). `agentsurf test` loads every
+page's pictures for a run whose tests take screenshots, check layout, accessibility, console, requests or performance
+(`--images` forces it).
 
 ```
+look('localhost:3000', widths='390,1280')   all of it in one step: pictures, layout, console, requests
 overflow()                          horizontal overflow at the current viewport
 overflow(clipped=1)                 ... and text cut off by its own box;  overflow(widths='375,768') at several widths
 audit()   audit('contrast,names')   built-in accessibility rules, grouped by rule;  audit(axe=1) runs axe-core if installed
-shot(widths='375,768,1280', save=1) one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
+shot('home.png', widths='375,1280') one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
 record('demo') ... record(stop=1)   the chrome page as an animated GIF
 expect(overflow=0)  expect(no_overflow=1)  expect(audit=0)  expect(audit='names,alt')
 expect(console=0)   expect(console='warn')  expect(requests=0)   (allow='favicon,hot-update', all=1)
 screenshot('home', widths='375,768', threshold=0.01)        in test files: compare with a saved picture
 # console: clean, allow=favicon                              header: expect(console=0) ends every test
 ```
+
+#### Checking a page in one step
+
+`look('localhost:3000', widths='390,1280')` loads the page fresh in the browser, and at each width saves a picture and checks the
+layout; then come the console errors and failed requests since it loaded:
+
+```
+note: 1 picture is missing from this screenshot (gone.png)
+Shop — http://localhost:3000/
+390 px: /home/me/.agentsurf/downloads/s1/shot-w390-20261224100501.jpg (390x800)
+  the page scrolls sideways: 616 px of content in a 390 px viewport (226 px too wide)
+  overflows by 226 px: <div.price> "A price table" 600 px wide in a 390 px viewport
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+1280 px: /home/me/.agentsurf/downloads/s1/shot-w1280-20261224100502.jpg (1280x800)
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+console: 1 error
+  error: cart total is NaN
+requests: 1 failed
+  GET 404 /gone.png
+```
+
+* `look()` checks the page that is open, as it is now. `widths=` defaults to `390,1280`; `full=1` takes whole pages;
+  `path='home.png'` names the files (`home-390.png` …); `allow='favicon'` ignores matching console lines and requests.
+* It is made of `shot(widths=…)`, `overflow()` and the checks of `expect(console=0, requests=0)`; use those for more lines or to
+  assert. New in it is the check of controls: each link, button and field (the first 500) is brought to the middle of the screen
+  and tried at five points. **Covered** means that something else is on top at three or more of them; **cut off**, that a box around it
+  hides more than a quarter of it. A control that is wholly hidden (a carousel's next slide) or in a line shortened with an ellipsis is not reported. The viewport, the scroll
+  positions and the page are left as they were. Contents of frames are not tried.
+* **What it costs.** The text is about 100 to 400 tokens. In a tool call the pictures come back too, 1024 px wide at most, as long as
+  they add up to 1,600 tokens (width x height / 750, as Claude counts them): 390x800 is about 420 tokens and 1280x800 about 870, so the
+  default two make about 1,300. Pictures beyond that are only in their files, and a note says so. Over the shell there are only files.
 
 **`overflow()`** says whether the document scrolls sideways (`scrollWidth > clientWidth`) and which elements stick
 out: those whose right edge is past the viewport or that are wider than it. Elements inside something that
@@ -563,9 +599,27 @@ file, or under a `##` test (`# console: off` turns it off there), applies `expec
 every test, for the test's first user and for each `as('name')` user (their lines start with `first user:` or `as('name'):`, once per user, the rest of that user's lines indented); the
 file then runs in chrome from the first page, so the console is the browser's.
 
-**Screenshots at several widths.** `shot(widths='375,768,1280', save=1)` resizes the viewport to each width, takes a
-picture, and restores the viewport. With `save=1` the files go to the session's downloads folder (full size, the
-width in the name) and one line each is printed; without it the images are returned, as `shot()` does:
+#### Screenshots
+
+`shot()` returns a picture of the visible page, 1024 px wide at most. `shot('home.png')` also saves it, full size, and says
+where:
+
+```
+saved /home/me/project/home.png (1280x800)
+```
+
+* The name's ending is the format: `.png`, `.jpg`, `.webp` (Chrome) or `.pdf`. `shot(12, 'button.png')` is one element,
+  `shot('page.png', full=1)` the whole page. Playwright's `screenshot({ path: 'home.png', fullPage: true })` works too.
+* A relative name is taken from the working directory. The folders are `download()`'s: the working directory and the downloads
+  folder, and nothing hidden in them. Any other is refused, and the answer names the allowed ones. A file that is already there
+  is never replaced: the new one becomes `home (1).png`, and a note says so.
+* `shot(save=1)` picks a name in the session's downloads folder.
+* From a shell (`agentsurf run`) every `shot()` is saved and its path printed, with no flag. With `--json` the pictures are in the
+  answer as well. In a tool call (MCP) the picture comes back too; for Claude it costs about 900 tokens at 1280x800.
+
+**At several widths.** `shot('home.png', widths='375,768,1280')` resizes the viewport to each width, takes a picture
+(`home-375.png` …), and restores the viewport. With `save=1` instead of a name the files go to the session's downloads
+folder; with neither the images are only returned:
 
 ```
 375 px wide: /home/me/.agentsurf/downloads/s1/shot-w375-20261112044408.jpg (375x800 px, 3 KB)
@@ -585,6 +639,23 @@ difference leaves the new picture next to the baseline as `….actual.jpg`:
   step:  screenshot('box', widths='375,768')
   error: screenshot 'box' at 375 px differs from the baseline in 9.6% of pixels (limit 1%); the new picture is __aw_screenshots__/shot/look.box.375.actual.jpg; --update accepts it
 ```
+
+#### Pictures in screenshots
+
+Reading a page needs no pictures, so the browser does not download them: each `<img>` gets a blank 24x24 one. They are
+loaded when something looks at them:
+
+| | pictures |
+|:--|:--|
+| a page on this machine or a private address (`localhost`, `192.168.…`, `nas.local`) | from the start |
+| a program with `shot()`, `overflow()`, `audit()`, `record()`, or `js()` that reads a picture (`naturalWidth`, `drawImage` …) | from the start, on every page it opens |
+| `shot()` in a later call, on a page opened for its text | the blocked ones the screenshot shows are loaded first: `<img>`, `srcset`, `<picture>`, lazy ones in view, CSS backgrounds; at most 5 s |
+| `AGENTSURF_IMAGES=1` / `AGENTSURF_IMAGES=0` | always / only when one of the steps above needs them, on local pages too |
+
+What could not be loaded is said: `note: 3 pictures are missing from this screenshot (hero.webp, logo.svg, …)`. A canvas
+keeps what was drawn on it, so one drawn while pictures were blocked may lack them; the note then says to run
+`reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size. Fonts and
+video are not downloaded, for screenshots neither.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf
@@ -704,7 +775,7 @@ agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them),
   paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
   only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
 - A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
-- agentsurf never loads fonts, media and trackers, and images only when asked: a real visitor's page is heavier. The last
+- agentsurf never loads fonts, media and trackers, and images only of local pages or when asked: a real visitor's page is heavier. The last
   line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
 - Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
   route change (`pushState`) does not start a new measurement.

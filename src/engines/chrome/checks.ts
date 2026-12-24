@@ -59,7 +59,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -67,6 +67,8 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
   switch (a.what) {
     case 'overflow':
       return JSON.stringify(await d.run(inPage(`C.overflow(${JSON.stringify({ clipped: !!args.clipped, max: args.max })})`), { timeoutMs: 20_000 }));
+    case 'controls':
+      return JSON.stringify(await d.run(inPage('C.controls()'), { timeoutMs: 20_000 }));
     case 'audit':
       if (typeof args.axe === 'string') return JSON.stringify(await runAxe(d, args.axe, args as { tags?: string[]; disable?: string[]; exclude?: string[] }));
       return JSON.stringify(await d.run(inPage(`C.audit(${JSON.stringify({ rules: args.rules ?? [] })})`), { timeoutMs: 30_000 }));
