@@ -135,7 +135,8 @@ if (positionals[0] === 'teach') {
     rmSync(taughtTrails, { recursive: true, force: true });
     for (const [i, home] of homes.entries()) {
       if (existsSync(join(home, 'trails'))) cpSync(join(home, 'trails'), taughtTrails, { recursive: true });
-      if (!i) copyFileSync(join(home, 'state.db'), taught);
+      if (!existsSync(join(home, 'state.db'))) continue;
+      if (!i || !existsSync(taught)) copyFileSync(join(home, 'state.db'), taught);
       else {
         const d = new DatabaseSync(taught);
         d.prepare('ATTACH ? AS lane').run(join(home, 'state.db'));
@@ -169,7 +170,7 @@ if (positionals[0] === 'run') {
             try {
               if (existsSync(taught)) copyFileSync(taught, join(home, 'state.db'));
               if (arm !== 'empty') {
-                cpSync(taughtTrails, join(home, 'trails'), { recursive: true });
+                if (existsSync(taughtTrails)) cpSync(taughtTrails, join(home, 'trails'), { recursive: true });
                 // the farm the agents learned on had another port than this shard's
                 prepare(join(home, 'trails'), { from: `:${PORT}`, to: `:${PORT + shard * 10}`, stale: arm === 'stale' });
               }
