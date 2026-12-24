@@ -16,6 +16,7 @@ import type { Tier } from '../types.ts';
 import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
+import { savedPath } from '../checks/shot.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
@@ -782,7 +783,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         const { attach, ...rest } = step.opts;
         const r = await rt.run(cur, stepToSource({ ...step, opts: { ...rest, save: 1 } }), { budget: 200, signal: deadline });
         if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
-        const from = /saved screenshot: (.+?) \(\d+ bytes\)/.exec(r.text)?.[1];
+        const from = savedPath(r.text);
         if (!r.ok || !from || !existsSync(from)) {
           await fail(st, r.ok ? 'the screenshot was not saved' : firstError(r.text, step.src), '');
           break;
@@ -940,7 +941,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // the screen as the test left it, for a person to look at afterwards
       try {
         const r = await rt.run(cur, 'shot(full=1, save=1)', { budget: 200, signal: AbortSignal.timeout(20_000) });
-        const from = /saved screenshot: (.+?) \(\d+ bytes\)/.exec(r.text)?.[1];
+        const from = savedPath(r.text);
         if (from && existsSync(from)) res.shot = saveShot(o.report, from, tc.name);
       } catch {}
     }

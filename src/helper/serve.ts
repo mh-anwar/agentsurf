@@ -229,7 +229,7 @@ export class Helper {
     say(s, { ok: this.rt.leaseOwner });
     try {
       try {
-        say(s, { r: await this.inCall((text) => say(s, { err: text }), () => this.rt.run(session, String(m.program), { budget: typeof m.budget === 'number' ? m.budget : undefined, interactive: true, signal: ac.signal })) });
+        say(s, { r: await this.inCall((text) => say(s, { err: text }), () => this.rt.run(session, String(m.program), { ...m.options, signal: ac.signal })) });
       } catch (e) {
         say(s, { threw: e instanceof Error ? e.message : String(e) });
       }

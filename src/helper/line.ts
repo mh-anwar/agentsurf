@@ -3,7 +3,7 @@
 //   helper  {hi: nonce}                  as soon as it is connected to
 //   caller  {n: nonce, mac}              proof that it can read the folder's token
 //   helper  {mac}                        the same proof back; only now does the caller send anything of its own
-//   caller  {op: 'run', session, program, budget} | {op: 'status'} | {op: 'stop', ifIdle}
+//   caller  {op: 'run', session, program, options} | {op: 'status'} | {op: 'stop', ifIdle}
 //   helper  {ok: owner}                  the call is taken ({retire: 1}: it is not, start another helper)
 //           {err: text} … {hb: 1} …      stderr as it comes; a sign of life every 2 s
 //           {r: result} | {threw: text}  the answer, to be printed at once

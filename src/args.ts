@@ -1,6 +1,7 @@
 // The command line's flags, shared by cli.ts and the small client that `agentsurf run` starts with (run.ts).
 
 import type { AgentsurfConfig } from './index.ts';
+import type { RunOptions } from './types.ts';
 
 export interface Flags {
   _: string[];
@@ -45,4 +46,9 @@ export function config(f: Flags): AgentsurfConfig {
     if (b === 'chrome' || b === 'firefox' || b === 'webkit') c.browser = b;
   }
   return c;
+}
+
+/** How `agentsurf run` runs a program, with the helper or without. Plain data: it is sent to the helper as it is. */
+export function runOptions(f: Flags): Omit<RunOptions, 'signal'> {
+  return { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true, files: f.json ? 'also' : 'only' };
 }

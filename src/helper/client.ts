@@ -6,14 +6,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import type { AgentsurfConfig } from '../index.ts';
 import { loadPolicy, type Policy } from '../guard/policy.ts';
-import type { RunResult } from '../types.ts';
+import type { RunOptions, RunResult } from '../types.ts';
 import { dial, meet, say } from './line.ts';
 import { fileOf, placeFor, program, readInfo, whyNot, type Place } from './place.ts';
 
 export interface Call {
   session: string;
   program: string;
-  budget?: number;
+  options: Omit<RunOptions, 'signal'>;
   /** the answer; called at most once */
   onResult(r: RunResult): void;
   onStderr(text: string): void;
@@ -67,7 +67,7 @@ export async function ask(config: AgentsurfConfig, call: Call): Promise<'answere
         await sleep(50);
         continue;
       }
-      say(line.s, { op: 'run', session: call.session, program: call.program, budget: call.budget });
+      say(line.s, { op: 'run', session: call.session, program: call.program, options: call.options });
       const first = await line.next(STUCK_MS);
       if (!first || first === 'silent' || !first.ok) {
         // ending just now, or stuck before it took the call; it says 'ok' before the first step

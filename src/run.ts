@@ -4,7 +4,7 @@
 // load the whole program: keep its imports small.
 
 import { readFileSync } from 'node:fs';
-import { config, parseArgs, type Flags } from './args.ts';
+import { config, parseArgs, runOptions, type Flags } from './args.ts';
 import { ask, type Lost } from './helper/client.ts';
 import { sayFailure, survivePipe } from './lastline.ts';
 import type { RunResult } from './types.ts';
@@ -26,7 +26,7 @@ export async function quickRun(argv: string[]): Promise<Handed> {
   const r = await ask(config(f), {
     session: typeof f.session === 'string' ? f.session : 'cli',
     program,
-    budget: typeof f.budget === 'string' ? Number(f.budget) : undefined,
+    options: runOptions(f),
     onResult: (x) => printRun(x, f),
     onStderr: (s) => void process.stderr.write(s),
   });

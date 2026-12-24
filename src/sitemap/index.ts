@@ -53,7 +53,7 @@ async function mapVerb(rc: RunCtx, step: Step): Promise<void> {
   const here = rc.rec.page && /^https?:/.test(rc.rec.page.url) ? rc.rec.page.url : undefined;
   if (!arg && !here) throw new AwError('bad_request', "map needs a site: map('docs.example.com'), or open a page first", 'map() with no argument maps the site of the current page');
   const start = arg ? new URL(normalizeUrl(arg, here)) : new URL(here!);
-  rc.outflow(start.pathname + start.search, start.origin);
+  await rc.outflow(start.pathname + start.search, start.origin);
   const seeds = arg ? [start.href] : [start.origin + '/', start.href];
   const map = await mapSite(rc, start.origin, seeds, options(step));
   // everything refused by the guard is an answer in itself, not an empty map

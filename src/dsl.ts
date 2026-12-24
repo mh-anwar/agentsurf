@@ -29,7 +29,7 @@ const ALIAS: Record<string, string> = {
   tick: 'check', setchecked: 'check', untick: 'uncheck',
   grep: 'find', locate: 'find', lookup: 'find', query: 'find', findtext: 'find',
   text: 'read', content: 'read', gettext: 'read', innertext: 'read', textcontent: 'read', more: 'read', next: 'read',
-  snapshot: 'view', look: 'view', observe: 'view', page: 'view', show: 'view', state: 'view', fresh: 'view', ariasnapshot: 'view',
+  snapshot: 'view', observe: 'view', page: 'view', show: 'view', state: 'view', fresh: 'view', ariasnapshot: 'view',
   screenshot: 'shot', capture: 'shot',
   key: 'press', keypress: 'press', keyboard: 'press', hit: 'press',
   sleep: 'wait', pause: 'wait', waitfor: 'wait', waitfortimeout: 'wait', waitforselector: 'wait', waitfortext: 'wait', waitforloadstate: 'wait', waitforurl: 'wait',

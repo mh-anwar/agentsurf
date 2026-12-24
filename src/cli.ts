@@ -12,7 +12,7 @@
 //   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
 //   agentsurf usage [--days N] summary of the usage log
 
-import { config, parseArgs } from './args.ts';
+import { config, parseArgs, runOptions } from './args.ts';
 import type { AgentsurfConfig } from './index.ts';
 import { printRun, quickRun, repeatable, type Handed } from './run.ts';
 import { TOOL } from './tooldoc.ts';
@@ -199,7 +199,7 @@ async function main() {
         printRun({ ok: false, text, stats: { steps: 0, ms: 0, tokens: 0, fetches: 0 } }, f);
         return;
       }
-      printRun(await rt.run(session, h.program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true }), f);
+      printRun(await rt.run(session, h.program, runOptions(f)), f);
     } finally {
       await rt.close();
     }

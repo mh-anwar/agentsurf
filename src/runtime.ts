@@ -32,10 +32,12 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
+import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
+import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -83,7 +85,8 @@ export interface RuntimeDeps {
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
   createJar(data?: CookieData[]): CookieJar;
-  createGuard(state: unknown, sessionId: string): Guard;
+  /** `ask`: puts a consequential step to the person (src/guard/ask.ts) */
+  createGuard(state: unknown, sessionId: string, ask?: AskPerson): Guard;
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
@@ -321,6 +324,8 @@ export class RunCtx {
   label = '';
   /** the last js() value whole (RunOptions.value) */
   value?: string;
+  /** the caller reads files here (RunOptions.files): pictures are saved, and with 'only' not returned */
+  files?: 'also' | 'only';
   /** the page as the agent last saw it, for "what changed" */
   baseline?: { blocks: { hx: string; r: Region; i: string[] }[] };
   /** this run may end with a lazy action pending (RunOptions.lazy on a one-step program; docs/research/LAZY-ACTIONS.md) */
@@ -345,7 +350,7 @@ export class RunCtx {
   /** a wait() ran past the time one engine call gets by default: the steps after it have what is left of the call */
   waited = false;
 
-  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
+  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal, ask?: AskPerson) {
     this.rt = rt;
     this.rec = rec;
     this.refs = new SessionRefs(rec.refs, (rec.refPages ??= []));
@@ -354,7 +359,7 @@ export class RunCtx {
       return p && p.method === 'GET' && /^https?:/.test(p.url) ? p.url : undefined;
     };
     this.jar = rt.deps.createJar(rec.cookies);
-    this.guard = rt.deps.createGuard(rec.guard, rec.id);
+    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask);
     this.budget = budget;
     this.ctx = {
       id: liveId(rec),
@@ -902,6 +907,7 @@ export class RunCtx {
     this.lastBytes = loaded.bytes;
     this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
+    for (const w of loaded.warn ?? []) this.note(w);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
       this.rt.rememberPrePage(this.ctx.id, p);
@@ -971,8 +977,15 @@ export class RunCtx {
     if (!info) return;
     const key = JSON.stringify(info);
     if (this.liveOk === key) return;
-    const v = await this.guard.checkStep(info);
+    const v: AskVerdict = await this.guard.checkStep(info);
     if (!v.ok) throw new AwError('policy', v.reason);
+    if (v.asked && 'do' in action) {
+      // they said yes to what they were shown: minutes may have passed, and a page can put something else under the button
+      const field = this.rec.lastField;
+      await this.reread();
+      this.rec.lastField = field;
+      if (JSON.stringify(liveStep(this.page, action, field)) !== key) throw new AwError('policy', 'the page changed while the user was deciding, so this is no longer what they approved, and it was not done', 'look at the page and do the step again if it is still right: they are asked again');
+    }
     if (v.warn) this.note(v.warn);
     this.liveOk = key;
   }
@@ -1221,9 +1234,10 @@ export class RunCtx {
     this.note(`page re-opened with the ${this.page.tier} engine because ${reason}`);
   }
 
-  outflow(text: string, dest: string) {
+  async outflow(text: string, dest: string): Promise<void> {
     if (!text || !dest) return;
-    const v = this.guard.checkOutflow(text, dest);
+    let v: AskVerdict = this.guard.checkOutflow(text, dest);
+    if (!v.ok && v.ask) v = await v.ask();
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.warn) this.note(v.warn);
   }
@@ -1692,7 +1706,7 @@ async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boo
   if (!known || known.from !== fromKey(url)) return false;
   const to = fillTemplate(known.t, q);
   try {
-    rc.outflow(q, originOf(to));
+    await rc.outflow(q, originOf(to));
     await rc.navigate({ url: to });
   } catch (e) {
     if (e instanceof AwError && e.code === 'policy') throw e;
@@ -1775,7 +1789,7 @@ async function searchHere(rc: RunCtx, q: string): Promise<boolean> {
   const said = rc.interactive ? await published(rc, from) : undefined;
   if (said && said !== form) {
     const back = rc.page.url;
-    rc.outflow(q, originOf(said));
+    await rc.outflow(q, originOf(said));
     await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
       if (e instanceof AwError && e.code === 'policy') throw e;
     });
@@ -2027,7 +2041,7 @@ const VERBS: Record<string, VerbHandler> = {
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
-    rc.outflow(u.pathname + u.search + u.hash, u.origin);
+    await rc.outflow(u.pathname + u.search + u.hash, u.origin);
     if (keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
       const o = rc.rec.opened;
@@ -2166,7 +2180,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
-      rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin);
       await rc.navigate({ url, read: true });
       rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: 0, links }).text);
       return;
@@ -2407,7 +2421,7 @@ const VERBS: Record<string, VerbHandler> = {
     const page = rc.page;
     if (act.k === 'link' && act.href) {
       const u = new URL(act.href);
-      rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin);
       return rc.navigate({ url: act.href, referer: /^https?:/.test(page.url) ? page.url : undefined });
     }
     if ((act.k === 'check' || act.k === 'radio') && !act.js) {
@@ -2435,7 +2449,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
       const f = fieldOf(rc.page, act);
       if (f && !act.js) {
-        rc.outflow(value, originOf(rc.page.forms[act.form!].action));
+        await rc.outflow(value, originOf(rc.page.forms[act.form!].action));
         f.value = value;
         act.val = displayValue(value, act.type) || undefined;
         rehash(block);
@@ -2448,7 +2462,7 @@ const VERBS: Record<string, VerbHandler> = {
       step = retarget(step, act);
     }
     const origin = originOf(rc.page.url);
-    rc.outflow(value, origin);
+    await rc.outflow(value, origin);
     const actual = rc.guard.reveal(value, origin);
     let fp = '';
     const keys = truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined;
@@ -2665,10 +2679,10 @@ const VERBS: Record<string, VerbHandler> = {
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
   },
 
-  /** shot() · shot(12) one element · shot(full=1) whole page · shot(pdf=1) · shot(save=1) also keep the file */
+  /** shot() · shot('name.png') saved · shot(12) one element · shot(full=1) whole page · shot(pdf=1) */
   async shot(rc, step) {
-    // shot(widths='375,768', save=1) and shot(annotate=1) are in src/checks
-    const more = step.opts.widths !== undefined || truthy(step.opts.annotate) ? rc.rt.verbHandler('shot_more') : undefined;
+    // files, widths= and annotate= are in src/checks/shot.ts; without that pack only the picture itself
+    const more = rc.rt.verbHandler('shot_more');
     if (more) return more(rc, step);
     const n = typeof step.args[0] === 'number' || typeof step.args[0] === 'string';
     const pdf = truthy(step.opts.pdf);
@@ -2679,7 +2693,7 @@ const VERBS: Record<string, VerbHandler> = {
       if ('portable' in r) throw new AwError('bad_request', `${r.n} is from an earlier page`);
       target = r.act.n;
     }
-    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf, save: truthy(step.opts.save) });
+    const res = await rc.live({ do: 'shot', full: truthy(step.opts.full), n: target, pdf });
     if (res.value) rc.note(res.value);
     if (!pdf) rc.note('screenshot attached');
   },
@@ -3188,11 +3202,13 @@ async function showTab(rc: RunCtx): Promise<void> {
 }
 
 // A consequential step was refused with "confirm <token>": confirm('token') approves exactly that
-// step once. Hosts that want a human in the loop should not let the model write this themselves.
+// step once. Only where the client cannot ask the person (src/guard/ask.ts): the model can write this by itself.
 VERBS.confirm = async (rc, step) => {
   const token = str(step.args[0]).replace(/^confirm\s+/i, '').trim();
-  const g = rc.guard as { confirm?: (t: string) => boolean };
+  const g = rc.guard as { confirm?: (t: string) => boolean; asks?: boolean };
   if (!token) throw new AwError('bad_request', "confirm needs the token from the refusal: confirm('1a2b3c4d')");
+  // the user decides here: a token the model passes on approves nothing
+  if (g.asks) return rc.note('confirm() is not needed here and approves nothing: agentsurf asks the user itself');
   if (!g.confirm) throw new AwError('unsupported', 'this guard has no confirmations');
   if (!g.confirm(token)) throw new AwError('policy', `'${token}' is not a pending confirmation for this session`);
   rc.note('confirmed: the refused step may now run once; repeat it');
@@ -3229,7 +3245,7 @@ async function aimedStep(rc: RunCtx, step: Step, handler: VerbHandler, n: number
       return;
     case 'fill': {
       const origin = originOf(rc.page.url);
-      rc.outflow(str(value), origin);
+      await rc.outflow(str(value), origin);
       if (str(value).includes('{{secret:')) rc.signedIn();
       await rc.live({ do: 'fill', n, value: rc.guard.reveal(str(value), origin), keys: truthy(step.opts.keys) || truthy(step.opts.slowly) || undefined });
       return;
@@ -3425,7 +3441,7 @@ export class RuntimeImpl implements Runtime {
     return next;
   }
 
-  run(session: string, program: string, opts?: RunOptions): Promise<RunResult> {
+  run(session: string, program: string, opts?: AskingRunOptions): Promise<RunResult> {
     const since = Date.now();
     return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
   }
@@ -3594,7 +3610,7 @@ export class RuntimeImpl implements Runtime {
     return n;
   }
 
-  private async runLocked(session: string, program: string, opts: RunOptions, since: number): Promise<RunResult> {
+  private async runLocked(session: string, program: string, opts: AskingRunOptions, since: number): Promise<RunResult> {
     const t0 = performance.now();
     const budget = Math.min(Math.max(opts.budget ?? this.opts.budget, 200), 30000);
     this.count('runs');
@@ -3608,21 +3624,27 @@ export class RuntimeImpl implements Runtime {
       return { ok: false, text, stats: { steps: 0, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: 0 } };
     }
 
-    const timeout = AbortSignal.timeout(this.opts.runTimeoutMs);
-    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    const clock = new RunClock(this.opts.runTimeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, clock.signal]) : clock.signal;
+    let current: RunCtx | undefined;
+    // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
+    const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
     const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
     // another process ran this session since: the page still open here is not the one the record describes
     const held = this.held.get(session);
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
-    const rc = new RunCtx(this, rec, budget, signal);
+    const rc = new RunCtx(this, rec, budget, signal, ask);
     rc.program = program;
     rc.since = since;
+    current = rc;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
+    rc.ctx.pictures = wantsPictures(steps);
     rc.tenant = opts.tenant;
+    rc.files = opts.files;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
@@ -3740,6 +3762,45 @@ export class RuntimeImpl implements Runtime {
       }
     }
     return result;
+  }
+}
+
+/** A run's time limit. It stands still while a person is deciding: their minutes are not the program's. */
+class RunClock {
+  readonly #ac = new AbortController();
+  #left: number;
+  #since = 0;
+  #timer?: NodeJS.Timeout;
+
+  constructor(ms: number) {
+    this.#left = ms;
+    this.#go();
+  }
+  get signal(): AbortSignal {
+    return this.#ac.signal;
+  }
+  #go() {
+    this.#since = performance.now();
+    this.#timer = setTimeout(() => this.#ac.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), this.#left).unref();
+  }
+  /** The same `ask`, one question at a time and off the clock. */
+  around(ask: AskPerson, took: (ms: number) => void): AskPerson {
+    let last: Promise<unknown> = Promise.resolve();
+    return (q) => {
+      const next = last.then(async () => {
+        clearTimeout(this.#timer);
+        this.#left = Math.max(0, this.#left - (performance.now() - this.#since));
+        const t0 = Date.now();
+        try {
+          return await ask(q);
+        } finally {
+          took(Date.now() - t0);
+          this.#go();
+        }
+      });
+      last = next.catch(() => {});
+      return next;
+    };
   }
 }
 

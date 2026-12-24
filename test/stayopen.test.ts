@@ -61,6 +61,20 @@ describe('the helper', { skip }, () => {
     assert.equal(new Set(lines.map((l) => l.sid)).size, 1);
   });
 
+  test('a screenshot: its file and path, and the picture itself only with --json, as without a helper', async () => {
+    const h = home();
+    const plain = home();
+    const program = `open('${base}/'); shot()`;
+    for (const more of [[], ['--json']]) {
+      const [a, b] = await Promise.all([go(h, program, {}, ...more), go(plain, program, { env: { AGENTSURF_STAY_OPEN: '0' } }, ...more)]);
+      assert.equal(a.code, 0, a.out);
+      const path = new RegExp(`${h}/downloads/[^\\s"]+\\.(?:png|jpe?g|webp)`).exec(a.out)?.[0];
+      assert.ok(path && existsSync(path), a.out);
+      assert.equal(a.err, b.err);
+      if (more.length) assert.equal(JSON.parse(a.out).images?.length, JSON.parse(b.out).images?.length);
+    }
+  });
+
   test('a helper killed between calls, and one killed during a call', async () => {
     const h = home();
     await go(h, `open('${base}/'); click('Add'); click('Add')`);

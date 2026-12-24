@@ -14,6 +14,7 @@
 //   AGENTSURF_ALLOW / AGENTSURF_DENY    comma/space separated host patterns
 //   AGENTSURF_ALLOW_PRIVATE / AGENTSURF_READ_ONLY = 1|0|true|false|yes|no|on|off
 //   AGENTSURF_CONFIRM=never|consequential   AGENTSURF_FLOW=off|warn|block
+//   AGENTSURF_ASK=person|never         who approves them: the user, where the client can ask, or always a token
 //   AGENTSURF_CONFIRM_KEY=<string>     HMAC key for confirmation tokens (share across workers)
 //   AGENTSURF_SECRETS_FILE=<file>      secrets JSON (see secrets.ts)
 //   AGENTSURF_SECRETS_CMD=<command>    a command that prints the secrets JSON (a password manager), run once at start
@@ -43,6 +44,8 @@ export interface Policy {
   readOnly: boolean;
   /** consequential: payments, purchases, deletions … need a confirmation token */
   confirm: 'never' | 'consequential';
+  /** person: put them to the user where the client can ask; never: always the token, which the model can pass on by itself */
+  ask: 'person' | 'never';
   /** cross-origin data-flow check */
   flow: 'off' | 'warn' | 'block';
   secrets: SecretDef[];
@@ -61,6 +64,7 @@ export function defaultPolicy(mode: Mode = 'local'): Policy {
     allowPrivate: mode === 'local',
     readOnly: false,
     confirm: 'consequential',
+    ask: 'person',
     flow: mode === 'hosted' ? 'block' : 'warn',
     secrets: [],
   };
@@ -159,7 +163,7 @@ function readJson(path: string, what: string): Record<string, unknown> {
   }
 }
 
-const KNOWN_KEYS = new Set(['mode', 'allow', 'deny', 'allowPrivate', 'readOnly', 'confirm', 'flow', 'secrets', 'secretsFile', 'confirmKey', 'confirmed', 'flowLimits']);
+const KNOWN_KEYS = new Set(['mode', 'allow', 'deny', 'allowPrivate', 'readOnly', 'confirm', 'ask', 'flow', 'secrets', 'secretsFile', 'confirmKey', 'confirmed', 'flowLimits']);
 
 /**
  * Build the policy from defaults (by mode), then the JSON file (`file`, else AGENTSURF_POLICY),
@@ -179,6 +183,7 @@ export function loadPolicy(env: Record<string, string | undefined> = process.env
   if (f.allowPrivate !== undefined) p.allowPrivate = bool(f.allowPrivate, 'allowPrivate');
   if (f.readOnly !== undefined) p.readOnly = bool(f.readOnly, 'readOnly');
   if (f.confirm !== undefined) p.confirm = oneOf(f.confirm, ['never', 'consequential'] as const, 'confirm');
+  if (f.ask !== undefined) p.ask = oneOf(f.ask, ['person', 'never'] as const, 'ask');
   if (f.flow !== undefined) p.flow = oneOf(f.flow, ['off', 'warn', 'block'] as const, 'flow');
   if (f.confirmKey !== undefined) p.confirmKey = String(f.confirmKey);
   if (f.confirmed !== undefined) p.confirmed = list(f.confirmed, 'confirmed');
@@ -200,6 +205,7 @@ export function loadPolicy(env: Record<string, string | undefined> = process.env
   if (env.AGENTSURF_ALLOW_PRIVATE !== undefined) p.allowPrivate = bool(env.AGENTSURF_ALLOW_PRIVATE, 'AGENTSURF_ALLOW_PRIVATE');
   if (env.AGENTSURF_READ_ONLY !== undefined) p.readOnly = bool(env.AGENTSURF_READ_ONLY, 'AGENTSURF_READ_ONLY');
   if (env.AGENTSURF_CONFIRM !== undefined) p.confirm = oneOf(env.AGENTSURF_CONFIRM, ['never', 'consequential'] as const, 'AGENTSURF_CONFIRM');
+  if (env.AGENTSURF_ASK !== undefined) p.ask = oneOf(env.AGENTSURF_ASK, ['person', 'never'] as const, 'AGENTSURF_ASK');
   if (env.AGENTSURF_FLOW !== undefined) p.flow = oneOf(env.AGENTSURF_FLOW, ['off', 'warn', 'block'] as const, 'AGENTSURF_FLOW');
   if (env.AGENTSURF_CONFIRM_KEY) p.confirmKey = env.AGENTSURF_CONFIRM_KEY;
   if (env.AGENTSURF_SECRETS_FILE) secrets.push(...secretsFromFile(env.AGENTSURF_SECRETS_FILE));
