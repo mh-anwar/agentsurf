@@ -36,6 +36,8 @@ export function contentLines(text: string): Set<string> {
       .replace(/ \([^()\]]*(\([^()\]]*\)[^()\]]*)*\)\]/g, ']')
       .replace(/\](\d+)/g, ']')
       .replace(/\}(\d+)/g, '}')
+      // only a browser with layout knows that two boxes stand apart ("Cedar Desk" and its button)
+      .replace(/(\S)\[/g, '$1 [')
       .replace(/\s+/g, ' ')
       .trim();
     if (l) out.add(l);

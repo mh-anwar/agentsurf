@@ -226,6 +226,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   /** set when an element just closed: the next text starts in a different element */
   let gap = false;
+  /** text a person may not see (LNode.q) has gone into the line being built */
+  let dim: 0 | 1 | 2 = 0;
   const pushText = (s: string) => {
     if (mute || !s) return;
     const blank = s.trim() === '';
@@ -293,6 +295,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     const b: Block = { k, r: region, i, hx: '' };
     if (form >= 0) b.fm = form;
     if (extra) Object.assign(b, extra);
+    if (dim) b.dim = dim;
+    dim = 0;
     blocks.push(b);
   };
 
@@ -809,6 +813,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       const merged: Block = { k: 'p', r: items[0].r, i: normalize(line), hx: '' };
       if (items[0].fm !== undefined) merged.fm = items[0].fm;
+      for (const b of items.slice(i, i + PER)) if (b.dim && merged.dim !== 2) merged.dim = b.dim;
       blocks.push(merged);
     }
   };
@@ -1062,6 +1067,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     let t = plainTextRaw(n).replace(/\r/g, '').replace(/^\n+|\s+$/g, '');
     if (!t) return;
     if (flat) return pushText(squash(t));
+    if (n.q || findDesc(n, (x) => !!x.q)) dim = 2;
     if (t.length > 8000) t = t.slice(0, 8000) + `\n… (${t.length - 8000} more characters)`;
     emit('pre', [t]);
   };
@@ -1152,7 +1158,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         return;
       }
     }
-    for (const c of kids) walk(c);
+    for (const c of kids) {
+      if (n.q && c.t === '#text' && !mute && /\S/.test(c.x ?? '')) dim = n.q === 1 && dim !== 2 ? 1 : 2;
+      walk(c);
+    }
   }
 
   const hintRegion = (n: LNode, a: Record<string, string>): Region | undefined => {
@@ -1728,6 +1737,7 @@ function postProcess(blocks: Block[]): Block[] {
     const prev = out[out.length - 1];
     if (prev && run > 0 && run < 12 && tiny(b) && prev.r === b.r && prev.fm === b.fm && prev.k === 'p' && prev.g === undefined) {
       prev.i.push(' ', ...b.i);
+      if (b.dim && prev.dim !== 2) prev.dim = b.dim;
       dedupeLinks(prev);
       run++;
       continue;
