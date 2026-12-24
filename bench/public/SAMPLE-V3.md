@@ -58,6 +58,11 @@ Probes are repeated once, minutes apart, before a site is dropped.
 `sample-v3.json` and the filter's output hold ids, sites and codes, never task text: the runner looks the text up in the CSV. **Do not look up the text of
 `sealed-v3` ids.** The runner does not print it, nor the judge's reasons.
 
+## Extended on 2026-12-24, after the baseline on `dev-v3`
+
+`sample-v3-all.json` holds every sealed task that passed the rules above: 232 on 120 sites, the frozen 80 first and unchanged, then each site's second task, third, and so on, in the seeded order.
+The reason is the power calculation, which needs no sealed task. Nobody has read or run any of them.
+
 ## Added on 2026-12-24, after the draw and before the baseline
 
 The rule for `refused` keeps a site that lets in one of the two probes. Of the sites drawn, stock headless Chromium was let in and plain HTTP too at 38 of 60 in `dev-v3` and

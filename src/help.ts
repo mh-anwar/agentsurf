@@ -143,6 +143,13 @@ More assertions: expect(role='heading', level=1) · expect(axe=0, tags='wcag2a,w
 A sign-in made by setup: the command prints profile=/path/state.json, the file says # profile: \${profile}. --report DIR writes an HTML page with a screenshot per test.
 agentsurf test --record out.aw "program" saves a passing program as a test. agentsurf test --from-playwright x.spec.ts -o x.aw translates a Playwright spec (what it cannot translate stays as # TODO lines).`,
   },
+  writes: {
+    about: 'what was sent and what came back, approvals, a rehearsal that sends nothing',
+    text: `After a step that sent something: "sent: POST /order → 201". A 5xx, or no answer, says "it may have gone through": look at the orders, history or sent page before trying again.
+A step that would send the same request again after such an answer is stopped once; repeating it sends it.
+A purchase, payment, transfer, deletion, message or cancellation is shown with its fields and needs the user's approval; some clients ask them directly, then their answer decides. Otherwise: when it says "held", confirm('token') sends exactly that request: do not repeat the step. If it says nothing of the kind, confirm('token'), then the same step.
+click('Continue', rehearse=1), or rehearse() before the steps: stops at the first request that would change something, shows it, sends nothing.`,
+  },
   bug: {
     about: 'report a bug in this tool',
     text: `bug('what you expected | what happened') - alone in a call it reports your previous call, with other steps that call. Saved: the program (typed secrets masked), the engine and the status lines. Never page text.`,
@@ -166,6 +173,7 @@ const ALIASES: Record<string, string> = {
   engine: 'engines', chrome: 'engines', firefox: 'engines', webkit: 'engines', safari: 'engines',
   test: 'testing', tests: 'testing', matrix: 'testing', conditions: 'testing',
   bugs: 'bug', report: 'bug',
+  confirm: 'writes', approval: 'writes', approve: 'writes', rehearse: 'writes', rehearsal: 'writes', receipt: 'writes', receipts: 'writes', sent: 'writes',
 };
 
 /** Extra topics registered by verb packs (so a pack documents its own verbs). */

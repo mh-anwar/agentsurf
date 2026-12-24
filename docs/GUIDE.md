@@ -1065,6 +1065,40 @@ elsewhere, or where the next run finds nothing, is dropped: at once when it is y
 links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
 from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
 
+## What was sent, and what needs your yes
+
+**Receipts.** After a step that made the site do something, one line says what was sent and what came back:
+
+```
+sent: POST /order → 201
+sent: POST /order → 500: it may have gone through
+sent: POST /api/order → no answer (connection lost): it may have gone through
+```
+
+It covers plain HTTP, the script engine and Chrome. Telemetry, autosave, searches sent by POST and what a page sends by itself are left out. The session keeps the
+address, the status and a keyed hash, never what was typed. The status is all it knows: a 200 can still carry an error message.
+
+**No blind repeat.** If an agent's next step would send the same request after an unclear answer (5xx, dropped, timed out, none yet), it is stopped once and
+told where to look first. Repeating the step sends it. Two of the same item after a clear answer, a corrected form, a sign-in, `PUT` and `DELETE` are never stopped, and
+neither is a test run. `AGENTSURF_REPEATS=allow` turns this off.
+
+**Approval.** Purchases, payments, transfers, deletions, messages and cancellations wait for the user's yes ([who is asked](#approvals-who-says-yes)). Besides the name of the button, agentsurf
+checks the request itself: its address, method and fields, whichever step set it off. Where the client cannot show you a question, the agent reads:
+
+```
+✗ click('Continue') — POST shop.example/order: item Blue mug · qty 1 · name Ada. This looks like a purchase (…) and needs the
+user's approval; it is held, not sent. If the user approves, confirm('1a2b3c4d') sends exactly this (do not repeat the step)
+```
+
+Passwords, card numbers and codes are masked. In the Chrome agentsurf starts, a yes (or `confirm()`) sends that very request. In the script engine, Lightpanda, a remote browser and
+your own browser a script's request is stopped, and the step is repeated after the yes. Firefox and WebKit go by the button's name only. A held request is dropped when the
+agent goes on to something else, or after 10 minutes. `AGENTSURF_CONFIRM=never` turns the questions off.
+
+**Rehearsal.** `click('Continue', rehearse=1)`, or `rehearse()` before the steps, stops at the first request that would change something, shows it and sends nothing.
+
+Not covered: an order the server repeats or the browser itself sends again after a lost connection, messages over a WebSocket, and a request whose address and fields give
+nothing away. Reasons and measurements: [research/SAFE-WRITES.md](research/SAFE-WRITES.md).
+
 ## Pictures and files
 
 ```
@@ -1253,6 +1287,7 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
 | `AGENTSURF_CONFIRM=never\|consequential` | stop before purchases, transfers and deletions until they are approved (default `consequential`) |
 | `AGENTSURF_ASK=person\|never` | who approves them: you, where the client can show a question (default `person`), or always a token the agent passes on, see [Approvals](#approvals-who-says-yes) |
+| `AGENTSURF_REPEATS=allow` | do not stop a step that would send the same request again after an unclear answer |
 | `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |

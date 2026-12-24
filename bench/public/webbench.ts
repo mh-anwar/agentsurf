@@ -3,11 +3,14 @@
 //   node bench/public/webbench.ts --filter    ask the model for drop codes      -> data/webbench-filter.jsonl
 //   node bench/public/webbench.ts --probe     visit every remaining start page  -> data/webbench-sites.jsonl
 //   node bench/public/webbench.ts --draw      -> sample-v3.json (refuses to overwrite)
+//   node bench/public/webbench.ts --extend    every eligible sealed task -> sample-v3-all.json (refuses to overwrite)
+//   node bench/public/webbench.ts --open      which of those sites are open, today, from here -> data/webbench-open.jsonl
 //
 // Everything written or printed is ids, sites, codes and counts, never task text: half of this is sealed.
 // --filter and --probe append and skip what they have, so they can be stopped and started.
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +22,8 @@ import { appendLines, readJsonl } from './store.ts';
 const HERE = import.meta.dirname;
 export const WEBBENCH_PATH = join(HERE, 'data/WebBench_tasks.csv');
 export const SAMPLE_V3_PATH = join(HERE, 'sample-v3.json');
+export const SAMPLE_V3_ALL_PATH = join(HERE, 'sample-v3-all.json');
+export const OPEN_PATH = process.env.AW_OPEN_SITES ?? join(HERE, 'data/webbench-open.jsonl');
 const FILTER_PATH = join(HERE, 'data/webbench-filter.jsonl');
 const SITES_PATH = join(HERE, 'data/webbench-sites.jsonl');
 const SEED = 3;
@@ -78,11 +83,25 @@ export interface SampleV3 {
   tasks: { id: string; site: string; split: Split; web: string }[];
 }
 
-export function draw(tasks: WebBenchTask[], taskDrops: Map<string, string>, siteDrops: Map<string, SiteCode>, want: Record<Split, number>, seed = SEED): SampleV3 {
+/** What the drops leave, per site, in the order in which a site gives its tasks. */
+function leftBySite(tasks: WebBenchTask[], taskDrops: Map<string, string>, siteDrops: Map<string, SiteCode>, seed: number) {
   const { order, part } = splitSites(tasks.map((t) => t.site), seed);
   const left = new Map<string, WebBenchTask[]>(order.map((s) => [s, []]));
   for (const t of tasks) if (!taskDrops.has(t.id) && !siteDrops.has(t.site)) left.get(t.site)!.push(t);
   for (const [site, ts] of left) left.set(site, new Rng(`webbench-v3:${seed}:${site}`).shuffle(ts.sort((a, b) => (a.id < b.id ? -1 : 1))));
+  return { order, part, left };
+}
+
+/** Every eligible sealed task: the first of each site, then the second, and so on. The frozen ones are among the first. */
+export function allSealed(tasks: WebBenchTask[], taskDrops: Map<string, string>, siteDrops: Map<string, SiteCode>, seed = SEED): SampleV3['tasks'] {
+  const { order, part, left } = leftBySite(tasks, taskDrops, siteDrops, seed);
+  const sites = order.filter((s) => part.get(s) === 'sealed');
+  const rounds = Math.max(...sites.map((s) => left.get(s)!.length));
+  return Array.from({ length: rounds }, (_, i) => sites.flatMap((s) => left.get(s)!.slice(i, i + 1))).flat().map((t) => ({ id: t.id, site: t.site, split: 'sealed', web: t.web }));
+}
+
+export function draw(tasks: WebBenchTask[], taskDrops: Map<string, string>, siteDrops: Map<string, SiteCode>, want: Record<Split, number>, seed = SEED): SampleV3 {
+  const { order, part, left } = leftBySite(tasks, taskDrops, siteDrops, seed);
   const picked: SampleV3['tasks'] = [];
   for (const split of ['dev', 'sealed'] as const) {
     const sites = order.filter((s) => part.get(s) === split);
@@ -220,6 +239,26 @@ export function siteCode(site: string, http: Look, chromium: Look): SiteCode | u
   return undefined;
 }
 
+/** Both the plain request and stock Chromium were let in. */
+export const letsBothIn = (http: Look, chromium: Look): boolean =>
+  ![http, chromium].some((l) => l.status === 0 || l.status >= 400 || l.challenge) && chromium.chars >= 200;
+
+export interface OpenLook {
+  site: string;
+  round: number;
+  at: string;
+  http: Look;
+  chromium: Look;
+}
+
+/** The sites that are open: both probes let in on at least one of the two looks. Throws unless every site was looked at twice. */
+export function openSites(sites: string[], path = OPEN_PATH): { open: Set<string>; sha256: string } {
+  const looks = readJsonl<OpenLook>(path).rows;
+  const missing = [...new Set(sites)].filter((s) => new Set(looks.filter((l) => l.site === s).map((l) => l.round)).size < 2);
+  if (missing.length) throw new Error(`${missing.length} sites have not been looked at twice, so which are open is not decided: run node bench/public/webbench.ts --open, and commit its file, before the run`);
+  return { open: new Set(sites.filter((s) => looks.some((l) => l.site === s && letsBothIn(l.http, l.chromium)))), sha256: createHash('sha256').update(readFileSync(path)).digest('hex') };
+}
+
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 const landedOn = (url: string) => { try { return siteGroup(url); } catch { return undefined; } };
 
@@ -237,18 +276,13 @@ async function lookHttp(url: string): Promise<Look> {
   }
 }
 
-async function probe(round: number, atOnce: number): Promise<void> {
+/** Look at start pages with both probes, `atOnce` at a time. */
+async function lookAt(start: [site: string, url: string][], atOnce: number, seen: (site: string, http: Look, chromium: Look) => void): Promise<void> {
   const { chromium } = await import('playwright-core');
   const { CHROME } = await import('../baselines/tools.ts');
-  const seen = readJsonl<{ site: string; round: number; code: string }>(SITES_PATH).rows;
-  const { kept } = filterResult(readJsonl<{ id: string; pass: number; code: string }>(FILTER_PATH).rows);
-  const start = new Map<string, string>();
-  for (const t of webBenchTasks()) if (kept.has(t.id) && !start.has(t.site)) start.set(t.site, t.web);
-  // round 2 looks again only at what round 1 would drop
-  const todo = [...start].filter(([s]) => !seen.some((l) => l.site === s && l.round === round) && (round === 1 || seen.some((l) => l.site === s && l.code !== 'stays')));
   const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-sandbox'] });
   try {
-    await pool(todo, atOnce, async ([site, url]) => {
+    await pool(start, atOnce, async ([site, url]) => {
       const http = await lookHttp(url);
       let look: Look = { status: 0, chars: 0, challenge: false };
       const context = await browser.newContext();
@@ -261,12 +295,32 @@ async function probe(round: number, atOnce: number): Promise<void> {
       } catch {} finally {
         await context.close().catch(() => {});
       }
-      appendLines(SITES_PATH, { site, round, code: siteCode(site, http, look) ?? 'stays', http, chromium: look });
+      seen(site, http, look);
     });
   } finally {
     await browser.close();
   }
+}
+
+async function probe(round: number, atOnce: number): Promise<void> {
+  const seen = readJsonl<{ site: string; round: number; code: string }>(SITES_PATH).rows;
+  const { kept } = filterResult(readJsonl<{ id: string; pass: number; code: string }>(FILTER_PATH).rows);
+  const start = new Map<string, string>();
+  for (const t of webBenchTasks()) if (kept.has(t.id) && !start.has(t.site)) start.set(t.site, t.web);
+  // round 2 looks again only at what round 1 would drop
+  const todo = [...start].filter(([s]) => !seen.some((l) => l.site === s && l.round === round) && (round === 1 || seen.some((l) => l.site === s && l.code !== 'stays')));
+  await lookAt(todo, atOnce, (site, http, chromium) => appendLines(SITES_PATH, { site, round, code: siteCode(site, http, chromium) ?? 'stays', http, chromium }));
   console.error(`round ${round}: ${todo.length} sites visited`);
+}
+
+/** Two looks at every site of the extended sealed set. Decides which are open; drops nothing. */
+async function lookOpen(atOnce: number): Promise<void> {
+  const start = new Map((JSON.parse(readFileSync(SAMPLE_V3_ALL_PATH, 'utf8')) as Pick<SampleV3, 'tasks'>).tasks.map((t) => [t.site, t.web]));
+  for (const round of [1, 2]) {
+    const seen = new Set(readJsonl<OpenLook>(OPEN_PATH).rows.filter((l) => l.round === round).map((l) => l.site));
+    await lookAt([...start].filter(([s]) => !seen.has(s)), atOnce, (site, http, chromium) => appendLines(OPEN_PATH, { site, round, at: new Date().toISOString(), http, chromium } satisfies OpenLook));
+  }
+  console.log(`${openSites([...start.keys()]).open.size} of ${start.size} sites are open to both probes`);
 }
 
 /** A site is dropped only when every look at it says so. */
@@ -280,11 +334,28 @@ export function siteDrops(looks: { site: string; round: number; code: string }[]
   return out;
 }
 
+/** The recorded drops, for drawing. */
+export function eligible(): { tasks: WebBenchTask[]; drops: Map<string, string>; sites: Map<string, SiteCode> } {
+  const tasks = webBenchTasks();
+  return {
+    tasks, drops: filterResult(readJsonl<{ id: string; pass: number; code: string }>(FILTER_PATH).rows).drops,
+    sites: siteDrops(readJsonl<{ site: string; round: number; code: string }>(SITES_PATH).rows, tasks.map((t) => t.site)),
+  };
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values } = parseArgs({ options: { filter: { type: 'boolean' }, probe: { type: 'boolean' }, draw: { type: 'boolean' }, 'at-once': { type: 'string', default: '8' }, dev: { type: 'string', default: '60' }, sealed: { type: 'string', default: '80' } } });
+  const { values } = parseArgs({ options: { filter: { type: 'boolean' }, probe: { type: 'boolean' }, draw: { type: 'boolean' }, extend: { type: 'boolean' }, open: { type: 'boolean' }, 'at-once': { type: 'string', default: '8' }, dev: { type: 'string', default: '60' }, sealed: { type: 'string', default: '80' } } });
   const n = Number(values['at-once']);
   if (values.filter) for (const pass of [1, 2] as const) if (await filter(pass, n)) throw new Error(`pass ${pass} is not complete; run --filter again`);
   if (values.probe) for (const round of [1, 2]) await probe(round, n);
+  if (values.open) await lookOpen(Math.min(n, 6));
+  if (values.extend) {
+    if (existsSync(SAMPLE_V3_ALL_PATH)) throw new Error(`${SAMPLE_V3_ALL_PATH} exists; the sample is frozen`);
+    const { tasks, drops, sites } = eligible();
+    const all = allSealed(tasks, drops, sites);
+    writeFileSync(SAMPLE_V3_ALL_PATH, JSON.stringify({ version: '3-all', of: 'sample-v3.json', seed: SEED, createdFor: new Date().toISOString().slice(0, 10), tasks: all }, null, 2) + '\n');
+    console.log(`${all.length} sealed tasks on ${new Set(all.map((t) => t.site)).size} sites`);
+  }
   if (values.draw) {
     if (existsSync(SAMPLE_V3_PATH)) throw new Error(`${SAMPLE_V3_PATH} exists; the sample is frozen`);
     const tasks = webBenchTasks();

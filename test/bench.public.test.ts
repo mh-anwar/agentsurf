@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hashBuild } from '../bench/public/builds.ts';
 import { timeSplit, unionMs } from '../bench/baselines/timing.ts';
 import { bootstrapCI, paired, signFlipP } from '../bench/public/stats.ts';
 import { cellKey, infraReason, lockDir, readResults, ResultsStore } from '../bench/public/store.ts';
@@ -339,6 +340,14 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.match(run(['--limit', '5', '--out', out]).stderr, /sharded run/);
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test('a build is pinned by all its program files', () => {
+  const d = temp();
+  for (const f of ['agentsurf.mjs', 'ghost-child.mjs', 'main.mjs']) writeFileSync(join(d, f), f);
+  const before = hashBuild(join(d, 'agentsurf.mjs'));
+  writeFileSync(join(d, 'main.mjs'), 'rebuilt');
+  assert.notEqual(hashBuild(join(d, 'agentsurf.mjs')), before);
 });
 
 test('a tool that is not installed stops the run before it can be scored', async () => {

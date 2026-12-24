@@ -100,6 +100,8 @@ interface Out {
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
+/** actions that send nothing by themselves: what the page sends then is not theirs */
+const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot: true, har: true, dialog: true, handoff: true };
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
@@ -125,6 +127,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     fastSettle: opts.fastSettle,
     defaultUserAgent: '',
     shared: !!opts.shared && !!opts.endpoint,
+    endsWithUs: !opts.endpoint && !opts.spawnServe && !opts.lightpanda,
     downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'downloads'),
     caps,
     lightpanda: !!opts.lightpanda,
@@ -611,6 +614,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   async function wait(d: PageDriver, a: Extract<Action, { do: 'wait' }>, deadline: number, out: Out): Promise<void> {
     const started = Date.now();
+    const holds = d.holds;
+    // a request of the step before is held for the user's approval: what is waited for will not come
+    const stopped = () => {
+      if (d.holds !== holds) throw new AwError('policy', 'held for approval');
+    };
     const end = Math.min(settleBy(deadline), a.ms !== undefined ? started + Math.max(0, a.ms) : Infinity);
     const seconds = () => Math.max(1, Math.round((Date.now() - started) / 1000));
     if (a.any || a.gone || a.url || a.state) {
@@ -634,6 +642,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         }
         if (ok) return;
         if (d.crashed) throw new AwError('gone', d.crashed);
+        stopped();
         const left = end - Date.now();
         if (left <= 0) break;
         if (i % 5 === 4 && (await idle())) break;
@@ -654,6 +663,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (!a.ms) return;
       for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
         if (d.crashed) throw new AwError('gone', d.crashed);
+        stopped();
         if (a.idleMs && (await d.rested(a.idleMs))) return;
         await sleep(Math.min(a.idleMs ? 100 : left, left));
       }
@@ -661,10 +671,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     const idle = missWatch(d, a.idleMs);
     // with an idle limit, look in short slices so a page that has gone quiet is noticed
-    const slice = a.idleMs ? 300 : 5000;
+    const slice = a.idleMs ? 300 : 1000;
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) break;
+      stopped();
       try {
         if (await d.run<boolean>(`__awh.waitText(${JSON.stringify(a.text)},${Math.min(left, slice)})`, { awaitPromise: true, timeoutMs: Math.min(left, slice) + 2000 })) return;
       } catch (e) {
@@ -866,7 +877,13 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       case 'js':
         if (!action.ro) slot.committed = true;
         await picturesForJs(d, action.code);
-        out.value = await d.evalJs(action.code);
+        await d.watchPresses();
+        // (a script that waits for its own request, held for approval, would wait for the user)
+        out.value = await d.untilHeld(() => d.evalJs(action.code));
+        return;
+      case 'held':
+        slot.committed = true;
+        out.value = await d.sendHeld(deadline);
         return;
       case 'log':
         out.value = await d.readLog(action);
@@ -1061,6 +1078,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           });
           // a navigation that failed left the browser's error page here; the agent was shown the page before it
           if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
+        }
+        if (!LOOKING[action.do]) {
+          d.actDoc = d.docSeq;
+          if (action.do !== 'held') d.forgetPresses();
+        }
+        if (action.do === 'held' && action.op !== 'send') {
+          if (action.op === 'keep') d.keepHeld();
+          else await d.dropHeld();
+          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: 0 };
         }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {

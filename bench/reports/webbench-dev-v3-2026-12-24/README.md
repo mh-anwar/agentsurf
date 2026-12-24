@@ -90,6 +90,9 @@ With the 80 tasks and one run each, the chance of finding a true 10-point differ
 To show 10 points takes 252 to 271 tasks with one run, or 185 to 204 with three. To show 20% in time takes 242 to 289 tasks on all sites, because a refused run is short; with the quieter
 variance of [sealed-v2](../webvoyager-sealed-v2-2026-12-24/README.md) between tools it takes 88 to 128. The formula was checked against the real test: 232 tasks gave 71%, not 80%.
 
+**Corrected later the same day:** the last row treats 232 tasks as independent, but they sit on 120 sites, and the tasks of a site rise and fall together. They count as about 134 to 202, so the smallest
+difference is more likely 11 to 14 points on all sites and 11 to 16 on open ones. The plan has the table: [webbench-sealed-v3/PLAN.md](../webbench-sealed-v3/PLAN.md).
+
 **Recommended.**
 
 1. **Before anyone reads it, extend `sealed-v3` from 80 to all 232 eligible tasks** (120 sites). They passed the same rules and nobody has seen them. As a new
@@ -99,6 +102,8 @@ variance of [sealed-v2](../webvoyager-sealed-v2-2026-12-24/README.md) between to
 4. **Only after the fixes above**, and not for a difference under 10 points: smaller ones will not show.
 
 ## Files
+
+`judge-sonnet.jsonl` and `judge-opus-again.jsonl` are the 50 labelled runs judged once more by each model; what came of it is in the plan of the sealed run. They change no verdict here.
 
 `results.jsonl` has every answer, verdict and count. Page text and local paths are left out. Raw runs, with transcripts, are kept outside the repository, in `dev-v3b-2026-12-24`. An earlier attempt,
 `dev-v3-2026-12-24`, is void: treehouse's `heavy` had paused the servers, and 24 of its 27 runs had no browser. The harness now refuses such runs.

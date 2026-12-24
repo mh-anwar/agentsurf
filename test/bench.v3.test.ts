@@ -11,11 +11,12 @@ import { missingTool } from '../bench/baselines/run-agent.ts';
 import { blind, judgePrompt, type JudgeInput } from '../bench/public/judge.ts';
 import { loadSample, sampleTasks } from '../bench/public/sample.ts';
 import { differences, parts, SECONDS, simulatedPower, tasksNeeded, varianceWith } from '../bench/public/power.ts';
-import type { Row } from '../bench/public/summary.ts';
+import { METRICS, paired } from '../bench/public/stats.ts';
+import { summarize, type Row } from '../bench/public/summary.ts';
 import { agreement } from '../bench/public/agreement.ts';
 import { siteGroup } from '../bench/public/shards.ts';
-import { infraReason, readJsonl } from '../bench/public/store.ts';
-import { draw, filterResult, parseCsv, SAMPLE_V3_PATH, siteCode, siteDrops, splitSites, webBenchTasks, type Look, type SampleV3, type WebBenchTask } from '../bench/public/webbench.ts';
+import { appendLines, infraReason, readJsonl } from '../bench/public/store.ts';
+import { allSealed, draw, eligible, filterResult, openSites, parseCsv, SAMPLE_V3_ALL_PATH, SAMPLE_V3_PATH, siteCode, siteDrops, splitSites, webBenchTasks, type Look, type SampleV3, type WebBenchTask } from '../bench/public/webbench.ts';
 
 const data = (name: string) => new URL(`../bench/public/data/${name}`, import.meta.url).pathname;
 
@@ -71,6 +72,34 @@ describe('drawing', () => {
     assert.deepEqual(v3.tasks.filter((t) => old.has(t.site)).map((t) => t.id), []);
     assert.ok(v3.tasks.every((t) => !('ques' in t)), 'the sample file holds no task text');
     assert.equal(sampleTasks(3).length, 140);
+  });
+});
+
+describe('the extended sealed set', () => {
+  // ids only in every assertion
+  test('all 232 eligible tasks, the frozen 80 first and unchanged, no text, no dev site', () => {
+    const all = JSON.parse(readFileSync(SAMPLE_V3_ALL_PATH, 'utf8')) as Pick<SampleV3, 'tasks'>;
+    const v3 = JSON.parse(readFileSync(SAMPLE_V3_PATH, 'utf8')) as SampleV3;
+    const { tasks, drops, sites } = eligible();
+    assert.deepEqual(allSealed(tasks, drops, sites).map((t) => t.id), all.tasks.map((t) => t.id));
+    assert.equal(new Set(all.tasks.map((t) => t.id)).size, 232);
+    assert.deepEqual(all.tasks.slice(0, 80).map((t) => t.id), v3.tasks.filter((t) => t.split === 'sealed').map((t) => t.id));
+    const dev = new Set(v3.tasks.filter((t) => t.split === 'dev').map((t) => t.site));
+    assert.deepEqual(all.tasks.filter((t) => t.split !== 'sealed' || dev.has(t.site) || 'ques' in t).map((t) => t.id), []);
+    assert.equal(sampleTasks('3-all').length, 232);
+  });
+
+  test('by site, ten tasks of one site are one piece of evidence', () => {
+    const rows = (site: (i: number) => string) => Array.from({ length: 20 }, (_, i) => ['a', 'b'].map((tool) => ({ tool, task: `t${i}`, site: site(i), repeat: 1, totalInputTokens: 1, toolCalls: 1, durationMs: 1, costUsd: 0, permissionDenials: 0, judge: { verdict: tool === 'a' || i >= 10 ? 'SUCCESS' : 'FAIL' } }) as unknown as Row)).flat();
+    const pass = (r: Row[], by: 'task' | 'site') => paired(r, 'a', 'b', METRICS.slice(0, 1), by)[0]!;
+    const one = rows((i) => (i < 10 ? 'same' : `s${i}`));
+    assert.equal(pass(one, 'task').verdict, 'worse');
+    assert.equal(pass(one, 'site').verdict, 'no difference shown');
+    assert.equal(pass(one, 'site').diff, -0.5);
+    assert.equal(pass(rows((i) => `s${i}`), 'site').verdict, 'worse');
+    const md = summarize(one, ['a', 'b'], { model: 'haiku', split: 'sealed-v3-all', repeats: 1 }, { bySite: { open: new Set(['s10', 's11']) } });
+    assert.match(md, /\| All sites \| 20 \| 11 \|[^\n]*-50 pts[^\n]*no difference shown/);
+    assert.match(md, /\| Open sites \| 2 \| 2 \|/);
   });
 });
 
@@ -191,6 +220,9 @@ setInterval(() => {}, 1000);`);
   });
 });
 
+const good: Look = { status: 200, chars: 900, challenge: false };
+const addLook = (path: string, site: string, round: number, http = good, chromium = good) => appendLines(path, { site, round, at: '', http, chromium });
+
 describe('runner on v3', () => {
   const dir = mkdtempSync(join(tmpdir(), 'aw-v3-run-'));
   const fake = join(dir, 'claude.mjs');
@@ -216,6 +248,31 @@ if (args.includes('--input-format') || args[args.indexOf('--output-format') + 1]
 if (process.argv[2] === '--version') console.log('0.0');
 else createInterface({ input: process.stdin }).on('line', (l) => { const m = JSON.parse(l); if (m.id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { tools: [{ name: 'web' }], protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'agentsurf' } } })); });`);
   const run = (...args: string[]) => spawnSync(process.execPath, [new URL('../bench/public/run.ts', import.meta.url).pathname, '--builds', `b=${join(dir, 'b/agentsurf.mjs')}`, ...args], { encoding: 'utf8', env: { ...process.env, AW_BASELINE_CLAUDE: fake }, timeout: 60_000 });
+
+  test('a site is open when one of two looks let both probes in, and nothing is decided on one look', () => {
+    const path = join(dir, 'looks.jsonl');
+    const wall: Look = { ...good, status: 403 };
+    addLook(path, 'a.com', 1, good, wall);
+    addLook(path, 'a.com', 2);
+    addLook(path, 'b.com', 1, good, wall);
+    addLook(path, 'b.com', 2, good, { ...good, chars: 50 });
+    addLook(path, 'c.com', 1);
+    assert.deepEqual([...openSites(['a.com', 'b.com'], path).open], ['a.com']);
+    assert.throws(() => openSites(['a.com', 'c.com'], path), /1 sites have not been looked at twice/);
+  });
+
+  test('the extended set is refused until it is decided which sites are open; then that decision is pinned', () => {
+    const out = join(dir, 'all'), open = join(dir, 'open.jsonl');
+    const go = () => spawnSync(process.execPath, [new URL('../bench/public/run.ts', import.meta.url).pathname, '--builds', `b=${join(dir, 'b/agentsurf.mjs')}`, '--split', 'sealed-v3-all', '--limit', '2', '--out', out], { encoding: 'utf8', env: { ...process.env, AW_BASELINE_CLAUDE: fake, AW_OPEN_SITES: open }, timeout: 60_000 });
+    assert.match(go().stderr, /have not been looked at twice/);
+    for (const site of new Set(sampleTasks('3-all').map((t) => t.site))) for (const round of [1, 2]) addLook(open, site, round);
+    const done = go();
+    assert.equal(done.status, 0, 'the run failed');
+    assert.equal((done.stdout + done.stderr).includes('THE-REASON'), false);
+    assert.match(readFileSync(join(out, 'summary.md'), 'utf8'), /WebBench sample/);
+    addLook(open, 'x.com', 1);
+    assert.match(go().stderr, /choose a new --out directory/);
+  });
 
   test('the judge gets the picture and no tool name; sealed runs print neither task nor reason', () => {
     const text = new Map(sampleTasks(3).map((t) => [t.id, t.ques]));

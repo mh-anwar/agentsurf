@@ -1,0 +1,1400 @@
+{
+  "version": "3-all",
+  "of": "sample-v3.json",
+  "seed": 3,
+  "createdFor": "2026-12-24",
+  "tasks": [
+    {
+      "id": "WB-904",
+      "site": "istockphoto.com",
+      "split": "sealed",
+      "web": "https://www.istockphoto.com"
+    },
+    {
+      "id": "WB-1234",
+      "site": "nordstrom.com",
+      "split": "sealed",
+      "web": "https://www.nordstrom.com"
+    },
+    {
+      "id": "WB-1844",
+      "site": "time.com",
+      "split": "sealed",
+      "web": "https://time.com"
+    },
+    {
+      "id": "WB-295",
+      "site": "craigslist.org",
+      "split": "sealed",
+      "web": "https://newyork.craigslist.org"
+    },
+    {
+      "id": "WB-897",
+      "site": "irs.gov",
+      "split": "sealed",
+      "web": "https://www.irs.gov"
+    },
+    {
+      "id": "WB-1219",
+      "site": "nintendo.com",
+      "split": "sealed",
+      "web": "https://www.nintendo.com/us"
+    },
+    {
+      "id": "WB-860",
+      "site": "indiamart.com",
+      "split": "sealed",
+      "web": "https://www.indiamart.com"
+    },
+    {
+      "id": "WB-2234",
+      "site": "cookpad.com",
+      "split": "sealed",
+      "web": "https://cookpad.com/us"
+    },
+    {
+      "id": "WB-2253",
+      "site": "europa.eu",
+      "split": "sealed",
+      "web": "https://european-union.europa.eu/index_en"
+    },
+    {
+      "id": "WB-1996",
+      "site": "usmagazine.com",
+      "split": "sealed",
+      "web": "https://www.usmagazine.com"
+    },
+    {
+      "id": "WB-1809",
+      "site": "thepioneerwoman.com",
+      "split": "sealed",
+      "web": "https://www.thepioneerwoman.com"
+    },
+    {
+      "id": "WB-76",
+      "site": "alltrails.com",
+      "split": "sealed",
+      "web": "https://www.alltrails.com"
+    },
+    {
+      "id": "WB-2105",
+      "site": "wikihow.com",
+      "split": "sealed",
+      "web": "https://www.wikihow.com/Main-Page"
+    },
+    {
+      "id": "WB-579",
+      "site": "foxnews.com",
+      "split": "sealed",
+      "web": "https://www.foxnews.com"
+    },
+    {
+      "id": "WB-2315",
+      "site": "streeteasy.com",
+      "split": "sealed",
+      "web": "https://streeteasy.com"
+    },
+    {
+      "id": "WB-2080",
+      "site": "weather.gov",
+      "split": "sealed",
+      "web": "https://www.weather.gov"
+    },
+    {
+      "id": "WB-1088",
+      "site": "makeuseof.com",
+      "split": "sealed",
+      "web": "https://www.makeuseof.com"
+    },
+    {
+      "id": "WB-2658",
+      "site": "temu.com",
+      "split": "sealed",
+      "web": "https://www.temu.com"
+    },
+    {
+      "id": "WB-2122",
+      "site": "wiley.com",
+      "split": "sealed",
+      "web": "https://www.wiley.com/en-us"
+    },
+    {
+      "id": "WB-1433",
+      "site": "redfin.com",
+      "split": "sealed",
+      "web": "https://www.redfin.com"
+    },
+    {
+      "id": "WB-2065",
+      "site": "walmart.com",
+      "split": "sealed",
+      "web": "https://www.walmart.com"
+    },
+    {
+      "id": "WB-697",
+      "site": "goal.com",
+      "split": "sealed",
+      "web": "https://www.goal.com/en-us"
+    },
+    {
+      "id": "WB-1451",
+      "site": "restaurantguru.com",
+      "split": "sealed",
+      "web": "https://restaurantguru.com"
+    },
+    {
+      "id": "WB-1869",
+      "site": "tomsguide.com",
+      "split": "sealed",
+      "web": "https://www.tomsguide.com"
+    },
+    {
+      "id": "WB-1607",
+      "site": "spotify.com",
+      "split": "sealed",
+      "web": "https://open.spotify.com"
+    },
+    {
+      "id": "WB-2687",
+      "site": "uptodown.com",
+      "split": "sealed",
+      "web": "https://www.uptodown.com/mac"
+    },
+    {
+      "id": "WB-1900",
+      "site": "tvguide.com",
+      "split": "sealed",
+      "web": "https://www.tvguide.com"
+    },
+    {
+      "id": "WB-239",
+      "site": "cnbc.com",
+      "split": "sealed",
+      "web": "https://www.cnbc.com"
+    },
+    {
+      "id": "WB-1925",
+      "site": "ucla.edu",
+      "split": "sealed",
+      "web": "https://www.ucla.edu"
+    },
+    {
+      "id": "WB-1045",
+      "site": "livejournal.com",
+      "split": "sealed",
+      "web": "https://www.livejournal.com"
+    },
+    {
+      "id": "WB-1741",
+      "site": "substack.com",
+      "split": "sealed",
+      "web": "https://substack.com/home"
+    },
+    {
+      "id": "WB-2407",
+      "site": "bls.gov",
+      "split": "sealed",
+      "web": "https://www.bls.gov"
+    },
+    {
+      "id": "WB-2386",
+      "site": "bing.com",
+      "split": "sealed",
+      "web": "https://www.bing.com"
+    },
+    {
+      "id": "WB-1349",
+      "site": "pinterest.com",
+      "split": "sealed",
+      "web": "https://www.pinterest.com"
+    },
+    {
+      "id": "WB-823",
+      "site": "iheart.com",
+      "split": "sealed",
+      "web": "https://www.iheart.com"
+    },
+    {
+      "id": "WB-1367",
+      "site": "playstation.com",
+      "split": "sealed",
+      "web": "https://www.playstation.com/en-us"
+    },
+    {
+      "id": "WB-2718",
+      "site": "imdb.com",
+      "split": "sealed",
+      "web": "https://www.imdb.com"
+    },
+    {
+      "id": "WB-1543",
+      "site": "sky.com",
+      "split": "sealed",
+      "web": "https://www.sky.com"
+    },
+    {
+      "id": "WB-1469",
+      "site": "resy.com",
+      "split": "sealed",
+      "web": "https://resy.com"
+    },
+    {
+      "id": "WB-156",
+      "site": "bestbuy.com",
+      "split": "sealed",
+      "web": "https://www.bestbuy.com"
+    },
+    {
+      "id": "WB-983",
+      "site": "lawinsider.com",
+      "split": "sealed",
+      "web": "https://www.lawinsider.com"
+    },
+    {
+      "id": "WB-710",
+      "site": "goodhousekeeping.com",
+      "split": "sealed",
+      "web": "https://www.goodhousekeeping.com"
+    },
+    {
+      "id": "WB-27",
+      "site": "alamy.com",
+      "split": "sealed",
+      "web": "https://www.alamy.com"
+    },
+    {
+      "id": "WB-819",
+      "site": "ign.com",
+      "split": "sealed",
+      "web": "https://www.ign.com"
+    },
+    {
+      "id": "WB-2581",
+      "site": "msdmanuals.com",
+      "split": "sealed",
+      "web": "https://www.msdmanuals.com"
+    },
+    {
+      "id": "WB-1330",
+      "site": "pennmedicine.org",
+      "split": "sealed",
+      "web": "https://www.pennmedicine.org"
+    },
+    {
+      "id": "WB-2055",
+      "site": "walgreens.com",
+      "split": "sealed",
+      "web": "https://www.walgreens.com"
+    },
+    {
+      "id": "WB-198",
+      "site": "canada.ca",
+      "split": "sealed",
+      "web": "https://www.canada.ca"
+    },
+    {
+      "id": "WB-317",
+      "site": "crunchbase.com",
+      "split": "sealed",
+      "web": "https://www.crunchbase.com"
+    },
+    {
+      "id": "WB-1508",
+      "site": "scribd.com",
+      "split": "sealed",
+      "web": "https://www.scribd.com"
+    },
+    {
+      "id": "WB-2620",
+      "site": "nsw.gov.au",
+      "split": "sealed",
+      "web": "https://www.nsw.gov.au"
+    },
+    {
+      "id": "WB-231",
+      "site": "cdc.gov",
+      "split": "sealed",
+      "web": "https://www.cdc.gov"
+    },
+    {
+      "id": "WB-1171",
+      "site": "msu.edu",
+      "split": "sealed",
+      "web": "https://msu.edu"
+    },
+    {
+      "id": "WB-1799",
+      "site": "themoviedb.org",
+      "split": "sealed",
+      "web": "https://www.themoviedb.org"
+    },
+    {
+      "id": "WB-1191",
+      "site": "nba.com",
+      "split": "sealed",
+      "web": "https://www.nba.com"
+    },
+    {
+      "id": "WB-1163",
+      "site": "mo.gov",
+      "split": "sealed",
+      "web": "https://www.mo.gov"
+    },
+    {
+      "id": "WB-2693",
+      "site": "vecteezy.com",
+      "split": "sealed",
+      "web": "https://www.vecteezy.com"
+    },
+    {
+      "id": "WB-1707",
+      "site": "state.gov",
+      "split": "sealed",
+      "web": "https://www.state.gov"
+    },
+    {
+      "id": "WB-1312",
+      "site": "pbs.org",
+      "split": "sealed",
+      "web": "https://www.pbs.org"
+    },
+    {
+      "id": "WB-730",
+      "site": "grubhub.com",
+      "split": "sealed",
+      "web": "https://www.grubhub.com"
+    },
+    {
+      "id": "WB-2566",
+      "site": "livemint.com",
+      "split": "sealed",
+      "web": "https://www.livemint.com"
+    },
+    {
+      "id": "WB-1270",
+      "site": "oed.com",
+      "split": "sealed",
+      "web": "https://www.oed.com/?tl=true"
+    },
+    {
+      "id": "WB-576",
+      "site": "fortune.com",
+      "split": "sealed",
+      "web": "https://fortune.com"
+    },
+    {
+      "id": "WB-361",
+      "site": "deviantart.com",
+      "split": "sealed",
+      "web": "https://www.deviantart.com"
+    },
+    {
+      "id": "WB-1846",
+      "site": "timeanddate.com",
+      "split": "sealed",
+      "web": "https://www.timeanddate.com"
+    },
+    {
+      "id": "WB-1921",
+      "site": "uchicago.edu",
+      "split": "sealed",
+      "web": "https://www.uchicago.edu"
+    },
+    {
+      "id": "WB-1154",
+      "site": "michigan.gov",
+      "split": "sealed",
+      "web": "https://www.michigan.gov/som"
+    },
+    {
+      "id": "WB-817",
+      "site": "huffpost.com",
+      "split": "sealed",
+      "web": "https://www.huffpost.com"
+    },
+    {
+      "id": "WB-432",
+      "site": "epa.gov",
+      "split": "sealed",
+      "web": "https://www.epa.gov"
+    },
+    {
+      "id": "WB-1486",
+      "site": "samsclub.com",
+      "split": "sealed",
+      "web": "https://www.samsclub.com"
+    },
+    {
+      "id": "WB-2604",
+      "site": "nih.gov",
+      "split": "sealed",
+      "web": "https://www.nih.gov"
+    },
+    {
+      "id": "WB-194",
+      "site": "ca.gov",
+      "split": "sealed",
+      "web": "https://www.ca.gov"
+    },
+    {
+      "id": "WB-2345",
+      "site": "vocal.media",
+      "split": "sealed",
+      "web": "https://vocal.media"
+    },
+    {
+      "id": "WB-32",
+      "site": "alberta.ca",
+      "split": "sealed",
+      "web": "https://www.alberta.ca"
+    },
+    {
+      "id": "WB-918",
+      "site": "jstor.org",
+      "split": "sealed",
+      "web": "https://www.jstor.org"
+    },
+    {
+      "id": "WB-2371",
+      "site": "bbcgoodfood.com",
+      "split": "sealed",
+      "web": "https://www.bbcgoodfood.com"
+    },
+    {
+      "id": "WB-1746",
+      "site": "target.com",
+      "split": "sealed",
+      "web": "https://www.target.com"
+    },
+    {
+      "id": "WB-2532",
+      "site": "indiatoday.in",
+      "split": "sealed",
+      "web": "https://www.indiatoday.in"
+    },
+    {
+      "id": "WB-2230",
+      "site": "zillow.com",
+      "split": "sealed",
+      "web": "https://www.zillow.com"
+    },
+    {
+      "id": "WB-1485",
+      "site": "rottentomatoes.com",
+      "split": "sealed",
+      "web": "https://www.rottentomatoes.com"
+    },
+    {
+      "id": "WB-1491",
+      "site": "samsung.com",
+      "split": "sealed",
+      "web": "https://www.samsung.com/us"
+    },
+    {
+      "id": "WB-2085",
+      "site": "who.int",
+      "split": "sealed",
+      "web": "https://www.who.int"
+    },
+    {
+      "id": "WB-2199",
+      "site": "yahoo.com",
+      "split": "sealed",
+      "web": "https://www.yahoo.com"
+    },
+    {
+      "id": "WB-1726",
+      "site": "steampowered.com",
+      "split": "sealed",
+      "web": "https://store.steampowered.com"
+    },
+    {
+      "id": "WB-2437",
+      "site": "costco.com",
+      "split": "sealed",
+      "web": "https://www.costco.com"
+    },
+    {
+      "id": "WB-2724",
+      "site": "nhs.uk",
+      "split": "sealed",
+      "web": "https://www.nhs.uk"
+    },
+    {
+      "id": "WB-1309",
+      "site": "osu.edu",
+      "split": "sealed",
+      "web": "https://www.osu.edu"
+    },
+    {
+      "id": "WB-2615",
+      "site": "nike.com",
+      "split": "sealed",
+      "web": "https://www.nike.com"
+    },
+    {
+      "id": "WB-930",
+      "site": "justdial.com",
+      "split": "sealed",
+      "web": "https://www.justdial.com"
+    },
+    {
+      "id": "WB-782",
+      "site": "homedepot.com",
+      "split": "sealed",
+      "web": "https://www.homedepot.com"
+    },
+    {
+      "id": "WB-2177",
+      "site": "www.gov.uk",
+      "split": "sealed",
+      "web": "https://www.gov.uk"
+    },
+    {
+      "id": "WB-2573",
+      "site": "makemytrip.global",
+      "split": "sealed",
+      "web": "https://www.makemytrip.global/?cc=am&redirectedBy=gl"
+    },
+    {
+      "id": "WB-990",
+      "site": "lenovo.com",
+      "split": "sealed",
+      "web": "https://www.lenovo.com/us/en"
+    },
+    {
+      "id": "WB-638",
+      "site": "georgia.gov",
+      "split": "sealed",
+      "web": "https://georgia.gov"
+    },
+    {
+      "id": "WB-2248",
+      "site": "softonic.com",
+      "split": "sealed",
+      "web": "https://en.softonic.com"
+    },
+    {
+      "id": "WB-501",
+      "site": "facebook.com",
+      "split": "sealed",
+      "web": "https://www.facebook.com"
+    },
+    {
+      "id": "WB-1862",
+      "site": "today.com",
+      "split": "sealed",
+      "web": "https://www.today.com"
+    },
+    {
+      "id": "WB-1058",
+      "site": "loc.gov",
+      "split": "sealed",
+      "web": "https://www.loc.gov"
+    },
+    {
+      "id": "WB-1239",
+      "site": "nps.gov",
+      "split": "sealed",
+      "web": "https://www.nps.gov/index.htm"
+    },
+    {
+      "id": "WB-2562",
+      "site": "kayak.com",
+      "split": "sealed",
+      "web": "https://www.kayak.com"
+    },
+    {
+      "id": "WB-2708",
+      "site": "wattpad.com",
+      "split": "sealed",
+      "web": "https://www.wattpad.com"
+    },
+    {
+      "id": "WB-1121",
+      "site": "medlineplus.gov",
+      "split": "sealed",
+      "web": "https://medlineplus.gov"
+    },
+    {
+      "id": "WB-916",
+      "site": "jagranjosh.com",
+      "split": "sealed",
+      "web": "https://www.jagranjosh.com"
+    },
+    {
+      "id": "WB-935",
+      "site": "justice.gov",
+      "split": "sealed",
+      "web": "https://www.justice.gov"
+    },
+    {
+      "id": "WB-840",
+      "site": "illinois.gov",
+      "split": "sealed",
+      "web": "https://www.illinois.gov"
+    },
+    {
+      "id": "WB-1917",
+      "site": "ucdavis.edu",
+      "split": "sealed",
+      "web": "https://www.ucdavis.edu"
+    },
+    {
+      "id": "WB-1185",
+      "site": "nationalgeographic.com",
+      "split": "sealed",
+      "web": "https://www.nationalgeographic.com"
+    },
+    {
+      "id": "WB-2293",
+      "site": "poshmark.com",
+      "split": "sealed",
+      "web": "https://poshmark.com"
+    },
+    {
+      "id": "WB-1990",
+      "site": "usda.gov",
+      "split": "sealed",
+      "web": "https://www.usda.gov"
+    },
+    {
+      "id": "WB-1769",
+      "site": "testbook.com",
+      "split": "sealed",
+      "web": "https://testbook.com"
+    },
+    {
+      "id": "WB-519",
+      "site": "firstcry.com",
+      "split": "sealed",
+      "web": "https://www.firstcry.com"
+    },
+    {
+      "id": "WB-2030",
+      "site": "va.gov",
+      "split": "sealed",
+      "web": "https://www.va.gov"
+    },
+    {
+      "id": "WB-1145",
+      "site": "metacritic.com",
+      "split": "sealed",
+      "web": "https://www.metacritic.com"
+    },
+    {
+      "id": "WB-1944",
+      "site": "unesco.org",
+      "split": "sealed",
+      "web": "https://www.unesco.org/en"
+    },
+    {
+      "id": "WB-508",
+      "site": "fda.gov",
+      "split": "sealed",
+      "web": "https://www.fda.gov"
+    },
+    {
+      "id": "WB-1910",
+      "site": "twitch.tv",
+      "split": "sealed",
+      "web": "https://www.twitch.tv"
+    },
+    {
+      "id": "WB-1833",
+      "site": "ticketmaster.com",
+      "split": "sealed",
+      "web": "https://www.ticketmaster.com"
+    },
+    {
+      "id": "WB-1119",
+      "site": "medicinenet.com",
+      "split": "sealed",
+      "web": "https://www.medicinenet.com"
+    },
+    {
+      "id": "WB-2631",
+      "site": "qatarairways.com",
+      "split": "sealed",
+      "web": "https://www.qatarairways.com/en-us/homepage.html"
+    },
+    {
+      "id": "WB-1713",
+      "site": "statista.com",
+      "split": "sealed",
+      "web": "https://www.statista.com"
+    },
+    {
+      "id": "WB-1236",
+      "site": "nordstrom.com",
+      "split": "sealed",
+      "web": "https://www.nordstrom.com"
+    },
+    {
+      "id": "WB-296",
+      "site": "craigslist.org",
+      "split": "sealed",
+      "web": "https://newyork.craigslist.org"
+    },
+    {
+      "id": "WB-862",
+      "site": "indiamart.com",
+      "split": "sealed",
+      "web": "https://www.indiamart.com"
+    },
+    {
+      "id": "WB-1810",
+      "site": "thepioneerwoman.com",
+      "split": "sealed",
+      "web": "https://www.thepioneerwoman.com"
+    },
+    {
+      "id": "WB-74",
+      "site": "alltrails.com",
+      "split": "sealed",
+      "web": "https://www.alltrails.com"
+    },
+    {
+      "id": "WB-2330",
+      "site": "streeteasy.com",
+      "split": "sealed",
+      "web": "https://streeteasy.com"
+    },
+    {
+      "id": "WB-2079",
+      "site": "weather.gov",
+      "split": "sealed",
+      "web": "https://www.weather.gov"
+    },
+    {
+      "id": "WB-2123",
+      "site": "wiley.com",
+      "split": "sealed",
+      "web": "https://www.wiley.com/en-us"
+    },
+    {
+      "id": "WB-1434",
+      "site": "redfin.com",
+      "split": "sealed",
+      "web": "https://www.redfin.com"
+    },
+    {
+      "id": "WB-2062",
+      "site": "walmart.com",
+      "split": "sealed",
+      "web": "https://www.walmart.com"
+    },
+    {
+      "id": "WB-696",
+      "site": "goal.com",
+      "split": "sealed",
+      "web": "https://www.goal.com/en-us"
+    },
+    {
+      "id": "WB-1447",
+      "site": "restaurantguru.com",
+      "split": "sealed",
+      "web": "https://restaurantguru.com"
+    },
+    {
+      "id": "WB-2686",
+      "site": "uptodown.com",
+      "split": "sealed",
+      "web": "https://www.uptodown.com/mac"
+    },
+    {
+      "id": "WB-1901",
+      "site": "tvguide.com",
+      "split": "sealed",
+      "web": "https://www.tvguide.com"
+    },
+    {
+      "id": "WB-1044",
+      "site": "livejournal.com",
+      "split": "sealed",
+      "web": "https://www.livejournal.com"
+    },
+    {
+      "id": "WB-2403",
+      "site": "bls.gov",
+      "split": "sealed",
+      "web": "https://www.bls.gov"
+    },
+    {
+      "id": "WB-2388",
+      "site": "bing.com",
+      "split": "sealed",
+      "web": "https://www.bing.com"
+    },
+    {
+      "id": "WB-1350",
+      "site": "pinterest.com",
+      "split": "sealed",
+      "web": "https://www.pinterest.com"
+    },
+    {
+      "id": "WB-822",
+      "site": "iheart.com",
+      "split": "sealed",
+      "web": "https://www.iheart.com"
+    },
+    {
+      "id": "WB-1370",
+      "site": "playstation.com",
+      "split": "sealed",
+      "web": "https://www.playstation.com/en-us"
+    },
+    {
+      "id": "WB-2716",
+      "site": "imdb.com",
+      "split": "sealed",
+      "web": "https://www.imdb.com"
+    },
+    {
+      "id": "WB-1544",
+      "site": "sky.com",
+      "split": "sealed",
+      "web": "https://www.sky.com"
+    },
+    {
+      "id": "WB-982",
+      "site": "lawinsider.com",
+      "split": "sealed",
+      "web": "https://www.lawinsider.com"
+    },
+    {
+      "id": "WB-707",
+      "site": "goodhousekeeping.com",
+      "split": "sealed",
+      "web": "https://www.goodhousekeeping.com"
+    },
+    {
+      "id": "WB-820",
+      "site": "ign.com",
+      "split": "sealed",
+      "web": "https://www.ign.com"
+    },
+    {
+      "id": "WB-1331",
+      "site": "pennmedicine.org",
+      "split": "sealed",
+      "web": "https://www.pennmedicine.org"
+    },
+    {
+      "id": "WB-232",
+      "site": "cdc.gov",
+      "split": "sealed",
+      "web": "https://www.cdc.gov"
+    },
+    {
+      "id": "WB-1175",
+      "site": "msu.edu",
+      "split": "sealed",
+      "web": "https://msu.edu"
+    },
+    {
+      "id": "WB-1800",
+      "site": "themoviedb.org",
+      "split": "sealed",
+      "web": "https://www.themoviedb.org"
+    },
+    {
+      "id": "WB-1193",
+      "site": "nba.com",
+      "split": "sealed",
+      "web": "https://www.nba.com"
+    },
+    {
+      "id": "WB-1164",
+      "site": "mo.gov",
+      "split": "sealed",
+      "web": "https://www.mo.gov"
+    },
+    {
+      "id": "WB-2692",
+      "site": "vecteezy.com",
+      "split": "sealed",
+      "web": "https://www.vecteezy.com"
+    },
+    {
+      "id": "WB-1708",
+      "site": "state.gov",
+      "split": "sealed",
+      "web": "https://www.state.gov"
+    },
+    {
+      "id": "WB-748",
+      "site": "grubhub.com",
+      "split": "sealed",
+      "web": "https://www.grubhub.com"
+    },
+    {
+      "id": "WB-1271",
+      "site": "oed.com",
+      "split": "sealed",
+      "web": "https://www.oed.com/?tl=true"
+    },
+    {
+      "id": "WB-362",
+      "site": "deviantart.com",
+      "split": "sealed",
+      "web": "https://www.deviantart.com"
+    },
+    {
+      "id": "WB-1848",
+      "site": "timeanddate.com",
+      "split": "sealed",
+      "web": "https://www.timeanddate.com"
+    },
+    {
+      "id": "WB-1919",
+      "site": "uchicago.edu",
+      "split": "sealed",
+      "web": "https://www.uchicago.edu"
+    },
+    {
+      "id": "WB-1158",
+      "site": "michigan.gov",
+      "split": "sealed",
+      "web": "https://www.michigan.gov/som"
+    },
+    {
+      "id": "WB-434",
+      "site": "epa.gov",
+      "split": "sealed",
+      "web": "https://www.epa.gov"
+    },
+    {
+      "id": "WB-1487",
+      "site": "samsclub.com",
+      "split": "sealed",
+      "web": "https://www.samsclub.com"
+    },
+    {
+      "id": "WB-30",
+      "site": "alberta.ca",
+      "split": "sealed",
+      "web": "https://www.alberta.ca"
+    },
+    {
+      "id": "WB-920",
+      "site": "jstor.org",
+      "split": "sealed",
+      "web": "https://www.jstor.org"
+    },
+    {
+      "id": "WB-1745",
+      "site": "target.com",
+      "split": "sealed",
+      "web": "https://www.target.com"
+    },
+    {
+      "id": "WB-2228",
+      "site": "zillow.com",
+      "split": "sealed",
+      "web": "https://www.zillow.com"
+    },
+    {
+      "id": "WB-1490",
+      "site": "samsung.com",
+      "split": "sealed",
+      "web": "https://www.samsung.com/us"
+    },
+    {
+      "id": "WB-2084",
+      "site": "who.int",
+      "split": "sealed",
+      "web": "https://www.who.int"
+    },
+    {
+      "id": "WB-1723",
+      "site": "steampowered.com",
+      "split": "sealed",
+      "web": "https://store.steampowered.com"
+    },
+    {
+      "id": "WB-2431",
+      "site": "costco.com",
+      "split": "sealed",
+      "web": "https://www.costco.com"
+    },
+    {
+      "id": "WB-2614",
+      "site": "nike.com",
+      "split": "sealed",
+      "web": "https://www.nike.com"
+    },
+    {
+      "id": "WB-928",
+      "site": "justdial.com",
+      "split": "sealed",
+      "web": "https://www.justdial.com"
+    },
+    {
+      "id": "WB-781",
+      "site": "homedepot.com",
+      "split": "sealed",
+      "web": "https://www.homedepot.com"
+    },
+    {
+      "id": "WB-2574",
+      "site": "makemytrip.global",
+      "split": "sealed",
+      "web": "https://www.makemytrip.global/?cc=am&redirectedBy=gl"
+    },
+    {
+      "id": "WB-989",
+      "site": "lenovo.com",
+      "split": "sealed",
+      "web": "https://www.lenovo.com/us/en"
+    },
+    {
+      "id": "WB-636",
+      "site": "georgia.gov",
+      "split": "sealed",
+      "web": "https://georgia.gov"
+    },
+    {
+      "id": "WB-2250",
+      "site": "softonic.com",
+      "split": "sealed",
+      "web": "https://en.softonic.com"
+    },
+    {
+      "id": "WB-1060",
+      "site": "loc.gov",
+      "split": "sealed",
+      "web": "https://www.loc.gov"
+    },
+    {
+      "id": "WB-1238",
+      "site": "nps.gov",
+      "split": "sealed",
+      "web": "https://www.nps.gov/index.htm"
+    },
+    {
+      "id": "WB-2560",
+      "site": "kayak.com",
+      "split": "sealed",
+      "web": "https://www.kayak.com"
+    },
+    {
+      "id": "WB-2710",
+      "site": "wattpad.com",
+      "split": "sealed",
+      "web": "https://www.wattpad.com"
+    },
+    {
+      "id": "WB-917",
+      "site": "jagranjosh.com",
+      "split": "sealed",
+      "web": "https://www.jagranjosh.com"
+    },
+    {
+      "id": "WB-841",
+      "site": "illinois.gov",
+      "split": "sealed",
+      "web": "https://www.illinois.gov"
+    },
+    {
+      "id": "WB-1915",
+      "site": "ucdavis.edu",
+      "split": "sealed",
+      "web": "https://www.ucdavis.edu"
+    },
+    {
+      "id": "WB-1988",
+      "site": "usda.gov",
+      "split": "sealed",
+      "web": "https://www.usda.gov"
+    },
+    {
+      "id": "WB-518",
+      "site": "firstcry.com",
+      "split": "sealed",
+      "web": "https://www.firstcry.com"
+    },
+    {
+      "id": "WB-2026",
+      "site": "va.gov",
+      "split": "sealed",
+      "web": "https://www.va.gov"
+    },
+    {
+      "id": "WB-1147",
+      "site": "metacritic.com",
+      "split": "sealed",
+      "web": "https://www.metacritic.com"
+    },
+    {
+      "id": "WB-509",
+      "site": "fda.gov",
+      "split": "sealed",
+      "web": "https://www.fda.gov"
+    },
+    {
+      "id": "WB-1834",
+      "site": "ticketmaster.com",
+      "split": "sealed",
+      "web": "https://www.ticketmaster.com"
+    },
+    {
+      "id": "WB-2632",
+      "site": "qatarairways.com",
+      "split": "sealed",
+      "web": "https://www.qatarairways.com/en-us/homepage.html"
+    },
+    {
+      "id": "WB-294",
+      "site": "craigslist.org",
+      "split": "sealed",
+      "web": "https://newyork.craigslist.org"
+    },
+    {
+      "id": "WB-1811",
+      "site": "thepioneerwoman.com",
+      "split": "sealed",
+      "web": "https://www.thepioneerwoman.com"
+    },
+    {
+      "id": "WB-2328",
+      "site": "streeteasy.com",
+      "split": "sealed",
+      "web": "https://streeteasy.com"
+    },
+    {
+      "id": "WB-2124",
+      "site": "wiley.com",
+      "split": "sealed",
+      "web": "https://www.wiley.com/en-us"
+    },
+    {
+      "id": "WB-1435",
+      "site": "redfin.com",
+      "split": "sealed",
+      "web": "https://www.redfin.com"
+    },
+    {
+      "id": "WB-2064",
+      "site": "walmart.com",
+      "split": "sealed",
+      "web": "https://www.walmart.com"
+    },
+    {
+      "id": "WB-695",
+      "site": "goal.com",
+      "split": "sealed",
+      "web": "https://www.goal.com/en-us"
+    },
+    {
+      "id": "WB-1448",
+      "site": "restaurantguru.com",
+      "split": "sealed",
+      "web": "https://restaurantguru.com"
+    },
+    {
+      "id": "WB-2689",
+      "site": "uptodown.com",
+      "split": "sealed",
+      "web": "https://www.uptodown.com/mac"
+    },
+    {
+      "id": "WB-2717",
+      "site": "imdb.com",
+      "split": "sealed",
+      "web": "https://www.imdb.com"
+    },
+    {
+      "id": "WB-1542",
+      "site": "sky.com",
+      "split": "sealed",
+      "web": "https://www.sky.com"
+    },
+    {
+      "id": "WB-1174",
+      "site": "msu.edu",
+      "split": "sealed",
+      "web": "https://msu.edu"
+    },
+    {
+      "id": "WB-747",
+      "site": "grubhub.com",
+      "split": "sealed",
+      "web": "https://www.grubhub.com"
+    },
+    {
+      "id": "WB-360",
+      "site": "deviantart.com",
+      "split": "sealed",
+      "web": "https://www.deviantart.com"
+    },
+    {
+      "id": "WB-1744",
+      "site": "target.com",
+      "split": "sealed",
+      "web": "https://www.target.com"
+    },
+    {
+      "id": "WB-1489",
+      "site": "samsung.com",
+      "split": "sealed",
+      "web": "https://www.samsung.com/us"
+    },
+    {
+      "id": "WB-1722",
+      "site": "steampowered.com",
+      "split": "sealed",
+      "web": "https://store.steampowered.com"
+    },
+    {
+      "id": "WB-2441",
+      "site": "costco.com",
+      "split": "sealed",
+      "web": "https://www.costco.com"
+    },
+    {
+      "id": "WB-2611",
+      "site": "nike.com",
+      "split": "sealed",
+      "web": "https://www.nike.com"
+    },
+    {
+      "id": "WB-926",
+      "site": "justdial.com",
+      "split": "sealed",
+      "web": "https://www.justdial.com"
+    },
+    {
+      "id": "WB-780",
+      "site": "homedepot.com",
+      "split": "sealed",
+      "web": "https://www.homedepot.com"
+    },
+    {
+      "id": "WB-988",
+      "site": "lenovo.com",
+      "split": "sealed",
+      "web": "https://www.lenovo.com/us/en"
+    },
+    {
+      "id": "WB-2252",
+      "site": "softonic.com",
+      "split": "sealed",
+      "web": "https://en.softonic.com"
+    },
+    {
+      "id": "WB-1061",
+      "site": "loc.gov",
+      "split": "sealed",
+      "web": "https://www.loc.gov"
+    },
+    {
+      "id": "WB-2561",
+      "site": "kayak.com",
+      "split": "sealed",
+      "web": "https://www.kayak.com"
+    },
+    {
+      "id": "WB-913",
+      "site": "jagranjosh.com",
+      "split": "sealed",
+      "web": "https://www.jagranjosh.com"
+    },
+    {
+      "id": "WB-842",
+      "site": "illinois.gov",
+      "split": "sealed",
+      "web": "https://www.illinois.gov"
+    },
+    {
+      "id": "WB-1916",
+      "site": "ucdavis.edu",
+      "split": "sealed",
+      "web": "https://www.ucdavis.edu"
+    },
+    {
+      "id": "WB-517",
+      "site": "firstcry.com",
+      "split": "sealed",
+      "web": "https://www.firstcry.com"
+    },
+    {
+      "id": "WB-1148",
+      "site": "metacritic.com",
+      "split": "sealed",
+      "web": "https://www.metacritic.com"
+    },
+    {
+      "id": "WB-298",
+      "site": "craigslist.org",
+      "split": "sealed",
+      "web": "https://newyork.craigslist.org"
+    },
+    {
+      "id": "WB-2329",
+      "site": "streeteasy.com",
+      "split": "sealed",
+      "web": "https://streeteasy.com"
+    },
+    {
+      "id": "WB-2066",
+      "site": "walmart.com",
+      "split": "sealed",
+      "web": "https://www.walmart.com"
+    },
+    {
+      "id": "WB-1449",
+      "site": "restaurantguru.com",
+      "split": "sealed",
+      "web": "https://restaurantguru.com"
+    },
+    {
+      "id": "WB-744",
+      "site": "grubhub.com",
+      "split": "sealed",
+      "web": "https://www.grubhub.com"
+    },
+    {
+      "id": "WB-927",
+      "site": "justdial.com",
+      "split": "sealed",
+      "web": "https://www.justdial.com"
+    },
+    {
+      "id": "WB-2251",
+      "site": "softonic.com",
+      "split": "sealed",
+      "web": "https://en.softonic.com"
+    },
+    {
+      "id": "WB-1059",
+      "site": "loc.gov",
+      "split": "sealed",
+      "web": "https://www.loc.gov"
+    },
+    {
+      "id": "WB-2327",
+      "site": "streeteasy.com",
+      "split": "sealed",
+      "web": "https://streeteasy.com"
+    },
+    {
+      "id": "WB-2058",
+      "site": "walmart.com",
+      "split": "sealed",
+      "web": "https://www.walmart.com"
+    },
+    {
+      "id": "WB-929",
+      "site": "justdial.com",
+      "split": "sealed",
+      "web": "https://www.justdial.com"
+    },
+    {
+      "id": "WB-1055",
+      "site": "loc.gov",
+      "split": "sealed",
+      "web": "https://www.loc.gov"
+    }
+  ]
+}

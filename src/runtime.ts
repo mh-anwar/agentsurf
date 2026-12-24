@@ -33,6 +33,7 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
+import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
@@ -118,6 +119,10 @@ export interface RuntimeOptions {
   secretNames?: string[];
   /** secret name -> the origins it is bound to (never the value): where login('name') may go */
   secretOrigins?: Record<string, string[]>;
+  /** an agent's step that would repeat a request whose answer was unclear is stopped once (src/writes) */
+  stopRepeats?: boolean;
+  /** this runtime is closed after one call (a shell call without the helper): its browser keeps nothing for the next */
+  oneCall?: boolean;
   /** the real browser automatic escalation ends at (default chrome) */
   browser?: BrowserTier;
   /** browser pages of every session open in the user's own browser, where a person can see and use them */
@@ -379,6 +384,7 @@ export class RunCtx {
       timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
+      writes: ledgerFor(rt, rec, this.guard),
     };
     if (rec.page) this.baseline = { blocks: rec.page.blocks.map((b) => ({ hx: b.hx, r: b.r, i: [blockText(b)] })) };
   }
@@ -988,8 +994,8 @@ export class RunCtx {
     const info = 'do' in action ? liveStep(this.page, action, this.rec.lastField) : action;
     if (!info) return;
     const key = JSON.stringify(info);
-    if (this.liveOk === key) return;
-    const v: AskVerdict = await this.guard.checkStep(info);
+    if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
+    const v: AskVerdict = await this.guard.checkStep({ ...info, said: this.ctx.writes?.lastTime() });
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.asked && 'do' in action) {
       // they said yes to what they were shown: minutes may have passed, and a page can put something else under the button
@@ -998,7 +1004,10 @@ export class RunCtx {
       this.rec.lastField = field;
       if (JSON.stringify(liveStep(this.page, action, field)) !== key) throw new AwError('policy', 'the page changed while the user was deciding, so this is no longer what they approved, and it was not done', 'look at the page and do the step again if it is still right: they are asked again');
     }
-    if (v.warn) this.note(v.warn);
+    if (v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     this.liveOk = key;
   }
 
@@ -1275,9 +1284,13 @@ export class RunCtx {
     const fields = form.fields.map((f) => (f.value.includes('{{secret:') ? { ...f, value: this.guard.reveal(f.value, dest) } : f));
     const sub = submitter && submitter.fi !== undefined ? fields[submitter.fi] : fields.find((f) => f.type === 'submit');
     const req = this.rt.deps.encodeForm({ ...form, action, method, fields }, sub);
-    const v = await this.guard.checkStep({ verb: 'submit', origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
+    // (a rehearsal stops at the request itself: nobody is asked)
+    const v: AskVerdict = this.ctx.writes?.replacesName('wire') ? { ok: true } : await this.guard.checkStep({ verb: 'submit', said: this.ctx.writes?.lastTime(), origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
     if (!v.ok) throw new AwError('policy', v.reason);
-    if (v.warn) this.note(v.warn);
+    if (v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     const beforeUrl = page.url;
     const beforeHashes = page.blocks.map((b) => b.hx).join(',');
     await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { from: 'wire', checked: true });
@@ -3201,9 +3214,16 @@ VERBS.confirm = async (rc, step) => {
   if (!token) throw new AwError('bad_request', "confirm needs the token from the refusal: confirm('1a2b3c4d')");
   // the user decides here: a token the model passes on approves nothing
   if (g.asks) return rc.note('confirm() is not needed here and approves nothing: agentsurf asks the user itself');
+  // a request held in the browser goes out now; anything else is a step to repeat
+  if (await sendHeld(rc, token)) return;
   if (!g.confirm) throw new AwError('unsupported', 'this guard has no confirmations');
   if (!g.confirm(token)) throw new AwError('policy', `'${token}' is not a pending confirmation for this session`);
   rc.note('confirmed: the refused step may now run once; repeat it');
+};
+
+// rehearse() first, or rehearse=1 on a step: from here on the program stops at the first request that changes something, unsent
+VERBS.rehearse = async (rc) => {
+  if (rc.ctx.writes) rc.ctx.writes.rehearsing = true;
 };
 
 /** After escalation the page object is new: aim the step at the same control by fingerprint or label. */
@@ -3353,6 +3373,8 @@ export class RuntimeImpl implements Runtime {
       sessionTtlSec: o.sessionTtlSec ?? 86400,
       secretNames: o.secretNames ?? [],
       secretOrigins: o.secretOrigins ?? {},
+      stopRepeats: o.stopRepeats ?? true,
+      oneCall: !!o.oneCall,
       defaultEngine: o.defaultEngine,
       emulate: o.emulate,
       fileRoots: o.fileRoots,
@@ -3511,6 +3533,10 @@ export class RuntimeImpl implements Runtime {
 
   /** One step of a program, with the run loop's rules (confirm tokens, one escalation retry). Stored programs use it too. */
   async execStep(rc: RunCtx, step: Step): Promise<void> {
+    return aroundStep(rc, step, () => this.execStepNow(rc, step));
+  }
+
+  private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
     // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
@@ -3660,6 +3686,12 @@ export class RuntimeImpl implements Runtime {
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
+        if (e instanceof Rehearsed) {
+          const rest = steps.slice(done + 1);
+          rc.emit(e.message + (rest.length ? `\nnot run: ${rest.map((s) => s.src).join('; ')}` : ''));
+          steps = steps.slice(0, ++done);
+          break;
+        }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
@@ -3711,6 +3743,8 @@ export class RuntimeImpl implements Runtime {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
+    const sent = rc.interactive && rc.ctx.writes?.receipt();
+    if (sent) head.push(sent);
 
     const parts = [...head.map((h) => rc.guard.redact(h)), ...rc.out];
     if (viewText) {
@@ -3727,6 +3761,7 @@ export class RuntimeImpl implements Runtime {
     if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
+    rec.writes = rc.ctx.writes?.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
       this.hold(rec);

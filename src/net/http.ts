@@ -28,6 +28,7 @@ import { createPageCache, type CacheOptions, type PageCache, type RawHop } from 
 import { decodeBody, isHtml, isTextual, parseContentType, sniff } from './decode.ts';
 import { createLimiter, type Limiter, type LimiterOptions } from './polite.ts';
 import { replayHop } from '../har.ts';
+import { sending } from '../writes/index.ts';
 import { basicChallenge, basicFor, mayAnswer, preemptiveBasic, rememberChallenge, sessionHeaders } from '../netcontrol.ts';
 
 export type Resolver = (host: string) => Promise<{ address: string; family: 4 | 6 }[]>;
@@ -344,7 +345,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           if (r.via === 'revalidated') events.push('304 Not Modified'); // cached is set: the page notes add 'from shared cache'
         } else {
           const to = url;
-          hop = await replayHop(ctx, { url: to.href, method, headers, body }, () => originRequest(ctx, to, method, headers, body, signal, extra.cookie));
+          hop = await replayHop(ctx, { url: to.href, method, headers, body }, () => sending(ctx, { method, url: to.href, body, contentType, nav: true }, () => originRequest(ctx, to, method, headers, body, signal, extra.cookie)));
           cached = false;
         }
         if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);

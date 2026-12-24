@@ -163,6 +163,24 @@ capability profile (`LIGHTPANDA_CAPS`: no `pixels`, `layout`, `coords`, `downloa
 - **Proxy.** Only a plain http(s) proxy without credentials; otherwise the engine is unavailable
   and `ghost` fills the slot.
 
+## Writes
+
+`src/writes` keeps a ledger per session (`Ledger`, handed to the engines as `SessionCtx.writes`): what the agent's steps sent and what came back.
+
+- **Engines report, the ledger decides.** Every engine that sees requests before they leave calls `leaving()` (wire and ghost through `sending()`, chrome and lightpanda
+  in `PageDriver.leaves()`), then `answered()` or `failed()`. `leaving()` answers with a number, `stop` or `hold`. This is the one exception to "engines never decide policy":
+  they carry the answer out, they do not make it.
+- **The runtime opens the window.** `aroundStep()` wraps every step in `execStep`: what the acted-on document sends during it, and shortly after, is that step's.
+- **Rules live in the guard.** `checkStep({ verb: 'request', … })` classifies a request by address, method, fields and what its body names (`classifyRequest`). The rules by
+  button name run before it, unchanged; an approval given there covers the request.
+- **Holding.** Only in a browser that ends with this process does a script's request stay paused: Chrome sends a paused request when the debugging session goes away. A form
+  submission is answered with 204 and sent later as it was, because a paused navigation freezes the page.
+- **Asking** goes through `AskPerson` (next but one section). For a request the guard answers with a refusal that carries `ask()`: the runtime calls it once the step has ended and
+  the page is free again, the engine's timer around the held request waits meanwhile, and a *yes* sends that request. If the page gave up during the question, the *yes* holds for
+  one request with exactly that content. Without a way to ask, the refusal carries the token.
+
+Measurements and limits: [research/SAFE-WRITES.md](research/SAFE-WRITES.md).
+
 ## Sessions are data
 
 A session is a JSON record in a `Store` (cookies, current `Page`, ref table, seen-set, history,
@@ -223,6 +241,7 @@ src/engines/ghost  JS-without-pixels engine
 src/engines/lightpanda  optional Lightpanda engine: binary install and discovery, serve process, caps
 src/engines/playwright  Firefox and WebKit engines (optional playwright-core)
 src/readers/       JSON, feeds, CSV, markdown, PDF, embedded data → blocks
+src/writes/        ledger of what was sent: receipts, repeats, requests held for approval
 src/guard/         policy, SSRF, secrets, data-flow, Web Bot Auth
 src/store/         memory, file, sqlite, redis stores
 src/server/        MCP (stdio + streamable HTTP), REST, metrics, inspector UI
