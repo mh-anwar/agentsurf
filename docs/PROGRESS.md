@@ -1,5 +1,20 @@
 # Agentsurf progress (formerly agentweb)
 
+## 2026-12-24: speed, first-try targets, install everywhere, website
+
+- **Sealed comparison**, 60 unseen tasks, six tools, plan pushed first: accuracy ties, fewest tokens and calls (p < 0.001), no tool shown to be
+  faster ([report](../bench/reports/webvoyager-sealed-v2-2026-12-24/README.md)).
+- **Against 0.1.2**, 70 development tasks, three runs each: 18.0 to 15.6 s per task (p < 0.001), tool time 9.8 to 7.2 s; passes, tokens and calls: no
+  difference shown.
+- **Where time goes:** research/TOOLTIME.md, research/FIRST-OPEN.md. agentsurf's own processor time is 7% of a call, so a rewrite in another language
+  is not worth it for speed.
+- **New:** `--builds` comparisons with append-only results (bench/public), names matched the way agents write them (src/names.ts), direct site
+  search (src/sitesearch.ts), CI, the release workflow, plugins, registry file (DISTRIBUTION.md, INSTALL.md), site/.
+- **Tried and not kept:** returning at the first match of the next find(); racing engines; leaving a front page early inside Chrome.
+- **Next:** a click followed by a wait for text that does come (no faster than before); the first search on a site whose box needs its scripts (about 8 s); web
+  search (up to 6 s). Both WebVoyager samples are now read: the next comparison needs new tasks.
+- **Open:** test/xbrowser.runtime.test.ts fails on one NixOS machine with Playwright's WebKit, also on 0.1.2; it is skipped or passes elsewhere.
+
 ## 2026-12-22: accuracy, testing under bad conditions, six-tool comparison
 
 - **Comparison** on 41 unseen tasks: accuracy ties with every competitor, fewest tokens and calls
