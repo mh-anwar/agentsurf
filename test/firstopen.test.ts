@@ -279,3 +279,24 @@ test('a browser that answers in time is started once, and one that never does st
 test('full Chrome keeps its crash handler: told to do without, it starts and then never loads a page', () => {
   assert.ok(!chromeArgs('/tmp/x', {}).includes('--disable-crashpad-for-testing'));
 });
+
+test('a page started from the fetched HTML has its cookies (also HttpOnly) and keeps its security headers', { skip: !browser }, async () => {
+  const seen: string[] = [];
+  const s = http.createServer((q, r) => {
+    seen.push(`${q.url} ${q.headers.cookie ?? '-'}`);
+    if (q.url === '/api') return void r.writeHead(200, { 'content-type': 'text/plain' }).end(/sid=abc/.test(q.headers.cookie ?? '') ? 'signed in as Ada' : 'nobody');
+    if (q.url === '/app.js') return void r.writeHead(200, { 'content-type': 'text/javascript' }).end("fetch('/api').then(r=>r.text()).then(t=>{document.getElementById('root').textContent=t+', inline '+(window.inline?'ran':'refused')+', sees '+(document.cookie||'nothing')})");
+    r.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "script-src 'self'", 'set-cookie': ['sid=abc; HttpOnly; Path=/', 'theme=dark; Path=/'] });
+    r.end('<!doctype html><title>App</title><div id="root"></div><script>window.inline=1</script><script src="/app.js"></script>');
+  });
+  await new Promise<void>((ok) => s.listen(0, '127.0.0.1', ok));
+  const rt = await boot({ env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
+  try {
+    const r = await rt.run('cookies', `open('http://127.0.0.1:${(s.address() as AddressInfo).port}/'); wait('inline')`, { interactive: true });
+    assert.match(r.text, /signed in as Ada, inline refused, sees theme=dark/, r.text);
+    assert.equal(seen.filter((x) => x.startsWith('/ ')).length, 1, `the page is asked for once: ${seen.join(' | ')}`);
+  } finally {
+    await rt.close();
+    s.close();
+  }
+});
