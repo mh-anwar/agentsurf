@@ -79,7 +79,7 @@ export async function helperMain(name: string): Promise<void> {
   }) as typeof process.stderr.write;
 
   const rt = await createAgentsurf({ ...boot.config, policy: boot.policy });
-  attachUsageLog(rt);
+  attachUsageLog(rt, 'shell');
   const h = new Helper(rt, place, limitsFrom(process.env), (say, fn) => caller.run(say, fn), () => storeId(boot));
   const won = await withLock(place.dir, async () => {
     const other = await dial(place);

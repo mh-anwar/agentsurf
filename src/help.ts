@@ -18,7 +18,7 @@ select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Rad
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
     text: `wait('text') · wait(2) pauses up to 2 s, less once the page is quiet (timeout=2: the full 2 s; open and click already wait) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
-wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
+wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=40 (one call waits up to 50 s; run the same wait again to go on)
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)
 A negative assertion is expect(not='text'), or expect(css='#total', hidden=1) for an element. Playwright's expect(page.getByText('x')).not.toBeVisible() is read as that; a matcher with no form here is refused. Steps are separated by ';', a new line, or a comma between two calls; one step takes one call (quote a text with spaces, brackets or an apostrophe: fill('Name', "O'Brien")).`,
   },
@@ -42,9 +42,10 @@ console() · console('words', errors=1) · network('words', failed=1) · network
 Routes and init scripts need the real browser; headers and auth work everywhere.`,
   },
   js: {
-    about: 'run JavaScript in the page (also written eval): what it prints; links and their URLs without it',
+    about: 'run JavaScript in the page (also written eval): what it prints; without it: url(), html(part), links and their URLs, the passage around a match',
     text: `js('document.title') · js('return [...document.querySelectorAll("h2")].map(e => e.innerText)') · js('const r = await fetch("/api/me"); return await r.json()') - an expression, statements with return, or an arrow function; await works. eval('…') is the same step.
 A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
+url() prints the address and the title. html('#total') · html('Order summary') · html(12) prints one part's HTML, scripts and styles left out, at most about 1500 tokens. find('words', around=600) prints the passage around each match.
 links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
   },
   data: {
@@ -144,7 +145,7 @@ agentsurf test --record out.aw "program" saves a passing program as a test. agen
 };
 
 const ALIASES: Record<string, string> = {
-  eval: 'js', evaluate: 'js', javascript: 'js', script: 'js', links: 'js',
+  eval: 'js', evaluate: 'js', javascript: 'js', script: 'js', links: 'js', url: 'js', html: 'js', around: 'js', find: 'js',
   click: 'input', drag: 'input', dialog: 'input', keys: 'input', upload: 'input', hover: 'input', scroll: 'input',
   expect: 'wait', waiting: 'wait',
   device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',

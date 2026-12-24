@@ -191,7 +191,7 @@ async function main() {
     if (h.done) return;
     const session = typeof f.session === 'string' ? f.session : 'cli';
     const rt = await createAgentsurf(config(f));
-    attachUsageLog(rt);
+    attachUsageLog(rt, 'shell');
     try {
       if (h.lost?.owner) await rt.dropLease(session, h.lost.owner);
       if (h.lost && !repeatable(h.program)) {
@@ -219,7 +219,7 @@ async function main() {
   if (cmd === 'mcp') {
     const { serveStdio } = await import('./server/index.ts');
     const rt = await createAgentsurf(config(f));
-    attachUsageLog(rt);
+    attachUsageLog(rt, 'mcp');
     const server = serveStdio(rt, { stdin: process.stdin, stdout: process.stdout });
     const done = (server as { closed?: Promise<void> }).closed;
     const stop = async () => {

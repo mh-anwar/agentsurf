@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { config, parseArgs, type Flags } from './args.ts';
 import { ask, type Lost } from './helper/client.ts';
+import { sayFailure, survivePipe } from './lastline.ts';
 import type { RunResult } from './types.ts';
 
 export interface Handed {
@@ -21,6 +22,7 @@ export async function quickRun(argv: string[]): Promise<Handed> {
   if (f._[0] !== 'run' || f.help || f.version) return { done: false, program: '' };
   const program = await programOf(f);
   if (program === undefined) return { done: true, program: '' };
+  survivePipe();
   const r = await ask(config(f), {
     session: typeof f.session === 'string' ? f.session : 'cli',
     program,
@@ -38,11 +40,14 @@ export function printRun(r: RunResult, f: Flags): void {
     if (r.images?.length) console.error(`(${r.images.length} image(s) omitted; use --json)`);
     if (f.stats) console.error(`[${r.stats.steps} steps, ${r.stats.fetches} fetches, ${r.stats.ms} ms, ~${r.stats.tokens} tokens, ${r.stats.tier ?? '-'}]`);
   }
-  if (!r.ok) process.exitCode = 1;
+  if (!r.ok) {
+    process.exitCode = 1;
+    if (!f.json) sayFailure(r.text);
+  }
 }
 
 /** verbs that only fetch or look: a program of nothing else can run twice without doing anything twice */
-const REPEATABLE = /^(?:open|find|read|view|links|outline|images|console|network|help|wait|expect)$/;
+const REPEATABLE = /^(?:open|find|read|view|links|outline|images|console|network|help|wait|expect|url|html)$/;
 
 /** Is it safe to run this program again when nobody knows how far it got? Judged on its words alone; unsure means no. */
 export function repeatable(program: string): boolean {

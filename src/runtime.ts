@@ -10,7 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
 import { measures } from './perf.ts';
@@ -27,14 +27,14 @@ import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts'
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
 import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
-import { detectBotWall } from './net/botwall.ts';
+import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
-import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
+import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
@@ -217,7 +217,16 @@ const LEASE_NS = 'lease';
 /** An agent's plain pause in Chrome ends once nothing has been loading or changing for this long. */
 const PAUSE_QUIET_MS = 1000;
 
-/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
+/**
+ * An agent's call is answered within this long, however long a wait() in it was asked to be. Codex, Cursor's command
+ * line and every client on the MCP TypeScript SDK's default give a tool call 60 s and then drop it with its answer
+ * (Claude Code, Gemini CLI and opencode give more); the rest of the minute is for reading the page.
+ */
+export const CALL_MS = 50_000;
+/** …and a test step's longest wait */
+const STEP_WAIT_MS = 60_000;
+
+/** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500), as asked (wait() caps it). */
 export function pauseMs(step: Step): number | undefined {
   const a = step.args[0];
   const o = step.opts;
@@ -227,7 +236,7 @@ export function pauseMs(step: Step): number | undefined {
   else if (n(o.ms) !== undefined || n(o.timeoutms) !== undefined) ms = n(o.ms) ?? n(o.timeoutms);
   else if (n(o.seconds) !== undefined || n(o.s) !== undefined) ms = (n(o.seconds) ?? n(o.s))! * 1000;
   else if (n(o.timeout) !== undefined) ms = n(o.timeout)! < 1000 ? n(o.timeout)! * 1000 : n(o.timeout);
-  return ms === undefined ? undefined : Math.min(ms, 30_000);
+  return ms;
 }
 
 /** sleep that ends early when the run is cancelled */
@@ -248,7 +257,7 @@ const LATE_TARGET_MS = 1200;
 /** steps after which a page may still be bringing something in */
 const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
 /** steps that only look: they are still worth running after one of them, or a wait, found nothing */
-const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies']);
+const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies', 'url', 'html']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -298,6 +307,8 @@ export class RunCtx {
   fetches = 0;
   /** what the last navigate() ended on if it was a bot wall (vendor or reason), else undefined */
   wallSeen?: string;
+  /** pages this run opened that were the site's refusal: address -> what was said of it */
+  refused = new Map<string, string>();
   /** the page changed (or was never shown) since the agent last saw something of it */
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
@@ -328,6 +339,11 @@ export class RunCtx {
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
   liveOk?: string;
+
+  /** when the call came in (it may have waited for another one on its session) */
+  since = Date.now();
+  /** a wait() ran past the time one engine call gets by default: the steps after it have what is left of the call */
+  waited = false;
 
   constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal) {
     this.rt = rt;
@@ -360,11 +376,62 @@ export class RunCtx {
     if (!this.rec.page) throw new AwError('bad_request', 'no page is open', "start with open('url') or search('query')");
     return this.rec.page;
   }
+  /** how long a call may take before it must be answered (CALL_MS, less where the run itself has less) */
+  get callMs(): number {
+    return this.interactive ? Math.min(CALL_MS, Math.max(1000, this.rt.opts.runTimeoutMs - 3000)) : STEP_WAIT_MS;
+  }
+  /** the longest a wait may still take in this call; a test step has STEP_WAIT_MS each time */
+  waitLeft(): number {
+    return this.interactive ? Math.max(0, this.since + this.callMs - Date.now()) : STEP_WAIT_MS;
+  }
+  /** live() for a wait of `ms`: the engine gets that long, and the time to read the page after it */
+  async liveFor(ms: number, action: Action): Promise<Loaded> {
+    const was = this.ctx.timeoutMs;
+    if (ms > was) this.waited = true;
+    this.ctx.timeoutMs = Math.max(was, ms + 3000);
+    try {
+      return await this.live(action);
+    } finally {
+      this.ctx.timeoutMs = was;
+    }
+  }
   get remaining(): number {
     return Math.max(160, this.budget - this.used);
   }
   note(s: string) {
     if (!this.notes.includes(s)) this.notes.push(s);
+  }
+
+  /** This page is the site's refusal (a bot check, a 402, 403 or 429), not what was asked for: the line that says so. */
+  refusedBy(p = this.rec.page): { kind: 'check' | 'refused' | 'limited'; line: string } | undefined {
+    if (!p || !/^https?:/.test(p.url) || (p.status < 400 && p.kind !== 'html')) return undefined;
+    const w = this.rec.wall;
+    const text = p.blocks.filter((b) => b.r === 'main' || b.r === 'other' || b.r === 'dialog').map(blockText).join(' ');
+    const form = p.forms.some((f) => f.fields.some((x) => x.type === 'password' || x.type === 'email') || f.fields.filter((x) => x.type === 'text' || x.type === 'textarea').length > 1);
+    // (a live page that has passed the check keeps its address, not its title)
+    const kind = refusal({ status: p.status, title: p.title, text, acts: p.stats.acts, form }, w && w.url === p.url && w.title === p.title ? w.why : undefined);
+    return kind && { kind, line: blockedLine(kind, p.status) };
+  }
+
+  /** The one thing to do next about a refusal that can work. Never a way around a check: a person, another source, or time. */
+  async refusalNext(kind: 'check' | 'refused' | 'limited'): Promise<string> {
+    const p = this.page;
+    if (kind === 'limited') return 'next: leave this site alone for a while, then open the page again; more requests now make it longer';
+    if (kind === 'check') {
+      if (this.rec.own || this.rt.opts.userBrowser) return "next: handoff('Please complete the check on this page') asks the user, whose browser this is, and waits";
+      // set up on this machine before, so it is likely to be there
+      const { bridgeStateFile } = await import('./bridge/hub.ts');
+      if (this.rt.deps.engines.chrome && existsSync(bridgeStateFile())) return `next: engine('mine'); open('${p.url.replace(/'/g, '%27')}') opens it in the user's own browser`;
+    }
+    const u = new URL(this.rec.opened?.url ?? p.url);
+    let path = u.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // not UTF-8: as it is written
+    }
+    const words = path.split('/').map((x) => x.replace(/\.\w+$/, '')).flatMap((x) => x.split(/[^\p{L}\p{N}]+/u)).filter((x) => /\p{L}{3}/u.test(x));
+    return `next: search('${[u.hostname.replace(/^www\./, ''), ...words.slice(-6)].join(' ')}', site='web') looks for another source`;
   }
 
   /** Show text to the agent: redacted, counted against the budget, recorded for data-flow tracking. */
@@ -757,14 +824,16 @@ export class RunCtx {
       page.notes.push(tier === 'wire' && !(await this.nextTier('wire')) ? `${why}; no script engine is available (install Chrome or set AGENTSURF_CHROME)` : why);
       break;
     }
-    if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
+    this.rec.wall = this.wallSeen ? { url: page.url, title: page.title, why: this.wallSeen } : undefined;
+    if (this.interactive) {
+      // the reply starts with it when the call ends on this page (runLocked); a call that goes on elsewhere keeps the note
+      const why = method === 'GET' ? this.refusedBy(page) : undefined;
+      if (why) this.refused.set(page.url, why.line);
+    } else if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
       if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page, and opening it again gives the same answer. search() may find the information elsewhere');
       else {
         this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
-        page.notes.push(
-          `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-            "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
-        );
+        page.notes.push(`this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. It may open in the user's own browser (engine('mine')); search('...') can still find the information elsewhere`);
       }
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
@@ -1480,7 +1549,7 @@ function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
   if (p.method !== 'GET' || p.status >= 400 || p.url !== o.final || (url !== o.url && url !== o.final)) return false;
   if (Date.now() - o.at > KEEP_OPEN_MS || rc.rec.lazy || rc.rec.lastField || Object.keys(rc.rec.dirty ?? {}).length) return false;
   // a page that came back walled or incomplete is worth fetching again
-  return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
+  return !p.shell && !rc.refusedBy(p) && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
 }
 
 /**
@@ -2246,7 +2315,7 @@ const VERBS: Record<string, VerbHandler> = {
       heading = { level: o.level !== undefined ? Number(o.level) : undefined };
     }
     if (!own && !heading && not === undefined && url === undefined && title === undefined) throw new AwError('bad_request', "expect needs text: expect('Order placed') or expect(not='Error'), expect(url='/cart')");
-    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+    const timeoutMs = o.timeout === undefined ? EXPECT_TIMEOUT_MS * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
     // on a script engine the page may still be rendering: look again until it holds or the time is up.
     // Each look waits for the page to change (src/eventwait.ts); while the text cannot be on the page at all
     // (a cheap in-page check), the full read is skipped, for at most FULL_READ_MS, and never at the deadline.
@@ -2532,8 +2601,11 @@ const VERBS: Record<string, VerbHandler> = {
     if (isAdvancedWait(step)) return waitVerb(rc, step); // url=, gone=, state=, several texts (netcontrol.ts)
     const a = step.args[0];
     const text = typeof a === 'string' ? a : undefined;
-    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause (at most 30 s)
-    const ms = text ? undefined : pauseMs(step);
+    // nothing to wait for but time: wait(3), wait(timeout=3), wait(ms=500) are a plain pause
+    const asked = text ? undefined : pauseMs(step);
+    const ms = asked === undefined ? undefined : Math.min(asked, rc.waitLeft());
+    if (ms !== undefined && ms > rc.ctx.timeoutMs) rc.waited = true;
+    if (ms !== undefined && asked! - ms >= 500) rc.note(`paused ${Math.round(ms / 1000)} s of ${Math.round(asked! / 1000)} (limit ${rc.callMs / 1000} s a call): run wait(timeout=${Math.ceil((asked! - ms) / 1000)}) for the rest`);
     if (ms !== undefined && !rc.isLive() && !rc.rec.engine && rc.interactive && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
       await rc.escalate("only the page's scripts change it while it is open");
     }
@@ -2568,7 +2640,9 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) {
       await rc.ensureLive();
       // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
-      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(e));
+      const t0 = Date.now();
+      const left = rc.waitLeft();
+      await rc.live({ do: 'wait', ms: ms ?? (left < rc.ctx.timeoutMs ? left : undefined), text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(waitMissed(rc, step, e, { t0 })));
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -3352,7 +3426,8 @@ export class RuntimeImpl implements Runtime {
   }
 
   run(session: string, program: string, opts?: RunOptions): Promise<RunResult> {
-    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {})));
+    const since = Date.now();
+    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
   }
 
   readonly leaseOwner = Math.random().toString(36).slice(2);
@@ -3519,7 +3594,7 @@ export class RuntimeImpl implements Runtime {
     return n;
   }
 
-  private async runLocked(session: string, program: string, opts: RunOptions): Promise<RunResult> {
+  private async runLocked(session: string, program: string, opts: RunOptions, since: number): Promise<RunResult> {
     const t0 = performance.now();
     const budget = Math.min(Math.max(opts.budget ?? this.opts.budget, 200), 30000);
     this.count('runs');
@@ -3542,6 +3617,7 @@ export class RuntimeImpl implements Runtime {
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal);
     rc.program = program;
+    rc.since = since;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
@@ -3554,6 +3630,10 @@ export class RuntimeImpl implements Runtime {
     for (const step of steps) {
       if (signal.aborted) {
         failed = { step, err: new AwError('timeout', 'the run was cancelled or timed out') };
+        break;
+      }
+      if (rc.interactive && rc.waited && !rc.waitLeft()) {
+        failed = { step, err: new AwError('timeout', `not started: the waiting used up this call (limit ${rc.callMs / 1000} s)`, 'the page stays open: run the rest in the next call') };
         break;
       }
       try {
@@ -3604,12 +3684,16 @@ export class RuntimeImpl implements Runtime {
     }
 
     const head: string[] = [];
+    // an agent's call that ends on the site's refusal did not get what it asked for, whatever its steps did there
+    const refused = rc.interactive ? rc.refusedBy() : undefined;
+    if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
+    for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
       head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
       if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
-    } else if (steps.length > 1) {
+    } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
@@ -3624,8 +3708,9 @@ export class RuntimeImpl implements Runtime {
     const text = parts.join('\n');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
-    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
+    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
 
+    if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
     try {
@@ -3640,14 +3725,14 @@ export class RuntimeImpl implements Runtime {
     this.count('fetches', rc.fetches);
     this.count('tokens_out', tokens);
     const result: RunResult = {
-      ok: !failed,
+      ok: !failed && !refused,
       text,
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
     if (rc.images.length) result.images = rc.images;
     if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
-      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
+      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600), logId: rec.logId };
       for (const fn of this.subs) {
         try {
           fn(ev);

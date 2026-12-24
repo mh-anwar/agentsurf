@@ -59,7 +59,7 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
-export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures'; args?: Record<string, unknown> };
+export type CheckAction = { what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> };
 
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
@@ -88,6 +88,8 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
       // the pictures of the page (src/pictures); with ua=true only what the browser calls itself, for download()
       if (args.ua) return JSON.stringify(await d.run('navigator.userAgent', { timeoutMs: 3000 }));
       return JSON.stringify(await d.run(picturesExpr('self', args.layout !== false), { timeoutMs: 15_000 }));
+    case 'html':
+      return JSON.stringify(await d.run(`__awh.html(${JSON.stringify({ n: args.n, part: args.part })})`, { timeoutMs: 10_000 }));
     case 'activity':
       // after a lazy action: did anything happen since? (driver state and one look at the DOM; never waits)
       return JSON.stringify(await d.quietSince());

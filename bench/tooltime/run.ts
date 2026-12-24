@@ -180,7 +180,7 @@ async function start(tree: string): Promise<Side> {
 function startOne(tree: string): Promise<Side> {
   const home = mkdtempSync(join(tmpdir(), 'tooltime-'));
   const child: ChildProcess = fork(fileURLToPath(import.meta.url), ['--worker', resolve(tree), ...(process.argv.includes('--fresh') ? ['--fresh'] : [])], {
-    env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_HOME: home },
+    env: { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_TEST_TRACE: '1', AGENTSURF_HOME: home },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
   let id = 0;
