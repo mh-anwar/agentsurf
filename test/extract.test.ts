@@ -91,12 +91,14 @@ test('records lists the repeated items one per line, without the page chrome', a
   assert.doesNotMatch(out, /Privacy|Terms/);
 });
 
+/** the records themselves, without the line that names a few of those left out */
+const listed = (text: string) => text.replace(/^\(\d+ without .*$/m, '');
 test('records follows Next across pages and filters by words', async () => {
   const r = await rt.run(fresh(), `open('${url}/list'); records('chair', pages=3)`);
   assert.ok(r.ok, r.text);
   assert.match(r.text, /5 records matching 'chair' over 3 pages:/);
   for (const w of ['Oak', 'Pine', 'Birch', 'Maple', 'Cedar']) assert.match(r.text, new RegExp(`${w} Chair`));
-  assert.doesNotMatch(r.text, /Desk/);
+  assert.doesNotMatch(listed(r.text), /Desk/);
   assert.equal(r.stats.fetches, 3);
 });
 
@@ -145,7 +147,7 @@ test('specific record filters survive first-page misses and match only later pag
   const r = await rt.run(fresh(), `open('${url}/list'); records('stool', pages=3)`);
   assert.ok(r.ok, r.text);
   assert.match(r.text, /5 records matching 'stool' over 3 pages/);
-  assert.doesNotMatch(r.text, /Desk|Chair|Lamp|Shelf/);
+  assert.doesNotMatch(listed(r.text), /Desk|Chair|Lamp|Shelf/);
 });
 
 test('unmatched specific queries do not turn into unrelated records', async () => {

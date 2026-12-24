@@ -103,7 +103,7 @@ describe('text that reacts to clicks', () => {
     assert.match(a.first, /^### \[Opening hours\]\d+$/m, a.first);
     assert.match(a.first, /\[Floor plan\]\d+/);
     assert.match(a.first, /\[Flat by the harbour\]\d+ \| .*900 a month/);
-    for (const [name, id] of [['Opening hours', 'h'], ['Floor plan', 'i'], ['Flat by the harbour', 'c']]) assert.match((await a.go(`click('${name}'); find('pressed')`)).text, new RegExp(`pressed ${id}`));
+    for (const [name, id] of [['Opening hours', 'h'], ['Floor plan', 'i'], ['Flat by the harbour', 'c']] as const) assert.match((await a.go(`click('${name}'); find('pressed')`)).text, new RegExp(`pressed ${id}`));
   });
 });
 
@@ -174,4 +174,54 @@ describe('data with more in it than the page shows', () => {
       assert.doesNotMatch((await a.go('view()')).text, /in its data/);
     });
   }
+});
+
+// ── 6. instructables, menshealth ──
+const PROJECTS = Array.from({ length: 60 }, (_, i) => (i === 3 ? { t: 'Spider Sense Arduino', d: 'a wearable that warns of whatever comes near from behind, with a long tale of how it came to be made over one winter' } : i % 10 === 5 ? { t: `Clay pot ${i}`, d: 'no electronics' } : { t: `Arduino project ${i} for Arduino`, d: 'Arduino' }));
+const cards = (xs: { t: string; d: string }[]) => `<ul>${xs.map((p, i) => `<li><a href="/p/${i}">${p.t}</a><p>${p.d}</p></li>`).join('')}</ul>`;
+pages['/projects'] = page('Projects', `<main><h1>Results</h1>${cards(PROJECTS)}</main>`);
+// a long card in the middle of a list of short ones
+pages['/uneven'] = page('Uneven', `<main><h1>Shop</h1><p>${LOREM}</p>${cards(Array.from({ length: 70 }, (_, i) => ({ t: `Pan number ${i}`, d: i % 7 === 6 ? LOREM.slice(0, 200) : 'steel, in stock' })))}</main>`);
+/** the numbers of the rows shown, with what stands between them */
+const shown = (text: string, re: RegExp): (number | string)[] => text.split('\n').flatMap((l): (number | string)[] => (re.test(l) ? [Number(re.exec(l)![1])] : /^… \+/.test(l) ? [l] : []));
+
+describe('a shortened list never looks complete', () => {
+  /** every step from one row shown to the next is by one, or has a mark that counts what is between */
+  const whole = (xs: (number | string)[]) => {
+    let at = -1;
+    let skipped = 0;
+    for (const x of xs) {
+      if (typeof x === 'string') skipped += Number(/\+(\d+)/.exec(x)![1]);
+      else {
+        assert.equal(x, at + 1 + skipped, `after ${at} comes ${x} with ${skipped} counted: ${JSON.stringify(xs)}`);
+        [at, skipped] = [x, 0];
+      }
+    }
+    return at + 1 + skipped;
+  };
+  it('find() keeps the order of the page and counts every row it leaves out', async () => {
+    const a = await visit('/projects', 'wire');
+    const r = (await a.go("find('Arduino')", 900)).text;
+    assert.match(r, /54 matches for 'Arduino', first \d+ shown/, r);
+    assert.match(r, /project 2 for[^\n]*\n[^\n]*Spider Sense Arduino[^\n]*\n[^\n]*project 4 for/, 'the fourth of the list is the fourth line');
+    assert.match(r, /project 4 for[^\n]*\n… \+1 row\n[^\n]*project 6 /, 'a row without the word is counted');
+    assert.equal(whole(shown(r.replace('Spider Sense Arduino', 'project 3 '), /project (\d+) /)), 60);
+  });
+  it('records(words) counts the rows without them and names the first', async () => {
+    const a = await visit('/projects', 'wire');
+    const r = (await a.go("records('clay')")).text;
+    assert.match(r, /^6 records matching 'clay':/, r);
+    assert.match(r, /\(54 without 'clay' left out, the first: \[Arduino project 0 for Arduino\]\d+ · \[Arduino project 1 for Arduino\]\d+ · \[Arduino project 2 for Arduino\]\d+; records\(\) shows them all\)/);
+    assert.match(r, /Clay pot 5\][^\n]*\n… \+9 rows\n[^\n]*Clay pot 15\]/);
+    const cut = (await a.go("records('arduino')", 500)).text;
+    whole(shown(cut.replace('Spider Sense Arduino', 'project 3 '), /project (\d+) /));
+    assert.doesNotMatch((await a.go('records()')).text, /left out/);
+  });
+  it('the overview cuts a list at one place', async () => {
+    const a = await visit('/uneven', 'wire');
+    for (let budget = 500; budget <= 1500; budget += 50) {
+      const v = (await a.go('view()', budget)).text;
+      assert.equal(whole(shown(v, /Pan number (\d+)\]/)), 70, `budget ${budget}\n${v}`);
+    }
+  });
 });

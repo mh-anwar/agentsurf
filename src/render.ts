@@ -465,7 +465,9 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
       // every group gets at least a few rows; elide the rest per group
       const perGroup = Math.max(cap, 120);
       const spent = new Map<number, number>();
-      const cut = new Map<number, number>();
+      const cut = new Set<number>();
+      let elided = 0;
+      let run = 0; // rows left out since the last mark
       let formShown = -1;
       let left = allowance - footerReserve;
       let k = 0;
@@ -473,10 +475,16 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
         const b = blocks[idx[k]];
         if (b.g !== undefined) {
           const s = spent.get(b.g) ?? 0;
-          if (s + oc[k] > perGroup && s > 0) {
-            cut.set(b.g, (cut.get(b.g) ?? 0) + 1);
+          // once a row is left out, so are the ones after it: a shorter one further on would look like the next
+          if (cut.has(b.g) || (s + oc[k] > perGroup && s > 0)) {
+            cut.add(b.g);
+            elided++;
+            run++;
             const next = blocks[idx[k + 1]];
-            if (!next || next.g !== b.g) push(`… +${cut.get(b.g)} more rows`);
+            if (!next || next.g !== b.g) {
+              push(`… +${run} more rows`);
+              run = 0;
+            }
             continue;
           }
           spent.set(b.g, s + oc[k]);
@@ -492,7 +500,6 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
         markSeen(st, b);
       }
       if (k >= idx.length) {
-        const elided = [...cut.values()].reduce((a, b) => a + b, 0);
         push(`(overview: long text clipped${elided ? `, ${elided} rows elided` : ''}; read() = full text, find('words') = search this page)`);
         st.cursor = idx[0];
         return;
@@ -986,6 +993,18 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     if (start.length) text += '\nThe page starts:\n' + start.join('\n');
     return { text, tokens: estimateTokens(text), miss: true };
   }
+  // Most of the matches are rows of one list (search results that all carry the word): the score would pick rows from all
+  // over it, so they are taken in the order of the page, after the few better matches outside it.
+  const inList = new Map<number, number>();
+  for (const h of hits) if (h.all && blocks[h.index].g !== undefined) inList.set(blocks[h.index].g!, (inList.get(blocks[h.index].g!) ?? 0) + 1);
+  const [list, rows] = [...inList].sort((a, b) => b[1] - a[1])[0] ?? [];
+  const inOrder = rows !== undefined && rows >= 8 && rows * 2 >= hits.length;
+  if (inOrder) {
+    const row = (h: Hit) => !!h.all && blocks[h.index].g === list;
+    const outside = hits.filter((h) => !row(h));
+    const better = outside.filter((h) => h.score >= hits[0].score * 0.5).slice(0, 6);
+    hits = [...better, ...hits.filter(row).sort((a, b) => a.index - b.index), ...outside.filter((h) => !better.includes(h))];
+  }
   // take the best hits that fit, with the heading above each and the header row of its table
   let left = Math.max(100, budget) - 20;
   const chosen = new Set<number>();
@@ -993,10 +1012,10 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   const beside = new Set<number>();
   const hitAt = new Set(hits.map((h) => h.index));
   const nWords = new Set(terms(query)).size;
-  const top = hits[0].score;
+  const top = Math.max(...hits.map((h) => h.score));
   let taken = 0;
   for (const h of hits) {
-    if (h.score < top * 0.22 && taken >= 3) break;
+    if (h.score < top * 0.22 && taken >= 3 && !(inOrder && h.all && blocks[h.index].g === list)) break;
     const b = blocks[h.index];
     let est = estimateTokens(renderLine(b, DUMMY, { maxWords: 70 })) + 1;
     const ctx: number[] = [];
@@ -1065,16 +1084,29 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   const out: string[] = [
     partial
       ? `no line on this page has all of '${query}'; closest${taken < hits.length ? ` ${taken} of ${hits.length}` : ''}:`
-      : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'} for '${query}'` + (taken < hits.length ? `, best ${taken} shown` : '') + (looser ? ` (word for word; ${looser} looser ${looser === 1 ? 'match' : 'matches'} left out)` : '') + ':',
+      : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'} for '${query}'` + (taken < hits.length ? `, ${inOrder ? 'first' : 'best'} ${taken} shown` : '') + (looser ? ` (word for word; ${looser} looser ${looser === 1 ? 'match' : 'matches'} left out)` : '') + ':',
   ];
+  // Two rows of a list side by side read as neighbours, and the last one as the end: what is left out of it is counted.
+  const shownRows = new Map<number, number>();
+  for (const i of order) if (blocks[i].g !== undefined && !blocks[i].hd) shownRows.set(blocks[i].g!, (shownRows.get(blocks[i].g!) ?? 0) + 1);
+  const leftOut = (from: number, to: number): number => {
+    let n = 0;
+    for (let j = from; j < to; j++) if (blocks[j].g !== undefined && !blocks[j].hd && (shownRows.get(blocks[j].g!) ?? 0) >= 2) n++;
+    return n;
+  };
+  const rowsMark = (n: number) => `… +${n} ${n === 1 ? 'row' : 'rows'}`;
   let lastI = -2;
   for (const i of order) {
     const b = blocks[i];
-    if (lastI >= 0 && i !== lastI + 1 && !(context.has(lastI) && !chosen.has(lastI))) out.push('…');
+    const gap = i === lastI + 1 ? 0 : leftOut(Math.max(0, lastI + 1), i);
+    if (gap) out.push(rowsMark(gap));
+    else if (lastI >= 0 && i !== lastI + 1 && !(context.has(lastI) && !chosen.has(lastI))) out.push('…');
     out.push(renderLine(b, refs, { maxWords: 70 }));
     markSeen(st, b);
     lastI = i;
   }
+  const below = leftOut(lastI + 1, blocks.length);
+  if (below) out.push(rowsMark(below));
   const text = out.join('\n');
   return { text, tokens: estimateTokens(text), partial };
 }
