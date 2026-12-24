@@ -91,3 +91,45 @@ and prehrajto.cz the word is all over the page whatever is asked. The other four
 
 One machine, one afternoon, other work running beside it (load 10 to 17 on 24 cores), so the paired differences say more than the seconds. One-word
 searches only. The judge reads links and words, not meaning.
+
+## Searches of three to six words, and the combined version (2026-12-24, later)
+
+**What went wrong.** With everything merged, agents got "no search box found" on timeout.com and eventbrite.com after 18 to 19 s. The merge was not the
+cause: the branch alone did the same with the same words. All tests above used single words, and they hid two faults in the check of the answer:
+
+- A search page that keeps its path (`/search` to `/search?q=…`), or most of its lines (sorted by date), counted as "the page it was made from". A single
+  word passed because some menu line had it.
+- `San Francisco, CA` in the address as `/san-francisco-ca/` was not recognised as the same words.
+
+Also found on the way: some sites say "nothing found" with a 404; some repeat the words in the HTML and draw the results later; some drop a guessed `?q=`
+and show everything.
+
+**What changed.** One clock for a search: about 8 s with the web results in its place. The web is asked beside the last ways, from 5 s on or as soon as it
+looks needed. A search whose words the site took gets up to 3.5 s more. A site where nothing was found is not looked through again in the session. A
+search of three words or more that finds nothing is made once more with its two most telling parts. The reply says when no result shown names the
+words, and how the page says it is sorted (`src/arranged.ts`).
+
+**Measured.** 60 drawn sites and 17 others (the 13 above; eventbrite, instructables, menshealth and bandcamp from the practice tasks), two searches each, as agents wrote
+them or made of the site's own headlines (`--phrases 1`); English ones where the front page gave none. `c3b1808` against `4f6d020`, in turn. Five sites
+refused everything and are left out. A stand-in for the web's engines answers after 3 s. Times include opening the site.
+
+| 144 searches on 72 sites | c3b1808 | 4f6d020 |
+|:--|--:|--:|
+| The site's own results page reached | 41 | 78 |
+| Right results | 32 | 63 |
+| Said to be searched, judged wrong | 19 | 2 |
+| No own search used: median / 90th percentile | 6.3 / 13.3 s | 5.2 / 10.6 s |
+| … another search there in the same session | 6.3 s | 3.5 s |
+| Longer than 10 s, of all | 22 | 17 |
+
+Where both were right the new one took 0.1 s more (median of the pairs). English searches with no result on Russian and Indian sites take 5 s
+more, for the second try. The single words were measured again, against `745a3c6`: right 67 before, 74 now, of 132.
+What is still slow is mostly the site itself (zee5.com, mgtv.com, qatarairways.com).
+
+**How results are sorted.** 11 of the 72 sites got such a line, and by eye all 11 are right: thesun.co.uk, timeout.com, utah.edu, nyc.gov,
+instructables.com, menshealth.com, olx.com.br, ncsc.gov.uk, mgtv.com, wondershare.com, and eventbrite.com for its place. One page had a control and got none: blog.google, where it
+is disabled. gamerant.com shows no control at all, so the reply says nothing there. timeout.com and instructables.com show only the choice made, in a list
+that is not read as a control: no number is given.
+
+After the measurement one thing was added: a `search()` made from the web results that stood in for a site's search stays on that site and says so
+(before, it went to the whole web without a word). It does not touch the way measured here.

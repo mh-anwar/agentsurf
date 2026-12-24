@@ -338,6 +338,17 @@ describe('web results in place of a search the site does not have', () => {
     assert.deepEqual(asked, ['kettle site:club.example']);
     assert.match(text.split('\n')[1], /note: no search box found on club\.example; these are web results for that site only/);
   });
+  it('stay on that site at the next search(), made from those results', async () => {
+    const asked: string[] = [];
+    const r = createRuntime({ store: new MemoryStore(), engines: { wire: fake }, createJar, createGuard: (st) => createGuard(defaultPolicy('local'), st), encodeForm, search: async (q) => (asked.push(q), { results: [], used: [], failed: [] }), searchBlocks: (rs, q) => toBlocks(rs, q) });
+    await r.run('w', "open('https://club.example/'); search('kettle')", { interactive: true });
+    const text = (await r.run('w', "search('teapot')", { interactive: true })).text;
+    assert.match(text, /note: no search box was found on club\.example earlier in this session, so it was not tried again/);
+    await r.run('w', "search('teapot', site='web')", { interactive: true });
+    await r.run('w', "search('cups')", { interactive: true });
+    assert.deepEqual(asked, ['kettle site:club.example', 'teapot site:club.example', 'teapot', 'cups'], 'the web once asked for stays the web');
+    await r.close();
+  });
   it('come within the same limit, whatever the site and the engines do', async () => {
     const slow = { ...fake, open: async (c: unknown, req: { url: string; signal?: AbortSignal }) => (fake.open as unknown as (c: unknown, r: unknown) => Promise<unknown>)(c, req) } as unknown as Engine;
     const r = createRuntime({ store: new MemoryStore(), engines: { wire: slow }, createJar, createGuard: (st) => createGuard(defaultPolicy('local'), st), encodeForm, search: async () => new Promise(() => {}), searchBlocks: (rs, q) => toBlocks(rs, q) });

@@ -2372,6 +2372,15 @@ const VERBS: Record<string, VerbHandler> = {
       if (found) useless = found;
       query = only;
     }
+    // on the web results that stood in for a site's search: the agent is still asking about that site
+    const stood = rc.interactive && siteArg === undefined && !/\bsite:/i.test(q) ? /^search:.* site:(\S+)$/.exec(rc.rec.page?.url ?? '')?.[1] : undefined;
+    const failed = stood && Object.entries(rc.rec.noSearch ?? {}).find(([o, x]) => new URL(o).host.replace(/^www\./, '') === stood && Date.now() - x.at < NO_SEARCH_MS)?.[1];
+    if (failed) {
+      noBox = stood;
+      query = `${q} site:${stood}`;
+      useless = `${failed.why} earlier in this session, so it was not tried again`;
+      web = new Meanwhile(rc, query, q, count);
+    }
     if (!enginePage && !engineAsk && siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
       const origin = originOf(normalizeUrl(str(step.opts.site)));
