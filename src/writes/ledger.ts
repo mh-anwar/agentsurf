@@ -3,8 +3,9 @@
 // receipts. Kept with the session: method, address without query, status, time and a keyed hash. Never a field value.
 
 import { randomBytes } from 'node:crypto';
-import type { Guard } from '../types.ts';
-import { describe, doesWhat, fieldsOf, isNoise, isSignIn, isWrite, requestKey, riskyGet, safePath, shownPath, type Leaving } from './request.ts';
+import type { AskVerdict } from '../guard/ask.ts';
+import type { Guard, Verdict } from '../types.ts';
+import { describe, doesWhat, fieldsOf, isNoise, isSignIn, isWrite, requestKey, riskyGet, safePath, shownFields, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
@@ -36,6 +37,10 @@ export interface Stop {
   hint?: string;
   /** ask: the token that approves it, and what it is */
   ask?: { token: string; kind: string; why: string };
+  /** puts it to the person, where the client can (src/guard/ask.ts) */
+  person?: () => Promise<Verdict>;
+  /** the request, for grant() */
+  same?: string;
   /** the engine keeps the request: confirm() sends that very one */
   held?: boolean;
   /** the rule by name has written the whole question already */
@@ -117,6 +122,8 @@ export class Ledger {
   private approved = new Set<string>();
   /** sent by confirm() in this call: the program that caused it is often written out once more behind it */
   private released?: string;
+  /** the person said yes to this request, but it has to be made again (stopped rather than held, or the page gave up): good once */
+  private granted?: { same: string; kind: string };
 
   constructor(st?: LedgerState) {
     this.secret = st?.k ?? randomBytes(12).toString('base64url');
@@ -150,6 +157,16 @@ export class Ledger {
   /** The user approved this step: all it sends (no kind: approved by the button's name), or what belongs to the request they saw. */
   approve(kind?: string): void {
     this.approved.add(kind ? family(kind) : '*');
+  }
+
+  grant(same: string, kind: string): void {
+    this.granted = { same, kind };
+  }
+
+  /** For the question about this step: the last time it was done, the answer was unclear. */
+  lastTime(): string | undefined {
+    const e = this.by === undefined ? undefined : this.entries.findLast((x) => x.by === this.by && x.step !== this.step);
+    return e && !e.settled && outcomeOf(e) === 'unclear' ? `The last time this got ${said(e)}: it may have gone through already.` : undefined;
   }
 
   /** May the rule by name be left out, because a rehearsal stops whatever the step sends anyway? */
@@ -269,7 +286,12 @@ export class Ledger {
       return 'stop';
     }
     const unclear = before && before.step !== this.step && !before.settled && outcomeOf(before) === 'unclear' ? before : undefined;
-    const v = await this.guard?.checkStep({
+    const same = key ?? `unread ${what}`;
+    if (this.granted?.same === same) {
+      this.approve(this.granted.kind);
+      this.granted = undefined;
+    }
+    const v: AskVerdict | undefined = await this.guard?.checkStep({
       verb: 'request',
       http: w.method.toUpperCase(),
       method: get ? 'GET' : 'POST',
@@ -279,16 +301,18 @@ export class Ledger {
       fields: isSignIn(w, fields) ? [] : [...fields.keys()],
       does: doesWhat(w, fields),
       label: w.label,
+      shown: shownFields(w, fields),
+      said: unclear ? `The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}: it may have gone through already.` : undefined,
     });
-    if (v && !v.ok && !(v.ask && (this.approved.has('*') || this.approved.has(family(v.ask.kind))))) {
+    if (v && !v.ok && !(v.needs && (this.approved.has('*') || this.approved.has(family(v.needs.kind))))) {
       // (one question at a time: what else the step sends waits behind it, or is stopped with it)
       const first = !this.stopped;
-      if (!v.ask) this.stopped ??= { kind: 'refused', text: v.reason };
+      if (!v.needs) this.stopped ??= { kind: 'refused', text: v.reason };
       else if (first) {
         const last = unclear ? `. The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}, so it may have gone through already` : '';
         if (unclear) unclear.settled = true;
-        this.stopped = { kind: 'ask', text: describe(w) + last, ask: v.ask, held: canHold };
-        if (canHold) this.held = { token: v.ask.token, kind: v.ask.kind, pageId, key, what, by: this.by };
+        this.stopped = { kind: 'ask', text: describe(w) + last, ask: v.needs, person: v.ask, same, held: canHold };
+        if (canHold) this.held = { token: v.needs.token, kind: v.needs.kind, pageId, key, what, by: this.by };
       }
       return canHold && this.stopped?.held ? 'hold' : 'stop';
     }

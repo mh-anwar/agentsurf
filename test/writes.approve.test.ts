@@ -6,7 +6,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf } from '../src/index.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
-import type { RunOptions } from '../src/types.ts';
+import { questionText, type AskingRunOptions } from '../src/guard/ask.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
 
 const page = (body: string, script = '') => `<!doctype html><title>Shop</title><main><h1>Shop</h1>${body}<p id="o" role="status"></p></main><script>const say=(t)=>document.getElementById('o').textContent=t;const post=(p,b,o={})=>fetch(p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),...o}).then(async r=>say('answer '+r.status),e=>say('failed '+e.name));${script}</script>`;
@@ -30,7 +30,7 @@ const HELD = /✗ .* — POST 127\.0\.0\.1:\d+\/order: (.*)\. This looks like a 
 
 function visit(path: string, engine = 'chrome') {
   const id = `a${++n}`;
-  const go = (steps: string, o: RunOptions = {}) => rt.run(id, steps, { interactive: true, ...o });
+  const go = (steps: string, o: AskingRunOptions = {}) => rt.run(id, steps, { interactive: true, ...o });
   return {
     go,
     open: `engine('${engine}'); headers('X-Run: ${id}'); open('${base}${path}')`,
@@ -166,19 +166,52 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
     assert.match((await small.go(`${small.open}; click('Continue')`)).text, /sent: POST \/cart\/add → 200/);
   });
 
-  it('a person asked directly: yes sends it, no drops it', async () => {
+  it('where the client can ask the person: yes sends that very request, no drops it', async () => {
     const v = visit('/app');
     const asked: string[] = [];
-    const yes = await v.go(`${v.open}; click('Continue'); find('answer')`, { ask: async (q) => (asked.push(q.text), 'yes') });
+    const yes = await v.go(`${v.open}; click('Continue'); find('answer')`, { ask: async (q) => (asked.push(questionText(q)), 'yes') });
     assert.ok(yes.ok, yes.text);
-    assert.match(asked[0], /^POST 127\.0\.0\.1:\d+\/order: item mug/);
+    assert.match(yes.text, /note: the user approved it: POST to \/order/);
+    assert.match(asked[0], /^Send this order to 127\.0\.0\.1:\d+\?\nThe website's own words, not checked: it sends item mug, name Ada, password ••••\.\nagentsurf stopped the agent here/);
+    assert.equal(asked.length, 1);
     assert.equal(v.orders(), 1);
-    const no = visit('/app');
-    assert.match((await no.go(`${no.open}; click('Continue')`, { ask: async () => 'no' })).text, /the user said no: POST .* Nothing was sent/);
-    assert.equal(no.orders(), 0);
+    for (const answer of ['no', 'timeout', 'gone'] as const) {
+      const no = visit(answer === 'no' ? '/form' : '/app');
+      const r = await no.go(`${no.open}; click('Continue')`, { ask: async () => answer });
+      assert.equal(r.ok, false);
+      assert.match(r.text, /POST to \/order on \S+ looks like a purchase step: .*so it was not done/);
+      assert.doesNotMatch(r.text, /confirm\('/);
+      assert.ok((await no.go(`find('Shop')`)).ok);
+      assert.equal(no.orders(), 0);
+    }
+    const form = visit('/form');
+    assert.ok((await form.go(`${form.open}; click('Continue'); find('Thank')`, { ask: async () => 'yes' })).ok);
+    assert.equal(form.orders(), 1);
     const named = visit('/named');
-    assert.ok((await named.go(`${named.open}; click('Place order')`, { ask: async () => 'yes' })).ok);
-    assert.equal(named.orders(), 1);
+    let n = 0;
+    assert.ok((await named.go(`${named.open}; click('Place order')`, { ask: async () => (n++, 'yes') })).ok);
+    assert.deepEqual([named.orders(), n], [1, 1], 'approved by name: the request is not asked about once more');
+  });
+
+  it('where the person decides, a token from the model releases nothing', async () => {
+    const v = visit('/app');
+    const t = token((await v.go(`${v.open}; click('Continue')`)).text);
+    const r = await v.go(`confirm('${t}')`, { ask: async () => 'no' });
+    assert.match(r.text, /approves nothing: agentsurf asks the user itself/);
+    await v.go(`click('Continue', confirm='${t}')`, { ask: async () => 'no' });
+    assert.equal(v.orders(), 0);
+  });
+
+  it('a page that gives up during the question: the yes covers that same request once', async () => {
+    const v = visit('/hasty');
+    let n = 0;
+    const ask = async () => {
+      await new Promise((r) => setTimeout(r, n++ ? 0 : 2500));
+      return 'yes' as const;
+    };
+    const r = await v.go(`${v.open}; click('Continue'); find('answer')`, { ask });
+    assert.ok(r.ok, r.text);
+    assert.deepEqual([v.orders(), n], [1, 1]);
   });
 });
 

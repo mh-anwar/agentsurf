@@ -12,8 +12,8 @@
 //   Standing approvals can be put in `policy.confirmed` (never consumed). Pending tokens are part
 //   of `guard.state()`, so a confirmation survives the session moving between workers.
 //   Honest limit: a prompt-injected agent can echo the token itself. The token guarantees the
-//   approval names this exact step and forces a second, visible call; a human-in-the-loop
-//   guarantee needs the token to come from the user, not from the model.
+//   approval names this exact step and forces a second, visible call. A person decides only where
+//   the client can ask one: then the guard asks (ask.ts) and tokens from the model count for nothing.
 
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { squash } from '../tree.ts';
@@ -371,9 +371,20 @@ export class StepGate {
     if (this.consume(s)) return { ok: true, warn: `confirmed ${c.kind}: ${c.why}${where}` };
     return {
       ok: false,
-      ask: { token: this.token(s), kind: c.kind, why: `${c.why}${where}` },
+      needs: { token: this.token(s), kind: c.kind, why: `${c.why}${where}` },
       reason: `${c.why}${where} looks like a ${c.kind} step and needs the user's approval. If the user approves, run it again preceded by confirm('${this.token(s)}'), then the same step${LOOPBACK.test(s.origin ?? '') ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : ''}`,
     };
+  }
+
+  /** Why a person has to approve `s`: undefined when it needs nobody, is refused anyway, or the policy approved it for good. */
+  forPerson(s: StepInfo): { kind: Consequence; why: string } | undefined {
+    if (this.mode !== 'consequential' || (this.readOnly && isMutating(s)) || this.approvedForGood(s)) return undefined;
+    return classifyStep(s) ?? undefined;
+  }
+
+  /** A standing approval from the policy (never one the model passed on). */
+  approvedForGood(s: StepInfo): boolean {
+    return this.standing.has(this.token(s));
   }
 
   state(): GateState {

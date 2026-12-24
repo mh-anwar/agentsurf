@@ -165,7 +165,7 @@ describe('perf()', { concurrency: false }, () => {
     assert.match(t, /TBT \d+ ms: \d+ long tasks?, longest \d+ ms, mostly \/app\.js hydrate\(\)/);
     assert.match(t, /2 requests, \d+ KB: script \d+ KB/);
     assert.match(t, /not available: INP \(nobody has clicked/);
-    assert.match(t, /did not load, so not measured: images .*1 font/);
+    assert.match(t, /did not load, so not measured: 1 font/);
     assert.match(await go('p1', "click('Slow one'); perf()"), /INP (2\d\d|[3-9]\d\d) ms: slowest of 1 interaction, click on button#s "Slow one"/);
   });
 

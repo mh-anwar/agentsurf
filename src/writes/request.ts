@@ -243,6 +243,15 @@ export function doesWhat(w: Leaving, fields: Map<string, string>): string | unde
   return undefined;
 }
 
+/** The fields as a person may see them: `item Blue mug`, secrets masked, those a page makes up for itself left out. */
+export function shownFields(w: Leaving, fields: Map<string, string>): string[] {
+  const g = graphql(fields, w.url);
+  const rows = lasting(fields)
+    .filter(([k]) => !g || !/^(?:0\.)?(?:query|operationName|extensions\b)/.test(k))
+    .map(([k, v]) => `${clip(k.replace(/^(?:0\.)?variables\./, '').replace(/[\s:·]+/g, ' '), 40)} ${shownValue(k, v)}`);
+  return g?.name ? [g.name, ...rows] : rows;
+}
+
 /** `POST shop.example/order: item Blue mug · qty 1 · name Ada`: at most 8 fields written out, the rest named. */
 export function describe(w: Leaving): string {
   const { fields, whole } = fieldsOf(w);

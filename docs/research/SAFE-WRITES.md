@@ -66,8 +66,8 @@ approval stays valid for one request with exactly that content. Any other acting
 `rehearse=1` on a step, or `rehearse()` first, stops at the first request that counts, sends nothing and shows it. A page with an open
 WebSocket keeps the rule by name in a rehearsal, since what goes over a socket cannot be held.
 
-The question goes through one function, `Ask`, which answers *yes*, *no* or *later*. Today it always says *later* (the token); MCP's own question to
-the user can take its place.
+The question goes through one function, `AskPerson` (`src/guard/ask.ts`): MCP's own dialog where the client has one. There the person's answer decides, and a token from the model
+releases nothing. Elsewhere the agent gets the token.
 
 ## Measured: what Chromium 159 does with a paused POST
 

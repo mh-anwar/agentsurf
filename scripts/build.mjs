@@ -69,6 +69,21 @@ bundles.push(await build({
   define,
   metafile: true,
 }));
+// what `agentsurf run` loads first: it asks the helper that keeps pages open (src/helper) and needs nothing else for that
+bundles.push(await build({
+  entryPoints: ['src/run.ts'],
+  outfile: 'dist/client.mjs',
+  bundle: true,
+  platform: 'node',
+  format: 'esm',
+  target: 'node22',
+  minifySyntax: true,
+  minifyWhitespace: true,
+  legalComments: 'none',
+  logLevel: 'warning',
+  define,
+  metafile: true,
+}));
 // the launcher in front of it, with the version of Node that package.json asks for
 const engine = /^>=(\d+)\.(\d+)/.exec(JSON.parse(readFileSync('package.json', 'utf8')).engines.node);
 writeFileSync('dist/agentsurf.mjs', readFileSync('scripts/launcher.mjs', 'utf8').replace('__AW_NODE__', `[${engine[1]}, ${engine[2]}]`));
@@ -76,5 +91,5 @@ const pkgs = bundledPackages(bundles.map((b) => b.metafile));
 writeFileSync('dist/THIRD_PARTY_NOTICES.md', noticesText(pkgs));
 console.log(`dist/THIRD_PARTY_NOTICES.md: ${pkgs.length} bundled packages (${pkgs.map((p) => p.name).join(', ')})`);
 chmodSync('dist/agentsurf.mjs', 0o755);
-for (const f of ['dist/main.mjs', 'dist/ghost-child.mjs']) console.log(`${f} ${(statSync(f).size / 1024).toFixed(0)} KB`);
+for (const f of ['dist/main.mjs', 'dist/client.mjs', 'dist/ghost-child.mjs']) console.log(`${f} ${(statSync(f).size / 1024).toFixed(0)} KB`);
 

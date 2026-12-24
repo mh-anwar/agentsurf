@@ -3,6 +3,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createAgentsurf } from '../src/index.ts';
+import type { AskingRunOptions, Question } from '../src/guard/ask.ts';
 import type { RuntimeImpl } from '../src/runtime.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
 import { startShop, type Shop } from '../bench/writes/site.ts';
@@ -71,6 +72,21 @@ describe('a repeat', () => {
     const v = visit('wire', '/form?fault=500');
     await v.go(`${v.open}; click('Continue')`);
     assert.doesNotMatch(await v.go(`${v.open}; fill('Quantity', '3'); click('Continue')`), STOP);
+  });
+
+  it('of a consequential request: the person is told of the earlier try', async () => {
+    const own = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...env, AGENTSURF_CONFIRM: 'consequential' } });
+    const said: (string | undefined)[] = [];
+    const ask = async (q: Question) => (said.push(q.said), 'yes' as const);
+    for (const page of ['/form', '/app']) {
+      const url = `${shop.base}${page}?fault=500&run=told${page}`;
+      const go = () => own.run('told', `engine('${page === '/form' ? 'wire' : 'ghost'}'); open('${url}'); click('Continue')`, { interactive: true, ask } as AskingRunOptions);
+      await go();
+      await go();
+    }
+    await own.close();
+    assert.deepEqual(said.map((s) => s && /got 500: it may have gone through already\.$/.test(s)), [undefined, true, undefined, true]);
+    assert.equal(shop.orders.filter((o) => o.run.startsWith('told')).length, 4, 'a yes in full knowledge is not stopped again');
   });
 
   it('in a test run is not stopped', async () => {

@@ -6,13 +6,12 @@ import type { SessionRecord } from '../session.ts';
 import { allActs } from '../session.ts';
 import { onlyReads } from '../jsvalue.ts';
 import { hash } from '../tree.ts';
-import { AwError, type Guard, type SessionCtx } from '../types.ts';
+import { AwError, type Guard, type SessionCtx, type Verdict } from '../types.ts';
 import { Ledger, showsWrites, type Stop } from './ledger.ts';
 import { isWrite, riskyGet, type Leaving } from './request.ts';
 
 export { Ledger, outcomeOf, showsWrites, type Entry, type LedgerState, type Outcome } from './ledger.ts';
 export { describe, fieldsOf, isNoise, isWrite, requestKey, riskyGet, safePath, type Leaving } from './request.ts';
-export type { Answer, Ask, Question } from './ask.ts';
 
 /** steps that can make a page send something; the others look, load or wait (handoff: what the person does is theirs) */
 const ACTING = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'drag', 'drop', 'upload', 'js', 'peek', 'call', 'login', 'search', 'hover', 'scroll', 'back', 'forward']);
@@ -122,19 +121,23 @@ function namedStop(l: Ledger, e: unknown, by: string): Stop | undefined {
 }
 
 async function stopped(rc: RunCtx, step: Step, s: Stop, run: () => Promise<void>): Promise<void> {
+  const l = rc.ctx.writes!;
   if (s.kind === 'rehearse') throw new Rehearsed('policy', `rehearsal: ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src} would send ${s.text}\nnothing was sent`);
   if (s.kind === 'refused') throw new AwError('policy', s.text);
   if (s.kind === 'repeat') throw new AwError('policy', s.text, s.hint ?? `${whereToLook(rc)}; to send it anyway, repeat the step`);
   const { token, kind, why } = s.ask!;
   const local = LOCAL.test(why) ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : '';
-  const answer = rc.ask ? await rc.ask({ token, kind, text: s.text, origin: rc.rec.page?.url }).catch(() => 'later' as const) : 'later';
-  if (answer === 'no') {
-    await dropHeld(rc, true);
-    throw new AwError('policy', `the user said no: ${s.text}. Nothing was sent`);
-  }
-  if (answer === 'yes') {
-    if (s.held && (await sendHeld(rc, token)) === 'sent') return;
-    (rc.guard as { confirm?: (t: string) => boolean }).confirm?.(token);
+  if (s.person) {
+    // the page is free again and the engine's timer waits with it; the run's own clock stands still (RunClock)
+    if (s.held) await rc.live({ do: 'held', op: 'keep' });
+    const v = await s.person().catch((e): Verdict => ({ ok: false, reason: `${why}: the question could not be put to the user (${(e as Error).message}), so it was not done` }));
+    if (!v.ok) {
+      await dropHeld(rc, true);
+      throw new AwError('policy', v.reason);
+    }
+    if (v.warn) rc.note(v.warn);
+    if (s.held && (await sendHeld(rc, token, true)) === 'sent') return;
+    l.grant(s.same!, kind);
     return aroundStep(rc, step, run);
   }
   if (s.full) throw new AwError('policy', s.full, s.hint);
@@ -147,8 +150,12 @@ async function stopped(rc: RunCtx, step: Step, s: Stop, run: () => Promise<void>
 }
 const LOCAL = / on https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?$/i;
 
-/** confirm('token') for a request the engine holds: that very request goes out. 'gone': the page had given up on it. */
-export async function sendHeld(rc: RunCtx, token: string): Promise<'sent' | 'gone' | undefined> {
+/**
+ * confirm('token') for a request the engine holds: that very request goes out. 'gone': the page had given up on it.
+ * `person`: they have just said yes. Where they can be asked, a token from the model releases nothing.
+ */
+export async function sendHeld(rc: RunCtx, token: string, person = false): Promise<'sent' | 'gone' | undefined> {
+  if (!person && (rc.guard as { asks?: boolean }).asks) return undefined;
   const l = rc.ctx.writes;
   const h = l?.held;
   if (!l || !h || h.token !== token.toLowerCase()) return undefined;
@@ -161,6 +168,7 @@ export async function sendHeld(rc: RunCtx, token: string): Promise<'sent' | 'gon
     l.end();
   }
   if (how !== 'sent') {
+    if (person) return 'gone';
     (rc.guard as { confirm?: (t: string) => boolean }).confirm?.(token);
     rc.note(`the page had stopped waiting for the ${h.what}, so it was not sent. The approval stands: repeat the step, and the same request goes out without another question`);
     return 'gone';
