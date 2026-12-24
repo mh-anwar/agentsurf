@@ -12,7 +12,7 @@ export interface Row {
   ques: string;
   web: string;
   ref: string;
-  refType: 'golden' | 'possible';
+  refType: 'golden' | 'possible' | 'none';
   date: string;
   model?: string;
   answer: string; // final answer text (after "ANSWER:" if present)
@@ -20,6 +20,8 @@ export interface Row {
   hasAnswerLine: boolean;
   /** what the judge saw: the tool results of the run (see evidence() in run.ts) */
   lastPage: string;
+  /** v3: the page the tool was on when the agent finished; null when it could not say */
+  finalPage?: { url: string; title: string } | null;
   turns: number;
   toolCalls: number;
   totalInputTokens: number;
@@ -119,7 +121,7 @@ export function summarize(
 ): string {
   const L: string[] = [];
   const tasks = [...new Set(rows.map((r) => r.task))];
-  L.push(`# Public benchmark: WebVoyager sample (${new Date().toISOString().slice(0, 10)}, agent model ${meta.model}, split ${meta.split}, ${tasks.length} tasks, repeats ${meta.repeats})`, '');
+  L.push(`# Public benchmark: ${meta.split.endsWith('-v3') ? 'WebBench' : 'WebVoyager'} sample (${new Date().toISOString().slice(0, 10)}, agent model ${meta.model}, split ${meta.split}, ${tasks.length} tasks, repeats ${meta.repeats})`, '');
   L.push('Pass rate = judge SUCCESS / judged runs, with a 95% Wilson interval. Live sites drift; read small differences as noise.', '');
   L.push('| Tool | Runs | Pass rate [95% CI] | Median input tok | p90 input tok | Total input tok | Cost | Median wall | Median calls | Errors | Timeouts | Perm. denials | Unjudged |');
   L.push('|:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|');
