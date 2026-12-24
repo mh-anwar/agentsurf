@@ -21,9 +21,10 @@ const SITE: Record<string, string> = {
 <div class="crop"><button class="send">Send the order</button></div>
 <p style="height:900px">Long text</p><button>Below the fold</button>
 <label class="box"><input type="checkbox"><span></span> Styled checkbox</label>
+<div class="line">A long line that ends in <a href="/ok">a link that does not fit</a></div>
 <div class="track"><a href="/ok">Slide 1</a><a href="/ok">Slide 2</a></div></main><script>console.error('cart total is NaN')</script>`,
     `header{position:sticky;top:0;background:#eee;padding:8px}.price{width:600px;background:#fdd}.spot{position:relative;margin:16px 0}.promo{position:absolute;inset:0;background:#ffd}
-.crop{width:60px;overflow:hidden}.send{width:150px}.box input{position:absolute;opacity:0}.track{width:200px;overflow:hidden;white-space:nowrap}.track a{display:inline-block;width:200px}`,
+.crop{width:60px;overflow:hidden}.send{width:150px}.box input{position:absolute;opacity:0}.line{width:260px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.track{width:200px;overflow:hidden;white-space:nowrap}.track a{display:inline-block;width:200px}`,
   ),
   '/ok': page('<main><h1>Fine</h1><img src="/logo.svg" alt="Logo"><button>Go</button></main>'),
   '/modal': page('<main><h1>Shop</h1><button>One</button><button>Two</button><button>Three</button><button>Four</button></main><div class="veil"><div class="dialog">Cookies? <button>Accept</button></div></div>', '.veil{position:fixed;inset:0;background:#0008}.dialog{background:#fff;margin:200px auto;width:200px;padding:20px}'),

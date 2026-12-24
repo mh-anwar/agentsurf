@@ -250,7 +250,8 @@ export function pageChecks(win: any): any {
         if (pos === 'absolute' && st.position === 'static') continue;
         pos = st.position;
         const box = p.getBoundingClientRect();
-        if (hides(st.overflowX)) [l, rr] = [Math.max(l, box.left), Math.min(rr, box.right)];
+        // (a line shortened with an ellipsis is meant to be)
+        if (hides(st.overflowX) && st.textOverflow !== 'ellipsis') [l, rr] = [Math.max(l, box.left), Math.min(rr, box.right)];
         if (hides(st.overflowY)) [t, b] = [Math.max(t, box.top), Math.min(b, box.bottom)];
       }
       return { w: Math.max(0, rr - l), h: Math.max(0, b - t) };

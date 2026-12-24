@@ -507,7 +507,7 @@ requests: 1 failed
 * It is made of `shot(widths=…)`, `overflow()` and the checks of `expect(console=0, requests=0)`; use those for more lines or to
   assert. New in it is the check of controls: each link, button and field (the first 500) is brought to the middle of the screen
   and tried at five points. **Covered** means that something else is on top at three or more of them; **cut off**, that a box around it
-  hides more than a quarter of it. A control that is wholly hidden (a carousel's next slide) is not reported. The viewport, the scroll
+  hides more than a quarter of it. A control that is wholly hidden (a carousel's next slide) or in a line shortened with an ellipsis is not reported. The viewport, the scroll
   positions and the page are left as they were. Contents of frames are not tried.
 * **What it costs.** The text is about 100 to 400 tokens. In a tool call the pictures come back too, 1024 px wide at most, as long as
   they add up to 1,600 tokens (width x height / 750, as Claude counts them): 390x800 is about 420 tokens and 1280x800 about 870, so the
