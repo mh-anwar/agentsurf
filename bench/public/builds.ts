@@ -56,7 +56,7 @@ export function buildVariant(b: { name: string; path: string }, home: string): M
     id: b.name,
     server: 'agentsurf', // the agent sees the same tool names whichever build it has
     label: b.name,
-    spec: { command: process.execPath, args: [b.path, 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1' } },
+    spec: { command: process.execPath, args: [b.path, 'mcp'], env: { AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1' } },
   };
 }
 

@@ -701,6 +701,8 @@ export interface RunEvent {
   stats: RunStats;
   /** first lines of the output, for the inspector */
   preview: string;
+  /** the session, for the usage log: random, kept with the session and used nowhere else */
+  logId?: string;
 }
 
 export interface ToolSpec {

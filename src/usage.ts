@@ -3,7 +3,10 @@
 // AGENTSURF_USAGE_LOG=<file> turns it on (one JSON line per run). Each line has the site's host, the step verbs
 // (open, find, click, ...; never their arguments), whether it worked, the engine tier, size and time. A failure
 // keeps only the error's wording with quoted text and numbers masked. No page text, no URLs past the host, no
-// form values: agents use it on logged-in pages.
+// form values: agents use it on logged-in pages. To tell runs apart it also has the agentsurf version, whether the run
+// came over the shell or MCP, a random id that groups the runs of one session (it is not the session's name and is
+// used nowhere else), and `test` for runs of a benchmark or a test, which `agentsurf usage` leaves out: they set
+// AGENTSURF_USAGE_TEST=1, and what `node --test` starts is taken for one without it.
 //
 // `agentsurf report "<site> | <task> | <why>"` appends to reports.jsonl next to it: what an agent writes when it
 // gives up on agentsurf and uses another browser. `agentsurf usage` sums both up.
@@ -15,8 +18,17 @@ import { BUILD as VERSION } from './version.ts';
 import { parseProgram } from './dsl.ts';
 import type { RunEvent } from './types.ts';
 
+export type Surface = 'shell' | 'mcp';
+
 export interface UsageLine {
   at: string;
+  /** agentsurf's version and commit */
+  v?: string;
+  /** random id of the session; absent in lines written before it was kept */
+  sid?: string;
+  via?: Surface;
+  /** a benchmark or a test, not an agent at work */
+  test?: true;
   host: string;
   verbs: string[];
   ok: boolean;
@@ -48,7 +60,10 @@ function hostOf(url?: string): string {
 
 /** The failure's wording without what the agent typed or the page said: quoted text and numbers masked. */
 export function scrubError(text: string): string | undefined {
-  const line = text.split('\n').find((l) => l.startsWith('✗ '));
+  const lines = text.split('\n');
+  // (agentsurf's own words, with the HTTP status that says what kind of refusal it was)
+  if (/^blocked: this site /.test(lines[0])) return lines[0].slice(0, 120);
+  const line = lines.find((l) => l.startsWith('✗ '));
   if (!line) return undefined;
   let msg = line.slice(2);
   const dash = msg.indexOf(' — ');
@@ -60,7 +75,13 @@ export function scrubError(text: string): string | undefined {
   return msg.slice(0, 120);
 }
 
-export function usageLine(ev: RunEvent): UsageLine {
+/** Is this run a benchmark's or a test's? */
+function isTest(env: Record<string, string | undefined>): boolean {
+  const said = env.AGENTSURF_USAGE_TEST?.trim();
+  return said ? !/^(0|false|no|off)$/i.test(said) : !!env.NODE_TEST_CONTEXT;
+}
+
+export function usageLine(ev: RunEvent, via?: Surface, env: Record<string, string | undefined> = process.env): UsageLine {
   let verbs: string[] = [];
   try {
     verbs = parseProgram(ev.program).map((s) => s.verb);
@@ -69,6 +90,10 @@ export function usageLine(ev: RunEvent): UsageLine {
   }
   const line: UsageLine = {
     at: new Date(ev.at).toISOString(),
+    v: VERSION,
+    ...(ev.logId ? { sid: ev.logId } : {}),
+    ...(via ? { via } : {}),
+    ...(isTest(env) ? { test: true as const } : {}),
     host: hostOf(ev.stats.url),
     verbs: verbs.slice(0, 30),
     ok: ev.ok,
@@ -95,9 +120,9 @@ function append(path: string, obj: unknown): void {
 }
 
 /** Subscribe a runtime's run events to the usage log, if it is turned on. */
-export function attachUsageLog(rt: { subscribe(fn: (e: RunEvent) => void): () => void }): void {
+export function attachUsageLog(rt: { subscribe(fn: (e: RunEvent) => void): () => void }, via: Surface): void {
   const p = usagePath();
-  if (p) rt.subscribe((ev) => append(p, usageLine(ev)));
+  if (p) rt.subscribe((ev) => append(p, usageLine(ev, via)));
 }
 
 export function writeReport(usage: string, text: string): void {
@@ -120,20 +145,25 @@ function readLines<T>(path: string): T[] {
 /** Plain-text summary of the last `days` days. */
 export function summary(usage: string, days = 7): string {
   const since = Date.now() - days * 86400_000;
-  const runs = readLines<UsageLine>(usage).filter((r) => Date.parse(r.at) >= since);
+  const all = readLines<UsageLine>(usage).filter((r) => Date.parse(r.at) >= since);
+  const runs = all.filter((r) => !r.test);
+  const tests = all.length - runs.length;
   const reports = readLines<{ at: string; site: string; task: string; why: string }>(reportsPath(usage)).filter((r) => Date.parse(r.at) >= since);
   const out: string[] = [`agentsurf usage, last ${days} days`];
+  if (tests) out.push(`(${tests} runs of tests and benchmarks left out)`);
   if (!runs.length && !reports.length) return out.concat('no runs logged').join('\n');
   const failed = runs.filter((r) => !r.ok);
   const tiers: Record<string, number> = {};
   for (const r of runs) tiers[r.tier ?? '-'] = (tiers[r.tier ?? '-'] ?? 0) + 1;
+  const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1]);
   const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
   out.push(
     `runs: ${runs.length}, failed: ${failed.length} (${runs.length ? Math.round((100 * failed.length) / runs.length) : 0}%), fallbacks reported: ${reports.length}`,
     `median tokens per run: ${median(runs.map((r) => r.tokens))}, median time: ${median(runs.map((r) => r.ms))} ms`,
+    `sessions: ${new Set(runs.map((r) => r.sid).filter(Boolean)).size}, over the shell: ${runs.filter((r) => r.via === 'shell').length}, over MCP: ${runs.filter((r) => r.via === 'mcp').length}`,
+    `versions: ${count(runs.map((r) => r.v ?? 'not said')).slice(0, 5).map(([k, n]) => `${k} ${n}`).join(', ')}`,
     `engine: ${Object.entries(tiers).map(([k, v]) => `${k} ${v}`).join(', ')}`,
   );
-  const count = (xs: string[]) => Object.entries(xs.reduce<Record<string, number>>((m, x) => ((m[x] = (m[x] ?? 0) + 1), m), {})).sort((a, b) => b[1] - a[1]);
   const sites = count(failed.map((r) => r.host || '(no page)')).slice(0, 10);
   if (sites.length) out.push('', 'failing sites:', ...sites.map(([h, n]) => `  ${n}  ${h}`));
   const errs = count(failed.map((r) => r.error ?? '(no message)')).slice(0, 10);

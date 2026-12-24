@@ -10,7 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
 import { measures } from './perf.ts';
@@ -3674,6 +3674,7 @@ export class RuntimeImpl implements Runtime {
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
     if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
 
+    if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
     try {
@@ -3694,7 +3695,7 @@ export class RuntimeImpl implements Runtime {
     if (rc.images.length) result.images = rc.images;
     if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {
-      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600) };
+      const ev: RunEvent = { at: Date.now(), session, tenant: opts.tenant, program, ok: result.ok, stats: result.stats, preview: text.slice(0, 600), logId: rec.logId };
       for (const fn of this.subs) {
         try {
           fn(ev);

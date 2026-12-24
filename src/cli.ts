@@ -248,7 +248,7 @@ async function main() {
       return;
     }
     const rt = await createAgentsurf(config(f));
-    attachUsageLog(rt);
+    attachUsageLog(rt, 'shell');
     survivePipe();
     try {
       const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true });
@@ -271,7 +271,7 @@ async function main() {
   if (cmd === 'mcp') {
     const { serveStdio } = await import('./server/index.ts');
     const rt = await createAgentsurf(config(f));
-    attachUsageLog(rt);
+    attachUsageLog(rt, 'mcp');
     const server = serveStdio(rt, { stdin: process.stdin, stdout: process.stdout });
     const done = (server as { closed?: Promise<void> }).closed;
     const stop = async () => {

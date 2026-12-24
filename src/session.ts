@@ -77,6 +77,8 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
+  /** what the usage log calls this session: random, so it says nothing about the session's name, the machine or the user */
+  logId?: string;
   /** the page the engines recognised as a bot wall, and by what */
   wall?: { url: string; title: string; why: string };
   /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */
@@ -123,6 +125,7 @@ export async function loadSession(store: Store, id: string, forkFrom?: string, r
     // a fork is a copy of the record; a live script-engine page is not copied, it re-opens from cookies
     const copy: SessionRecord = structuredClone(src);
     copy.id = id;
+    delete copy.logId;
     copy.created = copy.touched = Date.now();
     return copy;
   }
