@@ -57,7 +57,7 @@ needs to be installed for this mode.
 - Before any model is called, each build must start as an MCP server, and all builds must find the same
   optional packages (`jsdom`, `unpdf`, `playwright-core`) beside them: a build copied somewhere without
   `node_modules` would be compared with one hand tied.
-- A build is pinned by the hash of its two files. Rebuilding in place stops the run, and a resume with a
+- A build is pinned by the hash of its program files. Rebuilding in place stops the run, and a resume with a
   different build is refused.
 - Each run gets an empty `AGENTSURF_HOME` and an in-memory store, so nothing learned carries between runs or builds.
 - To check the harness itself, name one build twice (`a=…,b=…`): it must show no difference.

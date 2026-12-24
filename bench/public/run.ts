@@ -21,7 +21,7 @@ import { parseArgs } from 'node:util';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS } from '../baselines/tools.ts';
+import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS, type McpVariant } from '../baselines/tools.ts';
 import { runAgentTask, type ToolId } from '../baselines/run-agent.ts';
 import { sampleHash, sampleTasks, type PublicTask } from './sample.ts';
 import { blind, judge, JUDGE_MODEL, judgeRules } from './judge.ts';
@@ -238,6 +238,12 @@ function joinShards(n: number, tasks: PublicTask[], fixed: unknown): string[][] 
   return have.sites;
 }
 
+/** agentsurf from this checkout with a home of its own for each run, as a build gets: nothing it learns or keeps carries over. */
+const freshAgentsurf = (root: string): McpVariant => {
+  const v = MCP_VARIANTS.find((x) => x.id === 'agentsurf')!;
+  return { ...v, spec: { ...v.spec, env: { ...v.spec.env, AGENTSURF_HOME: join(root, 'agentsurf-home') } } };
+};
+
 /** The exact tools of a `--tools` run. agentsurf runs from this checkout, so its source must be a commit. */
 function pinnedTools(): Record<string, string> {
   const git = (...a: string[]) => execFileSync('git', a, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
@@ -352,7 +358,7 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
         const load = Math.round(loadavg()[0]! * 100) / 100;
         try {
           const r = await runAgentTask({
-            tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build && ((root) => buildVariant(build, join(root, 'agentsurf-home'))),
+            tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build ? (root) => buildVariant(build, join(root, 'agentsurf-home')) : tool === 'agentsurf' && sampleVersion === 3 ? freshAgentsurf : undefined,
             prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs, finalPage: sampleVersion === 3,
             // a new name each attempt: an earlier attempt's transcript stays
             outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
