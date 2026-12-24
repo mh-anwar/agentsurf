@@ -19,8 +19,13 @@ describe('settling on the text', () => {
       s.setHeader('access-control-allow-origin', '*');
       const p = q.url!.split('?')[0];
       if (p === '/ad') return void setTimeout(() => s.end('1'), 150);
+      if (p === '/slow.js') return void setTimeout(() => s.end('1'), 400);
+      if (p === '/slowtext.js') return void setTimeout(() => s.end("document.getElementById('o').textContent='Final 99 to 98'"), 1800);
       if (p === '/score') return void setTimeout(() => s.end('Final 126 to 105'), 1800);
+      if (p === '/frame') return; // an ad's frame that never comes
       s.setHeader('content-type', 'text/html');
+      if (p === '/held') return void s.end(html(`<script>setTimeout(()=>{const f=document.createElement('iframe');f.src='${other}/frame';document.body.append(f)},100)</script><script src="/slow.js"></script>`));
+      if (p === '/heldown') return void s.end(html(`<script defer src="/slowtext.js"></script>`));
       // an ad exchange: always one request open, and an attribute that keeps changing
       const ads = `<script>let n=0;const ad=()=>{document.body.dataset.n=++n;fetch('${other}/ad?'+n).finally(()=>setTimeout(ad,20))};ad();ad()</script>`;
       const score = (host: string) => `<script>fetch('${host}/score').then(r=>r.text()).then(t=>{o.textContent=t})</script>`;
@@ -47,6 +52,14 @@ describe('settling on the text', () => {
     const r = await open('a', '/ads');
     assert.match(r.text, /games of the day/);
     assert.ok(r.ms < 2600, `took ${r.ms} ms`);
+  });
+  it("an ad's frame that never comes does not hold the load event", async () => {
+    const r = await open('h', '/held');
+    assert.match(r.text, /games of the day/);
+    assert.ok(r.ms < 2800, `took ${r.ms} ms`);
+  });
+  it("the site's own slow script, which writes the text, is waited for", async () => {
+    assert.match((await open('i', '/heldown')).text, /Final 99 to 98/);
   });
   it("the site's own slow answer is waited for", async () => {
     assert.match((await open('b', '/own')).text, /Final 126 to 105/);

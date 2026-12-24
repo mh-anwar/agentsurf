@@ -13,11 +13,19 @@ describe("an agent's wait(n)", () => {
   let srv: Server;
   let url = '';
   let polls = 0;
+  let loads = 0;
   let rt: Awaited<ReturnType<typeof createAgentsurf>>;
   before(async () => {
     srv = createServer((q, s) => {
       s.setHeader('content-type', 'text/html');
       if (q.url === '/slow-answer') return void setTimeout(() => s.end('Total 42 EUR'), 3500);
+      if (q.url === '/never') return; // a tracker that never answers
+      if (q.url === '/tracked') return void s.end(html(`<script>setTimeout(()=>fetch('http://localhost:'+location.port+'/never').catch(()=>{}),300)</script>`));
+      if (q.url?.startsWith('/map')) {
+        loads++;
+        return void s.end(html(`<script>setTimeout(()=>history.replaceState(0,'','/map/@43.6,-79.3'),900)</script>`));
+      }
+      if (q.url === '/ticks') return void s.end(html(`<p id=o>none yet</p><script>setTimeout(()=>{o.textContent='late line'},700)</script>`));
       if (q.url === '/status') return void s.end(html(`<p>${++polls > 1 ? 'Finished' : 'Processing'}</p>`));
       if (q.url === '/slow') return void s.end(html(`<p id=o></p><script>fetch('/slow-answer').then(r=>r.text()).then(t=>{o.textContent=t})</script>`));
       s.end(html('<script>1</script>'));
@@ -40,13 +48,39 @@ describe("an agent's wait(n)", () => {
     await timed('q', `engine('chrome'); open('${url}/quiet')`);
     const short = await timed('q', 'wait(5)');
     assert.equal(short.r.ok, true, short.r.text);
-    assert.ok(short.ms >= 900 && short.ms < 3500, `took ${short.ms} ms`);
+    assert.ok(short.ms >= 300 && short.ms < 3500, `took ${short.ms} ms`); // a second of quiet, part of it had while it opened
     assert.ok((await timed('q', 'wait(timeout=3)')).ms >= 2900);
   });
 
   it('goes on while a request is unanswered, also one older than 2 s', async () => {
     const { r } = await timed('s', `engine('chrome'); open('${url}/slow'); wait(8); find('Total')`);
     assert.match(r.text, /Total 42 EUR/);
+  });
+
+  it('counts the quiet the page has had already', async () => {
+    await timed('c', `engine('chrome'); open('${url}/quiet')`);
+    await new Promise((r) => setTimeout(r, 1200));
+    const again = await timed('c', 'wait(5)');
+    assert.ok(again.ms < 900, `took ${again.ms} ms`);
+  });
+
+  it('a request to another host that never answers does not hold it to the end', async () => {
+    await timed('t', `engine('chrome'); open('${url}/tracked')`);
+    const { ms } = await timed('t', 'wait(6)');
+    assert.ok(ms < 3500, `took ${ms} ms`);
+  });
+
+  it('shows what came during it, and what a look-up script sees is on the page find() reads', async () => {
+    const { r } = await timed('l', `engine('chrome'); open('${url}/ticks'); wait(3); js('document.querySelector("#o").textContent'); find('late line')`);
+    assert.match(r.text, /1 match/);
+  });
+
+  it('a page that rewrote its own address meanwhile is still the page that was opened', async () => {
+    const first = await timed('m', `engine('chrome'); open('${url}/map/search'); wait(3); js('location.href')`);
+    assert.match(first.r.text, /@43\.6/);
+    const again = await timed('m', `open('${url}/map/search'); js('location.href')`);
+    assert.match(again.r.text, /already on/);
+    assert.equal(loads, 1);
   });
 
   it('a page without scripts is fetched again', async () => {

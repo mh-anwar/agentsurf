@@ -221,6 +221,8 @@ const OUR_BLOCK = /ERR_BLOCKED_BY_CLIENT/;
 
 /** The page's count of DOM mutation records so far (-1 before the helpers are in): LazyMark.dom, quietSince */
 const DOM_COUNT = '(self.__awq?self.__awq.n:-1)';
+/** the same with what a mutation observer does not see (waiter.ts): typed values, a stylesheet or picture that arrived */
+const CHANGES = '(self.__awq&&self.__awc?self.__awq.n+(self.__awq.ev||0):-1)';
 
 export class PageDriver {
   readonly cdp: Cdp;
@@ -252,6 +254,10 @@ export class PageDriver {
   // network
   private inflight = new Map<string, { t: number; type: string; loader: string; url: string }>();
   private lastNet = 0;
+  /** the same without what frames of other sites asked for (foreign) */
+  private lastOwnNet = 0;
+  /** loaders of documents in frames of other sites: the page view names such a frame and never reads into it */
+  private foreignLoaders = new Set<string>();
   /** last WebSocket activity (created, frame in or out) */
   private wsLast = 0;
   /** the same for sockets to the page's own site */
@@ -492,7 +498,8 @@ export class PageDriver {
       this.docMethods.clear();
       this.forcedPost.clear();
       for (const [id, r] of this.inflight) if (r.loader !== f.loaderId) this.inflight.delete(id);
-      this.lastNet = Date.now();
+      this.lastNet = this.lastOwnNet = Date.now();
+      this.foreignLoaders.clear();
       this.pokeChange();
       // this origin's saved localStorage has just been put back by the seed script: once is enough
       const origin = originOf(this.url);
@@ -618,7 +625,9 @@ export class PageDriver {
       const now = Date.now();
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
+      if (type === 'Document' && p.frameId !== this.mainFrame) this.foreignLoaders[this.ownSite(String(p.request?.url ?? '')) ? 'delete' : 'add'](String(p.loaderId ?? ''));
       this.lastNet = now;
+      if (!this.foreignLoaders.has(String(p.loaderId ?? ''))) this.lastOwnNet = now;
       this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? ''), url: String(p.request?.url ?? '') });
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
       if (this.netLog.size < 400 && !p.redirectResponse) {
@@ -671,8 +680,7 @@ export class PageDriver {
         row.size = Number(p.encodedDataLength) || 0;
         if (row.ts && p.timestamp) row.ms = (Number(p.timestamp) - row.ts) * 1000;
       } else this.unlogged.bytes += Number(p.encodedDataLength) || 0;
-      this.inflight.delete(p.requestId);
-      this.lastNet = Date.now();
+      this.answered(String(p.requestId));
       this.bytes += Number(p.encodedDataLength) || 0;
     });
     s.on('Network.loadingFailed', (p) => {
@@ -682,8 +690,7 @@ export class PageDriver {
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
       if (rec && rec.ts && p.timestamp) rec.ms = (Number(p.timestamp) - rec.ts) * 1000;
       if (!p.canceled && !OUR_BLOCK.test(String(p.errorText ?? ''))) this.problem('request', 'error', `${rec?.method ?? 'GET'} FAILED ${String(p.errorText ?? 'failed').replace(/^net::/, '')} ${rec?.url ?? ''}`, p.type === 'Document');
-      this.inflight.delete(p.requestId);
-      this.lastNet = Date.now();
+      this.answered(String(p.requestId));
       if (p.type === 'Document' && !p.canceled && p.errorText && this.docMethods.has(p.requestId)) this.navError = String(p.errorText);
     });
 
@@ -992,7 +999,7 @@ export class PageDriver {
     const ended = (q: any) => {
       const row = this.netLog.get(String(q.requestId));
       if (row && q.encodedDataLength) row.size = Number(q.encodedDataLength);
-      if (this.inflight.delete(String(q.requestId))) this.lastNet = Date.now();
+      if (this.inflight.has(String(q.requestId))) this.answered(String(q.requestId));
     };
     w.on('Network.loadingFinished', ended);
     w.on('Network.loadingFailed', ended);
@@ -1851,7 +1858,7 @@ export class PageDriver {
   awaitsAnswer(): boolean {
     const now = Date.now();
     if (this.wsLast && now - this.wsLast < 3000) return true;
-    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && now - r.t <= 30_000) return true;
+    for (const r of this.inflight.values()) if (!STREAMING.has(r.type) && !this.foreignLoaders.has(r.loader) && now - r.t <= 30_000) return true;
     return false;
   }
 
@@ -1890,6 +1897,13 @@ export class PageDriver {
     return this.dclAt > 0 && now - this.dclAt > 3000 * this.slow;
   }
 
+  /** a request is over, answered or not */
+  private answered(id: string): void {
+    this.lastNet = Date.now();
+    if (!this.foreignLoaders.has(this.inflight.get(id)?.loader ?? '')) this.lastOwnNet = this.lastNet;
+    this.inflight.delete(id);
+  }
+
   private ownSite(url: string): boolean {
     try {
       return registrable(new URL(url).hostname) === registrable(new URL(this.url).hostname);
@@ -1905,7 +1919,7 @@ export class PageDriver {
   private textDue(now: number, changed: number, maxAge = 5000 * this.slow): boolean {
     if (this.wsOwn && now - this.wsOwn < 3000) return true;
     for (const r of this.inflight.values()) {
-      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || now - r.t > maxAge) continue;
+      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || this.foreignLoaders.has(r.loader) || now - r.t > maxAge) continue;
       if (r.t <= changed || this.ownSite(r.url)) return true;
     }
     return false;
@@ -1945,13 +1959,15 @@ export class PageDriver {
 
   private netIdle(now: number, since: number): number {
     if (this.wsLast && now - this.wsLast < 1200) return 0;
+    // what an ad's frame loads never shows on the page an agent reads (a test step waits for it as before)
+    const agent = !!this.ctx?.agent;
     for (const [id, r] of this.inflight) {
-      if (STREAMING.has(r.type)) continue;
+      if (STREAMING.has(r.type) || (agent && this.foreignLoaders.has(r.loader))) continue;
       const age = now - r.t;
       if (age > 30_000) this.inflight.delete(id); // we missed its end
       else if (age <= 2000 * this.slow) return 0; // a young request is still in flight
     }
-    return now - Math.max(this.lastNet, since);
+    return now - Math.max(agent ? this.lastOwnNet : this.lastNet, since);
   }
 
   /**
@@ -2192,13 +2208,29 @@ export class PageDriver {
     throw last;
   }
 
+  /** the page at its last full read (extract): document, address, requests and changes counted until then */
+  private read?: { doc: number; within: number; req: number; at: number; tok: number; url: string };
+
+  /**
+   * Is the page still what the last full read saw, and is that what the session holds (`url`)? Only when nothing was asked
+   * for or answered since and nothing in the page changed: what is not certain is read again.
+   */
+  async asRead(url: string | undefined): Promise<boolean> {
+    const r = this.read;
+    if (!r || r.url !== url || r.doc !== this.docSeq || r.within !== this.withinSeq || r.req !== this.counters.requests || this.lastNet >= r.at || this.events.length) return false;
+    return (await this.run<number>(`(__awh.watchDeep(),${CHANGES})`, { timeoutMs: 2000 }).catch(() => -1)) === r.tok;
+  }
+
   async extract(deadline: number): Promise<Extracted> {
     // without real boxes (Lightpanda invents them) visibility comes from styles alone, as in the ghost engine
     const opts = JSON.stringify({ layout: this.opts.caps?.layout !== false, styleRules: this.opts.lightpanda || undefined, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {
-        const r = await this.run<Extracted>(`(self.__awc&&__awc.mark(),__awx(window,${opts}))`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
+        const state = { doc: this.docSeq, within: this.withinSeq, req: this.counters.requests, at: Date.now() };
+        const got = await this.run<{ r: Extracted; tok: number }>(`(self.__awc&&__awc.mark(),{tok:${CHANGES},r:__awx(window,${opts})})`, { timeoutMs: Math.max(3000, deadline - Date.now() + 3000) });
+        const r = got?.r;
+        this.read = r?.root && got.tok >= 0 ? { ...state, tok: got.tok, url: r.url } : undefined;
         if (r && r.root) return r;
         last = new AwError('internal', 'the page returned no document');
       } catch (e) {

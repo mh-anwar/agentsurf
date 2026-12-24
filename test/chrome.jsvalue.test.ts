@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf } from '../src/index.ts';
-import { jsString, rawText } from '../src/jsvalue.ts';
+import { jsString, onlyReads, rawText } from '../src/jsvalue.ts';
 
 const rows = Array.from({ length: 30 }, (_, i) => `<p>Row ${i}</p>`).join('');
 let server: Server;
@@ -25,6 +25,40 @@ after(async () => {
 });
 const run = (s: string, p: string, o = {}) => rt.run(s, p, { interactive: true, ...o });
 const go = (s: string, p: string) => run(s, p).then((r) => r.text);
+
+describe('onlyReads: is there an effect of this script to wait for?', () => {
+  it('a look-up has none', () => {
+    for (const c of [
+      'location.href',
+      'document.body.innerText.slice(0, 500)',
+      `[...document.querySelectorAll('a')].map(a => a.href).join('\\n')`,
+      `const t = document.querySelector('h1'); t ? t.textContent : null`,
+      `(() => { const x = [...document.querySelectorAll('li')]; return x.length })()`,
+      `JSON.stringify([...new Set([...document.querySelectorAll('a')].map(a=>a.href))])`,
+      `Array.from(document.querySelectorAll('tr')).filter(r => r.innerText.includes('x=1')).length`,
+    ])
+      assert.equal(onlyReads(c), true, c);
+  });
+  it('anything that may act has, and what is not plain counts as acting', () => {
+    for (const c of [
+      'window.scrollTo(0, document.body.scrollHeight)',
+      `document.querySelector('a').click()`,
+      `document.querySelector('a')?.click()`,
+      `el['click']()`,
+      `location.href = 'x'`,
+      'x.y+=1',
+      `document.querySelector('x').value ||= 'a'`,
+      `fetch('/a').then(r=>r.text())`,
+      'setTimeout(()=>1,5)',
+      'history.back()',
+      `document.querySelectorAll('a').forEach(a => a.remove())`,
+      "`${document.querySelector('a').click()}`",
+      "a.replace(/'/g, b.click()) + '`'",
+      'i++',
+    ])
+      assert.equal(onlyReads(c), false, c);
+  });
+});
 
 describe('js() output', { concurrency: false }, () => {
   it('a string as it is, an object as compact JSON, and no page after either', async () => {

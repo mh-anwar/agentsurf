@@ -140,17 +140,37 @@ interface Row {
   new: Sample;
 }
 
-function start(tree: string): Promise<{ run: (p: Program) => Promise<Sample>; end: () => void }> {
+interface Side {
+  run: (p: Program) => Promise<Sample | undefined>;
+  end: () => void;
+}
+
+/** A checkout's process, started again when it dies: the program it was on is then not counted. */
+async function start(tree: string): Promise<Side> {
+  let now = await startOne(tree);
+  return {
+    run: async (p) => {
+      const s = await now.run(p);
+      if (!s) now = await startOne(tree);
+      return s;
+    },
+    end: () => now.end(),
+  };
+}
+
+function startOne(tree: string): Promise<Side> {
   const home = mkdtempSync(join(tmpdir(), 'tooltime-'));
   const child: ChildProcess = fork(fileURLToPath(import.meta.url), ['--worker', resolve(tree)], {
     env: { ...process.env, AGENTSURF_TEST_TRACE: '1', AGENTSURF_HOME: home },
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
   });
   let id = 0;
-  const waiting = new Map<number, (s: Sample) => void>();
+  const waiting = new Map<number, (s?: Sample) => void>();
   return new Promise((ready, fail) => {
-    child.on('exit', (c) => {
-      if (c) fail(new Error(`the worker for ${tree} ended with ${c}`));
+    child.on('exit', (c, signal) => {
+      if (waiting.size) process.stderr.write(`the process for ${tree} ended (${signal ?? c})\n`);
+      for (const done of waiting.values()) done();
+      if (c) fail(new Error(`the process for ${tree} ended with ${c}`));
     });
     child.on('message', (m: 'ready' | { id: number; sample: Sample }) => {
       if (m === 'ready') return ready({ run: (program) => new Promise((r) => (waiting.set(++id, r), child.send({ id, program }))), end: () => child.send('end') });
@@ -221,6 +241,7 @@ async function main(): Promise<void> {
           const first = (round + i) % 2 === 0;
           // (round 0 is not counted, so the two may run side by side)
           const [x, y] = !round ? await Promise.all(first ? [a.run(p), b.run(p)] : [b.run(p), a.run(p)]) : first ? [await a.run(p), await b.run(p)] : [await b.run(p), await a.run(p)];
+          if (!x || !y) continue;
           const row: Row = { id: p.id, round, old: first ? x : y, new: first ? y : x };
           process.stderr.write(`${round} ${p.id}: ${Math.round(row.old.ms)} → ${Math.round(row.new.ms)} ms${row.old.ok ? '' : ' (old failed)'}${row.new.ok ? '' : ' (new failed)'}\n`);
           if (!round) continue;
