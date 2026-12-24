@@ -1,7 +1,7 @@
 // The page around a thin answer.
 //
 // find('stars') on a list of repositories answers with twelve lines that say "Star", and the agent asks the same page
-// again: read(), view(), or find() with other words. In 210 recorded runs that was one turn in three after the first,
+// again: read(), view(), or find() with other words. In 210 recorded runs that was one in four of the turns after the first,
 // and 900 tokens of the page from its title on held most of what the second look brought (docs/research/LOOK-AHEAD.md).
 // So when an agent's call ends in a look that found little, the page itself follows in the same reply: once per page,
 // never past the call's budget, and not when the agent has already been shown most of it.

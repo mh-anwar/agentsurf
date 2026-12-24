@@ -1,0 +1,82 @@
+# Fewer turns: looking ahead, and the page around a thin answer
+
+An agent needs 5.4 turns for a task of the development set. The idea to be tested: when `find()` misses, agentsurf itself
+reads the most promising linked pages and answers from them. Measured first, it would save too little, and was not built.
+The classification showed a larger group of turns, and `src/around.ts` goes after that one.
+
+## Why agents take another turn
+
+210 recorded runs of `new2` (70 tasks of `dev-v2`, three each, 2026-12-24, Haiku), 924 calls. Each of the 714 calls after a
+run's first was put in one group by a script, from the call, the reply before it and the addresses in both. A sample of the
+groups was read by hand; the script's borders are rough, so take the second decimal lightly.
+
+| What caused the turn | Turns | Per run | Tool s | Model s | Context re-read, tokens |
+|:--|--:|--:|--:|--:|--:|
+| an answer, then another page (list to detail, next item) | 252 | 1.20 | 1.7 | 1.3 | 9,144 |
+| **asks the same page again, after an answer** | 113 | 0.54 | 0.4 | 1.1 | 8,137 |
+| a step failed (ambiguous or missing target, a wait that ran out) | 94 | 0.45 | 1.7 | 1.5 | 10,541 |
+| miss, then a guessed address | 64 | 0.30 | 1.6 | 1.0 | 7,495 |
+| **asks the same page again, after a miss** | 55 | 0.26 | 0.3 | 0.9 | 8,411 |
+| searches again in other words | 54 | 0.26 | 2.6 | 1.1 | 8,467 |
+| acts on the same page (click, form, js, each) | 35 | 0.17 | 1.6 | 1.6 | 9,591 |
+| miss, then a link or click | 31 | 0.15 | 1.4 | 1.1 | 9,470 |
+| first search, form, change of engine | 16 | 0.08 | | | |
+| all | 714 | 3.40 | 1.4 | 1.2 | 8,927 |
+
+Tool s and model s are means per turn; model s is the time between the reply before and the call. "Asks the same page
+again" is `read()`, `view()`, `find()` with other words, `records()` or `links()` on the page the reply before was about.
+Checking an answer already seen is inside that group: it could not be told apart by script.
+
+## Looking ahead after a miss
+
+The recorded calls of 108 runs were replayed without a model and the page after each call was kept (13 sites less
+Allrecipes, which refuses this network; Amazon's misses were left out, its pages were mostly a check for robots).
+82 misses were followed by another page. For each, up to three linked pages of the same site were ranked by the words
+missed, link text, address and general page roles (specs, pricing, help, ...), and fetched by plain GET.
+
+| Of 82 misses | |
+|:--|--:|
+| the page the agent opened next was linked from the current one | 28 |
+| it was among the three picked | 9 |
+| the words were on one of the three | 21 |
+| ... and that was what the agent needed (read by hand) | 8 |
+
+So this look-ahead saves about 8 turns in 108 runs, **0.07 a run**; with perfect picking 28, 0.26 a run. The mark set
+beforehand was 0.4. All eight are Apple's `/specs/` pages and one product page, on 3 of the 70 tasks. In 13 of 21 cases
+the passage would have been about something else ("submission" on arXiv's donation page), which costs tokens and can
+mislead. The other misses are followed by addresses that no link on the page leads to: a guess, a search, another site.
+
+Speed was not the obstacle: a page took 133 ms in the median and 531 ms at p90.
+
+## The page around a thin answer
+
+`find('stars')` on a list of repositories answers with twelve lines saying "Star" and not one count. The agent then reads
+the page. The reply before such a turn is short: of the calls that end in a look, those under 60 tokens were followed by
+the same page in 55%, those over 500 in about 20%.
+
+Simulated on the saved pages, once per page: which words of the final answer did the second look bring, and would the
+page, up to a limit, have held them?
+
+| Reply under | Page shown up to | Shown, in 108 runs | Agent came back | Words covered | Fully (80%+) | Tokens added |
+|--:|--:|--:|--:|--:|--:|--:|
+| 300 | 900 | 106 | 30 | 77% | 15 of 22 | 552 |
+| 400 | 600 | 143 | 36 | 53% | 11 of 23 | 411 |
+| **400** | **900** | 143 | 36 | 75% | 15 of 23 | 579 |
+| 400 | 1200 | 143 | 36 | 78% | 16 of 23 | 732 |
+| 600 | 900 | 182 | 42 | 65% | 15 of 27 | 612 |
+
+Starting at the page's title did better than starting at the best match (64%) or half and half (59%). Cutting long lines
+changed nothing.
+
+What was built (`src/around.ts`): when an agent's call ends in a `find()` and the reply is under 400 tokens, the page
+follows from its title on, up to 900 tokens, within the call's budget. The same for `records()` and `links()` that found
+nothing; when they list something, the other rows under the list would blur which ones match. Once per page, and not when
+60% of the page's text has been shown. `read()` goes on where it stopped. Nothing is fetched; page, history and numbers
+stay. Not in test runs. `AGENTSURF_AROUND=0` turns it off.
+
+**What to expect.** At most 36 first returns in 108 runs, 0.33 turns a run, for about 770 more tokens a run. That is an
+upper bound from recorded behaviour, itself below 0.4: an agent may come back all the same.
+
+## Live comparison
+
+Not run yet.
