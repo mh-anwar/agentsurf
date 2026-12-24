@@ -36,6 +36,7 @@ import { liveStep } from './guard/actions.ts';
 import { chose, noOption, pickOption } from './options.ts';
 import { nameScore } from './names.ts';
 import { classifyStep } from './guard/actions.ts';
+import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
@@ -44,7 +45,7 @@ import { keepPictures } from './pictures/page.ts';
 import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -119,6 +120,10 @@ export interface RuntimeOptions {
   secretNames?: string[];
   /** secret name -> the origins it is bound to (never the value): where login('name') may go */
   secretOrigins?: Record<string, string[]>;
+  /** an agent's step that would repeat a request whose answer was unclear is stopped once (src/writes) */
+  stopRepeats?: boolean;
+  /** this runtime is closed after one call (a shell call without the helper): its browser keeps nothing for the next */
+  oneCall?: boolean;
   /** the real browser automatic escalation ends at (default chrome) */
   browser?: BrowserTier;
   /** browser pages of every session open in the user's own browser, where a person can see and use them */
@@ -380,6 +385,7 @@ export class RunCtx {
       timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
+      writes: ledgerFor(rt, rec, this.guard),
     };
     if (rec.page) this.baseline = { blocks: rec.page.blocks.map((b) => ({ hx: b.hx, r: b.r, i: [blockText(b)] })) };
   }
@@ -636,6 +642,13 @@ export class RunCtx {
     return b;
   }
 
+  /** the real browser automatic escalation can end in, if there is one */
+  async realBrowser(): Promise<Tier | undefined> {
+    const up = await this.nextTier('wire');
+    const top = isLight(up) ? await this.nextTier(up) : up;
+    return isBrowser(top) ? top : undefined;
+  }
+
   async nextTier(t: Tier): Promise<Tier | undefined> {
     const ladder = this.rt.ladder;
     // either light engine stands on the light rung: the next one up from it is the browser
@@ -674,6 +687,8 @@ export class RunCtx {
     // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
     let have: FetchedDoc | undefined;
     const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
+    // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
+    let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -760,6 +775,15 @@ export class RunCtx {
         this.rt.count('replays_dropped');
         continue;
       }
+      if (plain && isBrowser(tier) && REFUSED.has(loaded.status) && !browserWall(loaded)) {
+        // the browser got the same answer: it is final, and the site is not asked twice for its next pages
+        await this.engine(tier).release(this.ctx.id).catch(() => {});
+        this.rt.refusedBoth.set(originOf(req.url), Date.now());
+        ({ loaded, page } = plain);
+        this.wallSeen = plain.wall;
+        tier = 'wire';
+        break;
+      }
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
@@ -786,6 +810,11 @@ export class RunCtx {
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
       if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
+      // many sites refuse whatever is not a browser and let one in: an ordinary visitor's browser asks once
+      if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && refusedPlain(loaded) && Date.now() - (this.rt.refusedBoth.get(originOf(req.url)) ?? 0) > REFUSED_FOR_MS && (await this.realBrowser())) {
+        plain = { loaded, page, wall: this.wallSeen };
+        loaded = { ...loaded, escalate: `HTTP ${loaded.status} over plain HTTP` };
+      }
       if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
@@ -808,7 +837,7 @@ export class RunCtx {
       if (tier === 'wire') {
         have = this.reusable(loaded);
         // a bot wall: the light script engine comes from the same address with less of a browser, and is refused again
-        if (isLight(up) && loaded.escalate?.startsWith('bot wall')) up = (await this.nextTier(up)) ?? up;
+        if (isLight(up) && (plain || loaded.escalate?.startsWith('bot wall'))) up = (await this.nextTier(up)) ?? up;
       }
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
@@ -993,8 +1022,8 @@ export class RunCtx {
       throw new AwError('policy', `[${info.label}] is a button, not ${action.do === 'fill' ? 'a field' : 'a list'}, and pressing it may not be undone: nothing was done`, `click('${str(info.label).replace(/'/g, "\\'")}') if that is what you mean`);
     }
     const key = JSON.stringify(info);
-    if (this.liveOk === key) return;
-    const v: AskVerdict = await this.guard.checkStep(info);
+    if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
+    const v: AskVerdict = await this.guard.checkStep({ ...info, said: this.ctx.writes?.lastTime() });
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.asked && 'do' in action) {
       // they said yes to what they were shown: minutes may have passed, and a page can put something else under the button
@@ -1003,7 +1032,10 @@ export class RunCtx {
       this.rec.lastField = field;
       if (JSON.stringify(liveStep(this.page, action, field)) !== key) throw new AwError('policy', 'the page changed while the user was deciding, so this is no longer what they approved, and it was not done', 'look at the page and do the step again if it is still right: they are asked again');
     }
-    if (v.warn) this.note(v.warn);
+    if (v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     this.liveOk = key;
   }
 
@@ -1283,9 +1315,13 @@ export class RunCtx {
     const fields = form.fields.map((f) => (f.value.includes('{{secret:') ? { ...f, value: this.guard.reveal(f.value, dest) } : f));
     const sub = submitter && submitter.fi !== undefined ? fields[submitter.fi] : fields.find((f) => f.type === 'submit');
     const req = this.rt.deps.encodeForm({ ...form, action, method, fields }, sub);
-    const v = await this.guard.checkStep({ verb: 'submit', origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
+    // (a rehearsal stops at the request itself: nobody is asked)
+    const v: AskVerdict = this.ctx.writes?.replacesName('wire') ? { ok: true } : await this.guard.checkStep({ verb: 'submit', said: this.ctx.writes?.lastTime(), origin: originOf(page.url), dest: req.url, method: req.method, label: submitter?.l ?? sub?.label ?? 'submit', fields: form.fields.filter((f) => !/^(?:submit|button|reset|image)$/.test(f.type)).map((f) => [f.name, f.label].filter(Boolean).join(' ')) });
     if (!v.ok) throw new AwError('policy', v.reason);
-    if (v.warn) this.note(v.warn);
+    if (v.warn) {
+      this.note(v.warn);
+      this.ctx.writes?.approve();
+    }
     const beforeUrl = page.url;
     const beforeHashes = page.blocks.map((b) => b.hx).join(',');
     await this.navigate({ url: req.url, method: req.method, body: req.body, contentType: req.contentType, referer: page.url }, { from: 'wire', checked: true });
@@ -3300,9 +3336,16 @@ VERBS.confirm = async (rc, step) => {
   if (!token) throw new AwError('bad_request', "confirm needs the token from the refusal: confirm('1a2b3c4d')");
   // the user decides here: a token the model passes on approves nothing
   if (g.asks) return rc.note('confirm() is not needed here and approves nothing: agentsurf asks the user itself');
+  // a request held in the browser goes out now; anything else is a step to repeat
+  if (await sendHeld(rc, token)) return;
   if (!g.confirm) throw new AwError('unsupported', 'this guard has no confirmations');
   if (!g.confirm(token)) throw new AwError('policy', `'${token}' is not a pending confirmation for this session`);
   rc.note('confirmed: the refused step may now run once; repeat it');
+};
+
+// rehearse() first, or rehearse=1 on a step: from here on the program stops at the first request that changes something, unsent
+VERBS.rehearse = async (rc) => {
+  if (rc.ctx.writes) rc.ctx.writes.rehearsing = true;
 };
 
 /** After escalation the page object is new: aim the step at the same control by fingerprint or label. */
@@ -3390,6 +3433,8 @@ export class RuntimeImpl implements Runtime {
   /** told of every step of a program that ran, and of the run's end before the session is saved (src/sitemem); never fail a run */
   readonly hooks: { step?(rc: RunCtx, step: Step): Promise<void> | void; end?(rc: RunCtx, ok: boolean): Promise<void> | void }[] = [];
   private counters: Record<string, number> = { runs: 0, steps: 0, errors: 0, fetches: 0, tokens_out: 0, escalations: 0, submits: 0 };
+  /** origins that refused plain HTTP and the browser alike, and when (RunCtx.navigate) */
+  readonly refusedBoth = new Map<string, number>();
   private avail = new Map<Tier, Promise<boolean>>();
   /** automatic escalation order: wire -> the light slot (ghost or lightpanda, see RunCtx.lightSlot) -> the configured real browser */
   readonly ladder: Tier[];
@@ -3452,6 +3497,8 @@ export class RuntimeImpl implements Runtime {
       sessionTtlSec: o.sessionTtlSec ?? 86400,
       secretNames: o.secretNames ?? [],
       secretOrigins: o.secretOrigins ?? {},
+      stopRepeats: o.stopRepeats ?? true,
+      oneCall: !!o.oneCall,
       defaultEngine: o.defaultEngine,
       emulate: o.emulate,
       fileRoots: o.fileRoots,
@@ -3610,6 +3657,10 @@ export class RuntimeImpl implements Runtime {
 
   /** One step of a program, with the run loop's rules (confirm tokens, one escalation retry). Stored programs use it too. */
   async execStep(rc: RunCtx, step: Step): Promise<void> {
+    return aroundStep(rc, step, () => this.execStepNow(rc, step));
+  }
+
+  private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
     // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
@@ -3681,8 +3732,12 @@ export class RuntimeImpl implements Runtime {
         }
       }
       const n = await byName();
-      if (n === undefined) throw e;
-      await aimedStep(rc, step, handler, n);
+      if (n !== undefined) return aimedStep(rc, step, handler, n);
+      // text that nothing marks as a control, once on the page: a person would press it
+      const text = rc.interactive && step.verb === 'click' && rc.isLive() && step.opts.near === undefined && step.opts.nth === undefined ? await pressText(rc, step.args[0]) : undefined;
+      if (text === undefined) throw e;
+      await aimedStep(rc, step, handler, text);
+      rc.note(`nothing marks '${str(step.args[0])}' as a control; clicked the one place that says it`);
     }
   }
 
@@ -3759,6 +3814,12 @@ export class RuntimeImpl implements Runtime {
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
+        if (e instanceof Rehearsed) {
+          const rest = steps.slice(done + 1);
+          rc.emit(e.message + (rest.length ? `\nnot run: ${rest.map((s) => s.src).join('; ')}` : ''));
+          steps = steps.slice(0, ++done);
+          break;
+        }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
@@ -3810,6 +3871,8 @@ export class RuntimeImpl implements Runtime {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
+    const sent = rc.interactive && rc.ctx.writes?.receipt();
+    if (sent) head.push(sent);
 
     const parts = [...head.map((h) => rc.guard.redact(h)), ...rc.out];
     if (viewText) {
@@ -3826,6 +3889,7 @@ export class RuntimeImpl implements Runtime {
     if (this.subs.size) rec.logId ??= randomBytes(6).toString('hex');
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
+    rec.writes = rc.ctx.writes?.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
       this.hold(rec);
@@ -3953,6 +4017,17 @@ function goesUp(doc: Doc, status: number): boolean {
   // (a frame read in under its line may be the content the page seems to lack)
   const frames = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.l.startsWith('frame: ')));
   return !!page.shell || !!doc.meta.shadow || (!frames && !!needsScripts(page, doc));
+}
+
+const REFUSED = new Set([401, 403, 429]);
+/** a site that refused plain HTTP and the browser alike is asked by plain HTTP alone for this long */
+const REFUSED_FOR_MS = 600_000;
+
+/** A refusal that may be meant for programs only. Not one that names a wait or asks for a password: that is the same for all. */
+function refusedPlain(l: Loaded): boolean {
+  const h = l.headers ?? {};
+  // (Varnish answers "retry-after: 0", which names no wait)
+  return REFUSED.has(l.status) && !(h['retry-after'] && h['retry-after'] !== '0') && !h['www-authenticate'];
 }
 
 const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;

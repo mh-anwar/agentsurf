@@ -81,14 +81,14 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | Step | What it does |
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
-| `find('words')` | only the lines of this page that match |
+| `find('words')` | only the lines of this page that match; rows of a list left out between them are counted (`… +2 rows`) |
 | `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
-| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
+| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next"; with words, how many rows do not have them and the first three |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
-| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
+| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text. `click('Search')` also presses text that nothing marks as a control, when one place on the page says just that |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
 | `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
@@ -1009,7 +1009,14 @@ data('lamps', set='filter[colour]=red')             parameter names that are not
 ```
 
 A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
-when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once,
+and so does one whose data has a price, a rating or the like that the page does not show, with the call that shows it.
+
+When the page loaded several answers of one kind (a schedule for each channel, `/a1/schedule` and `/b2/schedule`),
+`data('schedule')` is the one that came last. It says whose it is when the page's data has a name for the id, and names the others.
+
+A miss that the page's data cannot answer ends with one `next:` line where a step stands out: the first of the results, the
+further pages of the list, the site's own search, or the version of the site that was asked for.
 
 What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
 that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
@@ -1037,6 +1044,40 @@ elsewhere, or where the next run finds nothing, is dropped: at once when it is y
 `memory(clear='all')` everything. Kept are parameter names, short path words the site
 links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
 from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
+
+## What was sent, and what needs your yes
+
+**Receipts.** After a step that made the site do something, one line says what was sent and what came back:
+
+```
+sent: POST /order → 201
+sent: POST /order → 500: it may have gone through
+sent: POST /api/order → no answer (connection lost): it may have gone through
+```
+
+It covers plain HTTP, the script engine and Chrome. Telemetry, autosave, searches sent by POST and what a page sends by itself are left out. The session keeps the
+address, the status and a keyed hash, never what was typed. The status is all it knows: a 200 can still carry an error message.
+
+**No blind repeat.** If an agent's next step would send the same request after an unclear answer (5xx, dropped, timed out, none yet), it is stopped once and
+told where to look first. Repeating the step sends it. Two of the same item after a clear answer, a corrected form, a sign-in, `PUT` and `DELETE` are never stopped, and
+neither is a test run. `AGENTSURF_REPEATS=allow` turns this off.
+
+**Approval.** Purchases, payments, transfers, deletions, messages and cancellations wait for the user's yes ([who is asked](#approvals-who-says-yes)). Besides the name of the button, agentsurf
+checks the request itself: its address, method and fields, whichever step set it off. Where the client cannot show you a question, the agent reads:
+
+```
+✗ click('Continue') — POST shop.example/order: item Blue mug · qty 1 · name Ada. This looks like a purchase (…) and needs the
+user's approval; it is held, not sent. If the user approves, confirm('1a2b3c4d') sends exactly this (do not repeat the step)
+```
+
+Passwords, card numbers and codes are masked. In the Chrome agentsurf starts, a yes (or `confirm()`) sends that very request. In the script engine, Lightpanda, a remote browser and
+your own browser a script's request is stopped, and the step is repeated after the yes. Firefox and WebKit go by the button's name only. A held request is dropped when the
+agent goes on to something else, or after 10 minutes. `AGENTSURF_CONFIRM=never` turns the questions off.
+
+**Rehearsal.** `click('Continue', rehearse=1)`, or `rehearse()` before the steps, stops at the first request that would change something, shows it and sends nothing.
+
+Not covered: an order the server repeats or the browser itself sends again after a lost connection, messages over a WebSocket, and a request whose address and fields give
+nothing away. Reasons and measurements: [research/SAFE-WRITES.md](research/SAFE-WRITES.md).
 
 ## Pictures and files
 
@@ -1226,6 +1267,7 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
 | `AGENTSURF_CONFIRM=never\|consequential` | stop before purchases, transfers and deletions until they are approved (default `consequential`) |
 | `AGENTSURF_ASK=person\|never` | who approves them: you, where the client can show a question (default `person`), or always a token the agent passes on, see [Approvals](#approvals-who-says-yes) |
+| `AGENTSURF_REPEATS=allow` | do not stop a step that would send the same request again after an unclear answer |
 | `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
@@ -1322,6 +1364,10 @@ Its first line is `blocked: this site shows a bot check (HTTP 403), not the page
 up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
 status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
 captchas. `agentsurf test` reports the status as before and decides nothing by it.
+
+Many sites refuse whatever is not a browser. When plain HTTP gets a 401, 403 or 429, an agent's `open()` asks once more in
+Chrome, as any visitor's browser would. If Chrome is refused too, that is the answer, and for ten minutes the site is asked by
+plain HTTP alone. A refusal that names a wait (`Retry-After`) or asks for a password is not tried again.
 
 What does work:
 

@@ -251,6 +251,9 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       light,
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
+      // AGENTSURF_REPEATS=allow: a request is sent again without a stop also when the first answer was unclear
+      oneCall: config.oneCall,
+      stopRepeats: !/^(?:allow|0|off|false|no)$/i.test(env.AGENTSURF_REPEATS ?? ''),
       browser,
       userBrowser,
       // drop() reads files from the downloads folder, AGENTSURF_FILES (a path list) and the working directory
@@ -272,6 +275,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./docs/index.ts')).register(rt);
   (await import('./looks.ts')).register(rt);
   (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
+  (await import('./nextstep.ts')).register(rt); // after pagedata: the page's own data goes first
   if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
   return rt;
 }
