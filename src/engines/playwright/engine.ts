@@ -26,7 +26,9 @@ export interface PlaywrightEngineOptions {
   /** the browser is shut down after this long with no contexts (default 2 minutes; 0 = never) */
   browserIdleMs?: number;
   viewport?: { width: number; height: number };
+  /** true: every page's pictures; false: only what a screenshot needs; unset: local pages have theirs from the start too */
   images?: boolean;
+  proxied?: boolean;
   blockHosts?: string[] | false;
   listenerProbe?: boolean;
   netQuietMs?: number;
@@ -110,6 +112,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
+    localPictures: opts.images !== false,
+    proxied: !!opts.proxied,
     isTracker: hostMatcher(hosts),
     probe: opts.listenerProbe !== false,
     netQuietMs: opts.netQuietMs ?? 300,
@@ -411,6 +415,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (image) out.image = image;
     const events = d.takeEvents();
     if (events.length) out.events = events;
+    const warn = d.takeWarnings();
+    if (warn.length) out.warn = warn;
     out.bytes = Math.max(0, Math.round(d.bytes - bytes0));
     out.ms = Math.round(performance.now() - t0);
     return out;
@@ -612,6 +618,9 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
 
   async function shot(d: PwDriver, a: { full?: boolean; n?: number }): Promise<NonNullable<Loaded['image']>> {
     const o: Record<string, unknown> = { type: 'jpeg', quality: 60, timeout: 15_000, animations: 'disabled', caret: 'hide' };
+    const rect = a.n !== undefined ? await d.call<any>('rect', a.n) : undefined;
+    const view = rect || a.full ? undefined : await d.run<{ x: number; y: number; w: number; h: number }>('({x:scrollX,y:scrollY,w:innerWidth,h:innerHeight})').catch(() => undefined);
+    await d.showPictures(rect ?? (a.full ? { x: 0, y: 0, w: 20_000, h: 8000 } : view));
     if (a.n !== undefined) {
       const r = await d.call<any>('rect', a.n);
       if (r.w < 1 || r.h < 1) throw new AwError('bad_request', 'that element has no visible box to capture');
@@ -624,7 +633,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       o.fullPage = true;
       if (height > 0) o.clip = { x: 0, y: 0, width: d.opts.viewport.width, height };
     }
-    const buf: Buffer = await d.page.screenshot(o);
+    const buf: Buffer = await d.page.screenshot(o).finally(() => d.restorePictures());
     return { mime: 'image/jpeg', data: buf.toString('base64') };
   }
 

@@ -15,7 +15,7 @@ export interface LaunchOptions {
   executable?: string;
   /** connect to a running browser (ws://… or http://host:port) instead of launching one */
   endpoint?: string;
-  /** load images (default false: they cost memory and bandwidth and the agent never sees pixels) */
+  /** true: load every page's pictures; false: only what a screenshot or a layout check needs; unset: also those of local pages (../pictures.ts) */
   images?: boolean;
   /** force --no-sandbox. Default: only when AGENTSURF_NO_SANDBOX=1 or the sandboxed launch fails with the namespace error */
   noSandbox?: boolean;

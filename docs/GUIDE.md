@@ -460,10 +460,10 @@ substring, case-insensitively), and an anchored one on a control to click (`/^De
 
 Four kinds of check that a Playwright suite usually carries as code. Each is a step an agent can run and an
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
-fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
-downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
-on its own for a run whose tests take screenshots, check layout, accessibility, console, requests or performance (`--images`
-forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
+fetched without a browser is reopened in it (the result says so), the way `emulate()` does. The page's
+pictures are loaded for them (see [Pictures in screenshots](#pictures-in-screenshots)). `agentsurf test` loads every
+page's pictures for a run whose tests take screenshots, check layout, accessibility, console, requests or performance
+(`--images` forces it).
 
 ```
 overflow()                          horizontal overflow at the current viewport
@@ -581,6 +581,23 @@ difference leaves the new picture next to the baseline as `….actual.jpg`:
   step:  screenshot('box', widths='375,768')
   error: screenshot 'box' at 375 px differs from the baseline in 9.6% of pixels (limit 1%); the new picture is __aw_screenshots__/shot/look.box.375.actual.jpg; --update accepts it
 ```
+
+#### Pictures in screenshots
+
+Reading a page needs no pictures, so the browser does not download them: each `<img>` gets a blank 24x24 one. They are
+loaded when something looks at them:
+
+| | pictures |
+|:--|:--|
+| a page on this machine or a private address (`localhost`, `192.168.…`, `nas.local`) | from the start |
+| a program with `shot()`, `overflow()`, `audit()`, `record()`, or `js()` that reads a picture (`naturalWidth`, `drawImage` …) | from the start, on every page it opens |
+| `shot()` in a later call, on a page opened for its text | the blocked ones the screenshot shows are loaded first: `<img>`, `srcset`, `<picture>`, lazy ones in view, CSS backgrounds; at most 5 s |
+| `AGENTSURF_IMAGES=1` / `AGENTSURF_IMAGES=0` | always / only when one of the steps above needs them, on local pages too |
+
+What could not be loaded is said: `note: 3 pictures are missing from this screenshot (hero.webp, logo.svg, …)`. A canvas
+keeps what was drawn on it, so one drawn while pictures were blocked may lack them; the note then says to run
+`reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size. Fonts and
+video are not downloaded, for screenshots neither.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf

@@ -30,6 +30,8 @@ export const WORLD = 'agentsurf';
 export interface DriverOptions {
   viewport: { width: number; height: number };
   images: boolean;
+  /** pages on this machine and private addresses have their pictures from the start */
+  localPictures?: boolean;
   /** requests go through a proxy: names are not looked up here */
   proxied?: boolean;
   isTracker: (host: string) => boolean;
@@ -931,6 +933,7 @@ export class PageDriver {
   /** Are this document's pictures fetched? On this machine and private addresses always; elsewhere when a step needs them. */
   private wantsPictures(): boolean | Promise<boolean> {
     if (this.opts.images || this.picturesOn || this.ctx?.pictures) return true;
+    if (!this.opts.localPictures) return false;
     try {
       return localHost(new URL(this.navOrigin || this.url).hostname, !this.opts.proxied);
     } catch {

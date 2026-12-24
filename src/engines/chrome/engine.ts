@@ -113,6 +113,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
+    localPictures: opts.images !== false,
     proxied: !!opts.proxy || !!opts.shared,
     isTracker: hostMatcher(hosts),
     trackerHosts: hosts,

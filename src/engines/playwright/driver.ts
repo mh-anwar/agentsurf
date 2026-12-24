@@ -10,10 +10,15 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { installHelpers, listenerProbe, seedStorage } from '../chrome/inpage.ts';
+import { CANVAS_NOTE, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export interface DriverOptions {
   viewport: { width: number; height: number };
   images: boolean;
+  /** pages on this machine and private addresses have their pictures from the start */
+  localPictures?: boolean;
+  /** requests go through a proxy: names are not looked up here */
+  proxied?: boolean;
   isTracker: (host: string) => boolean;
   probe: boolean;
   netQuietMs: number;
@@ -155,6 +160,14 @@ export class PwDriver {
   readonly name: string;
 
   ctx: SessionCtx | undefined;
+
+  /** pictures of this document that were refused, and whether a screenshot has asked for them since */
+  private blanked = new Set<string>();
+  private picturesOn = false;
+  private navHost = '';
+  /** backgrounds asked for under a marked address (../pictures.ts), and whether they came */
+  private markedCame = new Map<string, boolean>();
+  private markedSeq = 0;
 
   url = 'about:blank';
   loading = false;
@@ -312,10 +325,12 @@ export class PwDriver {
       };
     });
     p.on('requestfinished', (req: any) => {
+      this.markedDone(req, true);
       this.inflight.delete(req);
       this.lastNet = Date.now();
     });
     p.on('requestfailed', (req: any) => {
+      this.markedDone(req, false);
       this.inflight.delete(req);
       this.lastNet = Date.now();
       if (this.mainNav(req)) {
@@ -334,6 +349,9 @@ export class PwDriver {
       if (!pending) return; // same-document navigation (history API, fragment)
       this.pendingDoc = undefined;
       this.docSeq++;
+      this.blanked.clear();
+      this.markedCame.clear();
+      this.picturesOn = false;
       this.dclAt = 0;
       this.loadAt = 0;
       this.doc = pending;
@@ -430,7 +448,8 @@ export class PwDriver {
 
   private async onRoute(route: any): Promise<void> {
     const req = route.request();
-    const url: string = req.url();
+    const asked: string = req.url();
+    const url = unmarkPicture(asked);
     const abort = () => route.abort('blockedbyclient').catch(noop);
     let mainDoc = false;
     try {
@@ -441,8 +460,9 @@ export class PwDriver {
       const type = String(req.resourceType() ?? 'other').toLowerCase();
       mainDoc = this.mainNav(req);
       if (!mainDoc) {
-        if (BLOCKED_TYPES.has(type) || (type === 'image' && !this.opts.images)) {
+        if (BLOCKED_TYPES.has(type) || (type === 'image' && !(await this.wantsPictures()))) {
           this.counters.blocked++;
+          if (type === 'image' && this.blanked.size < 3000) this.blanked.add(url);
           await abort();
           return;
         }
@@ -458,6 +478,7 @@ export class PwDriver {
       }
       const guard = this.ctx?.guard;
       if (mainDoc) {
+        this.navHost = hostOf(url).replace(/:\d+$/, '');
         let v: Verdict = { ok: true };
         if (this.preapproved && sameUrl(this.preapproved, url)) this.preapproved = '';
         else if (guard) v = await guard.checkUrl(url, req.method() === 'POST' ? 'submit' : 'open');
@@ -495,11 +516,44 @@ export class PwDriver {
         await abort();
         return;
       }
-      await route.continue().catch(noop);
+      await route.continue(url === asked ? undefined : { url }).catch(noop);
     } catch (e) {
       if (mainDoc) this.policy = { url, reason: `policy check failed: ${(e as Error).message}` };
       await abort();
     }
+  }
+
+  /** Are this document's pictures fetched? The same rule as in chrome (../chrome/page.ts wantsPictures). */
+  private wantsPictures(): boolean | Promise<boolean> {
+    return this.opts.images || this.picturesOn || !!this.ctx?.pictures || (!!this.opts.localPictures && localHost(this.navHost, !this.opts.proxied));
+  }
+
+  private markedDone(req: any, ok: boolean): void {
+    const url = String(req.url());
+    if (unmarkPicture(url) !== url) this.markedCame.set(url, ok);
+  }
+
+  /** Fetch the refused pictures in `box` of the main frame and wait for them; restorePictures() takes backgrounds off again. */
+  async showPictures(box?: PicturesWanted['box']): Promise<void> {
+    this.picturesOn = true;
+    const end = Date.now() + PICTURES_MS;
+    const want: PicturesWanted = { box, css: `aw-pic=${++this.markedSeq}`, blank: [...this.blanked], failed: [], ms: PICTURES_MS };
+    const r = await this.run<PicturesReport>(`(()=>{var __name=(f)=>f;return (${loadPictures.toString()})(self,${JSON.stringify(want)})})()`, { timeoutMs: PICTURES_MS + 5000 }).catch(() => undefined);
+    if (!r) return;
+    while (r.styled.some((u) => !this.markedCame.has(u)) && Date.now() < end) await sleep(20);
+    if (r.styled.length) await sleep(50);
+    const missing = [...new Set([...r.missing, ...r.styled.filter((u) => !this.markedCame.get(u)).map(unmarkPicture)])].filter((u) => !this.opts.isTracker(hostOf(u).replace(/:\d+$/, '')));
+    if (missing.length) this.warnings.push(missingNote(missing));
+    if (r.canvas) this.warnings.push(CANVAS_NOTE);
+  }
+
+  async restorePictures(): Promise<void> {
+    await this.run('self.__awPicsOff&&self.__awPicsOff()').catch(noop);
+  }
+
+  private warnings: string[] = [];
+  takeWarnings(): string[] {
+    return this.warnings.splice(0);
   }
 
   private subVerdict(url: string): Promise<Verdict> {
