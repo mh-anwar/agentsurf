@@ -3,7 +3,7 @@
 //   overflow()                       horizontal overflow at the current viewport, worst offenders first
 //   overflow(clipped=1)              also text cut off by its own box;  overflow(widths='375,768') at several widths
 //   audit()  audit('contrast,names') built-in accessibility rules (not axe-core); audit(axe=1) runs axe-core if installed
-//   shot(widths='375,768', save=1)   one screenshot per viewport width;  shot(annotate=1) with the view's element numbers
+//   shot(widths='375,768', save=1)   one screenshot per viewport width;  shot(annotate=1) with the view's element numbers (shot.ts)
 //   perf()                           how the page performed (src/perf.ts)
 //   expect(overflow=0, audit=0, console=0, requests=0, allow='favicon')   the same checks as assertions
 //   expect(lcp=2500, cls=0.1, kb=500)   performance budgets
@@ -17,17 +17,18 @@ import { VERBS as DSL_VERBS, type Step } from '../dsl.ts';
 import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { allActs } from '../session.ts';
 import { budgetLines, perfVerb, wantsBudget } from '../perf.ts';
-import { AwError, type Act, type Emulation, type Loaded } from '../types.ts';
+import { AwError, type Act, type Emulation } from '../types.ts';
 import type { Problem } from '../engines/chrome/page.ts';
 import type { AuditReport, OverflowReport } from './inpage.ts';
 import { auditLines, overflowLines, parseRules, violations } from './report.ts';
-import { imageSize, parseWidths, shotLine } from './shots.ts';
+import { parseWidths } from './shots.ts';
+import { shotVerb } from './shot.ts';
 import { recordVerb } from './record.ts';
 import { register as registerLocator } from './expectloc.ts';
 
 const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(0|no|false|off)$/i.test(String(v));
 
-export function register(rt: RuntimeImpl): void {
+export function register(rt: RuntimeImpl, env: Record<string, string | undefined> = process.env): void {
   rt.register('overflow', overflow);
   rt.register('audit', audit);
   rt.register('perf', perf);
@@ -35,7 +36,7 @@ export function register(rt: RuntimeImpl): void {
   registerLocator(rt);
   // not for programs: the pieces expect() and shot() hand over to
   rt.register('expect_checks', expectChecks);
-  rt.register('shot_more', shotMore);
+  rt.register('shot_more', (rc, step) => shotVerb(rc, step, env));
   for (const v of ['expect_checks', 'shot_more']) DSL_VERBS.delete(v);
 }
 
@@ -71,7 +72,7 @@ function actsByNode(rc: RunCtx): Map<number, Act> {
 }
 
 /** Run `fn` with the viewport at each width in turn, then put it back exactly as it was. */
-async function atWidths<T>(rc: RunCtx, widths: number[], fn: (w: number) => Promise<T>): Promise<T[]> {
+export async function atWidths<T>(rc: RunCtx, widths: number[], fn: (w: number) => Promise<T>): Promise<T[]> {
   const saved: Emulation | undefined = rc.ctx.emulate;
   const out: T[] = [];
   try {
@@ -88,7 +89,7 @@ async function atWidths<T>(rc: RunCtx, widths: number[], fn: (w: number) => Prom
 }
 
 /** widths='375,768' as numbers; 'now' is the viewport as it is. */
-async function widthsOf(rc: RunCtx, step: Step): Promise<number[] | undefined> {
+export async function widthsOf(rc: RunCtx, step: Step): Promise<number[] | undefined> {
   if (step.opts.widths === undefined) return undefined;
   if (/^(now|current)$/i.test(String(step.opts.widths))) {
     const res = await rc.live({ do: 'js', code: 'innerWidth' });
@@ -351,47 +352,7 @@ async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
   if (failed.length) throw new AwError('bad_request', failed.join('\n  '));
 }
 
-// ───────────────────────────── screenshots ─────────────────────────────
-
-/** Element numbers for shot(annotate=1): the numbers the text view shows, by live node. */
-function labelsFor(rc: RunCtx): { n: number; num: number }[] {
-  const out: { n: number; num: number }[] = [];
-  for (const { act } of allActs(rc.page)) if (act.n !== undefined && out.length < 400) out.push({ n: act.n, num: rc.refs.of(act) });
-  return out;
-}
-
-/** shot(widths='375,768', save=1, full=1) and shot(annotate=1): what `shot` hands over when it has one of these. */
-async function shotMore(rc: RunCtx, step: Step): Promise<void> {
-  await inChrome(rc, 'screenshots');
-  await rc.ensureLive();
-  const widths = await widthsOf(rc, step);
-  const full = truthy(step.opts.full);
-  const save = truthy(step.opts.save);
-  const annotate = truthy(step.opts.annotate);
-  if (!widths) {
-    let target: number | undefined;
-    if (typeof step.args[0] === 'number' || typeof step.args[0] === 'string') {
-      const r = rc.resolve(step);
-      if ('portable' in r) throw new AwError('bad_request', `${r.n} is from an earlier page`);
-      target = r.act.n;
-    }
-    const res = await rc.live({ do: 'shot', full, n: target, save, labels: annotate ? labelsFor(rc) : undefined });
-    if (res.value) rc.note(res.value);
-    rc.note('screenshot attached' + (annotate ? ' (element numbers drawn on it)' : ''));
-    return;
-  }
-  const lines = await atWidths(rc, widths, async (w) => {
-    const res: Loaded = await rc.live({ do: 'shot', full, save, w, quiet: save, labels: annotate ? labelsFor(rc) : undefined });
-    if (save) {
-      const m = /^saved screenshot: (.+) \((\d+) bytes\)$/.exec(res.value ?? '');
-      if (!m) throw new AwError('internal', `the screenshot at ${w} px was not saved: ${res.value ?? 'no answer'}`);
-      return shotLine(w, m[1], imageSize(readFileSync(m[1])), Number(m[2]));
-    }
-    const bytes = Buffer.from(res.image?.data ?? '', 'base64');
-    return shotLine(w, 'screenshot attached', imageSize(bytes), bytes.length);
-  });
-  rc.emit(lines.join('\n'));
-}
+// ───────────────────────────── comparing screenshots ─────────────────────────────
 
 /** imgdiff('a.jpg', 'b.jpg'): the share of pixels that differ, as JSON, measured in the browser. */
 async function imgdiff(rc: RunCtx, step: Step): Promise<void> {

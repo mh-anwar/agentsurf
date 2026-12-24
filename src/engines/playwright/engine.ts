@@ -616,7 +616,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await fc.setFiles(fc.isMultiple() ? payload : payload.slice(0, 1));
   }
 
-  async function shot(d: PwDriver, a: { full?: boolean; n?: number }): Promise<NonNullable<Loaded['image']>> {
+  async function shot(d: PwDriver, a: Extract<Action, { do: 'shot' }>): Promise<{ image?: Loaded['image']; file?: Loaded['file'] }> {
+    if (a.file?.type === 'webp') throw new AwError('unsupported', `${name} saves screenshots as .png or .jpg`);
     const o: Record<string, unknown> = { type: 'jpeg', quality: 60, timeout: 15_000, animations: 'disabled', caret: 'hide' };
     const rect = a.n !== undefined ? await d.call<any>('rect', a.n) : undefined;
     const view = rect || a.full ? undefined : await d.run<{ x: number; y: number; w: number; h: number }>('({x:scrollX,y:scrollY,w:innerWidth,h:innerHeight})').catch(() => undefined);
@@ -633,11 +634,16 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       o.fullPage = true;
       if (height > 0) o.clip = { x: 0, y: 0, width: d.opts.viewport.width, height };
     }
-    const buf: Buffer = await d.page.screenshot(o).finally(() => d.restorePictures());
-    return { mime: 'image/jpeg', data: buf.toString('base64') };
+    const take = async (type: 'png' | 'jpeg', quality?: number) => ({ mime: `image/${type}`, data: ((await d.page.screenshot({ ...o, type, quality })) as Buffer).toString('base64') });
+    try {
+      const file = a.file && (await take(a.file.type as 'png' | 'jpeg', a.file.type === 'png' ? undefined : a.file.quality ?? 80));
+      return { file, image: a.quiet ? undefined : await take('jpeg', 60) };
+    } finally {
+      await d.restorePictures();
+    }
   }
 
-  async function perform(slot: Slot, action: Action, deadline: number): Promise<Loaded['image'] | undefined> {
+  async function perform(slot: Slot, action: Action, deadline: number, out: { file?: Loaded['file'] }): Promise<Loaded['image'] | undefined> {
     const d = slot.d;
     switch (action.do) {
       case 'click':
@@ -685,7 +691,11 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         await upload(d, action.n, action.files);
         return;
       case 'shot':
-        return shot(d, action);
+        {
+          const r = await shot(d, action);
+          out.file = r.file;
+          return r.image;
+        }
       default:
         throw new AwError('bad_request', `unknown action "${(action as { do: string }).do}"`);
     }
@@ -746,7 +756,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         }
         d.setActing(true);
         const since = Date.now();
-        const image = await perform(slot, action, deadline);
+        const out: { file?: Loaded['file'] } = {};
+        const image = await perform(slot, action, deadline, out);
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
@@ -755,7 +766,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
         d.setActing(false);
-        return finish(d, ctx, t0, bytes0, deadline, image);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image);
+        return out.file ? { ...done, file: out.file } : done;
       });
     },
 

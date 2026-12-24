@@ -263,7 +263,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
 
   // verb packs (literal import paths, so the bundler includes them)
   (await import('./extract/index.ts')).register(rt);
-  (await import('./checks/index.ts')).register(rt);
+  (await import('./checks/index.ts')).register(rt, env);
   (await import('./programs/index.ts')).register(rt, env);
   (await import('./schedule/index.ts')).register(rt, env);
   (await import('./sitemap/index.ts')).register(rt);

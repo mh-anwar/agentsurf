@@ -213,6 +213,8 @@ export interface Loaded {
   escalate?: string;
   /** screenshot result */
   image?: { mime: string; data: string };
+  /** a screenshot or PDF to save, base64 (Action shot: file, pdf) */
+  file?: { mime: string; data: string };
   /** response headers the runtime may care about (lower-case names) */
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
@@ -373,10 +375,11 @@ export type Action =
       full?: boolean;
       n?: number;
       pdf?: boolean;
-      save?: boolean;
-      /** a screenshot at this viewport width (src/checks): full size, layout given a moment, the width in the file name */
+      /** also (or, for a PDF, instead) as a file's bytes, full size: Loaded.file. Written by src/checks/shot.ts */
+      file?: { type: 'png' | 'jpeg' | 'webp'; quality?: number };
+      /** a screenshot at this viewport width: the layout is given a moment */
       w?: number;
-      /** with save: keep the file and do not return the image */
+      /** do not return the image, only the file */
       quiet?: boolean;
       /** draw these element numbers (live node id -> the number the text view shows) onto the picture */
       labels?: { n: number; num: number }[];
@@ -672,6 +675,11 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /**
+   * The caller reads files on this machine (a shell): every shot() is saved and its path printed. 'only': the picture itself
+   * is not returned.
+   */
+  files?: 'also' | 'only';
   /** the result also carries what the program's last js() gave (the test runner's as=) */
   value?: boolean;
 }

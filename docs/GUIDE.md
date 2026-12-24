@@ -70,7 +70,8 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
-| `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
+| `view()` · `links('words')` | whole page again, URLs |
+| `shot()` · `shot('home.png')` · `shot(12)` · `shot(full=1)` · `shot(pdf=1)` | a screenshot, also saved to a file, of one element, of the whole page, a PDF (see [Screenshots](#screenshots)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
@@ -469,7 +470,7 @@ page's pictures for a run whose tests take screenshots, check layout, accessibil
 overflow()                          horizontal overflow at the current viewport
 overflow(clipped=1)                 ... and text cut off by its own box;  overflow(widths='375,768') at several widths
 audit()   audit('contrast,names')   built-in accessibility rules, grouped by rule;  audit(axe=1) runs axe-core if installed
-shot(widths='375,768,1280', save=1) one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
+shot('home.png', widths='375,1280') one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
 record('demo') ... record(stop=1)   the chrome page as an animated GIF
 expect(overflow=0)  expect(no_overflow=1)  expect(audit=0)  expect(audit='names,alt')
 expect(console=0)   expect(console='warn')  expect(requests=0)   (allow='favicon,hot-update', all=1)
@@ -559,9 +560,27 @@ file, or under a `##` test (`# console: off` turns it off there), applies `expec
 every test, for the test's first user and for each `as('name')` user (their lines start with `first user:` or `as('name'):`, once per user, the rest of that user's lines indented); the
 file then runs in chrome from the first page, so the console is the browser's.
 
-**Screenshots at several widths.** `shot(widths='375,768,1280', save=1)` resizes the viewport to each width, takes a
-picture, and restores the viewport. With `save=1` the files go to the session's downloads folder (full size, the
-width in the name) and one line each is printed; without it the images are returned, as `shot()` does:
+#### Screenshots
+
+`shot()` returns a picture of the visible page, 1024 px wide at most. `shot('home.png')` also saves it, full size, and says
+where:
+
+```
+saved /home/me/project/home.png (1280x800)
+```
+
+* The name's ending is the format: `.png`, `.jpg`, `.webp` (Chrome) or `.pdf`. `shot(12, 'button.png')` is one element,
+  `shot('page.png', full=1)` the whole page. Playwright's `screenshot({ path: 'home.png', fullPage: true })` works too.
+* A relative name is taken from the working directory. The folders are `download()`'s: the working directory and the downloads
+  folder, and nothing hidden in them. Any other is refused, and the answer names the allowed ones. A file that is already there
+  is never replaced: the new one becomes `home (1).png`, and a note says so.
+* `shot(save=1)` picks a name in the session's downloads folder.
+* From a shell (`agentsurf run`) every `shot()` is saved and its path printed, with no flag. With `--json` the pictures are in the
+  answer as well. In a tool call (MCP) the picture comes back too; for Claude it costs about 900 tokens at 1280x800.
+
+**At several widths.** `shot('home.png', widths='375,768,1280')` resizes the viewport to each width, takes a picture
+(`home-375.png` …), and restores the viewport. With `save=1` instead of a name the files go to the session's downloads
+folder; with neither the images are only returned:
 
 ```
 375 px wide: /home/me/.agentsurf/downloads/s1/shot-w375-20261112044408.jpg (375x800 px, 3 KB)

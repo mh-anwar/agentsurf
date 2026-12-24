@@ -96,6 +96,7 @@ const HTML_MIME = /^(text\/html|application\/xhtml\+xml)$/;
 /** actions that only edit a field: the page reacts within a frame or two, so a short settle is enough */
 interface Out {
   value?: string;
+  file?: Loaded['file'];
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
@@ -755,11 +756,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       } finally {
         await d.restorePictures();
       }
-      out.value = 'saved PDF: ' + keep(d, Buffer.from(r.data, 'base64'), 'page', 'pdf');
+      out.file = { mime: 'application/pdf', data: r.data };
       return undefined;
     }
     const MAX_W = 1024;
-    // a picture at a given viewport width (shot(widths=…)) is kept at full size: it is a file, not a message
     if (a.w !== undefined) await relayout(d);
     try {
       return await capture(d, a, out, MAX_W);
@@ -799,17 +799,20 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       clipRect = { x: vv.pageX ?? 0, y: vv.pageY ?? 0, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
       beyond = true;
     }
-    if (a.w !== undefined) clipRect.scale = 1;
-    let r: { data: string };
+    // a file is full size; so is a picture at a width of its own (shot(widths=…)) that is not also a file
+    const small = a.w !== undefined && !a.file ? 1 : clipRect.scale;
+    const take = (format: string, quality: number | undefined, scale: number) =>
+      d.s.send<{ data: string }>('Page.captureScreenshot', { format, ...(format === 'png' ? {} : { quality: quality ?? 80 }), clip: { ...clipRect, scale }, captureBeyondViewport: beyond, optimizeForSpeed: true });
+    let r: { data: string } | undefined;
     try {
       // element numbers are drawn for this picture only and taken off again before anything else happens
       if (a.labels?.length) await labelsOn(d, a.labels, { x: clipRect.x, y: clipRect.y, w: clipRect.width, h: clipRect.height });
-      r = await d.s.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: clipRect, captureBeyondViewport: beyond, optimizeForSpeed: true });
+      if (a.file) out.file = { mime: `image/${a.file.type}`, data: (await take(a.file.type, a.file.quality, 1)).data };
+      if (!a.quiet) r = await take('jpeg', 60, small);
     } finally {
       if (a.labels?.length) await labelsOff(d);
     }
-    if (a.save) out.value = 'saved screenshot: ' + keep(d, Buffer.from(r.data, 'base64'), a.w !== undefined ? `shot-w${a.w}` : 'shot', 'jpg');
-    return a.quiet && a.save ? undefined : { mime: 'image/jpeg', data: r.data };
+    return r && { mime: 'image/jpeg', data: r.data };
   }
 
   /** js() that reads a picture gets the real one; js() that measures is told when a picture has the blank one's size. */
@@ -1074,6 +1077,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const p = watched ? await readPulse(d, d.eventCount()) : {};
         if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
         const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value, passive);
+        if (out.file) done.file = out.file;
         return p.idle ? { ...done, idle: true } : done;
       });
     },
