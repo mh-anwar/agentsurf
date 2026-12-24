@@ -1030,7 +1030,20 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
    * Before text is said to have the colour of what is behind it: is something else drawn behind it, that is none of its
    * ancestors? A picture or a dark box laid under a hero's text beside it, or in ::before. (Asked for the few that would be hidden.)
    */
+  const underMemo = new WeakMap<any, boolean>();
+  let underLeft = 250; // elements asked about: a page where more would be hidden hides them on purpose
   const laidUnder = (el: any, ink: number[]): boolean => {
+    let v = underMemo.get(el);
+    if (v === undefined) {
+      // an element without text of its own shows nothing in its colour: its children are asked themselves
+      let own = false;
+      for (let c = el.firstChild; c && !own; c = c.nextSibling) own = c.nodeType === 3 && /\S/.test(c.nodeValue);
+      v = own && underLeft-- > 0 && somethingUnder(el, ink);
+      underMemo.set(el, v);
+    }
+    return v;
+  };
+  const somethingUnder = (el: any, ink: number[]): boolean => {
     const r = rectOf(el);
     if (!r || !(r.width > 0)) return false;
     const x = r.left + r.width / 2;

@@ -111,7 +111,8 @@ export function elsewhere(asked: string, landed: string): { from: string; countr
   const was = countryOf(a, false);
   const langs = a.hostname === b.hostname && !was;
   const now = countryOf(b, langs);
-  if (!now || now === was || a.pathname === b.pathname && a.hostname === b.hostname) return undefined;
+  // ("/en-us/" is where many a .com keeps its front page, for everyone)
+  if (!now || now === was || (now === 'US' && !was) || a.pathname === b.pathname && a.hostname === b.hostname) return undefined;
   const seg = LOCALE.test(a.pathname.split('/')[1] ?? '') ? '/' + a.pathname.split('/')[1] : '';
   return { from: a.hostname.replace(/^www\./, '') + seg, country: new Intl.DisplayNames(['en'], { type: 'region' }).of(now)! };
 }

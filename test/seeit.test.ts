@@ -298,6 +298,7 @@ describe('after a miss', () => {
     assert.equal(e('https://shop.com/', 'https://shop.com/de/'), undefined, 'a language');
     assert.equal(e('https://www.shop.org/', 'https://de.shop.org/'), undefined, 'a language as well');
     assert.deepEqual(e('https://www.shop.com/', 'https://ca.shop.com/'), { from: 'shop.com', country: 'Canada' });
+    assert.equal(e('https://shop.com/', 'https://www.shop.com/en-us/'), undefined, 'the front page of a .com');
     assert.equal(e('https://shop.co.uk/', 'https://shop.co.uk/men'), undefined);
     assert.equal(e('https://shop.com/', 'https://other.ca/'), undefined);
   });
