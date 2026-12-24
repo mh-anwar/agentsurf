@@ -1,5 +1,6 @@
 // The public benchmark's harness: time split, paired statistics, append-only results, shards, samples,
 // and the runner end to end with a fake claude and two fake builds (no model, no network).
+import { toolProblem } from '../bench/public/preflight.ts';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -331,4 +332,9 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.match(run(['--limit', '5', '--out', out]).stderr, /sharded run/);
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test('a tool that is not installed stops the run before it can be scored', async () => {
+  assert.match((await toolProblem('missing', { command: '/nonexistent/tool', args: ['mcp'] })) ?? '', /ENOENT|exit|start/i);
+  assert.equal(await toolProblem('no-such-tool'), 'unknown tool');
 });

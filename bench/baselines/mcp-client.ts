@@ -128,7 +128,10 @@ export class McpClient {
       }
     });
     child.stdin!.on('error', () => {}); // EPIPE after the child died: reported via 'exit'.
-    child.on('error', (err) => this.failAll(err));
+    child.on('error', (err) => {
+      if (child.pid === undefined) this.exited = { code: null, signal: null }; // never started: no 'exit' will come
+      this.failAll(err);
+    });
     child.on('exit', (code, signal) => {
       this.exited = { code, signal };
       const tail = this.stderrBuf.trim().split('\n').slice(-5).join('\n');

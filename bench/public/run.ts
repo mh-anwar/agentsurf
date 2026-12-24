@@ -29,6 +29,7 @@ import { summarize, type Row } from './summary.ts';
 import { buildVariant, depDifference, hashBuild, inspectBuild, parseBuilds, type Build } from './builds.ts';
 import { cellKey, infraReason, readJsonl, readResults, ResultsStore, shardDirs } from './store.ts';
 import { assignShards, siteGroup } from './shards.ts';
+import { checkTools } from './preflight.ts';
 
 const argv = process.argv.slice(2);
 const { values } = parseArgs({
@@ -220,9 +221,10 @@ async function reread(): Promise<void> {
 // ── --shards: one child per shard, then merge ──
 async function runShards(n: number): Promise<void> {
   if (values.shard) throw new Error('give --shards or --shard, not both');
+  if (!builds) await checkTools(tools);
   const top = new ResultsStore(outDir); // a second runner on this directory is refused
   const rest = argv.filter((a, i) => a !== '--shards' && argv[i - 1] !== '--shards' && !a.startsWith('--shards='));
-  const children = Array.from({ length: n }, (_, i) => spawn(process.execPath, [import.meta.filename, ...rest, '--shard', `${i + 1}/${n}`], { stdio: ['ignore', 'pipe', 'pipe'] }));
+  const children = Array.from({ length: n }, (_, i) => spawn(process.execPath, [import.meta.filename, ...rest, '--shard', `${i + 1}/${n}`], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AW_TOOLS_CHECKED: '1' } }));
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { for (const c of children) c.kill(sig); });
   const codes = await Promise.all(children.map((c, i) => {
     for (const s of [c.stdout!, c.stderr!]) createInterface({ input: s }).on('line', (l) => console.error(`[${i + 1}/${n}] ${l}`));
@@ -279,6 +281,8 @@ async function inspect(): Promise<Build[]> {
 async function run(): Promise<void> {
   const all = selectTasks();
   const checked = builds ? await inspect() : undefined;
+  // (the parent of the shards has checked already)
+  if (!builds && !process.env.AW_TOOLS_CHECKED) await checkTools(tools);
   const fixed = {
     sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL,
     ...(checked ? { builds: Object.fromEntries(checked.map((b) => [b.name, b.sha256])) } : {}),
