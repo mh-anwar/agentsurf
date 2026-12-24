@@ -151,6 +151,8 @@ const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
 const TEXTLESS = new Set(['Ping', 'Media', 'Font', 'CSPViolationReport', 'Prefetch', 'FedCM']);
 const MAX_EVENTS = 20;
+/** a look at the page that had to wait this long for its scripts found it busy (PageDriver.look) */
+const BUSY_MS = 150;
 
 function originOf(url: string): string {
   try {
@@ -1936,6 +1938,18 @@ export class PageDriver {
   /** when something was last done to the page (engine.ts act), other than waiting and looking */
   actedAt = 0;
 
+  /** when a look at the page last found its scripts busy */
+  private busyAt = 0;
+
+  /** Evaluate something short, and notice when the page's scripts kept it waiting: a page still computing is not at rest. */
+  private async look<T>(expr: string): Promise<T | undefined> {
+    const asked = Date.now();
+    const r = await this.run<[T, number]>(`((t)=>[${expr},performance.now()-t])(performance.now())`, { timeoutMs: 1000 }).catch(() => undefined);
+    const now = Date.now();
+    if (now - asked - (r?.[1] ?? 0) > BUSY_MS) this.busyAt = now;
+    return r?.[0];
+  }
+
   /** the visible text as last looked at: its signature, the document it is of, when that was, and since when it has been so */
   private seenText = { sig: '', doc: -1, at: 0, since: 0 };
 
@@ -1947,9 +1961,9 @@ export class PageDriver {
     const was = this.seenText;
     if (was.doc === this.docSeq && Date.now() - was.at < 200) return was.sig ? was.since : 0;
     const doc = this.docSeq;
-    const sig = await this.run<string>('__awh.textSig()', { timeoutMs: 1000 }).catch(() => '');
+    const sig = (await this.look<string>('__awh.textSig()')) ?? '';
     const at = Date.now();
-    this.seenText = { sig, doc, at, since: sig && sig === was.sig && doc === was.doc ? was.since : at };
+    this.seenText = { sig, doc, at, since: sig && sig === was.sig && doc === was.doc && this.busyAt <= was.at ? was.since : at };
     return sig ? this.seenText.since : 0;
   }
 
@@ -1962,8 +1976,8 @@ export class PageDriver {
     if (Date.now() - this.actedAt < ms) return false;
     if (this.loading && !this.dclAt) return false;
     if (!this.awaitsAnswer() && this.netQuietFor() >= ms) {
-      const idle = Number(await this.run<number>('(__awh.watchDeep(),performance.now()-__awq.last)', { timeoutMs: 2000 }).catch(() => 0));
-      if (idle >= ms && this.netQuietFor() >= ms) return true;
+      const idle = (await this.look<number>('(__awh.watchDeep(),performance.now()-__awq.last)')) ?? 0;
+      if (idle >= ms && this.netQuietFor() >= ms && Date.now() - this.busyAt >= ms) return true;
     }
     const doc = this.docSeq;
     const since = await this.textSince();

@@ -12,6 +12,7 @@ const BOTTOM = "js('window.scrollTo(0, document.body.scrollHeight)')";
 
 export const PROGRAMS: Program[] = [
   { id: 'maps-search', calls: ["open('https://www.google.com/maps/search/bus+stop/@37.11,-79.28,13z'); wait(3); js('location.href')", "find('bus stop')"], must: /bus stop/i },
+  { id: 'maps-again', calls: ["open('https://www.google.com/maps/search/libraries+in+ottawa'); wait(3); js('location.href')", "open('https://www.google.com/maps/search/libraries+in+ottawa'); wait(3); find('library')"], must: /library/i },
   { id: 'maps-click', calls: ["open('https://www.google.com/maps/search/museums+in+boston'); wait(3); click('Museum of Science'); wait(2); js('location.href')"], must: /Museum of Science[\s\S]*(Directions|Closed|Open|reviews)/i },
   { id: 'coursera-scroll', calls: [`open('https://www.coursera.org/search?query=machine%20learning'); wait(3); ${BOTTOM}; wait(2); js('document.querySelectorAll("a").length'); find('Course')`], must: /Course[\s\S]*(Beginner|Intermediate)/i },
   { id: 'wolfram-fill', calls: ["open('https://www.wolframalpha.com/'); fill('Enter what you want to calculate or know about', 'derivative of x^2'); press('Enter'); wait(5); find('derivative')"], must: /derivative/i },

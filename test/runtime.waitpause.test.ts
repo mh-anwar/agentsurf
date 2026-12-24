@@ -28,6 +28,9 @@ describe("an agent's wait(n)", () => {
       // a route change with no new document, a worker from a blob, and an attribute that never stops changing
       if (q.url === '/app') return void s.end(html(`<script>new Worker(URL.createObjectURL(new Blob(['setInterval(()=>{},1000)'])));setInterval(()=>{document.body.dataset.n=Date.now()},50);setTimeout(()=>navigation.navigate('#x'),200)</script>`));
       if (q.url === '/filter') return void s.end(html(`<input aria-label=Filter><p id=o>all rows</p><script>let t;document.querySelector('input').oninput=(e)=>{clearTimeout(t);t=setTimeout(()=>{o.textContent='rows with '+e.target.value},700)}</script>`));
+      if (q.url === '/timers') return void s.end(html(`<p id=o></p><p id=n></p><script>setTimeout(()=>{o.textContent='after three seconds'},3000);setTimeout(()=>fetch('/soon').then(r=>r.text()).then(t=>{n.textContent=t}),1000)</script>`));
+      if (q.url === '/soon') return void setTimeout(() => s.end('Total 7 EUR'), 600);
+      if (q.url === '/computes') return void s.end(html(`<p id=o></p><script>let i=0;const step=()=>{const t=performance.now();while(performance.now()-t<400);if(++i<6)setTimeout(step,5);else o.textContent='computed 42'};setTimeout(step,700)</script>`));
       if (q.url === '/ticks') return void s.end(html(`<p id=o>none yet</p><script>setTimeout(()=>{o.textContent='late line'},700)</script>`));
       if (q.url === '/status') return void s.end(html(`<p>${++polls > 1 ? 'Finished' : 'Processing'}</p>`));
       if (q.url === '/slow') return void s.end(html(`<p id=o></p><script>fetch('/slow-answer').then(r=>r.text()).then(t=>{o.textContent=t})</script>`));
@@ -85,6 +88,11 @@ describe("an agent's wait(n)", () => {
     assert.ok(ms < 5000, `took ${ms} ms`);
   });
 
+  it('a page that is still computing is not at rest', async () => {
+    const { r } = await timed('b', `engine('chrome'); open('${url}/computes'); wait(8); find('computed 42')`);
+    assert.match(r.text, /1 match/);
+  });
+
   it('shows what came during it, and what a look-up script sees is on the page find() reads', async () => {
     const { r } = await timed('l', `engine('chrome'); open('${url}/ticks'); wait(3); js('document.querySelector("#o").textContent'); find('late line')`);
     assert.match(r.text, /1 match/);
@@ -96,6 +104,14 @@ describe("an agent's wait(n)", () => {
     const again = await timed('m', `open('${url}/map/search'); js('location.href')`);
     assert.match(again.r.text, /already on/);
     assert.equal(loads, 1);
+  });
+
+  it('in the script engine the page lives through it at once, its requests in real time', async () => {
+    await timed('g', `engine('ghost'); open('${url}/quiet')`);
+    const { r, ms } = await timed('g', `open('${url}/timers'); wait(6); find('three seconds'); find('Total')`);
+    assert.match(r.text, /after three seconds/);
+    assert.match(r.text, /Total 7 EUR/);
+    assert.ok(ms < 4500, `took ${ms} ms`);
   });
 
   it('a page without scripts is fetched again', async () => {

@@ -2250,6 +2250,17 @@ const VERBS: Record<string, VerbHandler> = {
         await rc.live({ do: 'wait', ms, idleMs: PAUSE_QUIET_MS });
         return stillOpened(rc, was);
       }
+      // the built-in script engine's page runs on its own clock and only while it is asked something: it lives through the
+      // pause at once, waiting in real time for the requests it makes (up to 4 s; past that the pause is waited out)
+      if (rc.interactive && typeof a === 'number' && ms > 0 && ms <= 10_000 && rc.page.tier === 'ghost') {
+        const t0 = Date.now();
+        await rc.live({ do: 'wait', ms });
+        const took = Date.now() - t0;
+        if (took < 3500 || took >= ms) return;
+        await pause(ms - took, rc.ctx.signal);
+        await rc.live({ do: 'wait', ms: 0 });
+        return;
+      }
       await pause(ms, rc.ctx.signal);
       await rc.live({ do: 'wait', ms: 0 }); // read the page as it is now
       return;
