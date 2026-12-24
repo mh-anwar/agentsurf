@@ -1,11 +1,11 @@
 title: agentsurf benchmark numbers and their limits
-description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the same model. Accuracy is a tie; agentsurf read the fewest tokens; Lightpanda and Playwright MCP were faster. Raw data included.
+description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the same model. Accuracy is a tie, agentsurf read the fewest tokens, and no tool was shown to be faster. Raw data included.
 ---
 <section>
 <div class="wrap">
 <div class="stack prose">
 <h1>The numbers, and what they do not show</h1>
-<p>Six tools did the same {{tasks.of}} tasks on live websites with the same model, {{model}}. The tasks come from WebVoyager, a public set written by others, and agentsurf was not tuned on them. A second model judged each answer without seeing which tool gave it.</p>
+<p>Six tools did the same {{tasks.of}} tasks on live websites with the same model, {{model}}. The tasks come from WebVoyager, a public set written by others, and agentsurf was not tuned on them. We <a href="{{tasks.raw}}/PLAN.md">published the plan</a> before the run. A second model judged each answer without seeing which tool gave it.</p>
 </div>
 <div style="margin-top:2rem">
 {{table.tasks}}
@@ -14,20 +14,33 @@ description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the s
 <p><a href="{{tasks.raw}}">Every answer, verdict and count</a></p>
 <h2>What we conclude</h2>
 <ul>
-<li><strong>Accuracy is a tie.</strong> The 95% interval for agentsurf is {{agentsurf.interval}}; the intervals of all six overlap almost entirely.</li>
-<li><strong>agentsurf read the fewest tokens.</strong> Task by task, browser-use read less on {{browser-use.beaten}} of {{tasks.of}} and Playwright MCP on {{playwright-mcp.beaten}}.</li>
-<li><strong>agentsurf was not the fastest.</strong> Lightpanda took {{lightpanda-mcp.seconds}} s, Playwright MCP {{playwright-mcp.seconds}} s and agentsurf {{agentsurf.seconds}} s.</li>
-<li><strong>Tokens are not dollars.</strong> Tokens read again from the cache cost less than new ones. Playwright MCP read {{playwright-mcp.ratio}} times as many tokens as agentsurf and cost {{playwright-mcp.costRatio}} times as much; browser-use cost about the same as agentsurf.</li>
+<li><strong>Accuracy is a tie.</strong> The tools passed {{tasks.lowest}} to {{tasks.highest}} of {{tasks.of}}. The 95% interval for agentsurf is {{agentsurf.interval}}, and the others overlap it almost entirely.</li>
+<li><strong>agentsurf read the fewest tokens and made the fewest calls</strong>, against each of the five (p &lt; 0.001). On single tasks others sometimes read less: browser-use on {{browser-use.beaten}} of {{tasks.of}}, Playwright MCP on {{playwright-mcp.beaten}}.</li>
+<li><strong>No tool was shown to be faster than agentsurf.</strong> The table below has the details.</li>
+<li><strong>Tokens are not dollars.</strong> Tokens read again from the cache cost less than new ones. Playwright MCP read {{playwright-mcp.ratio}} times as many tokens as agentsurf and cost {{playwright-mcp.costRatio}} times as much.</li>
+<li><strong>Allrecipes refused agentsurf</strong> and three other tools on all {{allrecipes.of}} of its tasks. Lightpanda passed all of them and agent-browser two.</li>
 </ul>
+<h2>Time</h2>
+<p>The medians of agentsurf, Playwright MCP, Chrome DevTools MCP and Lightpanda lie within a second of each other. The means differ more, because the others had more long tasks. We call a tool slower only if a comparison of the same tasks shows it.</p>
+</div>
+<div style="margin-top:1.5rem">
+{{table.time}}
+</div>
+<div class="stack prose" style="margin-top:1rem">
+<p>agentsurf spends more of its time in the tool than Playwright MCP, Chrome DevTools MCP and Lightpanda, and less in the model.</p>
 <h2>Limits</h2>
 <ul>
-<li>One run per task. Two tasks more or less is noise.</li>
-<li>One small model, on one day, from one place. Another model may use the tools differently.</li>
-<li>Live sites change and some refuse automated visitors. No tool passed {{tasks.nobody}} of the {{tasks.of}} tasks.</li>
-<li>One site refused every tool built on Chromium and let Lightpanda in, which gave it 3 of its {{lightpanda-mcp.passed}} passes.</li>
-<li>agent-browser had 7 commands refused by our test setup, which may have cost it some calls.</li>
+<li>One run per task, with one small model, on one day, from one machine in Canada. Live sites change from hour to hour. Another model may use the tools differently.</li>
+<li>Five measures against five tools are 25 tests. About one false “worse” or “better” is to be expected.</li>
+<li>No tool passed {{tasks.nobody}} of the {{tasks.of}} tasks.</li>
+<li>Three tools answered one task, a small sum, without opening a page. Those runs count.</li>
+<li>agent-browser had 9 commands refused by our test setup, which may have cost it some calls.</li>
+<li>agentsurf started every task with an empty memory. In use it remembers which engine and which search address a site needs.</li>
+<li>agentsurf was tested at commit <code>{{agentsurf.commit}}</code>, which is newer than release 0.1.2.</li>
+<li>These tasks have now been read, so the next comparison needs new ones.</li>
 <li>We make agentsurf and we ran this. The <a href="{{repo}}/tree/main/bench/public">test programs are in the repository</a> so that you can run it yourself.</li>
 </ul>
+<p>An <a href="{{repo}}/tree/main/bench/reports/webvoyager-sealed-2026-12-22">earlier comparison</a>, two days before with an older version on other tasks, also showed a tie in accuracy and the fewest tokens for agentsurf. Playwright MCP and Lightpanda had lower median times then.</p>
 <h2>One page view</h2>
 <p>What a tool returns for “open this page and show it to me”. agentsurf stops at about 2,000 tokens and lets the agent ask for more, so this compares a first look, not the same amount of text. agent-browser also has a view with controls only, at {{pages.compact}}.</p>
 </div>

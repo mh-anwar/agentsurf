@@ -30,6 +30,8 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const k = (n) => `${Math.round(n / 1000)}k`;
 const k1 = (n) => `${(n / 1000).toFixed(1)}k`;
 const m1 = (n) => `${(n / 1e6).toFixed(1)}M`;
+const s1 = (n) => n.toFixed(1);
+const pv = (p) => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`);
 const x = (a, b) => (a / b).toFixed(1);
 const usd = (n) => `$${n.toFixed(4)}`;
 const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -38,19 +40,28 @@ const others = byTokens.filter((t) => t !== 'agentsurf');
 const passes = byTokens.map((t) => T[t].passed);
 
 // ---- sentences that must stay true
-const faster = others.filter((t) => T[t].seconds < T.agentsurf.seconds - 1);
+// Sentences about differences rest on the paired test (bench/public/stats.ts, run by data.mjs), not on medians alone.
+const verdict = (measure, v) => others.filter((t) => T[t].against[measure].verdict === v).sort().join();
+const clear = (measure) => others.every((t) => T[t].against[measure].verdict === 'worse' && T[t].against[measure].p < 0.001);
+const near = (t) => T[t].against.seconds.verdict === 'no difference shown' && Math.abs(T[t].seconds - T.agentsurf.seconds) < 1;
+const quick = ['agentsurf', 'playwright-mcp', 'chrome-devtools-mcp', 'lightpanda-mcp'];
+const allrecipes = F.tasks.bySite.Allrecipes;
 const CLAIMS = {
-  'agentsurf read the fewest tokens per task': byTokens[0] === 'agentsurf',
-  'agentsurf made the fewest calls per task': others.every((t) => T[t].calls > T.agentsurf.calls),
-  'accuracy is a tie (every interval contains every pass rate)': byTokens.every((t) => passes.every((p) => (100 * p) / T[t].of >= T[t].low && (100 * p) / T[t].of <= T[t].high)),
-  'Lightpanda and Playwright MCP, and only they, finished clearly sooner': faster.sort().join() === 'lightpanda-mcp,playwright-mcp',
-  'Lightpanda had the lowest median time': others.every((t) => T['lightpanda-mcp'].seconds <= T[t].seconds),
+  'agentsurf read the fewest tokens per task, against every tool with p < 0.001': byTokens[0] === 'agentsurf' && clear('tokens'),
+  'agentsurf made the fewest calls per task, against every tool with p < 0.001': others.every((t) => T[t].calls > T.agentsurf.calls) && clear('calls'),
+  'accuracy is a tie (every interval contains every pass rate, no paired difference shown)': byTokens.every((t) => passes.every((p) => (100 * p) / T[t].of >= T[t].low && (100 * p) / T[t].of <= T[t].high)) && verdict('passed', 'no difference shown') === [...others].sort().join(),
+  'no tool was shown to be faster than agentsurf': verdict('seconds', 'better') === '',
+  'agentsurf is about as fast as Playwright MCP and Chrome DevTools MCP (medians within a second, no paired difference shown)': near('playwright-mcp') && near('chrome-devtools-mcp'),
+  'agent-browser, browser-use and Lightpanda, and only they, were slower on average': verdict('seconds', 'worse') === 'agent-browser,browser-use,lightpanda-mcp',
+  'the medians of agentsurf, Playwright MCP, Chrome DevTools MCP and Lightpanda lie within a second': Math.max(...quick.map((t) => T[t].seconds)) - Math.min(...quick.map((t) => T[t].seconds)) < 1,
+  'Playwright MCP has the lowest median time': others.every((t) => T['playwright-mcp'].seconds <= T[t].seconds),
+  'the median tool time of agentsurf is higher than that of Playwright MCP, Chrome DevTools MCP and Lightpanda': quick.slice(1).every((t) => T[t].toolSeconds < T.agentsurf.toolSeconds),
+  'agentsurf passed no Allrecipes task, Lightpanda all': (allrecipes?.passed.agentsurf ?? 1) === 0 && allrecipes.passed['lightpanda-mcp'] === allrecipes.of,
   'agentsurf cost least per task': others.every((t) => T[t].cost > T.agentsurf.cost),
   'the gap in cost is smaller than the gap in tokens (Playwright MCP)': T['playwright-mcp'].cost / T.agentsurf.cost < T['playwright-mcp'].tokens / T.agentsurf.tokens,
   'agentsurf shows the shortest page view': Object.keys(P).every((t) => t === 'agentsurf' || P[t].tokens > P.agentsurf.tokens),
   'agentsurf has one tool': D.agentsurf.tools === 1,
   'in the demonstration agentsurf read less': DEMO.agentsurf.high < DEMO['playwright-mcp'].low,
-  'in the demonstration Playwright MCP finished sooner': DEMO['playwright-mcp'].medianSeconds < DEMO.agentsurf.medianSeconds && DEMO['playwright-mcp'].seconds < DEMO.agentsurf.seconds,
   'both demonstration runs gave the same answer': Object.values(demoRun).every((r) => /Poems That Make Grown Women Cry/.test(r.answer) && /14\.19/.test(r.answer) && /\b15\b/.test(r.answer)),
 };
 const broken = Object.entries(CLAIMS).filter(([, ok]) => !ok).map(([s]) => s);
@@ -66,7 +77,7 @@ const bars = (label, ids, value, text) => {
   return `<dl class="bars" aria-label="${esc(label)}">${ids.map((t) => `<dt${t === 'agentsurf' ? ' class="us"' : ''}>${NAMES[t]}</dt><dd${t === 'agentsurf' ? ' class="us"' : ''}><i style="--w:${(value(t) / most).toFixed(4)}"></i>${text(t)}</dd>`).join('')}</dl>`;
 };
 const taskHead = ['', 'Passed', 'Tokens', 'Calls', 'Seconds', 'Cost'];
-const taskRow = (t) => [t === 'agentsurf', `${NAMES[t]}${t === 'agentsurf' ? '' : ` ${T[t].version}`}`, `${T[t].passed}/${T[t].of}`, k(T[t].tokens), T[t].calls, Math.round(T[t].seconds), usd(T[t].cost)];
+const taskRow = (t) => [t === 'agentsurf', `${NAMES[t]}${t === 'agentsurf' ? '' : ` ${T[t].version}`}`, `${T[t].passed}/${T[t].of}`, k(T[t].tokens), T[t].calls, s1(T[t].seconds), usd(T[t].cost)];
 const taskCaption = `${F.tasks.of} tasks on ${F.tasks.sites} live sites, ${day(F.tasks.date)}. Tokens, calls, seconds and cost are medians per task.`;
 const pageRow = (t) => [t === 'agentsurf', NAMES[t], k1(P[t].tokens), `${k1(D[t === 'agent-browser' ? 'agent-browser-mcp' : t].tokens)} (${D[t === 'agent-browser' ? 'agent-browser-mcp' : t].tools} ${D[t === 'agent-browser' ? 'agent-browser-mcp' : t].tools === 1 ? 'tool' : 'tools'})`];
 const pageIds = ['agentsurf', 'playwright-mcp', 'chrome-devtools-mcp', 'agent-browser'].sort((a, b) => P[a].tokens - P[b].tokens);
@@ -80,7 +91,7 @@ const lane = (id, after) => {
     const said = i === r.turnLog.length - 1 ? `<span class="said">${esc(firstSentence(t.text))}</span>` : '';
     return `<li class="turn" style="--read:${(t.inputTokens / 1000).toFixed(3)};--lines:${t.calls.length > 1 ? 2 : t.inputTokens > 9000 ? 4 : 3}"><span class="n">read ${k1(t.inputTokens)}</span>${said}${t.calls.map((c) => `<code>${esc(callText(c))}</code>`).join('')}</li>`;
   }).join('\n');
-  return `<div class="lane"><h3>${NAMES[id]}</h3><p class="sum"><b>${k(r.totalInputTokens)} tokens</b>${r.toolCalls} calls in ${r.turnLog.length} turns, ${Math.round(r.durationMs / 1000)} s</p><ol class="turns">${turns}</ol>${after}</div>`;
+  return `<div class="lane"><h3>${NAMES[id]}</h3><p class="sum"><b>${k(r.totalInputTokens)} tokens</b>${r.toolCalls} calls in ${r.turnLog.length} turns, ${s1(r.durationMs / 1000)} s</p><ol class="turns">${turns}</ol>${after}</div>`;
 };
 const demoLog = (id) => demoRun[id].turnLog.map((t, i) => `<div class="log stack"><h3>Turn ${i + 1}: read ${t.inputTokens.toLocaleString('en-US')} tokens, ${t.cachedTokens.toLocaleString('en-US')} of them from the cache</h3>${t.text ? `<p>${esc(t.text.replace(/\*\*/g, '')).replace(/\n+/g, '<br>')}</p>` : ''}${t.calls.map((c) => `<pre class="sample" tabindex="0"><b>${esc(c.tool === 'web' ? c.input.run : `${c.tool} ${JSON.stringify(c.input, null, 1)}`)}</b>\n\n${esc(c.reply)}</pre>`).join('')}</div>`).join('\n');
 
@@ -88,7 +99,9 @@ const versus = (id) => table(['', 'agentsurf', NAMES[id]], [
   ['', 'Tasks passed', `${T.agentsurf.passed}/${T.agentsurf.of}`, `${T[id].passed}/${T[id].of}`],
   ['', 'Tokens read per task', k(T.agentsurf.tokens), k(T[id].tokens)],
   ['', 'Calls per task', T.agentsurf.calls, T[id].calls],
-  ['', 'Seconds per task', Math.round(T.agentsurf.seconds), Math.round(T[id].seconds)],
+  ['', 'Seconds per task', s1(T.agentsurf.seconds), s1(T[id].seconds)],
+  ['', 'Seconds per task, mean', s1(T.agentsurf.secondsMean), s1(T[id].secondsMean)],
+  ['', 'of these in the tool, median', s1(T.agentsurf.toolSeconds), s1(T[id].toolSeconds)],
   ['', 'Cost per task', usd(T.agentsurf.cost), usd(T[id].cost)],
   ...(P[id] ? [['', 'Tokens for one page view', k1(P.agentsurf.tokens), k1(P[id].tokens)]] : []),
 ], { caption: `${taskCaption} ${NAMES[id]} ${T[id].version}.` });
@@ -106,10 +119,12 @@ const V = {
   'demo.answer': 'Poems That Make Grown Women Cry, £14.19, 15 in stock',
   'demo.pwVersion': F.demo.versions['@playwright/mcp'],
   'table.tasks': table(taskHead, byTokens.map(taskRow), { cls: 'wide', caption: taskCaption }),
+  'table.time': table(['', 'Median', 'Mean', 'In the tool', 'Against agentsurf'], [...byTokens].sort((a, b) => T[a].secondsMean - T[b].secondsMean).map((t) => [t === 'agentsurf', NAMES[t], s1(T[t].seconds), s1(T[t].secondsMean), s1(T[t].toolSeconds), t === 'agentsurf' ? '' : `${T[t].against.seconds.verdict === 'worse' ? 'slower' : T[t].against.seconds.verdict === 'better' ? 'faster' : 'no difference shown'}, ${pv(T[t].against.seconds.p)}`]), { cls: 'wide', caption: 'Seconds per task. “In the tool” is the median time spent waiting for the tool; the rest is the model. The last column compares the means task by task.' }),
+  'agentsurf.commit': T.agentsurf.version, 'allrecipes.of': allrecipes.of,
   'table.pages': table(['', 'Tokens, one page view', 'Tool definitions, sent every turn'], pageIds.map(pageRow), { caption: `Median of ${F.pages.of} live pages, ${day(F.pages.date)}, one tokenizer for all.` }),
   'bars.tokens': bars('Median tokens read per task', byTokens, (t) => T[t].tokens, (t) => k(T[t].tokens)),
   'bars.passed': bars(`Tasks passed of ${F.tasks.of}`, byTokens, (t) => T[t].passed, (t) => T[t].passed),
-  'bars.seconds': bars('Median seconds per task', byTokens, (t) => T[t].seconds, (t) => Math.round(T[t].seconds)),
+  'bars.seconds': bars('Median seconds per task', byTokens, (t) => T[t].seconds, (t) => s1(T[t].seconds)),
   'lane.agentsurf': lane('agentsurf', '<div class="spare"><img src="assets/wave.webp" width="600" height="640" alt=""></div>'),
   'lane.playwright': lane('playwright-mcp', ''),
   'log.agentsurf': demoLog('agentsurf'), 'log.playwright': demoLog('playwright-mcp'),
@@ -122,15 +137,16 @@ const V = {
 }`,
 };
 for (const [id, t] of Object.entries(T)) {
-  V[`${id}.tokens`] = k(t.tokens); V[`${id}.all`] = m1(t.tokensAll); V[`${id}.calls`] = t.calls; V[`${id}.seconds`] = Math.round(t.seconds);
+  V[`${id}.tokens`] = k(t.tokens); V[`${id}.all`] = m1(t.tokensAll); V[`${id}.calls`] = t.calls; V[`${id}.seconds`] = s1(t.seconds); V[`${id}.mean`] = s1(t.secondsMean); V[`${id}.tool`] = s1(t.toolSeconds);
+  if (t.against) for (const [m, a] of Object.entries(t.against)) { V[`${id}.${m}.p`] = pv(a.p); V[`${id}.${m}.change`] = `${a.change > 0 ? '+' : ''}${a.change}%`; }
   V[`${id}.cost`] = usd(t.cost); V[`${id}.passed`] = t.passed; V[`${id}.version`] = t.version; V[`${id}.ratio`] = x(t.tokens, T.agentsurf.tokens);
-  V[`${id}.costRatio`] = x(t.cost, T.agentsurf.cost); V[`${id}.interval`] = `${t.low}-${t.high}%`; V[`${id}.sooner`] = Math.round(T.agentsurf.seconds) - Math.round(t.seconds);
+  V[`${id}.costRatio`] = x(t.cost, T.agentsurf.cost); V[`${id}.interval`] = `${t.low}-${t.high}%`;
   V[`${id}.beaten`] = F.tasks.beatenOn[id] ?? 0;
   if (id !== 'agentsurf') V[`versus.${id}`] = versus(id);
 }
 for (const [id, t] of Object.entries(P)) V[`${id}.page`] = k1(t.tokens);
 for (const [id, t] of Object.entries(D)) { V[`${id}.defs`] = k1(t.tokens); V[`${id}.tools`] = t.tools; }
-for (const [id, t] of Object.entries(DEMO)) { V[`demo.${id}.tokens`] = k(t.tokens); V[`demo.${id}.calls`] = t.calls; V[`demo.${id}.turns`] = t.turns; V[`demo.${id}.seconds`] = Math.round(t.seconds); V[`demo.${id}.low`] = k(t.low); V[`demo.${id}.high`] = k(t.high); V[`demo.${id}.cost`] = usd(t.cost); V[`demo.${id}.first`] = k1(demoRun[id].turnLog[0].inputTokens); V[`demo.${id}.median`] = Math.round(t.medianSeconds); }
+for (const [id, t] of Object.entries(DEMO)) { V[`demo.${id}.tokens`] = k(t.tokens); V[`demo.${id}.calls`] = t.calls; V[`demo.${id}.turns`] = t.turns; V[`demo.${id}.seconds`] = s1(t.seconds); V[`demo.${id}.low`] = k(t.low); V[`demo.${id}.high`] = k(t.high); V[`demo.${id}.cost`] = usd(t.cost); V[`demo.${id}.first`] = k1(demoRun[id].turnLog[0].inputTokens); V[`demo.${id}.median`] = s1(t.medianSeconds); }
 
 const fill = (text, where, extra = {}) => text.replace(/\{\{([\w.-]+)\}\}/g, (_, name) => {
   const v = extra[name] ?? V[name];
@@ -141,16 +157,18 @@ const fill = (text, where, extra = {}) => text.replace(/\{\{([\w.-]+)\}\}/g, (_,
 // ---- README.md: the blocks between <!-- figures:name --> and <!-- /figures -->
 const mdRow = (cells) => `| ${cells.join(' | ')} |`;
 const README = {
-  lead: fill(`In ${F.tasks.of} tasks on live websites it passed as many as the five other tools we ran and read the least: a median of **{{agentsurf.tokens}} tokens per task, against {{playwright-mcp.tokens}} for Playwright MCP and {{chrome-devtools-mcp.tokens}} for Chrome DevTools MCP**. Playwright MCP and Lightpanda finished sooner.`, 'README lead'),
-  demo: fill(`Both runs gave the right answer ({{demo.answer}}). agentsurf read {{demo.agentsurf.tokens}} tokens in {{demo.agentsurf.seconds}} s, Playwright MCP {{demo.playwright-mcp.tokens}} in {{demo.playwright-mcp.seconds}} s. Each is the median of {{demo.repeats}} runs by tokens, with {{demo.model}} on {{demo.date}}; by time the medians were {{demo.agentsurf.median}} s and {{demo.playwright-mcp.median}} s, on a busy machine. [Every call and reply is recorded](${F.demo.source}).`, 'README demo'),
+  lead: fill(`In ${F.tasks.of} tasks on live websites it passed as many as the five other tools we ran and read the least: a median of **{{agentsurf.tokens}} tokens per task, against {{playwright-mcp.tokens}} for Playwright MCP and {{chrome-devtools-mcp.tokens}} for Chrome DevTools MCP**. It was about as fast as Playwright MCP.`, 'README lead'),
+  demo: fill(`Both runs gave the right answer ({{demo.answer}}). agentsurf read {{demo.agentsurf.tokens}} tokens in {{demo.agentsurf.seconds}} s, Playwright MCP {{demo.playwright-mcp.tokens}} in {{demo.playwright-mcp.seconds}} s. Each is the median of {{demo.repeats}} runs by tokens, with {{demo.model}} on {{demo.date}}; over all {{demo.repeats}} runs the median time was {{demo.agentsurf.median}} s and {{demo.playwright-mcp.median}} s. [Every call and reply is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
     mdRow(['', 'Passed', 'Tokens per task', 'Tool calls', 'Seconds', 'Cost per task']), '|:--|--:|--:|--:|--:|--:|',
     ...byTokens.map(taskRow).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
     fill(`{{tasks.of}} [WebVoyager](https://github.com/MinorJerry/WebVoyager) tasks on {{tasks.sites}} live sites that agentsurf was not tuned on, {{tasks.date}}, {{model}}; medians per task. A second model judged the answers without seeing which tool gave them. [Raw results and method](${F.tasks.source}/README.md).`, 'README numbers'), '',
-    fill(`- **Accuracy is a tie.** One run per task: two tasks either way is noise. No tool passed {{tasks.nobody}} of the {{tasks.of}}.
-- **agentsurf is not the fastest.** Lightpanda ({{lightpanda-mcp.seconds}} s) and Playwright MCP ({{playwright-mcp.seconds}} s) finished sooner than agentsurf ({{agentsurf.seconds}} s).
+    fill(`- **Accuracy is a tie.** All six passed {{tasks.lowest}} to {{tasks.highest}} of {{tasks.of}}, and no tool passed {{tasks.nobody}} of them.
+- **Tokens and calls:** agentsurf needed the fewest, against each of the other tools (p < 0.001, compared task by task).
+- **Time: no tool was shown to be faster than agentsurf.** It was about as fast as Playwright MCP and Chrome DevTools MCP. browser-use, agent-browser and Lightpanda were slower on average. agentsurf spends more of the time in the tool ({{agentsurf.tool}} s, against {{playwright-mcp.tool}} s for Playwright MCP) and less in the model.
 - **The gap in cost is smaller than the gap in tokens.** Most of these tokens are context read again from the provider's cache at a lower price: {{playwright-mcp.ratio}}x the tokens was {{playwright-mcp.costRatio}}x the cost for Playwright MCP.
-- One small model, one day, one machine, and we ran it ourselves. Live sites change.`, 'README limits'), '',
+- **One site refused agentsurf.** Allrecipes let only Lightpanda through on all {{allrecipes.of}} tasks; agentsurf passed none of them.
+- One run per task, one small model, one day, one machine, and we ran it ourselves, with agentsurf at commit \`{{agentsurf.commit}}\`, newer than release 0.1.2. Live sites change.`, 'README limits'), '',
     fill(`One page view is a median of {{agentsurf.page}} tokens in agentsurf, {{agent-browser.page}} in agent-browser ({{pages.compact}} with its interactive-only view), {{chrome-devtools-mcp.page}} in Chrome DevTools MCP and {{playwright-mcp.page}} in Playwright MCP, over {{pages.of}} live pages. agentsurf shows an overview of a long page and the agent asks for more; the others print the whole tree. [Raw page views](${F.pages.source}).`, 'README pages'),
   ].join('\n'),
 };
@@ -175,7 +193,7 @@ const demoSvg = (c) => {
       y += h;
       return g;
     }).join('\n');
-    return { y, svg: `<text x="${x0}" y="20" font-size="15" font-weight="600" fill="${c.ink}">${NAMES[id]}: ${k(r.totalInputTokens)} tokens</text><text x="${x0}" y="42" font-size="13" fill="${c.soft}">${r.toolCalls} calls in ${r.turnLog.length} turns, ${Math.round(r.durationMs / 1000)} s</text>\n${blocks}` };
+    return { y, svg: `<text x="${x0}" y="20" font-size="15" font-weight="600" fill="${c.ink}">${NAMES[id]}: ${k(r.totalInputTokens)} tokens</text><text x="${x0}" y="42" font-size="13" fill="${c.soft}">${r.toolCalls} calls in ${r.turnLog.length} turns, ${s1(r.durationMs / 1000)} s</text>\n${blocks}` };
   };
   const a = column('agentsurf', 0), b = column('playwright-mcp', W - COL), H = Math.ceil(Math.max(a.y, b.y));
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" role="img" aria-label="agentsurf read ${k(DEMO.agentsurf.tokens)} tokens, Playwright MCP ${k(DEMO['playwright-mcp'].tokens)}, for the same answer">\n${a.svg}\n${b.svg}\n</svg>\n`;
@@ -191,6 +209,13 @@ if (process.argv.includes('--fill')) {
   for (const f of files) writeFileSync(join(dir, f), fill(readFileSync(join(dir, 'src', f), 'utf8'), f));
   console.log(`filled ${files.join(', ')} in ${dir}`);
   process.exit(0);
+}
+
+// ---- every install command and link on the site is one that docs/INSTALL.md lists as checked
+const unesc = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const checked = read('docs/INSTALL.md');
+for (const [, a, b] of read('site/src/pages/install.html').matchAll(/<code class="checked">([^<]+)<\/code>|class="checked" href="([^"]+)"/g)) {
+  if (!checked.includes(unesc(a ?? b))) throw new Error(`install.html: not in docs/INSTALL.md: ${a ?? b}`);
 }
 
 const stale = [...wanted].filter(([p, text]) => !existsSync(join(REPO, p)) || read(p) !== text);

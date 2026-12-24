@@ -1,12 +1,12 @@
 title: agentsurf or Chrome DevTools MCP: which one for your AI agent?
-description: Chrome DevTools MCP profiles and debugs a site; agentsurf is for using the web. Equal accuracy in our test, {{agentsurf.tokens}} tokens per task against {{chrome-devtools-mcp.tokens}}.
+description: Chrome DevTools MCP profiles and debugs a site; agentsurf is for using the web. Equal accuracy and about the same speed in our test, {{agentsurf.tokens}} tokens per task against {{chrome-devtools-mcp.tokens}}.
 ---
 <section>
 <div class="wrap stack prose">
 <h1>agentsurf or Chrome DevTools MCP?</h1>
 <p>These two overlap less than it seems. Chrome DevTools MCP gives an agent the developer tools of Chrome. agentsurf gives it a way to read and use websites.</p>
 {{versus.chrome-devtools-mcp}}
-<p class="soft">One run per task with {{model}}; passes within two of each other are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/ChromeDevTools/chrome-devtools-mcp">Chrome DevTools MCP</a> {{chrome-devtools-mcp.version}}.</p>
+<p class="soft">One run per task with {{model}}. The passes are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/ChromeDevTools/chrome-devtools-mcp">Chrome DevTools MCP</a> {{chrome-devtools-mcp.version}}.</p>
 <h2>Choose Chrome DevTools MCP when</h2>
 <ul>
 <li>You are finding out why a page is slow. It records performance traces, explains them and runs Lighthouse. agentsurf only prints the main timings.</li>
