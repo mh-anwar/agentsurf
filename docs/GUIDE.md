@@ -1150,7 +1150,16 @@ as you, so keep the allow list as narrow as the work needs.
 Some sites, and above all search engines, refuse automated visitors, and an address that has made many automated requests
 gets flagged. Google's `/sorry` captcha is the common case: from a flagged address it is shown to every engine, agentsurf's
 included. agentsurf detects walls and tells the agent plainly; it does not solve captchas or evade detection with stealth
-patches. What does work:
+patches.
+
+In an agent's call (MCP, `agentsurf run`, REST) a reply that ends on such a page is not a success and never starts with `ok:`.
+Its first line is `blocked: this site shows a bot check (HTTP 403), not the page` (or `refused the page` for a plain 402 or
+403, `is limiting requests` for a 429), and the second is one next step: the user's own browser when the extension was set
+up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
+status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
+captchas. `agentsurf test` reports the status as before and decides nothing by it.
+
+What does work:
 
 - **`search('...')` never needs Google's own pages.** It asks keyed APIs first (Brave API, SearXNG, Serper, Tavily, and
   Google's Programmable Search JSON API with `AGENTSURF_GOOGLE_CSE_KEY` and `AGENTSURF_GOOGLE_CSE_CX`), then Bing, Brave,

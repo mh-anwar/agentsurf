@@ -77,6 +77,8 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
+  /** the page the engines recognised as a bot wall, and by what */
+  wall?: { url: string; title: string; why: string };
   /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */
   data?: { said?: string; looked?: string };
   /** what site memory needs to know of this session (src/sitemem) */

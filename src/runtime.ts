@@ -27,10 +27,10 @@ import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts'
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
 import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
-import { detectBotWall } from './net/botwall.ts';
+import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
@@ -307,6 +307,8 @@ export class RunCtx {
   fetches = 0;
   /** what the last navigate() ended on if it was a bot wall (vendor or reason), else undefined */
   wallSeen?: string;
+  /** pages this run opened that were the site's refusal: address -> what was said of it */
+  refused = new Map<string, string>();
   /** the page changed (or was never shown) since the agent last saw something of it */
   stale = true;
   /** bytes the last live action fetched (0 = it reached no server) */
@@ -398,6 +400,38 @@ export class RunCtx {
   }
   note(s: string) {
     if (!this.notes.includes(s)) this.notes.push(s);
+  }
+
+  /** This page is the site's refusal (a bot check, a 402, 403 or 429), not what was asked for: the line that says so. */
+  refusedBy(p = this.rec.page): { kind: 'check' | 'refused' | 'limited'; line: string } | undefined {
+    if (!p || !/^https?:/.test(p.url) || (p.status < 400 && p.kind !== 'html')) return undefined;
+    const w = this.rec.wall;
+    const text = p.blocks.filter((b) => b.r === 'main' || b.r === 'other' || b.r === 'dialog').map(blockText).join(' ');
+    const form = p.forms.some((f) => f.fields.some((x) => x.type === 'password' || x.type === 'email') || f.fields.filter((x) => x.type === 'text' || x.type === 'textarea').length > 1);
+    // (a live page that has passed the check keeps its address, not its title)
+    const kind = refusal({ status: p.status, title: p.title, text, acts: p.stats.acts, form }, w && w.url === p.url && w.title === p.title ? w.why : undefined);
+    return kind && { kind, line: blockedLine(kind, p.status) };
+  }
+
+  /** The one thing to do next about a refusal that can work. Never a way around a check: a person, another source, or time. */
+  async refusalNext(kind: 'check' | 'refused' | 'limited'): Promise<string> {
+    const p = this.page;
+    if (kind === 'limited') return 'next: leave this site alone for a while, then open the page again; more requests now make it longer';
+    if (kind === 'check') {
+      if (this.rec.own || this.rt.opts.userBrowser) return "next: handoff('Please complete the check on this page') asks the user, whose browser this is, and waits";
+      // set up on this machine before, so it is likely to be there
+      const { bridgeStateFile } = await import('./bridge/hub.ts');
+      if (this.rt.deps.engines.chrome && existsSync(bridgeStateFile())) return `next: engine('mine'); open('${p.url.replace(/'/g, '%27')}') opens it in the user's own browser`;
+    }
+    const u = new URL(this.rec.opened?.url ?? p.url);
+    let path = u.pathname;
+    try {
+      path = decodeURIComponent(path);
+    } catch {
+      // not UTF-8: as it is written
+    }
+    const words = path.split('/').map((x) => x.replace(/\.\w+$/, '')).flatMap((x) => x.split(/[^\p{L}\p{N}]+/u)).filter((x) => /\p{L}{3}/u.test(x));
+    return `next: search('${[u.hostname.replace(/^www\./, ''), ...words.slice(-6)].join(' ')}', site='web') looks for another source`;
   }
 
   /** Show text to the agent: redacted, counted against the budget, recorded for data-flow tracking. */
@@ -790,14 +824,16 @@ export class RunCtx {
       page.notes.push(tier === 'wire' && !(await this.nextTier('wire')) ? `${why}; no script engine is available (install Chrome or set AGENTSURF_CHROME)` : why);
       break;
     }
-    if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
+    this.rec.wall = this.wallSeen ? { url: page.url, title: page.title, why: this.wallSeen } : undefined;
+    if (this.interactive) {
+      // the reply starts with it when the call ends on this page (runLocked); a call that goes on elsewhere keeps the note
+      const why = method === 'GET' ? this.refusedBy(page) : undefined;
+      if (why) this.refused.set(page.url, why.line);
+    } else if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
       if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page, and opening it again gives the same answer. search() may find the information elsewhere');
       else {
         this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
-        page.notes.push(
-          `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-            "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
-        );
+        page.notes.push(`this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. It may open in the user's own browser (engine('mine')); search('...') can still find the information elsewhere`);
       }
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
@@ -1513,7 +1549,7 @@ function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
   if (p.method !== 'GET' || p.status >= 400 || p.url !== o.final || (url !== o.url && url !== o.final)) return false;
   if (Date.now() - o.at > KEEP_OPEN_MS || rc.rec.lazy || rc.rec.lastField || Object.keys(rc.rec.dirty ?? {}).length) return false;
   // a page that came back walled or incomplete is worth fetching again
-  return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
+  return !p.shell && !rc.refusedBy(p) && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
 }
 
 /**
@@ -3612,12 +3648,16 @@ export class RuntimeImpl implements Runtime {
     }
 
     const head: string[] = [];
+    // an agent's call that ends on the site's refusal did not get what it asked for, whatever its steps did there
+    const refused = rc.interactive ? rc.refusedBy() : undefined;
+    if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
+    for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
       head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
       if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
-    } else if (steps.length > 1) {
+    } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
@@ -3632,7 +3672,7 @@ export class RuntimeImpl implements Runtime {
     const text = parts.join('\n');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
-    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
+    if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: head.join('\n').slice(0, 500) || undefined };
 
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
@@ -3647,7 +3687,7 @@ export class RuntimeImpl implements Runtime {
     this.count('fetches', rc.fetches);
     this.count('tokens_out', tokens);
     const result: RunResult = {
-      ok: !failed,
+      ok: !failed && !refused,
       text,
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
