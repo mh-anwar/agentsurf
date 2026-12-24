@@ -60,29 +60,37 @@ machine is on Wi-Fi). "Best" is the fewest calls possible in hindsight. The 40 j
 |--:|---|---|---|
 | 1 | From the shell, the page does not stay between calls. The next step runs on a freshly opened page: a click on "Create" sent an empty form. `view()` hides it, because it prints the page as last read. | 14, 18, 21; seen in 12, 17, 24, 27 | hill/stay-open |
 | 2 | "Delete", "Pay" and "Place order" on the agent's own localhost app need the user's approval | 12, 18, 24 | hill/honest |
-| 3 | `collect()` rows are five times as long as their values, so a 40-row table does not fit | 8, 28 | proposal 1; the refusal of `budget=` now says where it goes |
+| 3 | `collect()` rows are five times as long as their values, so a 40-row table does not fit | 8, 28 | fixed: the short form (see below); the refusal of `budget=` says where it goes |
 | 4 | `collect()` on a table puts the whole row in every text field | 28 | fixed |
 | 5 | `drag` and `hover` refuse anything that is no control, though drop zones and hover menus seldom are | 15, 27 | fixed |
 | 6 | A PDF that only Chrome is given reads as empty | 9 | fixed |
 | 7 | A screenshot taken from the shell is dropped | 26 | hill/pictures |
-| 8 | `scroll('words')` pretends to work, and no step scrolls until something shows | 17 | refused with the steps that work; proposal 2 |
+| 8 | `scroll('words')` pretends to work, and no step scrolls until something shows | 17 | fixed: refused, and `scroll(until='text')` |
 | 9 | A blocked site is a dead end even where the same facts have a public address | 3 | hill/honest has "blocked" replies |
 | 10 | A failed request is listed without its answer or how to see it | 24 | fixed |
 | 11 | "nothing happened after click" although the next `wait()` saw the result | 20 | fixed |
-| 12 | `read('name')` on reference pages starts at the top, not at the entry | 33 | proposal 4 |
+| 12 | `read('name')` on reference pages: a dotted name was taken for a domain. `subprocess.run` is one, and led back to the top of the same page; `fs.readFile` failed in DNS | 33 | fixed |
 | 13 | Every line of a calendar pop-up carries the alert mark | 14 | open, cosmetic |
 
 ## What was fixed
 
-Each has a test in `test/everyday.test.ts` that fails on c3b1808. The tool description is unchanged.
+Each has a test that fails on c3b1808 (`test/everyday.test.ts`, `chrome.pdf`, `collect.shape`, `scroll.until`,
+`read.entry`). The tool description is four characters shorter than before.
 
 - `collect()`: in a table with one header row, a field named after a column (`customer='text'`, `unit_price='money'` for
   "Unit price") is that cell. An empty cell is reported as missing; before, `money` took the only amount left in the row.
 - `drag(a, b)` drops on, and `hover(t)` points at, any text that exactly one visible element shows. If two show it, the
   old refusal stands.
-- A PDF opened in Chrome is fetched again through the browser's network stack when the body is the viewer's page.
-  Something else sent as a PDF is called that. The parser's warnings no longer reach the terminal.
-- `scroll('words')` is refused, with the steps that load a growing list.
+- A PDF opened in Chrome is read from the bytes of the page's own answer, kept while that answer is paused. (A first
+  version fetched the file a second time with `Network.loadNetworkResource`. That request is not intercepted: a redirect
+  took it to an address the guard refuses. `test/chrome.pdf.test.ts` shows it.) Chromium's headless shell has no PDF
+  viewer and made a download of it, which was then fetched again; there the page gets an empty stand-in. Something else
+  sent as a PDF is called that. The parser's warnings no longer reach the terminal.
+- `scroll('words')` is refused and names `scroll(until='words')`, which loads a growing list until the text shows. It ends
+  in one of four ways and says which: found, the list ended, the limit of scrolls (50, `max=` up to 200), the time of the call.
+- `read('fs.readFile')` reads that entry of the open page, up to the next one. A dotted name counts as an entry when a
+  heading or a paragraph starts with exactly that name; anything else is an address, as before. It goes by the text, not
+  by the element's id: the page model does not keep ids, and on the pages tried (Python, Node, Vite) the text has the name.
 - `network(failed=1)` ends with the step that shows what the last refused request answered.
 - The note "nothing happened after click" is taken back when the `wait()` or `expect()` right after it succeeds.
 - `collect(budget=…)` says that budget belongs to the tool call.
@@ -91,31 +99,44 @@ Each has a test in `test/everyday.test.ts` that fails on c3b1808. The tool descr
 
 | # | job | before | after |
 |--:|---|---|---|
-| 8 | 3 pages into JSON | 2, unfinished | 3: the third with `--budget 12000`, 68 rows |
+| 8 | 3 pages into JSON | 2, unfinished | see the short form: 68 rows take about 900 tokens, so 1 call at the default budget |
 | 9 | PDF on w3.org | 2, unfinished | 1 |
 | 15 | drag a card | 2, unfinished | 1 |
-| 17 | endless list | 3 | 3: the second call now says what the third must be |
+| 17 | endless list | 3 | 1: `scroll(until='deploy failed')` |
 | 20 | toast | 1, with a false note | 1, without it |
 | 24 | why an order fails | 3 | 3: the second call now names the third |
 | 27 | hover menu | 3 | 2: `click('Rename')` still misses first |
-| 28 | table over 4 pages | 2, unfinished | 2: columns at once, all 40 rows with `--budget 8000` |
+| 28 | table over 4 pages | 2, unfinished | 1: all 40 rows at the default budget |
+| 33 | one entry of the Python docs | 1, the page from its top | 1, 4 KB of that entry only |
 
 With the page kept open (one MCP server, approvals off for the local app), three jobs that lost their page: the
 calendar took 2 calls instead of 3, the card payment 2 instead of 3, the one-time code 3 instead of 4 unfinished.
 
+## The short form of `collect()`, tried with Haiku
+
+Columns are named once, rows are arrays, and each page's address is given once; missing values, their reasons, the
+currency and the coverage are always there. `evidence=1` prints the former rows with their source quotes.
+
+2026-12-24: 14 questions about a table of 36 orders on 3 pages (look one up, highest, lowest, count, add up, missing
+values, which page, which currency), each asked once per format. `claude -p --model haiku`, only the web tool, default
+budget, an empty folder. The two builds differ in the format alone. One run per question, so a difference of one right
+answer says little; the calls and tokens are the result.
+
+| | right | calls | tokens of the replies | output tokens | input tokens |
+|---|--:|--:|--:|--:|--:|
+| old form | 13 of 14 | 47 | 37,400 | 18,900 | 454,700 |
+| short form | 14 of 14 | 30 | 19,100 | 11,000 | 270,800 |
+
+(Reply tokens are characters / 4.) The old form filled the budget after about a third of the rows, and its one wrong answer
+gave a highest total without the order number. With either form Haiku often begins with the example in the tool
+description, `name='link', price='money'`, although the question names the columns; its second call has them right.
+
 ## Proposals
 
-1. **Shorter `collect()` rows.** Name the columns once and give the values as arrays; keep evidence only where it differs
-   from the value, and the page address once per page. Measured on two results: 40 table rows take about 2,900 tokens
-   now and 520 that way; 68 list rows 4,400 and 890. Both would fit the default budget of 2,000. It changes the output
-   format, so it needs a decision: `evidence=1` could keep the present one. `to='rows.json'` would suit large lists.
-2. **`scroll(until='text')`**: scroll until the text shows, the list stops growing, or a limit is reached; say which.
-   One call for job 17.
-3. **Approvals on the agent's own app.** The refusal names a setting only a script can use; an agent on MCP has to ask
+1. **Name the columns when the fields fit none.** `collect(name='link', price='money')` on a table with the columns Order,
+   Customer and Total could say so and save the second call seen above.
+2. **Approvals on the agent's own app.** The refusal names a setting only a script can use; an agent on MCP has to ask
    the user for each "Delete" on localhost. Whether loopback pages may skip that is the owner's decision, since a
-   local admin page can act on real systems. Not changed here; approvals are
-   hill/honest's topic.
-4. **`read('name')` at an entry.** On reference pages (Python, Sphinx, JSDoc) an exact match with an element's id should
-   start at that entry and end at the next one of its kind.
-5. **Known public addresses for blocked registries**: npmjs.com/package/x → registry.npmjs.org/x/latest, in the shipped
+   local admin page can act on real systems. Approvals are hill/honest's topic.
+3. **Known public addresses for blocked registries**: npmjs.com/package/x → registry.npmjs.org/x/latest, in the shipped
    site map.

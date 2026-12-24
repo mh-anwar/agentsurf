@@ -504,7 +504,7 @@ export class PageDriver {
       const res = this.responses.get(f.loaderId);
       this.doc = {
         status: res ? res.status : 0,
-        mime: (res ? res.mime : String(f.mimeType ?? '')).toLowerCase(),
+        mime: this.pdf?.id === f.loaderId ? 'application/pdf' : (res ? res.mime : String(f.mimeType ?? '')).toLowerCase(),
         headers: res ? res.headers : {},
         method: this.forcedPost.has(f.loaderId) ? 'POST' : (this.docMethods.get(f.loaderId) ?? 'GET'),
         requestId: f.loaderId,
@@ -769,9 +769,10 @@ export class PageDriver {
       }
       const mainDoc = type === 'Document' && p.frameId === this.mainFrame;
       if (!this.opts.lightpanda && (p.responseStatusCode !== undefined || p.responseErrorReason)) {
-        if (mainDoc) await this.keepPdf(p, s);
-        if (this.ctx?.net?.har?.update) await track(this.recordHar(p, s));
-        else await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
+        const bare = mainDoc && (await this.keepPdf(p, s)) && !(await this.hasPdfViewer());
+        const go = () => (bare ? this.standIn(id, s) : s.send('Fetch.continueRequest', { requestId: id }).catch(noop));
+        if (this.ctx?.net?.har?.update) await track(this.recordHar(p, s, go));
+        else await go();
         return;
       }
       if (this.opts.lightpanda && p.responseStatusCode !== undefined) {
@@ -1228,7 +1229,7 @@ export class PageDriver {
       await s.send('Fetch.failRequest', { requestId: id, errorReason: failureOf(a) }).catch(noop);
       return true;
     }
-    this.keepOwnPdf(p, a.headers.map(([name, value]) => ({ name, value })), a.body.toString('base64'));
+    if (await this.keepOwnPdf(p, a.headers.map(([name, value]) => ({ name, value })), a.body.toString('base64'), s)) return true;
     await s
       .send('Fetch.fulfillRequest', { requestId: id, responseCode: a.status, responseHeaders: a.headers.map(([name, value]) => ({ name, value })), ...(a.body.length ? { body: a.body.toString('base64') } : {}) })
       .catch(() => s.send('Fetch.failRequest', { requestId: id, errorReason: 'Failed' }).catch(noop));
@@ -1240,22 +1241,46 @@ export class PageDriver {
    * HTML is what it later gives as the body. Never fetched again: a second request would go round the guard, the
    * session's routes and its proxy, and a link that works once would be spent.
    */
-  private async keepPdf(p: any, s: CdpSession): Promise<void> {
+  private async keepPdf(p: any, s: CdpSession): Promise<boolean> {
     const get = (n: string) => String((p.responseHeaders ?? []).find((h: any) => String(h.name).toLowerCase() === n)?.value ?? '');
     const status = Number(p.responseStatusCode) || 0;
-    if (!p.networkId || status < 200 || status >= 300 || !PDF_MIME.test(get('content-type')) || /^\s*attachment/i.test(get('content-disposition'))) return;
-    if (Number(get('content-length')) > MAX_PDF) return this.note(`the PDF is over ${MAX_PDF >> 20} MB and was not read; download() saves it`);
+    if (!p.networkId || status < 200 || status >= 300 || !PDF_MIME.test(get('content-type')) || /^\s*attachment/i.test(get('content-disposition'))) return false;
+    if (Number(get('content-length')) > MAX_PDF) {
+      this.note(`the PDF is over ${MAX_PDF >> 20} MB and was not read; download() saves it`);
+      return false;
+    }
     const r = await s.send<{ body: string; base64Encoded: boolean }>('Fetch.getResponseBody', { requestId: p.requestId }, 60_000).catch(() => undefined);
     if (r) this.pdf = { id: String(p.networkId), bytes: new Uint8Array(Buffer.from(r.body ?? '', r.base64Encoded ? 'base64' : 'latin1')) };
+    return !!r;
   }
 
-  /** The same for an answer that is ours (a route, a HAR file, bytes already fetched): it is not paused a second time. */
-  private keepOwnPdf(p: any, headers: { name: string; value: string }[], body: string | undefined): void {
-    if (body && p.networkId && p.resourceType === 'Document' && p.frameId === this.mainFrame && headers.some((h) => /^content-type$/i.test(h.name) && PDF_MIME.test(h.value))) this.pdf = { id: String(p.networkId), bytes: new Uint8Array(Buffer.from(body, 'base64')) };
+  /**
+   * Chromium's headless shell has no PDF viewer: it makes a download of the PDF and stays on the page before it.
+   * Asked once, ahead of the first navigation (navigate): a page whose navigation is paused does not answer.
+   */
+  private hasPdfViewer(): Promise<boolean> {
+    return (this.pdfViewer ??= this.s.send<any>('Runtime.evaluate', { expression: 'navigator.pdfViewerEnabled', returnByValue: true }, 2000).then((r) => r?.result?.value !== false, () => true));
+  }
+  private pdfViewer?: Promise<boolean>;
+
+  /** Without a viewer the page at the PDF's address is an empty one; what is read of it are the bytes kept. */
+  private async standIn(requestId: string, s: CdpSession): Promise<void> {
+    await s
+      .send('Fetch.fulfillRequest', { requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }, { name: 'Cache-Control', value: 'no-store' }], body: Buffer.from('<!doctype html><title>PDF</title>').toString('base64') })
+      .catch(noop);
+  }
+
+  /** The same for an answer that is ours (a route, a HAR file), which is not paused a second time. True: it was answered here. */
+  private async keepOwnPdf(p: any, headers: { name: string; value: string }[], body: string | undefined, s: CdpSession): Promise<boolean> {
+    if (!body || !p.networkId || p.resourceType !== 'Document' || p.frameId !== this.mainFrame || !headers.some((h) => /^content-type$/i.test(h.name) && PDF_MIME.test(h.value))) return false;
+    this.pdf = { id: String(p.networkId), bytes: new Uint8Array(Buffer.from(body, 'base64')) };
+    if (await this.hasPdfViewer()) return false;
+    await this.standIn(p.requestId, s);
+    return true;
   }
 
   /** route(har=…, update=1): a response whose headers are in is written down with its body, then handed to the page. */
-  private async recordHar(p: any, s: CdpSession): Promise<void> {
+  private async recordHar(p: any, s: CdpSession, go: () => Promise<unknown>): Promise<void> {
     const id = p.requestId;
     try {
       const ctx = this.ctx;
@@ -1288,7 +1313,7 @@ export class PageDriver {
       }
       record(ctx, ctl, row);
     } finally {
-      await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
+      await go();
     }
   }
 
@@ -1301,7 +1326,7 @@ export class PageDriver {
       return;
     }
     const m = mockResponse(route, reqHeaders, String(p.request?.method ?? 'GET'));
-    this.keepOwnPdf(p, m.headers, m.body);
+    if (await this.keepOwnPdf(p, m.headers, m.body, s)) return;
     await s.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: m.code, responseHeaders: m.headers, ...(m.body ? { body: m.body } : {}) }).catch(noop);
   }
 
@@ -1829,6 +1854,7 @@ export class PageDriver {
     try {
       const params: Record<string, unknown> = { url };
       if (referer) params.referrer = referer;
+      if (!this.opts.lightpanda) void this.hasPdfViewer();
       r = await this.s.send('Page.navigate', params, left);
     } catch (e) {
       if (e instanceof AwError && e.code === 'timeout') {
