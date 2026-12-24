@@ -46,6 +46,8 @@ const CLICK_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheck
 const MOUNT_ID = /^(root|app|__next|__nuxt|__layout|__gatsby|___gatsby|svelte|q-app|react-root|main-app|application|app-root|ember-application|vue-app)$/i;
 const ALERT_CLASS = /(?:^|\s)(alert|alert-danger|alert-success|alert-warning|alert-info|error|errors|errorlist|flash|flash-message|notice|toast|snackbar|form-error|invalid-feedback|field-error|message-error|notification|validation-summary-errors|error-message)(?:\s|$)/i;
 const COOKIE_HINT = /cookie|consent|gdpr|onetrust|cc-window|cmp-container|privacy-banner/i;
+/** what a page has and a cookie banner does not */
+const PAGE_PARTS = new Set(['main', 'nav', 'h1']);
 const REGION_HINT: [RegExp, Region][] = [
   [/(?:^|\s)(nav|navbar|navigation|breadcrumbs?|topbar|top-bar|site-nav|main-nav|pagination-nav)(?:\s|$)/i, 'nav'],
   [/(?:^|\s)(footer|site-footer|page-footer|global-footer)(?:\s|$)/i, 'footer'],
@@ -1128,7 +1130,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const hintRegion = (n: LNode, a: Record<string, string>): Region | undefined => {
     const idc = (a.id ?? '') + ' ' + (a.class ?? '');
     if (idc.length < 2) return undefined;
-    if (COOKIE_HINT.test(idc) && wc(n) < 260 && wc(n) > 3) return 'cookie';
+    if (COOKIE_HINT.test(idc) && wc(n) < 260 && wc(n) > 3 && !holdsPage(n)) return 'cookie';
     if (!live && a.class && !OPENED.test(a.class)) {
       if (COLLAPSED_MENU.test(a.class)) return 'nav';
       if (COLLAPSED_PANEL.test(a.class) && n.t !== 'body') return 'aside';
@@ -1140,6 +1142,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     }
     return undefined;
   };
+
+  /**
+   * The page itself, not a banner on it: sites mark the body or the wrapper of everything with the state of their cookie
+   * notice ("enable-cookie-control", "cookie-bar-open"), and on a short page that would hide all there is.
+   */
+  const holdsPage = (n: LNode): boolean => n.t === 'body' || n.t === 'html' || n.t === 'main' || hasTag(n, PAGE_PARTS) || !!findDesc(n, (x) => x.a?.role === 'main' || x.a?.role === 'navigation' || x.a?.role === 'search');
 
   /** A list of links to translations of this page. */
   const languageList = (n: LNode): boolean => {
