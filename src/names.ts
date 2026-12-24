@@ -32,15 +32,19 @@ const LATIN = /[\p{Script=Latin}\p{N}]/u;
 const inside = (s: string, at: number): boolean => at > 0 && at < s.length && LATIN.test(s[at - 1]) && LATIN.test(s[at]) && /\p{N}/u.test(s[at - 1]) === /\p{N}/u.test(s[at]);
 
 /**
- * How well a control's name answers to what the agent wrote: 100 the very name, 97 but for punctuation, 70 it starts with
+ * How well a control's name answers to what the agent wrote: 101 letter for letter, 100 the very name, 99 and 97 but for accents and
+ * punctuation, 70 it starts with
  * those words, 50 it contains them, 35 it has all of them somewhere; a little less when the last word goes on ("licence"
- * for "licences"). 80: but for a plural or an article. PART: only inside another word ("men" in "Women"). 0: another name.
+ * for "licences"). 80 to 68: but for a plural or an article. PART: only inside another word ("men" in "Women"). 0: another name.
  */
 export function nameScore(name: string, want: string): number {
   const l = norm(name);
   const w = norm(want);
   if (!w || !l) return 0;
-  if (l === w) return 100;
+  if (name.trim() === want.trim()) return 101;
+  // two names that differ in a dash or a quote only are two names, when both are there
+  if (plainer(name) === plainer(want)) return 100;
+  if (l === w) return 99;
   const ll = loose(name);
   const lw = loose(want);
   // "log in" and "Login"
@@ -48,7 +52,7 @@ export function nameScore(name: string, want: string): number {
   const words = lw.split(' ').filter((x, i, all) => !ARTICLE.test(x) || all.length === 1);
   const have = ll.split(' ').filter((x) => !ARTICLE.test(x));
   const plain = have.map(single).join(' ');
-  if (plain && plain === words.map(single).join(' ')) return 80;
+  if (plain && plain === words.map(single).join(' ')) return have.length === ll.split(' ').length && words.length === 1 ? 80 : have.join(' ') === words.join(' ') ? 68 : 70;
   const within = (a: string, b: string): number => {
     let best = 0;
     for (let i = a.indexOf(b); i >= 0; i = a.indexOf(b, i + 1)) {
@@ -74,6 +78,7 @@ export function nameScore(name: string, want: string): number {
 /** The score of words that only stand inside another word: no answer to an agent's click, still one to a saved test's. */
 export const PART = 30;
 
+const plainer = (s: string): string => s.toLowerCase().replace(/[\s_-]+/g, ' ').trim();
 const ARTICLE = /^(?:a|an|the)$/;
 const single = (w: string): string => (w.length > 3 ? w.replace(/(?<!s)s$/, '') : w);
 

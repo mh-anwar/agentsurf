@@ -21,6 +21,7 @@ const PAGES: Record<string, string> = {
     <ul><li><a href="/a/spec">Spec</a></li></ul><ul><li><a href="/b/spec">Spec</a></li></ul></main><footer><a href="/c">Details</a></footer>`,
   '/doc': `<title>Doc</title><main><h1>Guide</h1><p>Intro.</p><h2>Set-up &amp; first run</h2><p>Plug it in.</p><h2>Team Schedule 2025-26</h2><p>Mon: rest.</p>
     <h2>Notes</h2><p>Before.</p><p>Abstract: lamps are bright.</p><p>More on lamps.</p><h2>End</h2><p>Bye.</p></main>`,
+  '/prices': `<title>Prices</title><main><h1>Prices</h1><ul>${[['Lamp', '£14.19'], ['Rug', '£20.00'], ['Kettle', '₹900'], ['Mug', '9.50€'], ['Gift card', 'free']].map(([a, b]) => `<li><a href="/i/${a}">${a}</a> <span>${b}</span></li>`).join('')}</ul></main>`,
   '/form': `<title>Form</title><main><h1>Form</h1><form action="/find"><label>E-mail address <input name="mail" type="email"></label><label>Title type <select name="tt"><option>is<option>has</select></label>
     <label>Title query <input name="t"></label><label><input type="checkbox" name="n"> Newsletter</label></form></main>`,
 };
@@ -48,11 +49,13 @@ const agent = async (path: string, program: string) => (await rt.run('f' + ++n, 
 describe('names', () => {
   it('the same name spelled another way is that name, a longer word around it is not', () => {
     for (const [name, want] of [['Children’s Café', "children's cafe"], ['Rug & Mat', 'Rug and Mat'], ['Login', 'log in'], ['E-mail', 'Email'], ['Womens Fiction', "Women's Fiction"]]) assert.ok(nameScore(name, want) >= 97, name);
-    assert.ok(nameScore('Driving licences', 'Driving licence') >= 80);
+    assert.ok(nameScore('Driving licences', 'Driving licence') >= 70);
     for (const [name, want] of [['Women', 'Men'], ['Menu', 'men'], ['Lighthouse', 'light'], ['Installer', 'all']]) assert.ok(nameScore(name, want) <= PART, name);
     assert.ok(nameScore('Python :: Free Threading :: 2 - Beta', 'Python 2') <= PART);
     assert.ok(nameScore('Python :: 3.12', 'Python 3.12') > PART);
     assert.ok(nameScore('os.stat()', 'os.stat') > nameScore('os.stat_result', 'os.stat'));
+    // two names on one page that differ in a dash stay two
+    assert.ok(nameScore('Results – Oslo', 'Results – Oslo') > nameScore('Results - Oslo', 'Results – Oslo'));
     // scripts without spaces have no words to stand inside of
     assert.ok(nameScore('東京都の天気', '天気') > PART);
   });
@@ -94,6 +97,7 @@ describe('targets', () => {
     assert.match(cut, /note: took \[Aurora VivoLamp Stand\.\.\.\]\d+ for 'Aurora/);
     assert.match(await agent('/shop', "fill('Enter a search term', 'rug'); submit()"), /At GET \/find\?q=rug/);
     assert.match(await agent('/form', "fill('Title', 'x'); fill('Email', 'a@b.co')"), /Title query="x"/);
+    assert.match(await agent('/form', "select('is', 'has')"), /\* ?has|\*has/);
   });
   it('refuses what is another name, and never guesses a button', async () => {
     // "Women" and "Menu" hold "men"; every address on the page holds "wool" and "socks"
@@ -104,6 +108,10 @@ describe('targets', () => {
     }
     assert.match(await agent('/shop', "fill('Search reviews', 'x')"), /✗ fill/);
     assert.match(await agent('/form', "fill('Password', 'x')"), /✗ fill/);
+  });
+  it('a miss says what is there: the words as text, or the fields', async () => {
+    assert.match(await agent('/two', "click('Red kettle')"), /it is text here, not a control: "Red kettle/);
+    assert.match(await agent('/form', "fill('Zip code', '1')"), /Fields here: \[E-mail address\]\d+/);
   });
   it('says what tells the candidates apart', async () => {
     const r = await agent('/two', "click('Details')");
@@ -126,6 +134,19 @@ describe('looks', () => {
     assert.match(r, /✗ read\('Warranty'\)/);
     assert.match(r, /Plug it in/);
     assert.match(r, /not run: click\('End'\); find\('Bye'\)/);
+  });
+  it('records() reads a currency sign, and a number glued to one, as find() does', async () => {
+    for (const verb of ['records', 'find']) {
+      const pounds = await agent('/prices', `${verb}('£')`);
+      assert.match(pounds, /Lamp[^]*£14\.19[^]*Rug/, verb);
+      assert.doesNotMatch(pounds, /Kettle|Mug|Gift/, verb);
+      assert.match(await agent('/prices', `${verb}('₹')`), /Kettle/, verb);
+      for (const [q, name] of [['14.19', 'Lamp'], ['9.50', 'Mug']]) {
+        const one = await agent('/prices', `${verb}('${q}')`);
+        assert.match(one, new RegExp(name), verb + q);
+        assert.doesNotMatch(one, /Rug|Gift/, verb + q);
+      }
+    }
   });
   it('a test step keeps to the letter', async () => {
     const r = await rt.run('f' + ++n, `open('${base}/doc'); read('Warranty'); find('Plug')`);

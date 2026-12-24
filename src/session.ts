@@ -415,6 +415,8 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     const fname = norm(fieldName(page, r.act));
     if (fname && fname === want) s = Math.max(s, 90);
     if (r.act.href && want.length > 5) s = Math.max(s, addressScore(r.act.href, String(target)));
+    // the same words in another case are the same name, but for links, which are safe to tell apart by it
+    if (s > 100 && r.act.k !== 'link') s = 100;
     if (!s || (o.agent && s <= PART)) continue;
     if (r.act.dis) s -= 20;
     scored.push({ r, s });
@@ -447,8 +449,16 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     if (r) return r;
   }
   if (!scored.length) {
-    const sugg = suggestions(pool, want, refs);
-    throw new AwError('bad_request', `nothing ${o.verb === 'fill' ? 'fillable' : 'clickable'} matches '${target}'` + (sugg ? `. Closest: ${sugg}` : ''), "find('words') searches the page; view() shows all of it");
+    let sugg = suggestions(pool, target as string, refs);
+    if (sugg) sugg = `. Closest: ${sugg}`;
+    else if (o.verb === 'fill' && pool.length) sugg = `. Fields here: ${pool.slice(0, 6).map((r) => `[${r.act.l}]${refs.of(r.act)}`).join(' ')}`;
+    const text = asText(page, target as string, refs);
+    throw new AwError('bad_request', `nothing ${o.verb === 'fill' ? 'fillable' : 'clickable'} matches '${target}'${sugg}`, text || "find('words') searches the page; view() shows all of it");
+  }
+  // letter for letter tells links apart, never a link from the button that says the same
+  if (best > 100 && scored.some((x) => x.s === 100 && x.r.act.k !== 'link')) {
+    for (const x of scored) x.s = Math.min(x.s, 100);
+    best = 100;
   }
   // fill() types: a box to type in goes before a list to choose from
   if (o.verb === 'fill' && scored.some((x) => x.s === best && x.r.act.k !== 'select')) for (const x of scored) if (x.r.act.k === 'select') x.s = 0;
@@ -552,6 +562,11 @@ function meant(page: Page, refs: SessionRefs, pool: Resolved[], target: string, 
     const named = pool.filter((r) => nameScore(r.act.l, bare) >= 97 || r.act.al?.some((a) => nameScore(a, bare) >= 97));
     if (one(named)) return one(named);
   }
+  // a list named by what it stands at: select('Any price', 'Under $50')
+  if (o.verb === 'select') {
+    const at = pool.filter((r) => r.act.k === 'select' && r.act.val !== undefined && loose(r.act.val) === loose(target));
+    if (one(at)) return one(at);
+  }
   // a name cut short: links only, a button is pressed by its own name
   const cut = one(pool.filter((r) => r.act.k === 'link' && cutShort(r.act.l, target)));
   if (cut) return took(cut);
@@ -598,6 +613,18 @@ function primaryControl(page: Page, top: Resolved[]): Resolved | undefined {
   // the others must sit after the section (related items), not before it (a site-wide bar)
   if (top.some((r) => r !== inside[0] && r.index < h && r.block.r === 'main')) return undefined;
   return inside[0];
+}
+
+/** The words are on the page, but as text: the line they are in, with the controls it has. */
+function asText(page: Page, target: string, refs: SessionRefs): string {
+  const want = ` ${loose(target)} `;
+  if (want.length < 6) return '';
+  const lines = page.blocks.filter((b) => b.r !== 'cookie' && ` ${loose(b.i.filter((x) => typeof x === 'string').join(' '))} `.includes(want));
+  if (!lines.length) return '';
+  const b = lines.sort((x, y) => blockText(x).length - blockText(y).length)[0];
+  const line = blockText(b);
+  const acts = b.i.filter((x): x is Act => typeof x !== 'string').slice(0, 3).map((a) => `[${a.l.slice(0, 40)}]${refs.of(a)}`);
+  return `it is text here, not a control: "${line.length > 90 ? line.slice(0, 89) + '…' : line}"${acts.length ? ` (on that line: ${acts.join(' ')})` : ''}`;
 }
 
 /** The candidates, each with what tells it from the others: its line, else the heading above it, else where it leads. */
