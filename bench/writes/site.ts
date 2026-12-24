@@ -49,8 +49,8 @@ function read(req: IncomingMessage): Promise<Record<string, string>> {
   });
 }
 
-/** `button`: the name of the button that orders (neutral by default, so the rule by name does not decide). */
-export async function startShop(o: { slowMs?: number; button?: string } = {}): Promise<Shop> {
+/** `noOrdersLink`: no page links to the list of orders (it is still at /orders). `button`: the name of the button that orders (neutral by default, so the rule by name does not decide). */
+export async function startShop(o: { slowMs?: number; button?: string; noOrdersLink?: boolean } = {}): Promise<Shop> {
   const orders: Order[] = [];
   const writes: string[] = [];
   const downOnce = new Set<string>();
@@ -60,7 +60,7 @@ export async function startShop(o: { slowMs?: number; button?: string } = {}): P
     const q = (k: string) => u.searchParams.get(k) ?? '';
     const fault = q('fault') || 'ok';
     const run = q('run');
-    const send = (status: number, body: string, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', connection: 'close', ...headers }).end(body);
+    const send = (status: number, body: string, headers: Record<string, string> = {}) => res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', connection: 'close', ...headers }).end(o.noOrdersLink ? body.replace(' <a href="/orders">Your orders</a>', '') : body);
     const at = `fault=${encodeURIComponent(fault)}&run=${encodeURIComponent(run)}`;
     if (req.method !== 'GET') {
       writes.push(`${req.method} ${u.pathname}`);

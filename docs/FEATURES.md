@@ -63,7 +63,10 @@ The full reference is in [GUIDE.md](GUIDE.md). For the short version, see the [R
 - **Report bugs in one step.** `bug('expected | what happened')` saves the program and engine,
   never the page, for whoever maintains agentsurf on the machine.
 - **Any browser.** Chrome by default; `engine('firefox')` or `engine('safari')` (WebKit) when you need it.
+- **Says what it sent.** `sent: POST /order → 500: it may have gone through`: one line after a step that made a site do
+  something. The same request is not sent again blindly after an unclear answer, and `rehearse=1` shows what would go out
+  without sending it.
 - **Guarded.** Secrets the model never sees, SSRF protection, cross-site data-flow checks,
-  confirmation before purchases and transfers, and prompt-injection lines flagged with ⚠.
+  confirmation before purchases and transfers (the request itself is checked, not only the button), and prompt-injection lines flagged with ⚠.
 - **Scales.** A session is a small JSON record, not a browser process. Serve many agents over MCP
   or HTTP with a shared store (`agentsurf serve`).
