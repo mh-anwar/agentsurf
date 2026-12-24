@@ -308,6 +308,11 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.equal(readFileSync(join(out, 'results.jsonl'), 'utf8'), bytes);
 
     assert.match(run(['--limit', '2', '--shards', '2', '--out', out]).stderr, /unsharded run/);
+
+    const rejudged = run(['--rejudge', '--out', out]);
+    assert.equal(rejudged.status, 0, rejudged.stderr);
+    assert.equal(lines(join(out, 'rejudge.jsonl')).length, 8);
+    assert.equal(readFileSync(join(out, 'results.jsonl'), 'utf8'), bytes);
   });
 
   test('shards keep their sites apart and merge into one file', () => {
