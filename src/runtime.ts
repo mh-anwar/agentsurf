@@ -41,7 +41,7 @@ import { keepPictures } from './pictures/page.ts';
 import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
-import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -3616,8 +3616,12 @@ export class RuntimeImpl implements Runtime {
         }
       }
       const n = await byName();
-      if (n === undefined) throw e;
-      await aimedStep(rc, step, handler, n);
+      if (n !== undefined) return aimedStep(rc, step, handler, n);
+      // text that nothing marks as a control, once on the page: a person would press it
+      const text = rc.interactive && step.verb === 'click' && rc.isLive() && step.opts.near === undefined && step.opts.nth === undefined ? await pressText(rc, step.args[0]) : undefined;
+      if (text === undefined) throw e;
+      await aimedStep(rc, step, handler, text);
+      rc.note(`nothing marks '${str(step.args[0])}' as a control; clicked the one place that says it`);
     }
   }
 

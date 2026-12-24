@@ -46,6 +46,8 @@ const CLICK_ROLES = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheck
 const MOUNT_ID = /^(root|app|__next|__nuxt|__layout|__gatsby|___gatsby|svelte|q-app|react-root|main-app|application|app-root|ember-application|vue-app)$/i;
 const ALERT_CLASS = /(?:^|\s)(alert|alert-danger|alert-success|alert-warning|alert-info|error|errors|errorlist|flash|flash-message|notice|toast|snackbar|form-error|invalid-feedback|field-error|message-error|notification|validation-summary-errors|error-message)(?:\s|$)/i;
 const COOKIE_HINT = /cookie|consent|gdpr|onetrust|cc-window|cmp-container|privacy-banner/i;
+/** elements read by their tag that a script can make something to press */
+const PRESSED = new Set(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img', 'article', 'section', 'dt', 'dd', 'figure']);
 /** what a page has and a cookie banner does not */
 const PAGE_PARTS = new Set(['main', 'nav', 'h1']);
 const REGION_HINT: [RegExp, Region][] = [
@@ -1241,6 +1243,21 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       walkChildren(n);
       return flush('h', { lv });
     }
+    // a heading that folds its section, a picture or a card that opens something: its handler is on an element that is no
+    // control by its tag
+    if (live && n.p && n.n !== undefined && !inLabel && PRESSED.has(tag) && !containsInteractive(n)) {
+      const card = wc(n) > 40 ? cardOf(n) : undefined;
+      const l = card?.l ?? (wc(n) <= 40 ? (tag === 'img' ? clip(squash(a.alt ?? '')) : labelOf(n, a)) : '');
+      if (l) {
+        const h = /^h([1-6])$/.exec(tag);
+        if (tag !== 'img') boundary();
+        pushAct(withTid(mkClick(n, a, l, 'click'), a));
+        if (card) pushText(' | ' + card.rest);
+        if (h && !flat) return flush('h', { lv: Number(h[1]) });
+        if (tag !== 'img') boundary();
+        return;
+      }
+    }
     switch (tag) {
       case 'a':
         return doLink(n, a);
@@ -1420,6 +1437,15 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
           pushAct(withTid(mkClick(n, a, l, k), a));
           if (BLOCK.has(tag)) boundary();
           return;
+        }
+      } else if (live && n.p && n.n !== undefined && wc(n) <= 200 && !containsInteractive(n)) {
+        // a clickable box around a whole card: its heading names it, the rest is read as the text it is
+        const card = cardOf(n);
+        if (card) {
+          boundary();
+          pushAct(withTid(mkClick(n, a, card.l, 'click'), a));
+          pushText(' | ' + card.rest);
+          return boundary();
         }
       }
     }

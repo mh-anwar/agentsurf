@@ -1435,6 +1435,11 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
       const own = String(el.getAttribute('href'));
       if (own.charAt(0) === '#' && ((probe && listens(el)) || (/^#[\w-]+$/.test(own) && own !== '#top' && !el.ownerDocument.getElementById(own.slice(1)) && !el.ownerDocument.getElementsByName(own.slice(1)).length))) node.p = 1;
     }
+    // text an agent asked to click that nothing marks as a control (src/checks/locate.ts, press)
+    if (!node.p && reg.press && reg.press.has(el) && !root && !(flags & F_NATIVE)) {
+      node.p = 1;
+      node.n = idOf(el);
+    }
     if (!node.p && !node.n && !root && !(flags & F_NATIVE) && probe && listens(el)) {
       // A listener on a big container is delegation ("clicks anywhere in here"), not a button.
       let size = 0;

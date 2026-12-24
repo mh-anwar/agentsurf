@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
+import { loadPolicy } from '../src/guard/index.ts';
 
 type Answer = string | ((q: IncomingMessage, s: ServerResponse) => void);
 const pages: Record<string, Answer> = {};
@@ -59,4 +60,49 @@ describe('a cookie class on the page itself', () => {
       assert.match((await visit('/cookie-wrap', engine)).first, /Twelve lamps in stock/);
     });
   }
+});
+
+// ── 2. trip.com ──
+// one listener at the root of the app, as frameworks do it: no element says that it reacts
+const DELEGATED = "document.addEventListener('click',e=>{const t=e.target.closest('[data-do]');if(t)out.textContent='did '+t.dataset.do});";
+pages['/text-button'] = page('Flights', `<h1>Flights</h1><div>From <input aria-label=From> <div data-do=search><div><span>Search flights</span></div></div></div>
+<p>Edit</p><p>Edit</p><div data-do=pay>Pay now</div><button data-do=card>Pay by card</button><p>Our Search flights desk is open.</p><p id=out>nothing yet</p><script>${DELEGATED}</script>`);
+const LOREM = 'Two rooms and a kitchen near the harbour, with a balcony to the south, a lift, a cellar and a place for bicycles in the yard behind the house, close to the tram, the market and the school, free from the first of March for one year or longer.';
+pages['/pressable'] = page('Press', `<h1>Press</h1><h3 id=h>Opening hours</h3><img id=i alt="Floor plan" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width=40 height=40>
+<div id=c><h4>Flat by the harbour</h4><p>${LOREM}</p><p>900 a month</p></div><p id=out>nothing yet</p><script>for(const x of [h,i,c])x.addEventListener('click',()=>{out.textContent='pressed '+x.id})</script>`);
+
+describe('text that reacts to clicks', () => {
+  for (const engine of ['chrome', 'ghost']) {
+    it(`is clicked when one place says it, and the reply says so (${engine})`, async () => {
+      const a = await visit('/text-button', engine);
+      const r = await a.go("click('search flights'); find('did')");
+      assert.match(r.text, /did search/, r.text);
+      assert.match(r.text, /nothing marks 'search flights' as a control; clicked the one place that says it/);
+      const two = await a.go("click('Edit')");
+      assert.match(two.text, /nothing clickable matches 'Edit'/, 'two places say it');
+      assert.match((await a.go("click('Search flights desk')")).text, /nothing clickable matches/, 'words within a sentence are not a button');
+    });
+  }
+  it('is asked about like a button', async () => {
+    const a = await visit('/text-button');
+    const strict = await createAgentsurf({ store: 'memory:', atlas: false, policy: { ...loadPolicy({ AGENTSURF_ALLOW_PRIVATE: '1' }), confirm: 'consequential' }, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1' } });
+    try {
+      const press = async (what: string) => (await strict.run(what, `engine('chrome'); open('${base}/text-button'); click('${what}'); find('did')`, { interactive: true })).text;
+      const asked = /✗ click\('Pay [\w ]+'\) — .*needs the user's approval.*confirm\('[0-9a-f]{8}'\)/;
+      const text = await press('Pay now');
+      assert.match(text, asked);
+      assert.doesNotMatch(text, /did pay/);
+      assert.match(await press('Pay by card'), asked, 'the real button beside it');
+    } finally {
+      await strict.close();
+    }
+    assert.match(a.first, /Pay now/);
+  });
+  it('a heading, a picture and a card with a handler are controls', async () => {
+    const a = await visit('/pressable');
+    assert.match(a.first, /^### \[Opening hours\]\d+$/m, a.first);
+    assert.match(a.first, /\[Floor plan\]\d+/);
+    assert.match(a.first, /\[Flat by the harbour\]\d+ \| .*900 a month/);
+    for (const [name, id] of [['Opening hours', 'h'], ['Floor plan', 'i'], ['Flat by the harbour', 'c']]) assert.match((await a.go(`click('${name}'); find('pressed')`)).text, new RegExp(`pressed ${id}`));
+  });
 });
