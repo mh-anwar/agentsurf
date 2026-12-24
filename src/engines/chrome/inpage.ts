@@ -221,6 +221,40 @@ export function installHelpers(win: any): void {
   const editable = (el: any): boolean => !!el.isContentEditable;
   const norm = (s: string): string => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
 
+  const seen = (el: any): boolean => {
+    try {
+      if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) return false;
+    } catch {}
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  /** something to type words into */
+  const isText = (el: any): boolean => {
+    const t = tagOf(el);
+    return t === 'textarea' || (t === 'input' && !/^(checkbox|radio|file|submit|button|reset|image|hidden|color|range)$/.test(String(el.type || 'text').toLowerCase()));
+  };
+  const textFields = (root: any): any[] => Array.prototype.slice.call(root.querySelectorAll('input,textarea,[contenteditable]:not([contenteditable="false"])')).filter((e: any) => (isText(e) || (editable(e) && !editable(e.parentElement || {}))) && seen(e) && !isDisabled(e));
+  const PRESSED = 'button,a[href],[role=button],[role=link],[role=combobox],summary,input,select';
+  /** the field a wrapper, a label or a caption stands for, when there is exactly one it can be */
+  const fieldFor = (el: any): any => {
+    if (tagOf(el) === 'label' && el.control && isText(el.control)) return el.control;
+    let at = el;
+    for (let i = 0; at && at !== doc.body && i < 4; i++, at = at.parentElement) {
+      const f = at.querySelectorAll ? textFields(at) : [];
+      if (f.length) return f.length === 1 ? f[0] : null;
+      // a button beside a field is not that field
+      if (tagOf(at) === 'form' || (el.matches && el.matches(PRESSED))) return null;
+    }
+    return null;
+  };
+  /** a button that stands where a search box will be: it opens a list or a dialog, or is named for what one types */
+  const opensField = (el: any): boolean => {
+    const b = el.closest ? el.closest('button,[role=button],[role=combobox],[aria-haspopup]') : null;
+    if (!b || isDisabled(b) || (b.form && b.type === 'submit') || (b.closest && b.closest('a[href]'))) return false;
+    if (b.getAttribute('role') === 'combobox' || /^(true|listbox|dialog|grid|tree)$/.test(b.getAttribute('aria-haspopup') || '')) return true;
+    return /^(search|find|filter|enter|type|where|look)\b/.test(norm(b.getAttribute('aria-label') || b.textContent || ''));
+  };
+
   const readValue = (el: any): string => {
     const t = tagOf(el);
     if (t === 'input' || t === 'textarea' || t === 'select') return String(el.value ?? '');
@@ -573,6 +607,11 @@ export function installHelpers(win: any): void {
         } catch {}
         return { kind: 'slide' };
       }
+      if (!editable(host)) {
+        const to = fieldFor(el);
+        if (to) return { to: regId(to) };
+        if (opensField(el)) return { opens: true };
+      }
       if (!editable(host)) return { err: 'bad_request', msg: `a ${tag} cannot be filled`, hint: 'fill works on inputs, textareas and contenteditable elements' };
       scrollTo(host);
       try {
@@ -585,6 +624,28 @@ export function installHelpers(win: any): void {
         sel.addRange(range);
       } catch {}
       return { kind: 'type', type: 'contenteditable', secret: false, focused: true, empty: !readValue(host), max: 0, multiline: true, host: host !== el };
+    },
+
+    /** the field that has the focus now, or the only one of an open dialog: what a click on `id` opened to type in */
+    openedField(id: number): any {
+      const el = node(id);
+      let a: any = doc.activeElement;
+      while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+      if (a && a !== el && (isText(a) || editable(a))) return { to: regId(a) };
+      const open = Array.prototype.slice.call(doc.querySelectorAll('dialog[open],[role=dialog],[role=listbox],[role=search]')).filter(seen);
+      const fields = open.length ? textFields(open[open.length - 1]) : [];
+      return { to: fields.length === 1 ? regId(fields[0]) : 0 };
+    },
+
+    /** the one box inside something that is no box itself (a row, a link drawn as a box); and whether it is a link */
+    boxIn(id: number): any {
+      const el = node(id);
+      if (!el) return STALE;
+      const box = (r: any): any[] => (r && r.querySelectorAll ? Array.prototype.slice.call(r.querySelectorAll('input[type=checkbox],input[type=radio],[role=checkbox],[role=switch],[role=radio]')) : []);
+      const own = box(el);
+      const near = own.length ? own : box(el.closest && el.closest('label,li,a,[role=listitem]'));
+      const a = el.closest ? el.closest('a[href]') : null;
+      return { to: near.length === 1 && near[0] !== el ? regId(near[0]) : 0, link: !!a && !/^(#|javascript:|$)/i.test(a.getAttribute('href') || '') };
     },
 
     /** where a slider or stepper made of divs stands */
@@ -625,8 +686,14 @@ export function installHelpers(win: any): void {
 
     /** choose an option by label, then by value, ignoring case and surrounding space */
     select(id: number, wanted: string): any {
-      const el = node(id);
+      let el = node(id);
       if (!el) return STALE;
+      // one of its options, or a label or wrapper around it, stands for the list
+      if (tagOf(el) === 'option') el = (el.closest && el.closest('select')) || el;
+      else if (tagOf(el) !== 'select' && !(el.matches && el.matches(PRESSED))) {
+        const inner = tagOf(el) === 'label' && el.control ? [el.control] : el.querySelectorAll ? el.querySelectorAll('select') : [];
+        if (inner.length === 1 && tagOf(inner[0]) === 'select') el = inner[0];
+      }
       if (tagOf(el) !== 'select') return { custom: true, tag: tagOf(el) }; // a custom dropdown: the engine opens it and clicks the option
       if (isDisabled(el)) return { err: 'bad_request', msg: 'that select is disabled' };
       const opts = el.options;

@@ -422,9 +422,23 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (v.now !== to) d.note(`it now stands at ${clip(v.text, 60) || 'no value'}`);
   }
 
-  async function fill(d: PageDriver, id: number, value: string, keys = false): Promise<void> {
+  async function fill(d: PageDriver, id: number, value: string, keys = false, hops = 0): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
+    // the target only stands for a field: a wrapper or label around it, or a button that opens it
+    if (p.to && hops < 2) return fill(d, p.to, value, keys, hops + 1);
+    if (p.opens || p.to) {
+      if (hops) throw new AwError('bad_request', 'that cannot be filled', 'click it and read the page to see what it opens');
+      await click(d, id);
+      let to = 0;
+      for (const end = Date.now() + 1500; !to && Date.now() < end; ) {
+        await sleep(80);
+        to = (await d.call<any>('openedField', id).catch(() => ({ to: 0 }))).to;
+      }
+      if (!to) throw new AwError('bad_request', 'that is a button, and clicking it opened no field to type in', 'read the page to see what it did');
+      d.note('clicked it and typed into the field it opened');
+      return fill(d, to, value, keys, 2);
+    }
     if (p.kind === 'select') {
       await d.call('select', id, text);
       return;
@@ -466,6 +480,16 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   async function check(d: PageDriver, id: number, on: boolean): Promise<void> {
     const st = await d.call<any>('checkState', id);
+    if (st.kind === 'none') {
+      const b = await d.call<any>('boxIn', id);
+      if (b.to && (await d.call<any>('checkState', b.to)).kind !== 'none') return check(d, b.to, on);
+      // a filter drawn as a box that is really a link to the filtered page
+      if (b.link && on) {
+        await click(d, id, true);
+        d.note('that is a link, not a check box: followed it');
+        return;
+      }
+    }
     if (st.kind === 'none') throw new AwError('bad_request', 'that element cannot be checked', 'check works on checkboxes, radio buttons and switches');
     if (st.disabled) throw new AwError('bad_request', `that ${st.kind === 'aria' ? 'control' : st.kind} is disabled`);
     if (st.on === on) return;
