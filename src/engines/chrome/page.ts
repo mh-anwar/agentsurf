@@ -1902,13 +1902,44 @@ export class PageDriver {
    * SettleOptions.textMs: is something under way that may still bring text? The site's own requests and sockets are; so is
    * another host's request made before the text last changed (an API on another domain, a script the page is built by).
    */
-  private textDue(now: number, changed: number): boolean {
+  private textDue(now: number, changed: number, maxAge = 5000 * this.slow): boolean {
     if (this.wsOwn && now - this.wsOwn < 3000) return true;
     for (const r of this.inflight.values()) {
-      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || now - r.t > 5000 * this.slow) continue;
+      if (STREAMING.has(r.type) || TEXTLESS.has(r.type) || now - r.t > maxAge) continue;
       if (r.t <= changed || this.ownSite(r.url)) return true;
     }
     return false;
+  }
+
+  /** the visible text as last looked at: its signature, the document it is of, when that was, and since when it has been so */
+  private seenText = { sig: '', doc: -1, at: 0, since: 0 };
+
+  /**
+   * Since when the visible text has been as it is (0: not known, or next to nothing there). It is looked at five times a
+   * second at most, and what was seen counts across calls: a wait(3) after an open goes on from where the open stopped.
+   */
+  private async textSince(): Promise<number> {
+    const was = this.seenText;
+    if (was.doc === this.docSeq && Date.now() - was.at < 200) return was.sig ? was.since : 0;
+    const doc = this.docSeq;
+    const sig = await this.run<string>('__awh.textSig()', { timeoutMs: 1000 }).catch(() => '');
+    const at = Date.now();
+    this.seenText = { sig, doc, at, since: sig && sig === was.sig && doc === was.doc ? was.since : at };
+    return sig ? this.seenText.since : 0;
+  }
+
+  /**
+   * For an agent's plain pause: has the page been at rest for `ms`, also before the pause began? Either nothing at all has
+   * been loading or changing, or its text has stood still and nothing is due that could change it.
+   */
+  async rested(ms: number): Promise<boolean> {
+    if (this.loading) return false;
+    if (!this.awaitsAnswer() && this.netQuietFor() >= ms) {
+      const idle = Number(await this.run<number>('(__awh.watchDeep(),performance.now()-__awq.last)', { timeoutMs: 2000 }).catch(() => 0));
+      if (idle >= ms && !this.loading && this.netQuietFor() >= ms) return true;
+    }
+    const since = await this.textSince();
+    return since > 0 && this.seenText.at - Math.max(since, this.loadAt) >= ms && !this.loading && !this.textDue(Date.now(), since, 30_000);
   }
 
   private netIdle(now: number, since: number): number {
@@ -1958,21 +1989,11 @@ export class PageDriver {
     let domBusyFrom = 0;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
-    // the visible text: what it was at the last look, when that was, and since when it has been so
-    let text = '';
-    let looked = 0;
-    let textAt = 0;
-    const textStill = async (now: number): Promise<boolean> => {
-      if (!o.textMs || now - looked < 200) return false;
-      looked = now;
-      const t = await this.run<string>('__awh.textSig()', { timeoutMs: 1000 }).catch(() => '');
-      const at = Date.now();
-      if (!t || t !== text) {
-        text = t;
-        textAt = at;
-        return false;
-      }
-      return at - Math.max(textAt, loadedAt, since) >= o.textMs * this.slow && !this.loading && !this.popupUrl && loadedSeq === this.navSeq && !this.textDue(at, textAt);
+    const textStill = async (): Promise<boolean> => {
+      if (!o.textMs) return false;
+      const text = await this.textSince();
+      const from = Math.max(text, this.loadAt || loadedAt, since);
+      return text > 0 && this.seenText.at - from >= o.textMs * this.slow && !this.loading && !this.popupUrl && loadedSeq === this.navSeq && !this.textDue(Date.now(), text);
     };
     for (;;) {
       const now = Date.now();
@@ -2008,7 +2029,7 @@ export class PageDriver {
         ended('cap');
         return;
       }
-      if (await textStill(now)) {
+      if (await textStill()) {
         ended('text');
         return;
       }

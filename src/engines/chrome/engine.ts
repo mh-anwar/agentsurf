@@ -589,10 +589,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     if (!a.text) {
       if (!a.ms) return;
-      const quiet = idleWatch(d, a.idleMs);
       for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
         if (d.crashed) throw new AwError('gone', d.crashed);
-        if (a.idleMs && !d.awaitsAnswer() && (await quiet())) return;
+        if (a.idleMs && (await d.rested(a.idleMs))) return;
         await sleep(Math.min(a.idleMs ? 100 : left, left));
       }
       return;
@@ -964,7 +963,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
-          since,
+          // a wait changes nothing itself: a page that was quiet during it need not be quiet once more after it
+          since: ctx.agent && action.do === 'wait' ? undefined : since,
           mark: { req: before.req, nav: before.nav },
           textMs: ctx.agent ? TEXT_STILL_MS : undefined,
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,

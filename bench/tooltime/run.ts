@@ -219,8 +219,8 @@ async function main(): Promise<void> {
       for (let round = 0; round <= rounds; round++) {
         for (const [i, p] of mine.entries()) {
           const first = (round + i) % 2 === 0;
-          const x = first ? await a.run(p) : await b.run(p);
-          const y = first ? await b.run(p) : await a.run(p);
+          // (round 0 is not counted, so the two may run side by side)
+          const [x, y] = !round ? await Promise.all(first ? [a.run(p), b.run(p)] : [b.run(p), a.run(p)]) : first ? [await a.run(p), await b.run(p)] : [await b.run(p), await a.run(p)];
           const row: Row = { id: p.id, round, old: first ? x : y, new: first ? y : x };
           process.stderr.write(`${round} ${p.id}: ${Math.round(row.old.ms)} → ${Math.round(row.new.ms)} ms${row.old.ok ? '' : ' (old failed)'}${row.new.ok ? '' : ' (new failed)'}\n`);
           if (!round) continue;
