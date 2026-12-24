@@ -1,92 +1,383 @@
 {
   "version": "0.1.2",
   "tasks": {
-    "source": "bench/reports/webvoyager-sealed-2026-12-22",
-    "date": "2026-12-22",
+    "source": "bench/reports/webvoyager-sealed-v2-2026-12-24",
+    "date": "2026-12-24",
     "model": "claude-haiku-5-5",
-    "of": 41,
-    "sites": 14,
+    "of": 60,
+    "sites": 13,
     "repeats": 1,
-    "nobody": 5,
+    "nobody": 2,
     "beatenOn": {
       "browser-use": 8,
-      "lightpanda-mcp": 2,
+      "lightpanda-mcp": 1,
       "playwright-mcp": 2,
-      "chrome-devtools-mcp": 1,
       "agent-browser": 1
     },
-    "tools": {
-      "agentsurf": {
-        "version": "4c85174",
-        "passed": 29,
-        "of": 41,
-        "low": 56,
-        "high": 82,
-        "tokens": 40023,
-        "tokensAll": 2977763,
-        "calls": 4,
-        "seconds": 19.408,
-        "cost": 0.0031476700000000004
+    "bySite": {
+      "ESPN": {
+        "of": 4,
+        "passed": {
+          "playwright-mcp": 3,
+          "chrome-devtools-mcp": 3,
+          "agent-browser": 3,
+          "browser-use": 2,
+          "lightpanda-mcp": 2,
+          "agentsurf": 3
+        }
       },
+      "Google Map": {
+        "of": 5,
+        "passed": {
+          "agent-browser": 4,
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 5,
+          "playwright-mcp": 5,
+          "chrome-devtools-mcp": 4
+        }
+      },
+      "Google Search": {
+        "of": 4,
+        "passed": {
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 4,
+          "playwright-mcp": 3,
+          "chrome-devtools-mcp": 4,
+          "agent-browser": 2
+        }
+      },
+      "Wolfram Alpha": {
+        "of": 5,
+        "passed": {
+          "agentsurf": 4,
+          "playwright-mcp": 5,
+          "chrome-devtools-mcp": 5,
+          "agent-browser": 5,
+          "browser-use": 5,
+          "lightpanda-mcp": 2
+        }
+      },
+      "Allrecipes": {
+        "of": 5,
+        "passed": {
+          "agentsurf": 0,
+          "playwright-mcp": 0,
+          "chrome-devtools-mcp": 0,
+          "agent-browser": 2,
+          "browser-use": 0,
+          "lightpanda-mcp": 5
+        }
+      },
+      "Amazon": {
+        "of": 4,
+        "passed": {
+          "playwright-mcp": 2,
+          "chrome-devtools-mcp": 3,
+          "agent-browser": 3,
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 4
+        }
+      },
+      "Cambridge Dictionary": {
+        "of": 5,
+        "passed": {
+          "lightpanda-mcp": 4,
+          "agentsurf": 5,
+          "playwright-mcp": 4,
+          "chrome-devtools-mcp": 5,
+          "agent-browser": 4,
+          "browser-use": 4
+        }
+      },
+      "Apple": {
+        "of": 4,
+        "passed": {
+          "chrome-devtools-mcp": 3,
+          "agent-browser": 2,
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 4,
+          "playwright-mcp": 4
+        }
+      },
+      "ArXiv": {
+        "of": 5,
+        "passed": {
+          "agent-browser": 5,
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 5,
+          "playwright-mcp": 4,
+          "chrome-devtools-mcp": 5
+        }
+      },
+      "GitHub": {
+        "of": 5,
+        "passed": {
+          "chrome-devtools-mcp": 4,
+          "agent-browser": 4,
+          "browser-use": 4,
+          "lightpanda-mcp": 4,
+          "agentsurf": 3,
+          "playwright-mcp": 4
+        }
+      },
+      "BBC News": {
+        "of": 5,
+        "passed": {
+          "browser-use": 5,
+          "lightpanda-mcp": 5,
+          "agentsurf": 4,
+          "playwright-mcp": 4,
+          "chrome-devtools-mcp": 5,
+          "agent-browser": 4
+        }
+      },
+      "Coursera": {
+        "of": 4,
+        "passed": {
+          "agentsurf": 4,
+          "playwright-mcp": 4,
+          "chrome-devtools-mcp": 4,
+          "agent-browser": 3,
+          "browser-use": 3,
+          "lightpanda-mcp": 3
+        }
+      },
+      "Huggingface": {
+        "of": 5,
+        "passed": {
+          "lightpanda-mcp": 4,
+          "agentsurf": 3,
+          "playwright-mcp": 3,
+          "chrome-devtools-mcp": 3,
+          "agent-browser": 4,
+          "browser-use": 4
+        }
+      }
+    },
+    "tools": {
       "playwright-mcp": {
         "version": "0.0.88",
-        "passed": 28,
-        "of": 41,
-        "low": 53,
-        "high": 80,
-        "tokens": 108585,
-        "tokensAll": 6855153,
-        "calls": 8,
-        "seconds": 16.427,
-        "cost": 0.00494491
+        "passed": 45,
+        "of": 60,
+        "low": 63,
+        "high": 84,
+        "tokens": 95164,
+        "tokensAll": 9803570,
+        "calls": 6,
+        "seconds": 12.638,
+        "secondsMean": 19.424183333333335,
+        "toolSeconds": 3.2105,
+        "cost": 0.00491164,
+        "against": {
+          "passed": {
+            "change": -5,
+            "p": 0.5488,
+            "verdict": "no difference shown"
+          },
+          "tokens": {
+            "change": 238,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "calls": {
+            "change": 86,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "seconds": {
+            "change": 31,
+            "p": 0.0561,
+            "verdict": "no difference shown"
+          },
+          "toolSeconds": {
+            "change": 29,
+            "p": 0.2673,
+            "verdict": "no difference shown"
+          }
+        }
       },
       "chrome-devtools-mcp": {
         "version": "1.17.0",
-        "passed": 29,
-        "of": 41,
-        "low": 56,
-        "high": 82,
-        "tokens": 185204,
-        "tokensAll": 11860115,
-        "calls": 9,
-        "seconds": 18.693,
-        "cost": 0.0071255400000000005
+        "passed": 48,
+        "of": 60,
+        "low": 68,
+        "high": 88,
+        "tokens": 147884.5,
+        "tokensAll": 13178228,
+        "calls": 7,
+        "seconds": 13.252,
+        "secondsMean": 16.911816666666667,
+        "toolSeconds": 3.21,
+        "cost": 0.0063900250000000006,
+        "against": {
+          "passed": {
+            "change": 0,
+            "p": 1,
+            "verdict": "no difference shown"
+          },
+          "tokens": {
+            "change": 355,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "calls": {
+            "change": 97,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "seconds": {
+            "change": 14,
+            "p": 0.1001,
+            "verdict": "no difference shown"
+          },
+          "toolSeconds": {
+            "change": -20,
+            "p": 0.0598,
+            "verdict": "no difference shown"
+          }
+        }
       },
       "agent-browser": {
         "version": "0.45.1",
-        "passed": 27,
-        "of": 41,
-        "low": 51,
-        "high": 78,
-        "tokens": 152350,
-        "tokensAll": 9749815,
+        "passed": 45,
+        "of": 60,
+        "low": 63,
+        "high": 84,
+        "tokens": 175294,
+        "tokensAll": 13456983,
         "calls": 9,
-        "seconds": 28.95,
-        "cost": 0.0065474899999999996
+        "seconds": 22.928,
+        "secondsMean": 29.754633333333334,
+        "toolSeconds": 4.842,
+        "cost": 0.007723440000000001,
+        "against": {
+          "passed": {
+            "change": -5,
+            "p": 0.6072,
+            "verdict": "no difference shown"
+          },
+          "tokens": {
+            "change": 364,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "calls": {
+            "change": 129,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "seconds": {
+            "change": 100,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "toolSeconds": {
+            "change": 90,
+            "p": 0.0033,
+            "verdict": "worse"
+          }
+        }
       },
       "browser-use": {
         "version": "1.0.12",
-        "passed": 28,
-        "of": 41,
-        "low": 53,
-        "high": 80,
-        "tokens": 57621,
-        "tokensAll": 4064808,
+        "passed": 47,
+        "of": 60,
+        "low": 66,
+        "high": 87,
+        "tokens": 57280.5,
+        "tokensAll": 5482999,
         "calls": 6,
-        "seconds": 24.31,
-        "cost": 0.0033730100000000005
+        "seconds": 20.391,
+        "secondsMean": 28.899183333333333,
+        "toolSeconds": 7.7005,
+        "cost": 0.0035397800000000006,
+        "against": {
+          "passed": {
+            "change": -2,
+            "p": 1,
+            "verdict": "no difference shown"
+          },
+          "tokens": {
+            "change": 89,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "calls": {
+            "change": 54,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "seconds": {
+            "change": 95,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "toolSeconds": {
+            "change": 132,
+            "p": 0.0001,
+            "verdict": "worse"
+          }
+        }
       },
       "lightpanda-mcp": {
         "version": "1.0.10",
-        "passed": 27,
-        "of": 41,
-        "low": 51,
-        "high": 78,
-        "tokens": 158329,
-        "tokensAll": 7634489,
-        "calls": 6,
-        "seconds": 12.73,
-        "cost": 0.00542744
+        "passed": 49,
+        "of": 60,
+        "low": 70,
+        "high": 89,
+        "tokens": 164077.5,
+        "tokensAll": 13860030,
+        "calls": 7,
+        "seconds": 13.353,
+        "secondsMean": 20.462866666666663,
+        "toolSeconds": 2.8415,
+        "cost": 0.005915690000000001,
+        "against": {
+          "passed": {
+            "change": 2,
+            "p": 1,
+            "verdict": "no difference shown"
+          },
+          "tokens": {
+            "change": 378,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "calls": {
+            "change": 94,
+            "p": 0,
+            "verdict": "worse"
+          },
+          "seconds": {
+            "change": 38,
+            "p": 0.0141,
+            "verdict": "worse"
+          },
+          "toolSeconds": {
+            "change": 18,
+            "p": 0.4979,
+            "verdict": "no difference shown"
+          }
+        }
+      },
+      "agentsurf": {
+        "version": "23e83ff",
+        "passed": 48,
+        "of": 60,
+        "low": 68,
+        "high": 88,
+        "tokens": 30444,
+        "tokensAll": 2898439,
+        "calls": 4,
+        "seconds": 12.9685,
+        "secondsMean": 14.847700000000001,
+        "toolSeconds": 5.2015,
+        "cost": 0.0025365350000000004
       }
     }
   },
@@ -149,37 +440,37 @@
     }
   },
   "demo": {
-    "source": "bench/reports/demo-2026-12-24",
+    "source": "bench/reports/demo-2026-12-24-2",
     "date": "2026-12-24",
     "task": "On https://books.toscrape.com, which book in the Poetry category is the cheapest, what does it cost, and how many copies are in stock?",
     "model": "claude-haiku-5-5",
     "repeats": 5,
     "versions": {
-      "agentsurf": "0.1.2+03963f4",
+      "agentsurf": "0.1.2+60cc0d7",
       "@playwright/mcp": "0.0.88"
     },
     "tools": {
       "agentsurf": {
-        "run": 4,
-        "tokens": 29170,
+        "run": 2,
+        "tokens": 27652,
         "calls": 3,
         "turns": 4,
-        "seconds": 16.266,
-        "cost": 0.0020691900000000003,
-        "low": 19512,
-        "high": 37607,
-        "medianSeconds": 22.264
+        "seconds": 7.578,
+        "cost": 0.00199071,
+        "low": 23095,
+        "high": 33355,
+        "medianSeconds": 6.909
       },
       "playwright-mcp": {
         "run": 2,
-        "tokens": 63699,
+        "tokens": 63589,
         "calls": 6,
         "turns": 5,
-        "seconds": 14.841,
-        "cost": 0.0025295400000000003,
-        "low": 54079,
-        "high": 66137,
-        "medianSeconds": 14.365
+        "seconds": 7.761,
+        "cost": 0.00246222,
+        "low": 48877,
+        "high": 74761,
+        "medianSeconds": 7.952
       }
     }
   }

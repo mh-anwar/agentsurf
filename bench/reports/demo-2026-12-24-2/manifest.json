@@ -6,7 +6,7 @@
   "model": "claude-haiku-5-5",
   "replyTokenizer": "o200k_base via gpt-tokenizer (proxy for Claude tokenizer)",
   "versions": {
-    "agentsurf": "0.1.2+03963f4",
+    "agentsurf": "0.1.2+60cc0d7",
     "@playwright/mcp": "0.0.88"
   }
 }

@@ -1,25 +1,27 @@
 title: agentsurf or Playwright MCP: which one for your AI agent?
-description: Equal accuracy in our test. Playwright MCP finished {{playwright-mcp.sooner}} seconds sooner; agentsurf read {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}.
+description: A Playwright MCP alternative that reads less: equal accuracy and about the same speed in our test, and agentsurf read {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}.
 ---
 <section>
 <div class="wrap stack prose">
 <h1>agentsurf or Playwright MCP?</h1>
 <p>Both let an agent use a browser over MCP. Playwright MCP has {{playwright-mcp.tools}} tools that each do one thing. agentsurf has one tool that takes several steps at once.</p>
+<p>If you are looking for an alternative because Playwright MCP fills your agent's context, that is the difference we measured. In accuracy and speed our test showed no difference.</p>
 {{versus.playwright-mcp}}
-<p class="soft">One run per task with {{model}}; passes within two of each other are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/microsoft/playwright-mcp">Playwright MCP</a> {{playwright-mcp.version}}.</p>
+<p class="soft">One run per task with {{model}}. The passes are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/microsoft/playwright-mcp">Playwright MCP</a> {{playwright-mcp.version}}.</p>
 <h2>Choose Playwright MCP when</h2>
 <ul>
 <li>You want the established choice. Microsoft makes it, it is built on Playwright, and far more people use it than agentsurf.</li>
-<li>Time matters more than tokens. It finished {{playwright-mcp.sooner}} s sooner in the median.</li>
 <li>You want to watch: it opens a visible browser window by default. agentsurf runs without one, unless it works in your own Chrome through its extension.</li>
 <li>You need Playwright traces or video files. agentsurf records GIFs only.</li>
 </ul>
 <h2>Choose agentsurf when</h2>
 <ul>
 <li>Your agent does a lot of web work and you pay for, or run out of, context. It read {{playwright-mcp.tokens}} tokens per task with Playwright MCP and {{agentsurf.tokens}} with agentsurf.</li>
+<li>Few round trips matter: {{agentsurf.calls}} calls per task in the median against {{playwright-mcp.calls}}.</li>
 <li>You want to know when a step had no effect. agentsurf says when a click changed nothing or a form was refused.</li>
 <li>Your agent also tests your app. <code>agentsurf test</code> runs short test files without a model and can convert simple Playwright specs.</li>
 </ul>
+<p>On time: the medians were {{agentsurf.seconds}} s for agentsurf and {{playwright-mcp.seconds}} s for Playwright MCP. Its mean was higher, {{playwright-mcp.mean}} s against {{agentsurf.mean}} s, but the test task by task did not show a difference ({{playwright-mcp.seconds.p}}).</p>
 <p>Microsoft suggests its <a href="https://github.com/microsoft/playwright-cli">Playwright CLI</a> to coding agents that need to save tokens. We have not run it on these tasks.</p>
 <p><a href="../../install/">Install agentsurf</a> or see the <a href="../">other comparisons</a>.</p>
 </div>

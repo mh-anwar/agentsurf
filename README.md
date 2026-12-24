@@ -5,7 +5,7 @@
 **The browser that gives your AI agent less to read.** One MCP tool that runs several browser steps per call.
 
 <!-- figures:lead -->
-In 41 tasks on live websites it passed as many as the five other tools we ran and read the least: a median of **40k tokens per task, against 109k for Playwright MCP and 185k for Chrome DevTools MCP**. Playwright MCP and Lightpanda finished sooner.
+In 60 tasks on live websites it passed as many as the five other tools we ran and read the least: a median of **30k tokens per task, against 95k for Playwright MCP and 148k for Chrome DevTools MCP**. It was about as fast as Playwright MCP.
 <!-- /figures -->
 
 ## One task, two tools
@@ -19,7 +19,7 @@ are in stock?* Each block is one turn of the model; its height is what the model
 </picture>
 
 <!-- figures:demo -->
-Both runs gave the right answer (Poems That Make Grown Women Cry, £14.19, 15 in stock). agentsurf read 29k tokens in 16 s, Playwright MCP 64k in 15 s. Each is the median of 5 runs by tokens, with Claude Haiku 5.5 on December 24, 2026; by time the medians were 22 s and 14 s, on a busy machine. [Every call and reply is recorded](bench/reports/demo-2026-12-24).
+Both runs gave the right answer (Poems That Make Grown Women Cry, £14.19, 15 in stock). agentsurf read 28k tokens in 7.6 s, Playwright MCP 64k in 7.8 s. Each is the median of 5 runs by tokens, with Claude Haiku 5.5 on December 24, 2026; over all 5 runs the median time was 6.9 s and 8.0 s. [Every call and reply is recorded](bench/reports/demo-2026-12-24-2).
 <!-- /figures -->
 
 What such a call looks like, recorded from a real run:
@@ -36,6 +36,7 @@ It finds the coding agents on your machine (Claude Code, Codex, Cursor, VS Code,
 adds agentsurf to each, backs up every config file it changes and prints what it did. You need Node 22.15 or newer; Chrome is optional and used
 only when a page needs it. Or give your agent the link to this page and say "set this up".
 
+Other ways, for one agent at a time, are in [docs/INSTALL.md](docs/INSTALL.md): the Claude Code plugin, install links for Cursor and VS Code, Codex, Gemini CLI.
 For any other MCP client:
 
 ```json
@@ -68,30 +69,32 @@ For any other MCP client:
 <!-- figures:numbers -->
 |  | Passed | Tokens per task | Tool calls | Seconds | Cost per task |
 |:--|--:|--:|--:|--:|--:|
-| **agentsurf** | **29/41** | **40k** | **4** | **19** | **$0.0031** |
-| browser-use 1.0.12 | 28/41 | 58k | 6 | 24 | $0.0034 |
-| Playwright MCP 0.0.88 | 28/41 | 109k | 8 | 16 | $0.0049 |
-| agent-browser 0.45.1 | 27/41 | 152k | 9 | 29 | $0.0065 |
-| Lightpanda MCP 1.0.10 | 27/41 | 158k | 6 | 13 | $0.0054 |
-| Chrome DevTools MCP 1.17.0 | 29/41 | 185k | 9 | 19 | $0.0071 |
+| **agentsurf** | **48/60** | **30k** | **4** | **13.0** | **$0.0025** |
+| browser-use 1.0.12 | 47/60 | 57k | 6 | 20.4 | $0.0035 |
+| Playwright MCP 0.0.88 | 45/60 | 95k | 6 | 12.6 | $0.0049 |
+| Chrome DevTools MCP 1.17.0 | 48/60 | 148k | 7 | 13.3 | $0.0064 |
+| Lightpanda MCP 1.0.10 | 49/60 | 164k | 7 | 13.4 | $0.0059 |
+| agent-browser 0.45.1 | 45/60 | 175k | 9 | 22.9 | $0.0077 |
 
-41 [WebVoyager](https://github.com/MinorJerry/WebVoyager) tasks on 14 live sites that agentsurf was not tuned on, December 22, 2026, Claude Haiku 5.5; medians per task. A second model judged the answers without seeing which tool gave them. [Raw results and method](bench/reports/webvoyager-sealed-2026-12-22/README.md).
+60 [WebVoyager](https://github.com/MinorJerry/WebVoyager) tasks on 13 live sites that agentsurf was not tuned on, December 24, 2026, Claude Haiku 5.5; medians per task. A second model judged the answers without seeing which tool gave them. [Raw results and method](bench/reports/webvoyager-sealed-v2-2026-12-24/README.md).
 
-- **Accuracy is a tie.** One run per task: two tasks either way is noise. No tool passed 5 of the 41.
-- **agentsurf is not the fastest.** Lightpanda (13 s) and Playwright MCP (16 s) finished sooner than agentsurf (19 s).
-- **The gap in cost is smaller than the gap in tokens.** Most of these tokens are context read again from the provider's cache at a lower price: 2.7x the tokens was 1.6x the cost for Playwright MCP.
-- One small model, one day, one machine, and we ran it ourselves. Live sites change.
+- **Accuracy is a tie.** All six passed 45 to 49 of 60, and no tool passed 2 of them.
+- **Tokens and calls:** agentsurf needed the fewest, against each of the other tools (p < 0.001, compared task by task).
+- **Time: no tool was shown to be faster than agentsurf.** It was about as fast as Playwright MCP and Chrome DevTools MCP. browser-use, agent-browser and Lightpanda were slower on average. agentsurf spends more of the time in the tool (5.2 s, against 3.2 s for Playwright MCP) and less in the model.
+- **The gap in cost is smaller than the gap in tokens.** Most of these tokens are context read again from the provider's cache at a lower price: 3.1x the tokens was 1.9x the cost for Playwright MCP.
+- **One site refused agentsurf.** Allrecipes let only Lightpanda through on all 5 tasks; agentsurf passed none of them.
+- One run per task, one small model, one day, one machine, and we ran it ourselves, with agentsurf at commit `23e83ff`, newer than release 0.1.2. Live sites change.
 
 One page view is a median of 1.0k tokens in agentsurf, 6.9k in agent-browser (4.8k with its interactive-only view), 7.6k in Chrome DevTools MCP and 10.0k in Playwright MCP, over 10 live pages. agentsurf shows an overview of a long page and the agent asks for more; the others print the whole tree. [Raw page views](bench/reports/page-view-2026-12-24).
 <!-- /figures -->
 
 ## When another tool is the better choice
 
-- **Playwright MCP**: you want the established option, a visible browser window, traces or video, or the shorter time per task.
+- **Playwright MCP**: you want the established option, a visible browser window, or traces and video.
 - **Chrome DevTools MCP**: you are debugging or profiling your own site.
 - **agent-browser**: you want a native command-line program without Node, cloud browsers or the iOS Simulator.
 - **browser-use**: you want a finished agent in Python, or a hosted browser that gets past bot checks.
-- **Lightpanda**: you need speed and low memory most. agentsurf can also [use it as an engine](docs/GUIDE.md#lightpanda-engine-optional).
+- **Lightpanda**: you run many browsers on little memory, or a site such as Allrecipes lets it in and refuses the others. agentsurf can also [use it as an engine](docs/GUIDE.md#lightpanda-engine-optional).
 
 ## Learn more
 

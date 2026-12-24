@@ -135,6 +135,9 @@ table.words thead th { text-align: left; }
 @media (min-width: 48rem) { .others li { grid-template-columns: 16rem 1fr; } }
 .others a { font-weight: 700; }
 
+.clients { display: grid; gap: .2rem var(--gap); }
+.clients dt { font-weight: 700; margin-top: .7rem; }
+.clients dd { margin: 0; white-space: nowrap; }
 .log { border-left: 4px solid var(--ours); padding-left: 1rem; }
 .log .sample { max-height: 26rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 

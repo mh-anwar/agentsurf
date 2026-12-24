@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { paired } from '../bench/public/stats.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const json = (p) => JSON.parse(readFileSync(join(REPO, p), 'utf8'));
@@ -35,22 +36,38 @@ for (const id of new Set(rows.map((r) => r.tool))) {
   const passed = mine.filter((r) => r.judge.verdict === 'SUCCESS').length;
   const [low, high] = wilson(passed, mine.length);
   tools[id] = {
-    version: manifest.run.versions[PACKAGE[id]] ?? manifest.run.gitHead.slice(0, 7),
+    version: id === 'agentsurf' ? sources.agentsurfCommit : manifest.run.versions[PACKAGE[id]],
     passed, of: mine.length, low, high,
     tokens: median(mine.map((r) => r.totalInputTokens)),
     tokensAll: sum(mine.map((r) => r.totalInputTokens)),
     calls: median(mine.map((r) => r.toolCalls)),
     seconds: median(mine.map((r) => r.durationMs)) / 1000,
+    secondsMean: sum(mine.map((r) => r.durationMs)) / mine.length / 1000,
+    toolSeconds: median(mine.map((r) => r.toolMs)) / 1000,
     cost: median(mine.map((r) => r.costUsd)),
   };
 }
+// each tool against agentsurf, task by task: mean difference in percent (points for pass), p, and the verdict of bench/public/stats.ts
+const KEY = { pass: 'passed', 'input tokens': 'tokens', calls: 'calls', 'total seconds': 'seconds', 'tool seconds': 'toolSeconds' };
+for (const id of Object.keys(tools)) {
+  if (id === 'agentsurf') continue;
+  tools[id].against = Object.fromEntries(paired(rows, 'agentsurf', id).map((m) => [KEY[m.name], { change: Math.round(m.name === 'pass' ? 100 * m.diff : (100 * m.diff) / m.baseMean), p: Number(m.p.toFixed(4)), verdict: m.verdict }]));
+}
+// passes per site, for the sentences about a site that lets some tools in and not others
+const sites = {};
+for (const r of rows) {
+  const s = (sites[r.site] ??= { of: new Set(), passed: {} });
+  s.of.add(r.task);
+  s.passed[r.tool] = (s.passed[r.tool] ?? 0) + (r.judge.verdict === 'SUCCESS' ? 1 : 0);
+}
+for (const s of Object.values(sites)) s.of = s.of.size;
 const beatenOn = {}; // tasks where a tool read fewer tokens than agentsurf
 const ours = new Map(rows.filter((r) => r.tool === 'agentsurf').map((r) => [`${r.task}/${r.repeat}`, r.totalInputTokens]));
 for (const r of rows) if (r.tool !== 'agentsurf' && r.totalInputTokens < ours.get(`${r.task}/${r.repeat}`)) beatenOn[r.tool] = (beatenOn[r.tool] ?? 0) + 1;
 const ids = [...new Set(rows.map((r) => r.task))];
 const tasks = {
   source: sources.tasks, date: manifest.run.at.slice(0, 10), model: rows[0].model, of: ids.length, sites: new Set(rows.map((r) => r.site)).size,
-  repeats: manifest.run.repeats, nobody: ids.filter((t) => !rows.some((r) => r.task === t && r.judge.verdict === 'SUCCESS')).length, beatenOn, tools,
+  repeats: manifest.run.repeats, nobody: ids.filter((t) => !rows.some((r) => r.task === t && r.judge.verdict === 'SUCCESS')).length, beatenOn, bySite: sites, tools,
 };
 
 // ---- one page view, and the tool definitions sent with every turn

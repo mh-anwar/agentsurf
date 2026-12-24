@@ -1,11 +1,11 @@
 title: agentsurf: a browser that gives your AI agent less to read
-description: One MCP tool that runs several browser steps per call. As accurate as Playwright MCP in our test, on {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}. Free, MIT.
+description: One MCP tool that runs several browser steps per call. As accurate and about as fast as Playwright MCP in our test, on {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}. Free, MIT.
 ---
 <section class="opening">
 <div class="wrap">
 <h1>The browser that gives your agent less to read</h1>
 <div class="stack">
-<p>agentsurf lets an AI agent use the web through one tool that takes several steps per call. On {{tasks.of}} live-web tasks it was as accurate as Playwright MCP and read {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}.</p>
+<p>agentsurf lets an AI agent use the web through one tool that takes several steps per call. On {{tasks.of}} live-web tasks it was as accurate as Playwright MCP and about as fast, and it read {{agentsurf.tokens}} tokens per task instead of {{playwright-mcp.tokens}}.</p>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
 <p class="soft">Works with Claude Code, Codex, Cursor, VS Code, Gemini CLI and others. Or tell your agent: “Read <a href="install.md" class="nowrap">mh-anwar.github.io/agentsurf/install.md</a> and set it up.”</p>
 </div>
@@ -23,7 +23,7 @@ description: One MCP tool that runs several browser steps per call. As accurate 
 {{lane.agentsurf}}
 {{lane.playwright}}
 </div>
-<p class="fine">Recorded on {{demo.date}} with {{demo.model}} and Playwright MCP {{demo.pwVersion}}. Each side is the median of {{demo.repeats}} runs by tokens. agentsurf is not faster here: over the {{demo.repeats}} runs its median was {{demo.agentsurf.median}} s, against {{demo.playwright-mcp.median}} s for Playwright MCP, and in the run shown it spent a turn on a “next” link that does not exist. <a href="demo/">Read both recordings in full</a> or get the <a href="{{demo.raw}}">raw data of all runs</a>.</p>
+<p class="fine">Recorded on {{demo.date}} with {{demo.model}} and Playwright MCP {{demo.pwVersion}}. Each side is the median of {{demo.repeats}} runs by tokens. Over all {{demo.repeats}} runs the median time was {{demo.agentsurf.median}} s for agentsurf and {{demo.playwright-mcp.median}} s for Playwright MCP; one task says little about speed. In the run shown, agentsurf spent a turn on a “next” link that does not exist. <a href="demo/">Read both recordings in full</a> or get the <a href="{{demo.raw}}">raw data of all runs</a>.</p>
 </div>
 </section>
 
@@ -51,7 +51,7 @@ description: One MCP tool that runs several browser steps per call. As accurate 
 <div class="pair">
 <div class="stack">
 <h3>A real browser only when needed</h3>
-<p>A page is fetched over plain HTTP first. If it needs scripts, a script engine without a screen runs them. If that is not enough, it opens in Chrome. The agent can also choose.</p>
+<p>A page is fetched over plain HTTP first. If it needs scripts, it opens in Chrome. On a machine without Chrome, a built-in script engine takes over for the pages it can handle. The agent can also choose.</p>
 </div>
 <div class="stack">
 <p>When a click does nothing, a form is refused or a site shows a bot check, the reply says so, and the agent does not carry on as if it had worked. The recording has an example: the “next” link that was not there.</p>
@@ -76,9 +76,9 @@ description: One MCP tool that runs several browser steps per call. As accurate 
 </div>
 </div>
 <div class="stack prose" style="margin-top:2rem">
-<p>Lower is better in both charts; the bars are medians. Every tool passed between {{tasks.lowest}} and {{tasks.highest}} of the {{tasks.of}} tasks, which is a tie. Lightpanda and Playwright MCP finished sooner than agentsurf.</p>
+<p>Lower is better in both charts; the bars are medians. Every tool passed between {{tasks.lowest}} and {{tasks.highest}} of the {{tasks.of}} tasks, which is a tie. No tool was shown to be faster than agentsurf. Playwright MCP and Chrome DevTools MCP were about as fast; the other three were slower on average.</p>
 <p>Most of these tokens are read from the provider's cache at a lower price, so the gap in cost is smaller: {{agentsurf.cost}} per task for agentsurf, {{playwright-mcp.cost}} for Playwright MCP.</p>
-<p>One run per task, one small model, one day, run by us. <a href="numbers/">All figures and their limits</a>, and the <a href="{{tasks.raw}}">raw results</a>.</p>
+<p>One site, Allrecipes, refused agentsurf and let Lightpanda in. One run per task, one small model, one day, run by us. <a href="numbers/">All figures and their limits</a>, and the <a href="{{tasks.raw}}">raw results</a>.</p>
 </div>
 </div>
 </section>
@@ -91,7 +91,7 @@ description: One MCP tool that runs several browser steps per call. As accurate 
 <li><a href="compare/chrome-devtools-mcp/">Chrome DevTools MCP</a><span>You are debugging your own site: performance traces, Lighthouse, memory snapshots.</span></li>
 <li><a href="compare/agent-browser/">agent-browser</a><span>You want a native command-line program without Node, cloud browsers or Safari in the iOS Simulator.</span></li>
 <li><a href="compare/browser-use/">browser-use</a><span>You want a finished agent in Python, or a hosted browser that gets past bot checks.</span></li>
-<li><a href="compare/lightpanda/">Lightpanda</a><span>You need speed and low memory more than few tokens or real page layout.</span></li>
+<li><a href="compare/lightpanda/">Lightpanda</a><span>You run many browsers on little memory, and few tokens or real page layout matter less.</span></li>
 </ul>
 </div>
 </section>
