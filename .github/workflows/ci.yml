@@ -60,8 +60,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # the runner image has Chrome
+      # the browser the tests are written against, in the version that package-lock.json pins; the runner's own full
+      # Chrome also asks every site for /favicon.ico, which tests that count failed requests would see
+      - run: npx playwright-core install chromium-headless-shell
       - run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/8 test/*.test.ts
+        env:
+          CI: '' # `agentsurf test` reads it as --ci, and its own tests are about both
 
   package:
     name: Package on ${{ matrix.os }}, Node ${{ matrix.node }}
