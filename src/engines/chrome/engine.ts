@@ -68,7 +68,7 @@ export interface ChromeEngine extends Engine {
   snapshot(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded>;
   live(sessionId: string): boolean;
   stats(): Record<string, number>;
-  prewarm(pages: number): Promise<void>;
+  prewarm(pages: number, keepMs?: number): Promise<void>;
   /** the running browser, if any (tests and diagnostics) */
   browser(): Browser | undefined;
 }
@@ -1108,8 +1108,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
     crowded: () => pool.crowded(),
 
-    async prewarm(pages: number): Promise<void> {
-      await pool.prewarm(pages, opts.prewarmVariant ?? '');
+    async prewarm(pages: number, keepMs?: number): Promise<void> {
+      await pool.prewarm(pages, opts.prewarmVariant ?? '', keepMs);
     },
 
     stats(): Record<string, number> {

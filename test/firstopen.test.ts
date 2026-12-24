@@ -10,6 +10,9 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf } from '../src/index.ts';
 import { chromeArgs, findBrowser, launch } from '../src/engines/chrome/launch.ts';
+import { createChromeEngine } from '../src/engines/chrome/index.ts';
+import { needsBrowser } from '../src/atlas/prior.ts';
+import { createAtlas } from '../src/atlas/index.ts';
 import { createRuntime, type RuntimeImpl, type RuntimeOptions } from '../src/runtime.ts';
 import { createJar, createWireEngine, encodeForm } from '../src/net/index.ts';
 import { createGuard, defaultPolicy } from '../src/guard/index.ts';
@@ -151,6 +154,39 @@ test('a page that comes out blank from the fetched HTML is asked for by the brow
   assert.match(r.text, /Read by chrome/);
   assert.deepEqual(opened, [{ tier: 'chrome', have: true }, { tier: 'chrome', have: false }]);
   await rt.close();
+});
+
+test('the browser gets ready while plain HTTP is asked only for a site that probably needs it', async () => {
+  const { rt, opened } = stubbed();
+  let ahead = 0;
+  rt.deps.engines.chrome!.prewarm = async () => void ahead++;
+  rt.deps.engines.chrome!.live = () => false;
+  rt.deps.atlas = createAtlas(rt.deps.store, { flushEveryMs: 0 });
+  await rt.run('a', `open('${base}/read')`, { interactive: true });
+  assert.equal(ahead, 0, 'nothing is known of the site: a reader of static pages never starts a browser');
+  await rt.run('b', `open('${base}/app')`, { interactive: true });
+  assert.equal(ahead, 0);
+  assert.equal(opened.length, 1);
+  await rt.run('c', `open('${base}/app')`, { interactive: true });
+  assert.equal(ahead, 1, 'its last visit needed the browser');
+  await rt.run('d', `open('${base}/read')`, { interactive: true });
+  assert.equal(ahead, 1, 'another page of the site read without one before');
+  await rt.close();
+  assert.ok(needsBrowser('https://www.youtube.com/watch?v=1') && needsBrowser('https://bsky.app/'));
+  assert.ok(!needsBrowser('https://notreddit.com/') && !needsBrowser('https://example.com/?u=youtube.com') && !needsBrowser('not a url'));
+});
+
+test('a browser started ahead and not needed is taken down again', { skip: !browser }, async () => {
+  const e = createChromeEngine({ idleMs: 1000 });
+  try {
+    await e.prewarm!(1, 300);
+    assert.equal(e.stats!().spares, 1);
+    for (let i = 0; i < 60 && e.browser(); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(e.browser(), undefined);
+    assert.equal(e.stats!().spares, 0);
+  } finally {
+    await e.close();
+  }
 });
 
 /** A stand-in for Chrome: writes down that it started; the first `deaf` of them never answer. */

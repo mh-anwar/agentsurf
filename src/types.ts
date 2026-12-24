@@ -470,8 +470,9 @@ export interface Engine {
    * Pay the one-time start-up cost now, in the background (a test run calls it before its first test): start the
    * browser and get up to `pages` blank pages (browser contexts, page processes) ready for the next sessions.
    * Never loads a site; safe to call when the engine is never used afterwards (close() takes it all down).
+   * `keepMs`: a page nobody has taken by then is given up again (default: as long as any idle page).
    */
-  prewarm?(pages: number): Promise<void>;
+  prewarm?(pages: number, keepMs?: number): Promise<void>;
 }
 
 export type ErrCode =

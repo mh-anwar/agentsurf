@@ -11,6 +11,7 @@
 //     with the guard for data-flow checks.
 
 import { Script } from 'node:vm';
+import { needsBrowser } from './atlas/prior.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
@@ -520,7 +521,18 @@ export class RunCtx {
     // "needs a real browser" means the configured one, whichever browser learned it
     const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(hint?.tier);
     if (rung && (hint!.tierConf ?? 0) >= 0.6 && (await this.rt.available(rung))) return rung;
+    // likely, not sure: plain HTTP is asked first, and the browser gets ready meanwhile
+    if (isBrowser(rung) || (hint?.tier !== 'wire' && needsBrowser(url))) await this.headStart();
     return 'wire';
+  }
+
+  /** Start the browser and a blank page now, for a page that will probably need them in a moment. */
+  private async headStart(): Promise<void> {
+    if (!(await this.straightUp())) return;
+    const eng = this.rt.deps.engines[this.rt.ladder[this.rt.ladder.length - 1]];
+    if (!eng?.prewarm || eng.live?.(this.ctx.id)) return;
+    this.rt.count('head_starts');
+    void eng.prewarm(1, HEAD_START_KEEP_MS).catch(() => {});
   }
 
   /**
@@ -3408,6 +3420,8 @@ const pathOf = (url: string): string => {
   }
 };
 
+/** a browser page made ahead for an open that turned out not to need it is given up after this long */
+const HEAD_START_KEEP_MS = 60_000;
 /** the largest fetched document handed on to a script engine */
 const MAX_HAVE = 8 << 20;
 
