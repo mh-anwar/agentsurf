@@ -23,6 +23,7 @@ import { addProblem, type Problem } from './problems.ts';
 import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
 import { installWaiter } from './waiter.ts';
+import { isWrite } from '../../writes/index.ts';
 
 export const WORLD = 'agentsurf';
 
@@ -368,6 +369,10 @@ export class PageDriver {
   private userAgent = '';
   tmpDirs: string[] = [];
   counters = { trackers: 0, blocked: 0, requests: 0 };
+  /** the document the agent's last action was aimed at (docSeq): what that one sends is the agent's doing */
+  actDoc = -1;
+  /** requests in the session's ledger of writes (src/writes), by the Network domain's id */
+  private writeIds = new Map<string, number | undefined>();
 
   constructor(cdp: Cdp, session: CdpSession, contextId: string, targetId: string, opts: DriverOptions) {
     this.cdp = cdp;
@@ -662,6 +667,11 @@ export class PageDriver {
         });
       }
       const hopped = p.redirectResponse ? this.netLog.get(p.requestId) : undefined;
+      if (p.redirectResponse) {
+        this.wrote(p.requestId, Number(p.redirectResponse.status));
+        // the page it leads to is read, not written
+        if (this.writeIds.has(String(p.requestId)) && !isWrite(String(p.request?.method ?? 'GET'))) this.writeIds.set(String(p.requestId), undefined);
+      }
       if (hopped) {
         (hopped.hops ??= []).push({ url: String(p.redirectResponse.url ?? hopped.final ?? hopped.url), status: Number(p.redirectResponse.status) || 0, headers: p.redirectResponse.headers });
         hopped.final = String(p.request?.url ?? '');
@@ -674,6 +684,7 @@ export class PageDriver {
     s.on('Network.responseReceived', (p) => {
       if (this.gateIds.has(String(p.requestId))) return;
       const type = String(p.type ?? '');
+      this.wrote(p.requestId, Number(p.response?.status));
       const rec = this.netLog.get(p.requestId);
       if (rec) {
         rec.status = Number(p.response?.status) || 0;
@@ -703,6 +714,7 @@ export class PageDriver {
     });
     s.on('Network.loadingFailed', (p) => {
       if (this.gateIds.delete(String(p.requestId))) return;
+      this.wrote(p.requestId, String(p.blockedReason ? 'BLOCKED' : p.errorText ?? 'failed'));
       const rec = this.netLog.get(p.requestId);
       if (rec && !p.canceled) rec.failed = String(p.blockedReason ? 'blocked' : p.errorText ?? 'failed').replace(/^net::/, '');
       if (rec && (p.blockedReason === 'inspector' || OUR_BLOCK.test(String(p.errorText ?? '')))) rec.ours = true;
@@ -844,6 +856,7 @@ export class PageDriver {
         if (route?.delay) await sleep(route.delay);
         if (har && (await this.serveHar(p, har, s, mainDoc))) return;
         const o = this.navOverride;
+        await this.leaves(p, s, redirect ? undefined : o);
         if (o && !redirect) {
           this.navOverride = undefined;
           const headers: Record<string, string> = { ...(p.request?.headers ?? {}) };
@@ -884,12 +897,51 @@ export class PageDriver {
       }
       if (route?.delay) await sleep(route.delay);
       if (har && (await this.serveHar(p, har, s, mainDoc))) return;
+      await this.leaves(p, s);
       await s.send('Fetch.continueRequest', { requestId: id }).catch(noop);
     } catch (e) {
       // A guard that throws has not said yes.
       if (p.resourceType === 'Document' && p.frameId === this.mainFrame) this.policy = { url, reason: `policy check failed: ${(e as Error).message}` };
       await fail();
     }
+  }
+
+  /** A paused request is about to go to the site: one that changes something is entered in the session's ledger. */
+  private async leaves(p: any, s: CdpSession, o?: NavOverride): Promise<void> {
+    const q = p.request ?? {};
+    const method = o?.method ?? String(q.method ?? 'GET');
+    const net = String(p.networkId ?? '');
+    // (a redirect that repeats the request keeps its id: it is the same write, answered again)
+    if (!this.ctx?.writes || !isWrite(method) || this.writeIds.has(net)) return;
+    const w: import('../../writes/index.ts').Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
+    if (o) w.body = o.body;
+    else Object.assign(w, await this.bodyOf(p, s));
+    const id = this.ctx.writes.leaving(w, this.ctx.id);
+    if (!net) return;
+    if (this.writeIds.size > 200) this.writeIds.clear();
+    this.writeIds.set(net, id);
+  }
+
+  /** The body of a paused request; `opaque` when part of it is a file, or it was not handed over. */
+  private async bodyOf(p: any, s: CdpSession): Promise<{ body?: string | Uint8Array; opaque?: boolean }> {
+    const q = p.request ?? {};
+    const rows: { bytes?: string }[] | undefined = q.postDataEntries;
+    if (rows?.length) {
+      const whole = rows.every((r) => r.bytes !== undefined);
+      return { body: Buffer.concat(rows.map((r) => Buffer.from(r.bytes ?? '', 'base64'))), ...(whole ? {} : { opaque: true }) };
+    }
+    if (typeof q.postData === 'string') return { body: q.postData };
+    if (!q.hasPostData) return {};
+    const r = await s.send<{ postData: string }>('Network.getRequestPostData', { requestId: p.networkId }, 1000).catch(() => undefined);
+    return r ? { body: r.postData } : { opaque: true };
+  }
+
+  /** What came of a request in the ledger: its status, or why there is none. */
+  private wrote(net: unknown, end: number | string): void {
+    const id = this.writeIds.get(String(net));
+    if (id === undefined) return;
+    if (typeof end === 'number') this.ctx?.writes?.answered(id, end);
+    else this.ctx?.writes?.failed(id, end);
   }
 
   /** The guard's verdict on something the page loads: one per origin, a refusal counted and noted once. */
@@ -1028,6 +1080,7 @@ export class PageDriver {
     };
     w.on('Network.loadingFinished', ended);
     w.on('Network.loadingFailed', ended);
+    this.answers(w);
     w.on('Target.attachedToTarget', (q) => void this.onWorker(q, own));
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
     try {
@@ -1048,6 +1101,12 @@ export class PageDriver {
       }
     }
     await w.send('Runtime.runIfWaitingForDebugger').catch(noop);
+  }
+
+  /** a worker's session tells how the writes it sent ended */
+  private answers(w: CdpSession): void {
+    w.on('Network.responseReceived', (q) => this.wrote(q.requestId, Number(q.response?.status)));
+    w.on('Network.loadingFailed', (q) => this.wrote(q.requestId, String(q.errorText ?? 'failed')));
   }
 
   /** a worker's own paused requests (and auth prompts) go through the page's checks, answered on the worker's session */
@@ -1076,6 +1135,7 @@ export class PageDriver {
     }
     this.workers.set(sid, w);
     this.intercept(w);
+    this.answers(w);
     w.on('Target.attachedToTarget', (q) => void this.onWorker(q, true));
     w.on('Target.detachedFromTarget', (q) => this.dropWorker(String(q.sessionId ?? '')));
     try {

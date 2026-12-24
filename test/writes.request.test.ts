@@ -1,0 +1,94 @@
+// What counts as a write, when two requests are the same one, and what is shown and stored of them (src/writes). Pure.
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { fieldsOf, isNoise, Ledger, outcomeOf, requestKey, safePath, type Leaving } from '../src/writes/index.ts';
+
+const at = 'https://shop.example';
+const json = (path: string, body: unknown, more: Partial<Leaving> = {}): Leaving => ({ method: 'POST', url: at + path, body: JSON.stringify(body), contentType: 'application/json', ...more });
+const noise = (w: Leaving) => isNoise(w, fieldsOf(w).fields);
+const same = (a: Leaving, b: Leaving) => {
+  const k = requestKey(a, 's');
+  return k !== undefined && k === requestKey(b, 's');
+};
+
+it('telemetry, autosave and questions sent by POST do not count', () => {
+  for (const p of ['/collect', '/api/telemetry', '/v1/track', '/draft/7/autosave', '/api/heartbeat', '/api/search', '/orders/list', '/api/getOrders', '/v1/calculate', '/coupon/validate', '/api/log-event']) assert.ok(noise(json(p, { a: 1 })), p);
+  assert.ok(noise({ ...json('/x', {}), beacon: true }));
+  assert.ok(noise({ method: 'POST', url: 'https://o1.ingest.sentry.io/api/1/store' }));
+  assert.ok(noise(json('/graphql', { query: 'query Cart { cart { id } }' })));
+  assert.ok(noise(json('/graphql', { operationName: 'GetOrders', extensions: { persistedQuery: { version: 1 } } })));
+});
+
+it('orders, messages, deletions and logins do', () => {
+  for (const p of ['/order', '/api/orders', '/checkout', '/cart/add', '/messages', '/login', '/api/o', '/trackers/new', '/listings', '/playlists']) assert.ok(!noise(json(p, { a: 1 })), p);
+  assert.ok(!noise({ method: 'DELETE', url: at + '/api/status' }));
+  assert.ok(!noise(json('/graphql', { query: 'mutation PlaceOrder { placeOrder { id } }' })));
+  assert.ok(!noise(json('/graphql', { operationName: 'PlaceOrder', extensions: {} })));
+});
+
+it('the same request: clocks, tokens and random ids are left out', () => {
+  const order = (x: object) => json('/order', { item: 'mug', qty: 1, ...x });
+  assert.ok(same(order({ ts: Date.now(), requestId: crypto.randomUUID() }), order({ ts: Date.now() + 5000, requestId: crypto.randomUUID() })));
+  assert.ok(same(order({ order: { ref: crypto.randomUUID() } }), order({ order: { ref: crypto.randomUUID() } })));
+  assert.ok(same(json('/order?_=171', { a: 1 }), json('/order?_=172', { a: 1 })));
+  const form = (csrf: string, qty = '1') => ({ method: 'POST', url: at + '/order', body: `qty=${qty}&csrf_token=${csrf}`, contentType: 'application/x-www-form-urlencoded' });
+  assert.ok(same(form('abc'), form('def')));
+  assert.ok(!same(form('abc'), form('abc', '2')));
+});
+
+it('not the same: another item, quantity, date or address, or a body that cannot be read', () => {
+  const a = { item: 'mug', qty: 1, day: '2027-01-04' };
+  for (const b of [{ ...a, item: 'cup' }, { ...a, qty: 2 }, { ...a, day: '2027-01-05' }]) assert.ok(!same(json('/order', a), json('/order', b)));
+  assert.ok(!same(json('/order', { productId: crypto.randomUUID() }), json('/order', { productId: crypto.randomUUID() })), 'a random id that names a thing');
+  assert.ok(!same(json('/order/1', a), json('/order/2', a)));
+  const blob = { method: 'POST', url: at + '/order', body: new Uint8Array([0, 1, 2, 255]) };
+  assert.ok(!same(blob, blob));
+  assert.ok(!same(json('/o', a, { opaque: true }), json('/o', a, { opaque: true })));
+});
+
+it('multipart fields are read, files by name and size', () => {
+  const b = 'X';
+  const body = `--X\r\nContent-Disposition: form-data; name="qty"\r\n\r\n2\r\n--X\r\nContent-Disposition: form-data; name="photo"; filename="a.png"\r\nContent-Type: image/png\r\n\r\nabcd\r\n--X--\r\n`;
+  assert.deepEqual([...fieldsOf({ method: 'POST', url: at, body, contentType: `multipart/form-data; boundary=${b}` }).fields], [['qty', '2'], ['photo', 'a.png (4 bytes)']]);
+});
+
+it('a path is shown without query, addresses, numbers and tokens', () => {
+  assert.equal(safePath(at + '/users/ada%40example.com/orders?token=abc'), '/users/•/orders');
+  assert.equal(safePath(at + '/o/9b2f7c1e-3c1a-4a55-9b7e-0123456789ab/pay'), '/o/•/pay');
+  assert.equal(safePath(at + '/call/+44 7700 900123'), '/call/•');
+  assert.equal(safePath(at + '/orders/17'), '/orders/17');
+});
+
+it('what an answer means', () => {
+  assert.deepEqual([201, 303, 422, 429, 408, 500, 503].map((status) => outcomeOf({ status })), ['ok', 'ok', 'refused', 'refused', 'unclear', 'unclear', 'unclear']);
+  assert.deepEqual(['ERR_EMPTY_RESPONSE', 'ECONNRESET', 'TIMED_OUT', 'ERR_ABORTED', 'ERR_CONNECTION_REFUSED', 'ENOTFOUND', 'ERR_CERT_DATE_INVALID'].map((failed) => outcomeOf({ failed })), ['unclear', 'unclear', 'unclear', 'unclear', 'unsent', 'unsent', 'unsent']);
+  assert.equal(outcomeOf({}), 'unclear');
+});
+
+it('the ledger: only what a step caused, told once, and no field value in the record', () => {
+  const l = new Ledger();
+  const w = json('/order', { name: 'Ada Lovelace', card: '4111111111111111' });
+  assert.equal(l.leaving(w, 'p'), undefined, 'before any step');
+  l.begin('p', at + '/form');
+  assert.equal(l.leaving({ ...w, own: false }, 'p'), undefined, 'a page that has just opened');
+  assert.equal(l.leaving(w, 'other tab'), undefined);
+  assert.equal(l.leaving({ method: 'GET', url: at }, 'p'), undefined);
+  const id = l.leaving(json('/buy', { name: 'Ada Lovelace', card: '4111111111111111' }), 'p');
+  assert.equal(l.receipt(), 'sent: POST /buy → no answer yet: it may have gone through');
+  assert.equal(l.receipt(), '');
+  const copy = l.state();
+  l.answered(id, 201);
+  assert.ok(l.covers(copy) && !new Ledger(copy).covers(l.state()));
+  assert.equal(l.receipt(), 'sent: earlier POST /buy → 201');
+  assert.doesNotMatch(JSON.stringify(l.state()), /Ada|4111/);
+});
+
+it('what a page keeps sending by itself does not become the agent\'s', () => {
+  const l = new Ledger();
+  const poll = json('/api/room', { v: 1 });
+  l.leaving(poll, 'p');
+  l.leaving(poll, 'p');
+  l.begin('p', at);
+  assert.equal(l.leaving(poll, 'p'), undefined);
+  assert.ok(l.leaving(json('/api/room/book', { v: 1 }), 'p'));
+});

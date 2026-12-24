@@ -434,6 +434,8 @@ export interface SessionCtx {
   agent?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
+  /** the session's ledger of writes: engines report each request that changes something as it leaves, and its answer */
+  writes?: import('./writes/index.ts').Ledger;
 }
 
 export interface Engine {

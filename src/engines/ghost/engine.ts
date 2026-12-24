@@ -262,6 +262,9 @@ interface Live {
   hasPage: boolean;
   /** operations queued or running: a busy page is never evicted */
   busy: number;
+  /** documents loaded so far, and the one the agent's last action was aimed at */
+  docs: number;
+  acted: number;
 }
 
 /** Remember a JSON answer: the newest per path, bounded in number and weight. */
@@ -385,6 +388,7 @@ export class GhostEngine implements Engine {
     op.events.push(...extra);
     return this.serial(l, async () => {
       this.touch(l, ctx);
+      if (action.do !== 'probe' && action.do !== 'wait' && action.do !== 'log') l.acted = l.docs;
       const res = await this.callPage(l, { t: 'act', action, limits: this.limits, budgetMs: this.budget(op) } as any, op);
       if (res.noHistory) return this.historyGo(l, ctx, op, -1, res);
       return this.after(l, ctx, op, res);
@@ -521,7 +525,7 @@ export class GhostEngine implements Engine {
     const proc = await span('ghost-spawn', () => this.takeProc());
     const live: Live = {
       id: ctx.id, proc, ctx, docUrl: '', url: '', status: 0, method: 'GET', headers: {}, history: [], index: -1, session: {},
-      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], data: [], hasPage: false, busy: 1,
+      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], data: [], hasPage: false, busy: 1, docs: 0, acted: -1,
     };
     this.wire(live);
     const raced = this.sessions.get(ctx.id);
@@ -661,6 +665,7 @@ export class GhostEngine implements Engine {
     }
     const origin = originOf(doc.url);
     live.docUrl = doc.url;
+    live.docs++;
     live.data = [];
     live.url = doc.url;
     live.status = doc.status;
@@ -813,7 +818,7 @@ export class GhostEngine implements Engine {
           return reply({ error: 'CORS preflight refused' });
         }
       }
-      const r = await this.fetchFn(ctx, { url: url.href, method: method as any, kind, body, contentType: ctype, credentials: creds, site, referer, headers, maxBytes: max });
+      const r = await this.fetchFn(ctx, { url: url.href, method: method as any, kind, body, contentType: ctype, credentials: creds, site, referer, headers, maxBytes: max, own: live.docs === live.acted });
       live.netBytes += r.bytes.byteLength;
       if (!same && m.mode === 'no-cors') return reply({ url: r.url, status: 0, headers: [], body: new Uint8Array(0) });
       if (!same && !corsAllows(r.headers, pageOrigin, creds)) {

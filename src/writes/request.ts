@@ -1,0 +1,208 @@
+// What a request that is about to leave amounts to: does it count as a write, which fields does it carry, is it the same
+// one as before, and how may it be shown. Pure functions; docs/research/SAFE-WRITES.md has the reasons.
+
+import { createHmac } from 'node:crypto';
+import { hostMatcher, TRACKER_HOSTS } from '../engines/chrome/blocklist.ts';
+
+/** A request at the point where an engine would send it. */
+export interface Leaving {
+  method: string;
+  url: string;
+  body?: string | Uint8Array;
+  contentType?: string;
+  /** a page load (a form submission), not something a script fetches */
+  nav?: boolean;
+  /** false: asked for by another document than the one the agent's step acted on (a page that has just opened) */
+  own?: boolean;
+  /** navigator.sendBeacon and the like */
+  beacon?: boolean;
+  /** it has a body that could not be read whole (a file) */
+  opaque?: boolean;
+}
+
+export const isWrite = (method: string): boolean => !/^(?:GET|HEAD|OPTIONS|TRACE|CONNECT)$/i.test(method);
+
+// ───────────────────────────── noise ─────────────────────────────
+
+const tracker = hostMatcher(TRACKER_HOSTS);
+const NOISE_HOST = /(?:^|\.)(?:sentry\.io|bugsnag\.com|rollbar\.com|datadoghq\.(?:com|eu)|newrelic\.com|logrocket\.(?:io|com)|posthog\.com|intake\.[\w.-]+|(?:analytics|telemetry|metrics|stats|beacon|collector|rum|tracking)\.[\w-]+\.[\w.-]+)$/i;
+/** a path part that is telemetry, or keeps a draft or a presence: nothing a person would call sending */
+const NOISE_PART = /^(?:collect|analytics|telemetry|tracking|track|beacons?|metrics?|rum|pixel|impressions?|pageviews?|client[-_]?(?:logs?|errors?|events?)|log[-_]?events?|error[-_]?reports?|envelope|csp[-_]?reports?|web[-_]?vitals|auto[-_]?saves?|drafts?|heart[-_]?beats?|keep[-_]?alive|ping|presence|typing|mark[-_]?(?:as[-_]?)?(?:read|seen)|seen|activity[-_]?log)$/i;
+/** the last path part names a question, not an act: getOrders, search, rates:calculate (but not "checkout") */
+const READ_PART = /^(?:get|list|search|query|find|fetch|read|load|lookup|count|filter|suggest(?:ions?)?|auto[-_]?complete|typeahead|validate|validation|verify[-_]?address|check|preview|estimates?|calculate|quotes?|status|facets|options)(?=$|[A-Z_\-.:])/;
+const reads = (name: string): boolean => READ_PART.test(name.slice(0, 1).toLowerCase() + name.slice(1));
+
+/** GraphQL: the operation and whether it changes anything; undefined when the body is not GraphQL. */
+export function graphql(fields: Map<string, string>, url: string): { name: string; mutation: boolean } | undefined {
+  const q = fields.get('query') ?? fields.get('0.query');
+  const op = fields.get('operationName') ?? fields.get('0.operationName') ?? '';
+  const looks = q !== undefined && /^\s*(?:#[^\n]*\n\s*)*(?:query|mutation|subscription|fragment|\{)/.test(q);
+  if (!looks && !(op && /graphql|gql/i.test(url))) return undefined;
+  const m = q === undefined ? null : /\bmutation\b\s*(\w+)?/.exec(q.replace(/"(?:\\.|[^"\\])*"/g, '""'));
+  // a stored query is sent by name only: the name has to tell
+  const mutation = q !== undefined ? !!m : !reads(op) && !/(?:Query|List|Page)$/.test(op);
+  return { name: op || m?.[1] || '', mutation };
+}
+
+const parts = (url: string): string[] => {
+  try {
+    return new URL(url).pathname.split('/').filter(Boolean).map(decode);
+  } catch {
+    return [];
+  }
+};
+
+/** Telemetry, autosave and questions asked by POST: they neither get a receipt nor a question. */
+export function isNoise(w: Leaving, fields: Map<string, string>): boolean {
+  if (w.beacon) return true;
+  let host = '';
+  try {
+    host = new URL(w.url).hostname;
+  } catch {
+    return true;
+  }
+  if (!w.nav && (tracker(host) || NOISE_HOST.test(host))) return true;
+  const p = parts(w.url);
+  if (!w.nav && p.some((x) => NOISE_PART.test(x))) return true;
+  if (/^DELETE$/i.test(w.method)) return false;
+  if (reads(p[p.length - 1] ?? '')) return true;
+  const g = graphql(fields, w.url);
+  return !!g && !g.mutation;
+}
+
+// ───────────────────────────── fields ─────────────────────────────
+
+const MAX_FIELDS = 200;
+const MAX_BODY = 256 * 1024;
+
+const decode = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
+function flatten(v: unknown, at: string, out: Map<string, string>, depth = 0): void {
+  if (out.size >= MAX_FIELDS) return;
+  if (v && typeof v === 'object' && depth < 8) {
+    for (const [k, x] of Object.entries(v)) flatten(x, at ? `${at}.${k}` : k, out, depth + 1);
+    return;
+  }
+  put(out, at || 'value', v === null || v === undefined ? '' : typeof v === 'object' ? '…' : String(v));
+}
+
+/** a name sent twice (two ticked boxes) keeps both values */
+function put(out: Map<string, string>, name: string, value: string): void {
+  const had = out.get(name);
+  out.set(name, had === undefined ? value : `${had}, ${value}`);
+}
+
+function multipart(text: string, boundary: string, out: Map<string, string>): void {
+  for (const part of text.split(`--${boundary}`).slice(1)) {
+    const at = part.indexOf('\r\n\r\n');
+    if (at < 0 || out.size >= MAX_FIELDS) continue;
+    const head = part.slice(0, at);
+    const name = /\bname="([^"]*)"/i.exec(head)?.[1];
+    if (name === undefined) continue;
+    const file = /\bfilename="([^"]*)"/i.exec(head)?.[1];
+    const value = part.slice(at + 4).replace(/\r\n$/, '');
+    put(out, name, file === undefined ? value : file ? `${file} (${value.length} bytes)` : '');
+  }
+}
+
+/** The body's fields by name (`items.0.sku`); `whole`: false when it is of a kind that has none we can read. */
+export function fieldsOf(w: Leaving): { fields: Map<string, string>; whole: boolean } {
+  const fields = new Map<string, string>();
+  if (w.body === undefined || w.body.length === 0) return { fields, whole: !w.opaque };
+  if (w.body.length > MAX_BODY) return { fields, whole: false };
+  const text = typeof w.body === 'string' ? w.body : Buffer.from(w.body.buffer, w.body.byteOffset, w.body.byteLength).toString('utf8');
+  const type = (w.contentType ?? '').toLowerCase();
+  const boundary = /boundary="?([^";]+)"?/i.exec(w.contentType ?? '')?.[1];
+  if (type.startsWith('multipart/') && boundary) {
+    multipart(text, boundary, fields);
+    return { fields, whole: !w.opaque && fields.size < MAX_FIELDS };
+  }
+  // scripts often send JSON as text/plain
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      flatten(JSON.parse(text), '', fields);
+      return { fields, whole: !w.opaque && fields.size < MAX_FIELDS };
+    } catch {}
+  }
+  if (type.startsWith('application/x-www-form-urlencoded') || (/^[\w%.\-[\]+*]+=[^\s]*$/.test(text) && !type.startsWith('application/octet'))) {
+    for (const [k, v] of new URLSearchParams(text)) if (fields.size < MAX_FIELDS) put(fields, k, v);
+    return { fields, whole: !w.opaque && fields.size < MAX_FIELDS };
+  }
+  if (/[\u0000-\u0008\u000e-\u001f\ufffd]/.test(text)) return { fields, whole: false };
+  fields.set('body', text);
+  return { fields, whole: !w.opaque };
+}
+
+// ───────────────────────────── the same request ─────────────────────────────
+
+const last = (name: string) => name.split(/[.[\]]+/).filter(Boolean).pop() ?? name;
+/** fields a page makes up anew for each request */
+const FRESH_NAME = /^(?:_?csrf\w*|xsrf\w*|_token|csrf[-_]?token|authenticity_token|__requestverificationtoken|__viewstate\w*|__eventvalidation|nonce|_?ts|_t|_|timestamp|time|now|sent_?at|created_?at|client_?time|cb|cachebuster|rand(?:om)?|(?:x[-_])?(?:request|trace|correlation|idempotency|attempt|client_?mutation|event|span|transaction)[-_]?(?:id|key|token)?|idempotencykey|clientmutationid|(?:g-)?recaptcha\w*|g-recaptcha-response|cf-turnstile-response|h-captcha-response|captcha\w*)$/i;
+/** a random-looking value under such a name says which thing is meant: another one is another request */
+const THING = /(?:item|product|sku|variant|seat|room|offer|listing|plan|price|account|user|customer|member|cart|basket|address|card|payee|recipient|method|file|photo|post|thread|to)[-_.]?(?:id|key|uuid|ref|token)?s?$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** made of random characters: a UUID, a long hex number, a token (words and sentences are not) */
+export function isRandom(v: string): boolean {
+  if (UUID.test(v)) return true;
+  if (v.length < 20 || !/^[\w\-+/=.~:]+$/.test(v)) return false;
+  if (/^[0-9a-f]+$/i.test(v)) return /\d/.test(v);
+  return /\d/.test(v) && /[a-z]/i.test(v) && !/[a-z]{12}/.test(v);
+}
+
+/** a clock reading: seconds, milliseconds or an ISO time, within an hour of now (a booked date is not) */
+function isClock(v: string, now: number): boolean {
+  let t = NaN;
+  if (/^\d{10}(?:\.\d+)?$/.test(v)) t = Number(v) * 1000;
+  else if (/^\d{13}(?:\.\d+)?$/.test(v)) t = Number(v);
+  else if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(v)) t = Date.parse(v);
+  return Math.abs(t - now) < 3_600_000;
+}
+
+const isFresh = (name: string, v: string, now: number): boolean => FRESH_NAME.test(last(name)) || isClock(v, now) || (isRandom(v) && !THING.test(last(name)));
+
+/** The fields that say what the request is about: those a page makes up anew each time left out. */
+export function lasting(fields: Map<string, string>, now = Date.now()): [string, string][] {
+  return [...fields].filter(([k, v]) => !isFresh(k, v, now));
+}
+
+/** Names the request: equal for two requests that would do the same. Undefined when its body cannot be read. Keyed, so the values cannot be read back. */
+export function requestKey(w: Leaving, secret: string, now = Date.now()): string | undefined {
+  const { fields, whole } = fieldsOf(w);
+  if (!whole) return undefined;
+  let u: URL;
+  try {
+    u = new URL(w.url);
+  } catch {
+    return undefined;
+  }
+  const rows = [...lasting(new Map(u.searchParams), now).map(([k, v]) => ['?' + k, v]), ...lasting(fields, now)].map(([k, v]) => JSON.stringify([k, v.trim()])).sort();
+  return createHmac('sha256', secret).update(JSON.stringify([w.method.toUpperCase(), u.origin, u.pathname, rows])).digest('base64url').slice(0, 16);
+}
+
+// ───────────────────────────── showing it ─────────────────────────────
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+/** The path as it may be shown and stored: no query, and no part that could be a person's address, number or token. */
+export function safePath(url: string): string {
+  const p = parts(url).map((x) => (/@/.test(x) || isRandom(x) || /\d{9,}/.test(x.replace(/[\s\-+().]/g, '')) ? '•' : clip(x.replace(/\s+/g, ' '), 32)));
+  return clip('/' + p.join('/'), 60);
+}
+
+/** `/order`, or `pay.example/charge` when it does not go to the page's own site. */
+export function shownPath(url: string, page?: string): string {
+  try {
+    const u = new URL(url);
+    if (page && new URL(page).origin === u.origin) return safePath(url);
+    return u.host + safePath(url);
+  } catch {
+    return safePath(url);
+  }
+}

@@ -32,6 +32,7 @@ import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
 import { detectBotWall } from './net/botwall.ts';
 import { liveStep } from './guard/actions.ts';
+import { aroundStep, ledgerFor } from './writes/index.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
@@ -352,6 +353,7 @@ export class RunCtx {
       timeoutMs: rt.callTimeout(rec.emulate ?? rt.opts.emulate),
       signal,
       url: rec.page?.url,
+      writes: ledgerFor(rt, rec),
     };
     if (rec.page) this.baseline = { blocks: rec.page.blocks.map((b) => ({ hx: b.hx, r: b.r, i: [blockText(b)] })) };
   }
@@ -3395,6 +3397,10 @@ export class RuntimeImpl implements Runtime {
 
   /** One step of a program, with the run loop's rules (confirm tokens, one escalation retry). Stored programs use it too. */
   async execStep(rc: RunCtx, step: Step): Promise<void> {
+    return aroundStep(rc, step, () => this.execStepNow(rc, step));
+  }
+
+  private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
     // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
@@ -3577,6 +3583,8 @@ export class RuntimeImpl implements Runtime {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
     for (const n of rc.notes) head.push('note: ' + n);
+    const sent = rc.interactive && rc.ctx.writes?.receipt();
+    if (sent) head.push(sent);
 
     const parts = [...head.map((h) => rc.guard.redact(h)), ...rc.out];
     if (viewText) {
@@ -3592,6 +3600,7 @@ export class RuntimeImpl implements Runtime {
 
     rec.cookies = rc.jar.all();
     rec.guard = rc.guard.state();
+    rec.writes = rc.ctx.writes?.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
     } catch (e) {

@@ -98,6 +98,8 @@ interface Out {
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
+/** actions that send nothing by themselves: what the page sends then is not theirs */
+const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot: true, har: true, dialog: true, hover: true, scroll: true, handoff: true };
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
@@ -986,6 +988,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // a navigation that failed left the browser's error page here; the agent was shown the page before it
           if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
         }
+        if (!LOOKING[action.do]) d.actDoc = d.docSeq;
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {
           const out: Out = {};
