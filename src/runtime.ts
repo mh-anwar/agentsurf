@@ -835,7 +835,7 @@ export class RunCtx {
       }
       if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
       // a text that reads like an instruction, and only a layout can tell whether a person sees it: the browser settles that
-      if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && page.kind === 'html') {
+      if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && page.kind === 'html' && page.blocks.some((b) => b.dim === 3)) {
         flagInjections(page, this.rt.deps.scoreInjection);
         if (page.blocks.some((b) => b.dim === 3) && (await this.realBrowser())) {
           settle = true;
