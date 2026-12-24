@@ -88,6 +88,7 @@ interface TableState {
 const MAX_BLOCKS = 6000;
 export const TRUNCATED = 'very large page: truncated (find() still searches all of it)';
 const MAX_LABEL = 110;
+const MAX_HEADLINE = 300;
 const PUNCT_ONLY = /^[\s|·•»«›‹>\-–—*/\\,.:;()\[\]]*$/;
 
 /** Label text without the decoration forms put around it ("Name:", "Email *"). */
@@ -347,7 +348,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const clip = (s: string, max = MAX_LABEL) => (s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s);
 
   /** The name of an interactive element: visible text first, then ARIA, then image alt, then title. */
-  const labelOf = (n: LNode, a: Record<string, string>): string => {
+  const labelOf = (n: LNode, a: Record<string, string>, max = MAX_LABEL): string => {
     const sAlt = labelAlt;
     labelAlt = '';
     inLabel++;
@@ -369,14 +370,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       const d = findDesc(n, (x) => !!x.a && !!(x.a.title || x.a['aria-label']));
       if (d) l = squash(d.a!.title || d.a!['aria-label'] || '');
     }
-    return clip(l);
+    return clip(l, max);
   };
 
   /**
    * A link or clickable box around a whole card (a house with its price and rooms, a train with its times) is too much
    * for a name: its heading, or its first words, name it and the rest is read as the text it is.
    */
-  const cardOf = (n: LNode): { l: string; rest: string } | undefined => {
+  const cardOf = (n: LNode, max = MAX_LABEL): { l: string; rest: string } | undefined => {
     if (inLabel || mute || wc(n) < 8) return undefined;
     inLabel++;
     const sAlt = labelAlt;
@@ -387,10 +388,16 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     inLabel--;
     for (const x of all) if (typeof x !== 'string') actCount--;
     const full = inlineToText(all);
-    if (full.length <= MAX_LABEL) return undefined;
+    if (full.length <= Math.min(max, MAX_LABEL)) return undefined;
     const parts = full.split(' | ');
     const at = head && head.length <= MAX_LABEL ? parts.findIndex((p) => p === head) : parts.findIndex((p) => /\p{L}{3}/u.test(p));
-    if (at < 0 || parts.length < 3) return undefined;
+    if (at < 0) return undefined;
+    if (parts.length < 2) {
+      // one run of text: the name ends at a word, and what it leaves out is read after it
+      if (full.length <= max) return undefined;
+      const cut = full.lastIndexOf(' ', 78);
+      return cut > 20 ? { l: full.slice(0, cut) + '…', rest: '…' + full.slice(cut + 1) } : undefined;
+    }
     return { l: clip(parts[at]), rest: parts.filter((p, i) => i !== at && p !== parts[at]).join(' | ') };
   };
 
@@ -516,8 +523,9 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (!href || !/^https?:/i.test(href)) return walkChildren(n);
     // "#/active" is an address of an app that keeps its routes in the fragment, not a place on this page
     if (href.split('#')[0] === pageNoHash && href.includes('#') && !/#!?\//.test(href)) return PERMALINK.test(squash(plainText(n))) ? undefined : walkChildren(n);
-    const card = cardOf(n);
-    let l = card?.l ?? labelOf(n, a);
+    const card = cardOf(n, MAX_HEADLINE);
+    // a headline is read nowhere else: it is not cut like the name of a button
+    let l = card?.l ?? labelOf(n, a, MAX_HEADLINE);
     if (!l) l = nameFromHref(href);
     const act = linkAct(l, href);
     if (n.n !== undefined) act.n = n.n;
@@ -562,7 +570,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const doButton = (n: LNode, a: Record<string, string>, isInput: boolean) => {
     const type = (a.type ?? (isInput ? 'text' : 'submit')).toLowerCase();
     if (type === 'reset') return;
-    let l = isInput ? squash(a.value ?? '') || squash(a.alt ?? '') || squash(a['aria-label'] ?? '') || squash(a.title ?? '') : labelOf(n, a);
+    const card = isInput ? undefined : cardOf(n, 80);
+    let l = card ? card.l : isInput ? squash(a.value ?? '') || squash(a.alt ?? '') || squash(a['aria-label'] ?? '') || squash(a.title ?? '') : labelOf(n, a);
     if (!l) l = isInput ? (type === 'submit' ? 'Submit' : '') : squash(a.value ?? '') || squash((a.name ?? '').replace(/[_\-]+/g, ' '));
     if (!isInput) l = named(n, a, l);
     const toggle = TOGGLES[a.role ?? ''];
@@ -574,7 +583,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       const hint = submits && form >= 0 ? '' : iconHint(n, a);
       l = submits && form >= 0 ? 'Submit' : hint ? hint + ' (icon)' : 'unlabeled button';
     }
-    l = clip(l, 80);
+    l = clip(l, card ? MAX_LABEL : 80);
     if (submits && form >= 0 && !forms[form].js) {
       const fi = addField({ name: a.name ?? '', type: 'submit', value: a.value ?? '', label: l });
       const act: Act = { f: 'S' + hash(formKeyOf() + '\n' + (a.name ?? '') + '\n' + (a.value ?? '') + '\n' + l), k: 'button', l, form, fi };
@@ -586,6 +595,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return void pushAct(withTid(act, a));
     }
     pushAct(withTid(mkClick(n, a, l, 'button'), a));
+    if (card) pushText(' | ' + card.rest);
   };
 
   const doInput = (n: LNode, a: Record<string, string>) => {
@@ -1458,11 +1468,19 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
         }
       } else if (!containsInteractive(n) && wc(n) <= 40) {
         // a jsaction / aria-label + tabindex element is named by its aria-label ("1 stars, 112 reviews"), not by the bare "1" it shows
-        const l = (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : clip(named(n, a, labelOf(n, a)));
+        const card = a['aria-label'] || TOGGLES[role ?? ''] ? undefined : cardOf(n);
+        const l = card ? card.l : (a.jsaction !== undefined || (!role && a.tabindex !== undefined)) && a['aria-label'] ? clip(squash(a['aria-label'])) : clip(named(n, a, labelOf(n, a)));
         if (l) {
           const k: Act['k'] = TOGGLES[role ?? ''] ?? (role === 'button' ? 'button' : 'click');
           if (BLOCK.has(tag)) boundary();
           pushAct(withTid(mkClick(n, a, l, k), a));
+          if (card) pushText(' | ' + card.rest);
+          else if (l === squash(a['aria-label'] ?? '')) {
+            // named "Exchange rates" and showing "USD 5.64": what it shows is read as well
+            const shows = squash(plainText(n));
+            const said = l.toLowerCase();
+            if (shows && !shows.toLowerCase().split(' ').every((w) => said.includes(w))) pushText(' ' + shows);
+          }
           if (BLOCK.has(tag)) boundary();
           return;
         }

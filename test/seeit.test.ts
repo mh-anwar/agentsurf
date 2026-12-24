@@ -302,3 +302,36 @@ describe('after a miss', () => {
     assert.equal(e('https://shop.com/', 'https://other.ca/'), undefined);
   });
 });
+
+// ── more of the same kind, found on 59 sites drawn at random (docs/research/SEE-IT.md) ──
+const HEADLINE = 'Council approves the long delayed harbour tunnel after a night of debate, and the first diggers are expected at the eastern shore before the end of March';
+pages['/names'] = page('Names', `<main><h1>News</h1><a href="/tunnel">${HEADLINE}</a>
+<a href="/learn" style="display:block"><h3>Learn the language</h3><p>${LOREM}</p></a><button><b>Ask why a number moved</b><span style="display:block">${LOREM.slice(0, 160)}</span></button>
+<button style="display:inline-flex"><span>1</span><span>2.27</span></button><button><span>H</span><sub>2</sub><span>O</span></button><div tabindex=0 aria-label="Exchange rates" style="cursor:pointer"><span>USD</span> <span>5.64</span></div></main>`);
+pages['/ink'] = page('Ink', `<main><hero-box></hero-box><card-box><p id=slotted style="color:#fff">Slotted on a dark card</p></card-box><div style="position:relative;height:60px"><div class=bg style="position:absolute;inset:0"></div><p style="position:relative;color:#fff">Beside its dark box</p></div>
+<div><p style="color:#fff">Invisible white on white</p></div></main><style>.bg{background:#013}</style><script>
+customElements.define('hero-box',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>.h{position:relative;height:80px}.h::before{content:"";position:absolute;inset:0;background:#024}h1{position:relative;color:#fff;margin:0}</style><div class=h><h1>A guide for your journey</h1></div>'}});
+customElements.define('card-box',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<style>div{background:#203}</style><div><slot></slot></div>'}});</script>`);
+
+describe('gaps found by comparing with what is visible', () => {
+  it('a headline and the text of a small card are not cut off', async () => {
+    for (const engine of ['wire', 'chrome']) {
+      const a = await visit('/names', engine);
+      assert.ok(a.first.includes(`[${HEADLINE}]`), a.first);
+      assert.match(a.first, /\[Learn the language\]\d+ \| Two rooms and a kitchen.*or longer\./);
+      // one run of text: the name ends at a word, the rest stands after it, and no word is lost
+      assert.ok(a.first.replace(/…\]\d+ \| …/g, ' ').includes(`[Ask why a number moved ${LOREM.slice(0, 160)}`), a.first);
+    }
+  });
+  it('two boxes side by side are two words, a chemical formula is one', async () => {
+    const a = await visit('/names');
+    assert.match(a.first, /\[1 2\.27\]/, a.first);
+    assert.match(a.first, /\[H2O\]/);
+    assert.match(a.first, /\[Exchange rates\]\d+ USD 5\.64/, 'what a named box shows is read');
+  });
+  it('white text on a dark box is read, inside a web component too; white on white is not', async () => {
+    const a = await visit('/ink');
+    for (const t of ['A guide for your journey', 'Slotted on a dark card', 'Beside its dark box']) assert.ok(a.first.includes(t), t + '\n' + a.first);
+    assert.doesNotMatch(a.first, /Invisible/);
+  });
+});
