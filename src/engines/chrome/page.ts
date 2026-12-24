@@ -2305,6 +2305,15 @@ export class PageDriver {
     return now - Math.max(agent ? this.lastOwnNet : this.lastNet, since);
   }
 
+  /** Wait until the document is parsed (DOMContentLoaded); false when it is not by `deadline`, or the page is gone. */
+  async parsed(deadline: number): Promise<boolean> {
+    while (!this.dclAt && !this.loaded(Date.now())) {
+      if (Date.now() >= deadline || this.crashed || this.cdp.closed) return false;
+      await sleep(10);
+    }
+    return true;
+  }
+
   /**
    * Wait until the page has loaded and both the network and the DOM have been quiet for a moment.
    * Never waits past `deadline`. Says so in `events` when it had to give up.

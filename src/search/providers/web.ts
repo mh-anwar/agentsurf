@@ -9,6 +9,9 @@ import { all, bodyText, WALL_COOLDOWN_SEC, checkStatus, cls, decodeEntities, enc
 
 const HTML_HEADERS = { accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8', 'accept-language': 'en-US,en;q=0.9' };
 
+/** a results page in the browser that shows this many when it is parsed is read then, not when its scripts are done */
+const MIN_EARLY = 5;
+
 /** Bot walls look alike everywhere: a captcha title, an anomaly form, a proof-of-work page. */
 export function botWall(doc: Doc): string | undefined {
   const title = doc.meta.title.toLowerCase();
@@ -148,7 +151,8 @@ export function bingHtml(): Provider {
     name: 'bing-html', kind: 'web', rank: 35, family: 'bing', siteOp: true,
     available: () => true,
     async search(q, { n, fetch }) {
-      const l = await getDoc(fetch, { url: `https://www.bing.com/search?q=${enc(q)}&setlang=en-US`, headers: HTML_HEADERS }, 'bing-html');
+      const enough = (doc: Doc) => parseBingHtml(doc, n).length >= MIN_EARLY;
+      const l = await getDoc(fetch, { url: `https://www.bing.com/search?q=${enc(q)}&setlang=en-US`, headers: HTML_HEADERS, enough }, 'bing-html');
       return parseBingHtml(guard(l, 'bing-html'), n);
     },
   };
@@ -174,7 +178,8 @@ export function brave(): Provider {
     name: 'brave', kind: 'web', rank: 11, family: 'brave', siteOp: true,
     available: () => true,
     async search(q, { n, fetch }) {
-      const l = await getDoc(fetch, { url: `https://search.brave.com/search?q=${enc(q)}&source=web`, headers: HTML_HEADERS }, 'brave');
+      const enough = (doc: Doc) => parseBraveHtml(doc, n).length >= MIN_EARLY;
+      const l = await getDoc(fetch, { url: `https://search.brave.com/search?q=${enc(q)}&source=web`, headers: HTML_HEADERS, enough }, 'brave');
       const doc = guard(l, 'brave');
       if (/\/captcha|\/pow/.test(new URL(l.url).pathname)) throw new RateLimited('brave: bot challenge', WALL_COOLDOWN_SEC);
       return parseBraveHtml(doc, n);
