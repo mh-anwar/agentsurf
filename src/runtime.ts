@@ -1751,7 +1751,8 @@ async function landed(rc: RunCtx, was: Page | Page[] | undefined, q: string, wai
   // the page itself again, as plain HTTP reads it: this address does not search, and the scripts have a box to type into
   if (!rc.isLive() && from.length === 1 && !answer() && samePageAgain(from[0], rc.page)) return false;
   // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
-  if (waitMs && !answer() && !rc.isLive() && rc.interactive && !rc.rec.engine && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
+  // (the words repeated in a title or a box, and no result that names them, may be all the HTML has)
+  if (waitMs && (!answer() || (answer() === 'echo' && !namesAny(rc.page, q))) && !rc.isLive() && rc.interactive && !rc.rec.engine && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
     await rc.navigate({ url: rc.page.url }, { from: await rc.nextTier('wire'), push: false });
   }
   const t0 = Date.now();

@@ -179,8 +179,9 @@ export function answerFor(was: Page[], page: Page, q: string, strict = false): '
   }));
   // A results page shows what it was asked: in its box, its title, a heading. (A part of the title that is a section of the
   // site, "… | University", was a line of the page before.)
-  const parts = new Set([...old].map(plain));
-  const titled = page.title.split(/ [|–—:·-] /).map(plain).some((t) => t.includes(words) && !parts.has(t));
+  // (nor is what was in its title already: "Local Events & Things to Do")
+  const parts = new Set([...[...old].map(plain), ...was.flatMap(titles)]);
+  const titled = titles(page).some((t) => t.includes(words) && !parts.has(t));
   const boxed = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && !!x.val && plain(x.val) === words));
   const shows = titled || boxed || lines.some(repeats);
   // (a search that found nothing, said with a 404, still shows the question; a page that is gone does not)
@@ -208,6 +209,9 @@ export const titledSearch = (page: Page): boolean => page.title.split(/ [|–—
 /** Letters and digits only, whatever stands between them: "San Francisco, CA" and "/san-francisco-ca/" are the same words. */
 const plain = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 
+/** The parts of a page's title: "kettle", "search results", "shop" */
+const titles = (p: Page): string[] => p.title.split(/ [|–—:·-] /).map(plain);
+
 /** Are the words of the search in this address? */
 export function spells(url: string, q: string): boolean {
   const low = url.toLowerCase();
@@ -222,6 +226,12 @@ export function spells(url: string, q: string): boolean {
   }
   return ` ${plain(at)} `.includes(` ${words} `);
 }
+
+/** Did the page keep the words it was asked: in its address, a box, or its title (the site's name, there before, aside)? */
+export const keptWords = (page: Page, q: string, from: Page): boolean =>
+  spells(page.url, q) ||
+  titles(page).some((t) => t.includes(plain(q)) && !plain(from.title).includes(t)) ||
+  page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.k === 'input' && !!x.val && plain(x.val) === plain(q)));
 
 /** The same address asked for other words; undefined when these are not in it exactly once. */
 export function respell(url: string, q: string, other: string): string | undefined {

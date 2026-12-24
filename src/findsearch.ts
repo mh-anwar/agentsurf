@@ -14,7 +14,7 @@ import { waitForChange } from './eventwait.ts';
 import { registrable } from './net/psl.ts';
 import type { RunCtx } from './runtime.ts';
 import { allActs, type Resolved } from './session.ts';
-import { answerFor, fillTemplate, saysSearch, SEARCH_WORD, spells, titledSearch } from './sitesearch.ts';
+import { answerFor, fillTemplate, keptWords, saysSearch, SEARCH_WORD, spells, titledSearch } from './sitesearch.ts';
 import { AwError, type Act, type Page } from './types.ts';
 
 export const NEEDS_SCRIPTS = "this site's search needs its scripts";
@@ -253,7 +253,7 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
     // (an article at an address with ?q= shows its links whatever is asked, and so does a menu)
     if (page && answerFor([from], page, q, true) === 'results') {
       const other = await peek(rc, fillTemplate(t, MADE_UP), AbortSignal.timeout(2000));
-      if (answerFor(other ? [from, other] : [from], page, q, true) === 'results' && (await go(t))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+      if (answerFor(other ? [from, other] : [from], page, q, true) === 'results' && (await go(t)) && keptWords(rc.page, q, from)) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
     }
     if (page && !pages.length && searchBox(page) && pathOnly(page.url).startsWith('/search')) pages.push(page.url.split('?')[0]);
     else if (page && page.stats.scripts && titledSearch(page) && !titledSearch(from)) later.push({ t, page });
@@ -272,7 +272,14 @@ async function tryWays(rc: RunCtx, from: Page, q: string, clock: SearchClock, la
   // a page that is linked as the search, or calls itself that, goes before looking for one on this page
   // (what its HTML holds without the scripts is no result)
   if (rc.interactive) {
-    for (const { t, page } of later) if (on() && (await go(t, [from, { ...page, url: fillTemplate(t, MADE_UP) }]))) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+    for (const { t, page } of later) {
+      if (!on()) break;
+      if ((await go(t, [from, { ...page, url: fillTemplate(t, MADE_UP) }])) && keptWords(rc.page, q, from)) return { where: `at ${pathOnly(t).replace('{q}', '…')}`, template: t };
+      // (the search page, but it calls the words something else in its address: its box knows)
+      const box = titledSearch(rc.page) && on() ? searchBox(rc.page) : undefined;
+      const got = box && (await typed(box, [from, rc.page], `on its search page ${pathOnly(rc.page.url).split('?')[0]}`));
+      if (got) return got;
+    }
     for (const url of new Set(pages)) {
       if (!on() || later.some((x) => x.t.startsWith(url + '?'))) break;
       await rc.navigate({ url }, { from: await rc.nextTier('wire') });

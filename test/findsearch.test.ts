@@ -57,6 +57,7 @@ describe('did the search answer?', () => {
     const news = (title: string, url: string) => compile(parseHtml(`<!doctype html><title>${title}</title><main>${filler}</main>`), url, { tier: 'wire' });
     assert.equal(answerFor([news('News', at)], news('copper kettle - results | News', at + 'search?query=copper%20kettle'), 'copper kettle'), 'echo');
     assert.equal(answerFor([news('News', at)], news('News', at + '?query=copper%20kettle'), 'copper kettle'), undefined);
+    assert.equal(answerFor([news('Events & Things to Do | News', at)], news('Events & Things to Do | News', at + '?query=things'), 'things'), undefined, 'it had that title before');
   });
   it('words in an address, however they are joined', () => {
     assert.equal(spells('https://x.example/d/durham/san-francisco-ca/', 'San Francisco, CA'), true);
@@ -108,7 +109,7 @@ async function site(answer: Answer): Promise<{ base: string; hits: string[] }> {
     if (!/favicon/.test(u.pathname)) hits.push(u.pathname + u.search);
     res.setHeader('content-type', 'text/html; charset=utf-8');
     const body = answer(u, res, req);
-    if (body === undefined) res.statusCode = 404;
+    if (body === undefined && !res.headersSent) res.statusCode = 404;
     res.end(`<!doctype html>${body ?? '<title>Gone</title><p>There is no such page here</p>'}`);
   });
   servers.push(srv);
@@ -206,6 +207,17 @@ describe("finding a site's search", () => {
     });
     assert.match(await ask(s.base, 'kettle'), /typed into this site's search box[\s\S]*Results for kettle/);
   });
+  it('on a search page that knows the words by another name: it is typed into, not taken for results', async () => {
+    const s = await site((u, res) => {
+      if (u.pathname === '/') return `<title>National Kettle Centre</title><main>${filler}</main><script>1</script>`;
+      if (u.pathname !== '/search') return undefined;
+      const w = u.searchParams.get('keyword');
+      if (!w && u.search) return void res.writeHead(302, { location: '/search' }) as undefined;
+      return w ? results(w) : `<title>Search | National Kettle Centre</title><main><form action="/search"><input type=search name=keyword></form><p><a href="/a">Kettle one</a></p><p><a href="/b">Kettle two</a></p>${filler}</main><script>1</script>`;
+    });
+    assert.match(await ask(s.base, 'kettle'), /Results for kettle/);
+    assert.ok(s.hits.includes('/search?keyword=kettle'), s.hits.join(' '));
+  });
   it('not in a lone field that asks for something else', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Monitor</title><main><form action="/sign-up"><input name=url placeholder="Your website URL"><button>Start</button></form>${filler}</main><script>1</script>` : u.pathname === '/sign-up' ? '<title>Sign up</title><form><input name=url value=kettle></form>' : undefined));
     assert.match(await ask(s.base, 'kettle'), /no search box found/);
@@ -244,6 +256,10 @@ describe('what is not a search is not called one', () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Health</title><header><button id=b>Search</button></header><main><p>Check</p><p>Now</p><form action="/symptoms"><input type=search name=symptom aria-label="Search your symptoms"></form>${filler}</main><div id=box></div><script>document.forms[0].onsubmit=(e)=>{e.preventDefault();location.href='/symptoms'};b.onclick=()=>{box.innerHTML='<input id=i type=text aria-label="Ask us">';i.onkeydown=(e)=>{if(e.key==='Enter')location.href='/treffer?wort='+i.value}}</script>` : u.pathname === '/treffer' ? results(u.searchParams.get('wort')!) : undefined));
     const t = await ask(s.base, 'kettle');
     assert.match(t, /Results for kettle/);
+  });
+  it('results drawn by script are waited for, also when the HTML repeats the words already', async () => {
+    const s = await site((u) => (u.pathname === '/' ? `<title>News</title><form action="/s"><input type=search name=q></form><main>${filler}</main><script>1</script>` : `<title>${u.searchParams.get('q')} - results | News</title><main>${filler}<div id=o></div></main><script>setTimeout(()=>{o.innerHTML='<p><a href=/a>Kettle one</a></p><p><a href=/b>Kettle two</a></p>'},200)</script>`));
+    assert.match(await ask(s.base, 'kettle'), /Kettle two/);
   });
   it('no results is an answer of the site, and is shown as one', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : '<title>Search</title><main><h1>Search</h1><p>No results found. Check the spelling.</p></main>'));
