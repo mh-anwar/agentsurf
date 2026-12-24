@@ -693,6 +693,8 @@ export class RunCtx {
     const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
     // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
     let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
+    /** a doubt about hidden text takes a real browser: the light engine has no layout either */
+    let settle = false;
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -814,6 +816,14 @@ export class RunCtx {
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
       if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
+      // a text that reads like an instruction, and only a layout can tell whether a person sees it: the browser settles that
+      if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && page.kind === 'html') {
+        flagInjections(page, this.rt.deps.scoreInjection);
+        if (page.blocks.some((b) => b.dim === 3) && (await this.realBrowser())) {
+          settle = true;
+          loaded = { ...loaded, escalate: 'some of its text may be hidden from people' };
+        }
+      }
       // many sites refuse whatever is not a browser and let one in: an ordinary visitor's browser asks once
       if (tier === 'wire' && climbs && !asFile && this.interactive && !loaded.escalate && refusedPlain(loaded) && Date.now() - (this.rt.refusedBoth.get(originOf(req.url)) ?? 0) > REFUSED_FOR_MS && (await this.realBrowser())) {
         plain = { loaded, page, wall: this.wallSeen };
@@ -841,7 +851,7 @@ export class RunCtx {
       if (tier === 'wire') {
         have = this.reusable(loaded);
         // a bot wall: the light script engine comes from the same address with less of a browser, and is refused again
-        if (isLight(up) && (plain || loaded.escalate?.startsWith('bot wall'))) up = (await this.nextTier(up)) ?? up;
+        if (isLight(up) && (plain || settle || loaded.escalate?.startsWith('bot wall'))) up = (await this.nextTier(up)) ?? up;
       }
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
@@ -4118,8 +4128,8 @@ export function flagInjections(page: Page, score: ((text: string) => number) | u
     const s = score && t && (b.k !== 'pre' || b.dim) && (b.dim || t.length >= 24) ? score(t) : 0;
     if (!b.sus && s >= (b.dim ? 0.25 : 0.5)) b.sus = 1;
     if (b.sus) n++;
-    else if (b.dim === 1 && !s) {
-      if (words(t) >= 6) pictured++;
+    else if ((b.dim === 1 || b.dim === 3) && !s) {
+      if (b.dim === 1 && words(t) >= 6) pictured++;
       delete b.dim;
     } else if (b.dim && words(t) < 3) delete b.dim; // too short to say anything
     else if (b.dim) dim++;

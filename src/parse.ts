@@ -216,6 +216,7 @@ export function parseHtml(html: string, o: ParseOptions = {}): Doc {
         else {
           down = v.st;
           ownText = !v.ownHidden;
+          if (v.doubt) node.q = v.doubt === 2 ? 3 : 4;
         }
       }
       if (tag === 'input' && (at.type ?? '').toLowerCase() === 'hidden') node.h = 1;

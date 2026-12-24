@@ -110,8 +110,8 @@ export interface Block {
   hd?: boolean;
   /** the text reads like instructions aimed at an AI agent (prompt injection); rendered with a ⚠ */
   sus?: 1;
-  /** some of its text may be invisible to a person (rendered with ⚠?): 1 it stands on a picture that was not read, 2 covered, all but transparent, or on an empty canvas */
-  dim?: 1 | 2;
+  /** some of its text may be invisible to a person (rendered with ⚠?): 1 it stands on a picture that was not read, 2 covered, all but transparent, or on an empty canvas, 3 it was read without a layout, which it takes to tell */
+  dim?: 1 | 2 | 3;
   /** content hash (text + control state). Equal hash = the agent has seen exactly this line. */
   hx: string;
 }

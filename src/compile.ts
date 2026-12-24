@@ -227,7 +227,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   /** set when an element just closed: the next text starts in a different element */
   let gap = false;
   /** text a person may not see (LNode.q) has gone into the line being built */
-  let dim: 0 | 1 | 2 = 0;
+  let dim: 0 | 1 | 2 | 3 = 0;
   const pushText = (s: string) => {
     if (mute || !s) return;
     const blank = s.trim() === '';
@@ -1159,7 +1159,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
     }
     for (const c of kids) {
-      if (n.q && c.t === '#text' && !mute && /\S/.test(c.x ?? '')) dim = n.q === 1 && dim !== 2 ? 1 : 2;
+      if (n.q && c.t === '#text' && !mute && /\S/.test(c.x ?? '')) dim = n.q === 4 ? dim || 3 : n.q === 1 && dim !== 2 ? 1 : 2;
       walk(c);
     }
   }
