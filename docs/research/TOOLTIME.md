@@ -55,7 +55,7 @@ the commit before and with one machine busy, gave 6.2 to 3.9 s and 12.3 to 9.1 s
 
 "Words kept" is the share of the old page's words the new one has; "old against old" is the same between two runs of the old side.
 Bing answers this program with other, mostly unrelated results each time. Two things looked like early reads and were not: Maps listed
-other libraries in 2 of 5 runs of the earlier measurement, and Bing's page was under half its usual length in 2 of 10. Read again on
+other libraries in 2 of 5 runs of the earlier measurement, and Bing's page had half its usual length or less in 2 of 10. Read again on
 the same page after 5 to 6 s more, the Maps list was unchanged in 12 of 12 sessions and the Bing page in 24 of 24. (None of those 24
 was as short as the two; the shorter of the two had its pager and footer.)
 
@@ -91,7 +91,8 @@ All of it applies to an agent's call only (`SessionCtx.agent`). `agentsurf test`
 - **Returning from `open()` as soon as the next `find()` would match.** The first match is not the whole list; `find()` shows all of them.
 - **Skipping the read between two steps when its view is never printed.** Reading and compiling together are about 5% of the time, and
   the read of a page that did not change is skipped already. Clicks need theirs to say when nothing happened.
-- **A shorter still-text window than 0.8 s, or a shorter rest than 1 s.** Answers from another host often take that long.
+- **A shorter still-text window than 0.8 s, or a shorter rest than 1 s.** Not measured: it saves a few tenths of a second a step and takes them from the
+  margin that keeps a page from being read too early.
 - **Rust.** See the CPU share above: the rest is the site, the browser and waiting.
 
 ## Known limits
