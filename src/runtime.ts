@@ -32,7 +32,7 @@ import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
-import { afterJs, jsString, rawText } from './jsvalue.ts';
+import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -2323,7 +2323,8 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'js() runs in a real browser page');
     const before = rc.page;
     const due = rc.stale;
-    const res = await rc.live({ do: 'js', code });
+    const reads = rc.interactive && onlyReads(code);
+    const res = await rc.live({ do: 'js', code, ...(reads ? { reads } : {}) });
     const text = jsString(res.value);
     rc.value = rc.guard.redact(text);
     rc.emit(rawText(clipTokens(text, rc.remaining)));

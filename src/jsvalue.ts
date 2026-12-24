@@ -29,6 +29,32 @@ export function rawText(s: string): string {
     .join('\n');
 }
 
+/** what a script may call and still only read the page */
+const READS = new Set(
+  ('querySelector querySelectorAll getElementById getElementsByTagName getElementsByClassName getElementsByName getAttribute hasAttribute closest matches contains item ' +
+    'map filter slice join push trim includes indexOf lastIndexOf find findIndex some every flatMap flat from reduce forEach keys values entries concat at sort reverse isArray of ' +
+    'split match matchAll test replace replaceAll startsWith endsWith substring substr toLowerCase toUpperCase toString padStart padEnd charAt stringify parse ' +
+    'String Number Boolean parseInt parseFloat decodeURIComponent encodeURIComponent getBoundingClientRect getComputedStyle getPropertyValue min max round floor ceil abs').split(' '),
+);
+
+/**
+ * Does this script only look something up (js('location.href'), a list of links as text)? Then there is nothing to wait for
+ * after it. Anything not plainly so counts as acting: an assignment, a call that is not on the list, await, a timer.
+ */
+export function onlyReads(code: string): boolean {
+  // strings go first; a quote inside a regular expression, or a template with code in it, is not taken apart
+  const bare = code.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.)*`/g, '0').replace(/\bnew\s+(?:Set|Map|URL|URLSearchParams|Date|RegExp)\s*\(/g, ' (');
+  if (/['"`]/.test(bare) || /\/[^/\n]*['"`][^/\n]*\//.test(code)) return false;
+  if (/\b(?:new|await|async|delete|import|class|yield|eval|with|while|do)\b|\+\+|--/.test(bare)) return false;
+  // names of its own are fine (const a = …); writing to anything else is not
+  const rest = bare.replace(/\b(?:const|let|var)\s+[\w$]+\s*=(?!=)/g, ' ');
+  if (/(?:^|[^=!<>])=(?![=>])|>>=|<<=/.test(rest)) return false;
+  // a call by a computed name (el[k]()) or of what a call returned
+  if (/[\])]\s*\(/.test(rest.replace(/\)\s*\(\s*\)\s*;?\s*$/, ')'))) return false;
+  for (const m of rest.matchAll(/([\w$]+)\s*(?:\?\.)?\s*\(/g)) if (!READS.has(m[1]) && !/^(?:return|typeof|if|in|of|for|function)$/.test(m[1])) return false;
+  return true;
+}
+
 const sig = (p: Page) => `${p.url}\n${p.title}\n${p.blocks.map((b) => b.hx).join(',')}`;
 
 /**

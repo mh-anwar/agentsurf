@@ -511,11 +511,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     await sleep(60); // let the page act on it (smooth scrolling, a zoom animation)
   }
 
-  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number): Promise<void> {
+  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number, textMs?: number): Promise<void> {
     const before = await d.call<any>('scroll', to);
     if (to !== 'bottom') return;
     // lazy lists load when their end comes into view: let that happen, then see whether the page grew
-    await d.settle({ deadline: settleBy(deadline), since: Date.now() });
+    await d.settle({ deadline: settleBy(deadline), since: Date.now(), textMs });
     const after = await d.call<any>('scrollInfo').catch(() => undefined);
     if (after && after.h <= before.h + 2) d.note('reached the end of the page; nothing more loaded');
     else if (after) d.note(`more content loaded (page height ${Math.round(before.h)} → ${Math.round(after.h)} px)`);
@@ -811,7 +811,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await hover(d, action.n);
         return;
       case 'scroll':
-        await scroll(d, action.to, deadline);
+        await scroll(d, action.to, deadline, d.ctx?.agent ? TEXT_STILL_MS : undefined);
         return;
       case 'wait':
         await wait(d, action, deadline, out);
@@ -963,8 +963,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
-          // a wait changes nothing itself: a page that was quiet during it need not be quiet once more after it
-          since: ctx.agent && action.do === 'wait' ? undefined : since,
+          // a wait, or a script that only looks something up, changes nothing: a page that is quiet need not be quiet once more
+          since: ctx.agent && (action.do === 'wait' || (action.do === 'js' && action.reads)) ? undefined : since,
           mark: { req: before.req, nav: before.nav },
           textMs: ctx.agent ? TEXT_STILL_MS : undefined,
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,
@@ -1013,7 +1013,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             const lazy = !!d.pending;
             d.pending = undefined;
             if (lazy) d.setActing(true);
-            await d.settle({ deadline: settleBy(deadline), since: o?.since });
+            await d.settle({ deadline: settleBy(deadline), since: o?.since, textMs: ctx.agent ? TEXT_STILL_MS : undefined });
             d.setActing(false);
           }
         }

@@ -1933,13 +1933,14 @@ export class PageDriver {
    * been loading or changing, or its text has stood still and nothing is due that could change it.
    */
   async rested(ms: number): Promise<boolean> {
-    if (this.loading) return false;
+    if (this.loading && !this.dclAt) return false;
     if (!this.awaitsAnswer() && this.netQuietFor() >= ms) {
       const idle = Number(await this.run<number>('(__awh.watchDeep(),performance.now()-__awq.last)', { timeoutMs: 2000 }).catch(() => 0));
-      if (idle >= ms && !this.loading && this.netQuietFor() >= ms) return true;
+      if (idle >= ms && this.netQuietFor() >= ms) return true;
     }
+    const doc = this.docSeq;
     const since = await this.textSince();
-    return since > 0 && this.seenText.at - Math.max(since, this.loadAt) >= ms && !this.loading && !this.textDue(Date.now(), since, 30_000);
+    return since > 0 && this.seenText.at - Math.max(since, this.loadAt || this.dclAt) >= ms && doc === this.docSeq && this.dclAt > 0 && !this.textDue(Date.now(), since, 30_000);
   }
 
   private netIdle(now: number, since: number): number {
@@ -1991,9 +1992,10 @@ export class PageDriver {
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     const textStill = async (): Promise<boolean> => {
       if (!o.textMs) return false;
+      const doc = this.docSeq;
       const text = await this.textSince();
-      const from = Math.max(text, this.loadAt || loadedAt, since);
-      return text > 0 && this.seenText.at - from >= o.textMs * this.slow && !this.loading && !this.popupUrl && loadedSeq === this.navSeq && !this.textDue(Date.now(), text);
+      const from = Math.max(text, this.loadAt || loadedAt || this.dclAt, since);
+      return text > 0 && this.seenText.at - from >= o.textMs * this.slow && (!this.loading || this.dclAt > 0) && !this.popupUrl && doc === this.docSeq && !this.textDue(Date.now(), text);
     };
     for (;;) {
       const now = Date.now();
@@ -2006,6 +2008,11 @@ export class PageDriver {
         return;
       }
       if (!this.loaded(now)) {
+        // parsed, and only other hosts' late requests (an ad's frame) hold the load event back: the text is there
+        if (this.dclAt && (await textStill())) {
+          ended('text');
+          return;
+        }
         await sleep(Math.min(20, o.deadline - now));
         if (tr) waitLoad += Date.now() - now;
         continue;
