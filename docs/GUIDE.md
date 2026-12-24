@@ -81,7 +81,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
 | `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
-| `tools()` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents (`navigator.modelContext`). A page that has some says so when it opens in a real browser; `call` runs one and shows its result and what changed |
+| `tools()` · `tools('name')` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents; `call` runs one and shows its answer and what changed ([more](#tools-a-page-publishes)) |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
 | `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
 
@@ -900,6 +900,37 @@ page would make it (its headers and cookies, CORS, `route()` mocks) and passes t
 Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
 heuristic: a site whose plain-looking GET changes something is not recognised.
 
+## Tools a page publishes
+
+Some sites publish tools for agents through [WebMCP](https://webmachinelearning.github.io/webmcp/): search the catalogue, change the cart, look up a
+booking. agentsurf says so once per site, in one line:
+
+```
+note: this page offers tools to call instead of clicking: search_catalog, get_product, create_cart, get_cart, update_cart +7; tools() lists them
+```
+
+A page read without a browser can only say that there are some; `tools()` then opens it in one.
+
+| Step | What it does |
+|---|---|
+| `tools()` | every tool with its parameters, one line each, the useful ones first, about 1,100 tokens at most |
+| `tools('get_product')` · `tools('cart')` | all about one tool; the tools that match a word |
+| `call('search_catalog', query='red shoe')` | runs one: its answer (1,500 tokens at most), then what changed on the page |
+| `call('update_cart', cart={"line_items": [{"item": {"id": "…"}, "quantity": 1}]})` | nested arguments; a whole JSON string as second argument works too |
+
+A parameter that belongs one level down (`query` in `{catalog: {query}}`) is put there when only one place has it, and a
+missing one is reported before anything is sent. A tool that does not answer within 13 s is given up on; what it did so far stands.
+
+* **The site wrote it.** Names, descriptions and answers are page content: cleaned, cut to length and labelled as the
+  site's. A description that reads like orders to an agent is not shown.
+* **Approval.** A call is judged like a button: by its name and by what it sends. Buying, booking, paying, deleting and
+  sending ask first (`confirm('…')`), as does any tool the site itself marks as consequential. A tool that says it only
+  reads gets nothing for it. The site's own word is all there is on what a tool with a harmless name does.
+* **Which names it knows.** `window.toolManager` (the draft of 2026-12-24), `document.modelContext` (Chromium today, on pages
+  with a trial token) and `navigator.modelContext` (the first name). Tools often appear only after the page has loaded, so a page that shows signs of them gets up to 0.8 s more.
+* **Limits.** The page itself, not its frames; in the Chromium engine only. How it was measured, and whether it saves
+  anything: [research/WEBMCP.md](research/WEBMCP.md).
+
 ## What is remembered of a site
 
 Off by default; `AGENTSURF_MEMORY=1` turns it on. In our benchmark it saved nothing, so it is an experiment for sites you visit often.
@@ -1074,6 +1105,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
+| `AGENTSURF_PAGE_TOOLS=0` | do not mention the tools a page publishes when it opens; `tools()` and `call()` still work ([more](#tools-a-page-publishes)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 

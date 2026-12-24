@@ -21,7 +21,9 @@ import { typeWord, watchInteractions, type Traffic } from '../../perf.ts';
 import { isOffline, netProfile, slowFactor } from '../../conditions.ts';
 import { addProblem, type Problem } from './problems.ts';
 import { book, span, tag, tracing } from '../../trace.ts';
-import { dialogShim, installHelpers, listenerProbe, seedStorage, webmcpShim, WEBMCP_LIST } from './inpage.ts';
+import { dialogShim, installHelpers, listenerProbe, seedStorage } from './inpage.ts';
+import { LOOK_OPEN_MS, lookExpr, webmcpAdapter } from './webmcp.ts';
+import { toolsEvent } from '../../webmcpline.ts';
 import { installWaiter } from './waiter.ts';
 
 export const WORLD = 'agentsurf';
@@ -441,7 +443,7 @@ export class PageDriver {
     }
     if (this.opts.probe) {
       tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${listenerProbe.toString()})(self,${JSON.stringify(this.probeName)})` }));
-      tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${webmcpShim.toString()})(self)` }));
+      tasks.push(s.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${webmcpAdapter.toString()})(self)` }));
     }
     await Promise.all(tasks);
   }
@@ -1761,15 +1763,14 @@ export class PageDriver {
     this.acting = on;
   }
 
-  /** Tools the page published for agents (WebMCP), one line: name(params) - description. */
-  async pageTools(): Promise<string> {
+  /** The line that says which tools the page publishes for agents (WebMCP); '' when it has none. `fresh`: it just loaded, so a page that is about to register some gets a moment. */
+  async pageTools(fresh: boolean): Promise<string> {
     if (!this.opts.probe) return '';
     try {
-      const raw = (await this.s.send<any>('Runtime.evaluate', { expression: WEBMCP_LIST, returnByValue: true }, 2000))?.result?.value as string | undefined;
-      if (!raw) return '';
-      const tools = JSON.parse(raw) as { name: string; description: string; params: { name: string; required: boolean }[] }[];
-      return tools.map((t) => `${t.name}(${t.params.map((p) => p.name + (p.required ? '' : '?')).join(', ')})${t.description ? ' - ' + t.description : ''}`).join(' · ');
+      const r = await this.s.send<any>('Runtime.evaluate', { expression: lookExpr(fresh ? LOOK_OPEN_MS : 0), returnByValue: true, awaitPromise: true }, 3500);
+      return toolsEvent(r?.result?.value);
     } catch {
+      // a page too busy to answer is not waited for: the next read asks again
       return '';
     }
   }

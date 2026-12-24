@@ -42,6 +42,8 @@ export interface DocMeta {
   noscript: string;
   /** the page's own scripts define web components with shadow roots, and some are on the page: their content needs scripts */
   shadow?: boolean;
+  /** an inline script speaks to WebMCP (document.modelContext, window.toolManager): in a browser the page offers agents tools */
+  webmcp?: boolean;
 }
 
 export interface Doc {

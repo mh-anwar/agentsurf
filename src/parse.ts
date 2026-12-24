@@ -166,6 +166,7 @@ export function parseHtml(html: string, o: ParseOptions = {}): Doc {
             const js = rawText(n);
             meta.jsBytes = (meta.jsBytes ?? 0) + js.length;
             if (meta.json.length < 12) inlineState(js, meta);
+            if (js.includes('modelContext') || js.includes('toolManager.registerTool')) meta.webmcp = true;
             if (js.includes('attachShadow')) for (const m of js.matchAll(DEFINE_ELEMENT)) defined.add(m[1]);
           }
         }
