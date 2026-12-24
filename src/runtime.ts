@@ -36,6 +36,7 @@ import { describeThrottle, isOffline, slowFactor, withConditions } from './condi
 import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
+import { wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
@@ -833,6 +834,7 @@ export class RunCtx {
     this.lastBytes = loaded.bytes;
     this.idle = !!loaded.idle;
     if (loaded.image) this.images.push(loaded.image);
+    for (const w of loaded.warn ?? []) this.note(w);
     if (loaded.lazy) {
       // dispatched, not read: the page is still the one the action was aimed on, and the next step catches up
       this.rt.rememberPrePage(this.ctx.id, p);
@@ -3510,6 +3512,7 @@ export class RuntimeImpl implements Runtime {
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
+    rc.ctx.pictures = wantsPictures(steps);
     rc.tenant = opts.tenant;
 
     let failed: { step: Step; err: AwError } | undefined;

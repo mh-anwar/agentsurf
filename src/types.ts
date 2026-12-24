@@ -207,6 +207,8 @@ export interface Loaded {
   cached?: boolean;
   /** things worth telling the agent: JS dialogs, console errors, downloads, blocked popups */
   events?: string[];
+  /** things the agent must hear with this step's own answer, not with the page */
+  warn?: string[];
   /** set when the engine believes the page did not work at this tier (reason) */
   escalate?: string;
   /** screenshot result */
@@ -432,6 +434,8 @@ export interface SessionCtx {
   net?: NetControl;
   /** an agent's call, not a test step: a page whose text is there is read while its ads and trackers go on loading */
   agent?: boolean;
+  /** this program takes a picture, checks layout or reads a picture (src/pictures/wanted.ts): pages it opens load theirs from the start */
+  pictures?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
 }
