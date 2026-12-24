@@ -211,7 +211,7 @@ test('unsupported and invalid actions', async () => {
   const off = findNode(l.doc!.root, (x) => x.t === 'button')!.n!;
   await assert.rejects(eng.act!(ctx, { do: 'click', n: off }), (e: any) => e.code === 'bad_request' && /disabled/.test(e.message));
   const sel = findNode(l.doc!.root, (x) => x.t === 'select')!.n!;
-  await assert.rejects(eng.act!(ctx, { do: 'select', n: sel, value: 'Three' }), (e: any) => e.code === 'bad_request' && /one, two/.test(e.hint));
+  await assert.rejects(eng.act!(ctx, { do: 'select', n: sel, value: 'Three' }), (e: any) => e.code === 'bad_request' && /One \| Two/.test(e.hint));
   const ok = await eng.act!(ctx, { do: 'select', n: sel, value: 'two' });
   assert.equal(findNode(ok.doc!.root, (x) => x.t === 'select')!.v, 'Two');
 });
