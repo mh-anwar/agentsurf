@@ -155,7 +155,8 @@ export interface Page {
   stats: { bytes: number; ms: number; hidden: number; scripts: number; words: number; acts: number; js?: number };
   /** the document looks like an empty JS shell */
   shell?: boolean;
-  meta?: Pick<DocMeta, 'description' | 'lang' | 'links'>;
+  /** search: where the page says the site's search is (schema.org SearchAction), {q} for the words */
+  meta?: Pick<DocMeta, 'description' | 'lang' | 'links'> & { search?: string };
 }
 
 // ───────────────────────────── engines ─────────────────────────────
@@ -620,6 +621,8 @@ export interface SiteInfo {
   tierConf?: number;
   /** site search URL template containing {q} */
   search?: string;
+  /** one that has given results, and the page of the site (path and query, as it was opened) it was reached from */
+  found?: { t: string; from: string };
   /** honours Accept: text/markdown */
   md?: boolean;
   feeds?: string[];
@@ -629,7 +632,9 @@ export interface SiteInfo {
 export type AtlasEvent =
   | { type: 'load'; origin: string; url: string; tier: Tier; ok: boolean; shell: boolean; ms: number }
   | { type: 'forms'; origin: string; url: string; forms: FormDef[] }
-  | { type: 'meta'; origin: string; url: string; links: DocMeta['links']; markdown: boolean };
+  | { type: 'meta'; origin: string; url: string; links: DocMeta['links']; markdown: boolean }
+  /** a search of the site led to results by this template from this page; without a template, the known one no longer does */
+  | { type: 'search'; origin: string; from: string; template?: string };
 
 export interface Atlas {
   /** what is known of the origin; with `url`, `tier` is where a page of that URL's route should start */

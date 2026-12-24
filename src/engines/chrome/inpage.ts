@@ -388,6 +388,38 @@ export function installHelpers(win: any): void {
       return n < 200 ? '' : n + ':' + c;
     },
 
+    /** how many different words (runs of letters) the page has shown since it was first asked: it only ever grows */
+    vocabulary(): number {
+      const seen = (q.words ||= new win.Set());
+      const add = (root: any): void => {
+        for (const e of root.body ? [root.body] : root.children || []) if (e.localName !== 'style' && e.localName !== 'script') for (const w of String(e.innerText || '').toLowerCase().match(/\p{L}{2,}/gu) || []) seen.add(w);
+      };
+      watchDeep();
+      add(doc);
+      for (const r of q.roots) {
+        try {
+          if (r.host ? r.host.isConnected : r.defaultView) add(r);
+        } catch {}
+      }
+      return seen.size;
+    },
+
+    /** a visible sign that something is on its way: a busy region, a progress bar not at its end, a "Loading…" line */
+    working(): boolean {
+      const shown = (e: any): boolean => {
+        const r = e.getBoundingClientRect();
+        return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < win.innerHeight && (!e.checkVisibility || e.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      };
+      for (const e of doc.querySelectorAll('[aria-busy="true"],[role="progressbar"],progress')) {
+        const at = Number(e.getAttribute('aria-valuenow') ?? e.value ?? 0);
+        const max = Number(e.getAttribute('aria-valuemax') ?? e.max ?? 100) || 100;
+        if (!(at >= max) && shown(e)) return true;
+      }
+      const line = /^(?:loading|please wait|processing|computing|calculating|searching|fetching|working|signing in|submitting|one moment|just a moment|hang tight|thinking|generating)\b.{0,60}$/i;
+      const text = String((doc.body && doc.body.innerText) || '');
+      return text.length < 400_000 && text.split('\n').some((l) => l.length < 80 && line.test(l.trim()) && /…|\.\.\.|^\s*(?:loading|please wait)\s*$/i.test(l));
+    },
+
     /** resolves when the DOM has not changed for `quietMs` (true) or `maxMs` has passed (false) */
     quiet(quietMs: number, maxMs: number): Promise<boolean> {
       watchDeep();

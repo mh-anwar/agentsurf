@@ -76,6 +76,14 @@ export interface ChromeEngine extends Engine {
 export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENTSURF_CDP_SHARED): their logins are live here, so act only on what was asked";
 /** an agent's page is read once its visible text has not changed for this long, whatever third parties still load (SettleOptions.textMs) */
 const TEXT_STILL_MS = 800;
+/** a missed wait(): the network and the DOM quiet this long is the end of it, whatever hangs unanswered */
+const QUIET_MS = 3000;
+/** …and so is a page that never rests (polling, tickers) but has written no new word for this long */
+const CHATTER_MS = 6000;
+/** how long a page that asked its site or a socket something is given to come up with the answer… */
+const ANSWER_MS = 12_000;
+/** …and one that shows "Loading…" with nothing under way (none of 47 live pages at rest did) */
+const WORKING_MS = 8000;
 
 export const RESTORED = 'browser state restored from cookies; in-page state was reset';
 
@@ -576,16 +584,33 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     };
   }
 
+  /**
+   * For waits on text: true once what was waited for is not coming. The page is at rest, or has gone on for a while without
+   * writing a new word, and nothing is under way that could: no answer due, no question to a socket open, no "Loading…".
+   */
+  function missWatch(d: PageDriver, ms: number | undefined): () => Promise<boolean> {
+    if (!ms) return async () => false;
+    const started = Date.now();
+    const quiet = idleWatch(d, QUIET_MS);
+    return async () => {
+      const still = await d.wordsStill();
+      const rest = await d.rested(ms);
+      if (!(rest || (await quiet()) || (still >= CHATTER_MS && Date.now() - Math.max(started, d.actedAt) >= CHATTER_MS && !d.answerDue(1000, ANSWER_MS)))) return false;
+      // something says it is still working on it: that is believed for a while
+      const waited = Date.now() - Math.max(started, d.actedAt);
+      return !(waited < ANSWER_MS && d.asksSocket()) && !(waited < WORKING_MS && (await d.saysWorking()));
+    };
+  }
+
   async function wait(d: PageDriver, a: Extract<Action, { do: 'wait' }>, deadline: number, out: Out): Promise<void> {
     const started = Date.now();
     const end = Math.min(settleBy(deadline), a.ms !== undefined ? started + Math.max(0, a.ms) : Infinity);
     const seconds = () => Math.max(1, Math.round((Date.now() - started) / 1000));
-    const idleSecs = Math.round((a.idleMs ?? 0) / 1000);
     if (a.any || a.gone || a.url || a.state) {
       // several conditions at once: look every 100 ms until all hold
       const urlOk = a.url ? urlMatcher(a.url) : () => true;
       const wantsPage = !!(a.any || a.gone || a.state);
-      const idle = idleWatch(d, a.any || a.gone ? a.idleMs : undefined);
+      const idle = missWatch(d, a.idleMs);
       let st = '';
       for (let i = 0; ; i++) {
         let ok = urlOk(d.url);
@@ -613,7 +638,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         a.url ? `the URL to match ${clip(a.url, 60)}` : '',
         a.state ? `[${a.n}] to be ${a.state}${st ? ` (it is ${st})` : ''}` : '',
       ].filter(Boolean).join(' and ');
-      const quiet = idleSecs && end - Date.now() > 0 ? `; the page has been idle for ${idleSecs} s` : '';
+      const quiet = a.idleMs && end - Date.now() > 0 ? '; nothing more is on its way' : '';
       const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
       throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
     }
@@ -626,9 +651,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       }
       return;
     }
-    const idle = idleWatch(d, a.idleMs);
+    const idle = missWatch(d, a.idleMs);
     // with an idle limit, look in short slices so a page that has gone quiet is noticed
-    const slice = a.idleMs ? 1000 : 5000;
+    const slice = a.idleMs ? 300 : 5000;
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) break;
@@ -639,7 +664,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await sleep(50); // the page navigated or was busy; keep looking until time is up
       }
       if (await idle()) {
-        throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear; the page has been idle for ${idleSecs} s. ${await glance(d)}`, `read() shows what is there instead; wait(${quote(clip(a.text, 40))}, timeout=30) waits the full time`);
+        throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear, and nothing more is on its way. ${await glance(d)}`, `read() shows what is there instead; wait(${quote(clip(a.text, 40))}, timeout=30) waits the full time`);
       }
     }
     throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear within ${seconds()} s. ${await glance(d)}`, 'read the page to see what is there instead');

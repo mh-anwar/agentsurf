@@ -160,6 +160,11 @@ What saves calls, without being asked:
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
   build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
   Web results that stand in for a site with no search box say so (`note: no search box found on …`).
+* In an agent's call, `open(url); search('…')` does not draw a page it only passes through: when its HTML says where the
+  search is, it goes to the results from there. A search address that gave results is remembered for that page, and the next
+  such call goes straight to it (`note: went straight to this site's search, without loading … first`; `back()` opens the
+  page). When it no longer gives results, the page is opened as usual. A site without a box that publishes its search
+  address (OpenSearch, schema.org `SearchAction`) is searched there.
 * In an agent's call (MCP, `agentsurf run`, REST), `open()` of the page already showing, opened by that address under a
   minute ago with nothing typed into it since, keeps it (`note: already on this page`); `reload()` or
   `open(url, reload=1)` fetches it. `agentsurf test` steps always open fresh.
@@ -767,9 +772,10 @@ route(har='trace.har')                             # answer requests from that f
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
   `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
-  agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text with no `timeout=` stops once the page's
-  network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
-  waits the full time.
+  agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text or an address with no `timeout=` stops
+  once nothing more is on its way: the page has been at rest for 2 s, or has written no new word for 6 s although it goes
+  on polling. An unanswered request, a question to a socket and a visible "Loading…" are waited for (up to 12 s, 8 s);
+  `wait('x', timeout=30)` waits the full time.
 * **Emulation** adds `throttle` and `cpu` (see Bad conditions), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
   profile with `AGENTSURF_CDP_SHARED`). They persist like the other `emulate()` options.
