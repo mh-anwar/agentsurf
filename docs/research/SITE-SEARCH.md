@@ -105,7 +105,7 @@ Also found on the way: some sites say "nothing found" with a 404; some repeat th
 and show everything.
 
 **What changed.** One clock for a search: about 8 s with the web results in its place. The web is asked beside the last ways, from 5 s on or as soon as it
-looks needed. A search whose words the site took gets up to 3.5 s more. A site where nothing was found is not looked through again in the session. A
+looks needed. Not on a private address or a site the session is signed in to: those words stay there until its own search has failed. A search whose words the site took gets up to 3.5 s more. A site where nothing was found is not looked through again in the session. A
 search of three words or more that finds nothing is made once more with its two most telling parts. The reply says when no result shown names the
 words, and how the page says it is sorted (`src/arranged.ts`).
 

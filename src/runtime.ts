@@ -711,6 +711,8 @@ export class RunCtx {
     const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
     // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
     let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
+    // a real browser was shown a wall and another one is asked: what the first one got, for when the other does not work here
+    let walled: { page: Page; tier: Tier; wall: string } | undefined;
     /** a doubt about hidden text takes a real browser: the light engine has no layout either */
     let settle = false;
     for (;;) {
@@ -751,6 +753,11 @@ export class RunCtx {
           tier = 'wire';
           asFile = true;
           continue;
+        }
+        if (walled && !outer?.aborted && !(e instanceof AwError && e.code === 'policy')) {
+          this.note(`${tier} did not open it: ${e instanceof Error ? e.message : String(e)}`);
+          ({ page, tier, wall: this.wallSeen } = walled);
+          break;
         }
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
         if (!up) throw e;
@@ -821,6 +828,7 @@ export class RunCtx {
           this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
           this.note(`${tier} was shown a bot wall (${wall}); retried in ${alt}`);
           await this.engine(tier).release(this.ctx.id).catch(() => {});
+          walled = { page, tier, wall };
           tier = alt;
           continue;
         }

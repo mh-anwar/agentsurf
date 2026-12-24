@@ -8,7 +8,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createAgentsurf, type Runtime } from '../src/index.ts';
+import { createAgentsurf, parseHtml, type Runtime } from '../src/index.ts';
+import { createRuntime } from '../src/runtime.ts';
+import { createJar, encodeForm } from '../src/net/index.ts';
+import { createGuard, defaultPolicy } from '../src/guard/index.ts';
+import { MemoryStore } from '../src/store/index.ts';
+import { AwError, type Engine } from '../src/types.ts';
 import { parseProgram } from '../src/dsl.ts';
 
 const page = (title: string, body: string) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
@@ -129,4 +134,18 @@ describe('blocked:', () => {
     const t = await rt.run('t', `open('${url}/usb-hub/denied.html'); expect('Access Denied')`);
     assert.equal(t.ok, true, t.text);
   });
+});
+
+it('a second browser that does not work here does not cost the answer the first one got', async () => {
+  const engine = (tier: string, open: (url: string) => unknown) => ({ tier, available: async () => true, close: async () => {}, release: async () => {}, live: () => false, open: async (_: unknown, r: { url: string }) => open(r.url) }) as unknown as Engine;
+  const denied = (url: string) => ({ url, status: 403, method: 'GET', contentType: 'text/html', bytes: 1, ms: 1, headers: {}, doc: parseHtml('<!doctype html><title>Access denied</title><p>No access.</p>') });
+  const rt = createRuntime({
+    store: new MemoryStore(), createJar, encodeForm, createGuard: (st) => createGuard(defaultPolicy('local'), st),
+    engines: { wire: engine('wire', denied) as never, chrome: engine('chrome', denied), webkit: engine('webkit', () => { throw new AwError('gone', 'the webkit page went away'); }) },
+  });
+  const r = await rt.run('s', "open('https://shop.example/mugs')", { interactive: true });
+  assert.equal(r.ok, false);
+  assert.match(r.text, /^blocked: this site refused the page \(HTTP 403\)\nnext: search\('shop\.example mugs', site='web'\)/);
+  assert.match(r.text, /note: webkit did not open it: the webkit page went away/);
+  await rt.close();
 });
