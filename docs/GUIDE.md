@@ -130,6 +130,8 @@ with what is there:
   that is for links only, never a button.
 - Words inside another word do not count (`Men` is not `Women`), nor do words that only stand in a link's address.
 - Several matches are listed with what tells them apart: the words before each, its heading, or where it leads.
+- `read('fs.readFile')`: a dotted name that starts a heading or a signature on the open page is that entry, up to the next one;
+  otherwise it is an address, as `read('example.com')` is.
 - `read('Section')` falls back to the closest heading or the line with those words, and says so. After a `wait`, `read` or
   `find` that failed, the steps that only look still run, up to the first one that acts.
 

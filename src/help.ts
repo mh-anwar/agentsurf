@@ -83,7 +83,7 @@ collect(name='link', price='money', pages=3) - JSON; rules: text, link, url, mon
 collect(..., diff='catalog', key='href') - what was added, removed or changed since the last complete collection with that name
 each('link words', find='words', n=8) - open matching links at once and show the matching lines of each
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.
-extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read(url, outline=1)`,
+extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read('fs.readFile') - that entry of a reference page · read(url, outline=1)`,
   },
   pictures: {
     about: 'the pictures of a page with their largest files, saving files',

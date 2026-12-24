@@ -27,7 +27,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, entryRange, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -2164,6 +2164,13 @@ const VERBS: Record<string, VerbHandler> = {
   async read(rc, step) {
     const arg = step.args.length ? str(step.args[0]) : '';
     const links = step.opts.links === true || step.opts.links === 'true';
+    // fs.readFile is an entry of the page that is open before it is an address
+    const entry = rc.rec.page && /^[\w$]+(?:\.[\w$]+)+$/.test(arg) ? entryRange(rc.rec.page, arg) : undefined;
+    if (entry) {
+      rc.note(`'${arg}' is an entry on this page; as an address it is read('https://${arg}')`);
+      rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: entry.from, to: entry.to, links }).text);
+      return;
+    }
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
