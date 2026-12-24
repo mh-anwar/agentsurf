@@ -8,7 +8,8 @@
 import { nextLink, recordBlocks } from './extract/index.ts';
 import { registrable } from './net/psl.ts';
 import { terms } from './render.ts';
-import { searchBox, webSearchHost, type RunCtx, type RuntimeImpl, type VerbHandler } from './runtime.ts';
+import { searchBox } from './findsearch.ts';
+import { webSearchHost, type RunCtx, type RuntimeImpl, type VerbHandler } from './runtime.ts';
 import type { Act, Page } from './types.ts';
 
 const MISSED = /^(?:no match for |no line on this page has all |(?:.*\. )?0 records)/;
