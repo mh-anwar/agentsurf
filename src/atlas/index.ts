@@ -154,10 +154,11 @@ export class AtlasImpl implements Atlas {
         }
         case 'forms': {
           const t = searchTemplate(ev.forms, key);
-          if (t) p.search = t;
+          if (t && !oneVisitors(t)) p.search = t;
           break;
         }
         case 'search': {
+          if (ev.template && oneVisitors(ev.template)) break;
           p.found = ev.template ? { t: ev.template, from: ev.from } : null;
           break;
         }
@@ -351,6 +352,21 @@ export function toInfo(rec: SiteRecord, url?: string, now = Date.now(), relearnM
   if (rec.md) info.md = true;
   if (rec.feeds?.length) info.feeds = rec.feeds;
   return info;
+}
+
+/**
+ * Does this search address carry something that belongs to one visit or visitor (a form's hidden security token, a session
+ * id)? What the atlas keeps may be used for everybody.
+ */
+export function oneVisitors(template: string): boolean {
+  const q = template.indexOf('?');
+  if (/;\w*sess\w*=/i.test(template)) return true;
+  for (const [name, v] of new URLSearchParams(q < 0 ? '' : template.slice(q + 1))) {
+    if (!v || v.includes('{q}')) continue;
+    if (/csrf|xsrf|token|nonce|sess|(?:^|[_-])(?:sid|auth|key|user|uid|email)(?:$|[_-])/i.test(name)) return true;
+    if (v.length >= 24 || v.includes('@') || (v.length >= 10 && /[a-z]/i.test(v) && /\d.*\d.*\d/.test(v))) return true;
+  }
+  return false;
 }
 
 /**

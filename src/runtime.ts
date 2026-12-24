@@ -10,6 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { createHash } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
 import { measures } from './perf.ts';
@@ -1585,10 +1586,13 @@ function searchNext(rc: RunCtx, url: string): string | undefined {
   return str(s.args[0]) || undefined;
 }
 
-/** What the atlas keeps a proven search under: the page it was searched from, as it was asked for. */
+/**
+ * What the atlas keeps a proven search under: the page it was searched from, as it was asked for. Only its fingerprint:
+ * the atlas may be shared between users, and an address can hold what is one visitor's alone (/reset?token=…).
+ */
 const fromKey = (url: string): string => {
   const u = new URL(url);
-  return u.pathname + u.search;
+  return createHash('sha256').update(u.pathname + u.search).digest('base64url').slice(0, 22);
 };
 
 /** Are these the results of a search made from `was`? A page that draws them late is given a few seconds before the answer is no. */

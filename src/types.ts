@@ -621,7 +621,7 @@ export interface SiteInfo {
   tierConf?: number;
   /** site search URL template containing {q} */
   search?: string;
-  /** one that has given results, and the page of the site (path and query, as it was opened) it was reached from */
+  /** one that has given results, and the fingerprint of the page it was reached from */
   found?: { t: string; from: string };
   /** honours Accept: text/markdown */
   md?: boolean;

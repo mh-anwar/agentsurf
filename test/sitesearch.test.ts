@@ -1,6 +1,8 @@
 // search() on a site: where its search is, going there without drawing the page that is only passed through, and what
 // is remembered of a search that worked. Whatever does not lead to results falls back to the page itself.
 
+import type { Atlas } from '../src/types.ts';
+import { oneVisitors } from '../src/atlas/index.ts';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
@@ -73,6 +75,9 @@ before(async () => {
     // front page that a visitor needs scripts for: its cookie opens the search
     if (u.pathname === '/gate/') return void s.end(`<title>Gate</title><form action="/gate/s"><input type=search name=q></form><div id=a></div><script>document.cookie='ok=1;path=/';a.innerHTML='<p>Welcome to the shop behind the gate</p>'</script>`);
     if (u.pathname === '/gate/s') return void (/ok=1/.test(q.headers.cookie ?? '') ? s.end(results(words)) : ((s.statusCode = 403), s.end('<title>No</title><p>no</p>')));
+    // a form with a hidden token made for this visit
+    if (u.pathname === '/token/') return void s.end(`<title>Bank</title><form action="/token/s"><input type=hidden name=csrf value="t0k3n-of-visit-${hits.length}"><input type=search name=q></form><main>${filler}</main>`);
+    if (u.pathname === '/token/s') return void s.end(results(words));
     s.end('<title>Other</title><p>other</p>');
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
@@ -133,4 +138,19 @@ describe("an agent's open(url); search(words)", () => {
     await ask('/shell/', 'cup', { interactive: false });
     assert.equal(hits[0], '/shell/');
   });
+  it('keeps nothing of one visitor: neither the address searched from nor a token in the form', async () => {
+    assert.match(await ask('/token/', 'loan'), /Results for loan/);
+    hits = [];
+    await ask('/token/', 'card');
+    assert.equal(hits[0], '/token/', 'the page is opened for its own token');
+    await ask('/shell/?invite=s3cret-of-ada', 'bowl');
+    const known = await (rt.deps.atlas as unknown as Atlas).site(base);
+    assert.ok(known?.found, 'the search is remembered');
+    assert.doesNotMatch(JSON.stringify(known), /s3cret|t0k3n/);
+  });
+});
+
+it('oneVisitors: ordinary search settings are not one visitor\'s, tokens and ids are', () => {
+  for (const t of ['https://x.example/s?k={q}', 'https://x.example/s?q={q}&ie=UTF-8&ref=nb_sb_noss_2&tab=all', 'https://x.example/s?utf8=%E2%9C%93&q={q}', 'https://x.example/s?q={q}&page=1&year=2026']) assert.equal(oneVisitors(t), false, t);
+  for (const t of ['https://x.example/s?q={q}&csrf=ab', 'https://x.example/s?q={q}&x=9f8e7d6c5b4a39281706', 'https://x.example/s?q={q}&u=ada@x.example', 'https://x.example/s;jsessionid=1?q={q}', 'https://x.example/s?q={q}&authenticity_token=q']) assert.equal(oneVisitors(t), true, t);
 });
