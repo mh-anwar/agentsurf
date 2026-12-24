@@ -62,7 +62,7 @@ describe('what says it is the search', () => {
     assert.deepEqual(searchLinks(p), [at + 'suche.html']);
   });
   it('a box that says it is the search goes before one that is only named like it', () => {
-    assert.equal(searchBox(page('<form action="/c"><input name=course_find aria-label="Course name"></form><form action="/s"><input name=x aria-label="Search the site"></form>'))?.l, 'Search the site');
+    assert.equal(searchBox(page('<form action="/c"><input type=search name=course_find aria-label="Course name"></form><form action="/s"><input name=x aria-label="Search the site"></form>'))?.l, 'Search the site');
   });
   it('a cookie dialog is only ever refused', () => {
     const dialog = (buttons: string) => page(`<div class="cookie-consent"><p>We and our partners use cookies to show you ads.</p>${buttons}</div>`);

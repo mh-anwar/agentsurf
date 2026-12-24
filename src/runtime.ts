@@ -1737,6 +1737,8 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
   };
   // where the site's own box led to another page that has not a word about the search: shown when no way does better
   let unsure: string | undefined;
+  // the address its form led to, for nothing: typing that leads there again is not waited for
+  let dead: string | undefined;
   const maybe = () => {
     if (rc.page.method === 'GET' && rc.page.status < 400 && pathOf(rc.page.url) !== pathOf(from.url) && spells(rc.page.url, q)) unsure ??= rc.page.url;
   };
@@ -1759,6 +1761,7 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
     }
     const no = rc.interactive && own ? rc.refusedBy() : undefined;
     if (no) return `this site refused its own search (${no.line.replace(/^blocked: /, '').split(/[.;:]/)[0]})`;
+    if (rc.page.url !== from.url) dead = rc.page.url;
     if (own) maybe();
     else {
       // remembered from another page of the site, and no search after all
@@ -1792,7 +1795,7 @@ async function searchHere(rc: RunCtx, q: string, end = Date.now() + SEARCH_LIMIT
   if (form) await rc.escalate(NEEDS_SCRIPTS);
   const shown = rc.page;
   const typed = await typeSearch(rc, q);
-  if (typed && ((await landed(rc, [from, shown], q)) || (!rc.interactive && (!form || pageSig(rc.page) !== pageSig(shown))))) {
+  if (typed && ((await landed(rc, [from, shown], q, rc.page.url === dead ? 0 : undefined)) || (!rc.interactive && (!form || pageSig(rc.page) !== pageSig(shown))))) {
     if (rc.page.url !== from.url) learn(templateFrom(rc.page.url, q), [asked, from.url]);
     webNote(rc, "typed into this site's search box", q);
     return true;

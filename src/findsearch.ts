@@ -33,8 +33,8 @@ function searchBoxes(page: Page): Act[] {
     let s = act.type?.toLowerCase() === 'search' ? 3 : 0;
     const name = act.form !== undefined && act.fi !== undefined ? page.forms[act.form]?.fields[act.fi]?.name ?? '' : '';
     const says = (x: string) => /search|find|query|look ?up|keyword/i.test(x) || SEARCH_WORD.test(x);
-    // (what it says to the visitor weighs more than what its markup calls it)
-    if (says([act.l, ...(act.al ?? [])].join(' '))) s += 3;
+    // (what it says to the visitor goes before what its markup calls it)
+    if (says([act.l, ...(act.al ?? [])].join(' '))) s += 6;
     else if (says(`${act.tid ?? ''} ${name}`)) s += 2;
     if (act.form !== undefined && /search|find|query/i.test(page.forms[act.form]?.action ?? '')) s += 1;
     if (s >= 2) all.push({ act, s });
@@ -202,16 +202,16 @@ async function tryWays(rc: RunCtx, from: Page, q: string, end: number, landed: L
   const links = searchLinks(from).slice(0, 2);
   const guesses = new Set([...links.filter((l) => SEARCH_PATH.test(lastPart(l))).map((l) => l.split('?')[0] + '?q={q}'), `${here.origin}/search?q={q}`, `${here.origin}/?s={q}`]);
   // side by side: a few small requests cost one round trip
-  const [linked, guessed] = await Promise.all([
-    Promise.all(links.map((l) => peek(rc, l, enough))),
-    rc.interactive ? rc.outflow(q, here.origin).then(() => Promise.all([...guesses].slice(0, 3).map(async (t) => ({ t, page: await peek(rc, fillTemplate(t, q), enough) })))) : [],
-  ]);
+  const linked = await Promise.all(links.map((l) => peek(rc, l, enough)));
   for (const [i, page] of linked.entries()) {
     if (!page) continue;
     const t = searchTemplate(page.forms, new URL(page.url).origin);
     if (t && (await go(t))) return { where: `on its search page ${pathOnly(links[i])}`, template: t };
     pages.push(links[i]);
   }
+  // asked for only when no link led there: most sites need none of these requests
+  if (rc.interactive) await rc.outflow(q, here.origin);
+  const guessed = rc.interactive ? await Promise.all([...guesses].slice(0, 3).map(async (t) => ({ t, page: await peek(rc, fillTemplate(t, q), enough) }))) : [];
   for (const { t, page } of guessed) {
     // nobody said that there is a search here: only a page with results is one, and they are not there for a made-up word
     // (an article at an address with ?q= shows its links whatever is asked, and so does a menu)
