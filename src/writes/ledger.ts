@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import type { AskVerdict } from '../guard/ask.ts';
 import type { Guard, Verdict } from '../types.ts';
-import { describe, doesWhat, fieldsOf, isNoise, isSignIn, isWrite, requestKey, riskyGet, safePath, shownFields, shownPath, type Leaving } from './request.ts';
+import { describe, doesWhat, fieldsOf, isSignIn, isWrite, noise, requestKey, riskyGet, safePath, shownFields, shownPath, type Leaving } from './request.ts';
 
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
@@ -118,6 +118,10 @@ export class Ledger {
   held?: Held;
   /** a script of the agent runs on every page (init()): no request can be told to be the page's own */
   everywhere = false;
+  /** the step is a script of the agent (js, peek, call) */
+  private script = false;
+  /** the browser stays after this call, so that a held request can wait for confirm() */
+  keeps = true;
   /** what the user has approved for this step: all of it, or requests of these kinds */
   private approved = new Set<string>();
   /** sent by confirm() in this call: the program that caused it is often written out once more behind it */
@@ -191,8 +195,9 @@ export class Ledger {
     this.until = 0;
   }
 
-  begin(pageId: string, page: string | undefined, by?: string): void {
+  begin(pageId: string, page: string | undefined, by?: string, script = false): void {
     this.step++;
+    this.script = script;
     this.approved.clear();
     this.by = by;
     this.stopped = undefined;
@@ -261,11 +266,12 @@ export class Ledger {
    * A request is about to leave the page `pageId`. The number to report its answer under, undefined when it does not
    * count, or 'stop': do not send it (takeStop() says why). `canHold`: the engine can keep it until confirm(): 'hold'.
    */
-  async leaving(w: Leaving, pageId: string, canHold = false): Promise<number | undefined | 'stop' | 'hold'> {
+  async leaving(w: Leaving, pageId: string, engineHolds = false): Promise<number | undefined | 'stop' | 'hold'> {
+    const canHold = engineHolds && this.keeps;
     const get = !isWrite(w.method);
     if (get && !riskyGet(w.url)) return undefined;
     const { fields } = fieldsOf(w);
-    if (!get && isNoise(w, fields)) return undefined;
+    const quiet = get ? undefined : noise(w, fields);
     const now = Date.now();
     const address = `${w.method} ${w.url.split(/[?#]/)[0]}`;
     if (!this.everywhere && (now >= this.until || pageId !== this.pageId || w.own === false)) {
@@ -274,8 +280,10 @@ export class Ledger {
       return undefined;
     }
     if (!this.everywhere && !w.nav && (this.byItself.get(address) ?? 0) >= 2) return undefined;
+    // (of what the agent's own script sends, only what says itself that it reads goes unasked)
+    if (quiet === 'read' || (quiet && !this.script && !this.everywhere)) return undefined;
     const what = `${w.method.toUpperCase()} ${shownPath(w.url, this.page)}`;
-    if (this.rehearsing) {
+    if (this.rehearsing && !quiet) {
       this.stopped ??= { kind: 'rehearse', text: describe(w) };
       return 'stop';
     }
@@ -305,6 +313,10 @@ export class Ledger {
       said: unclear ? `The same request went out ${ago(now - unclear.at)} ago and got ${said(unclear)}: it may have gone through already.` : undefined,
     });
     if (v && !v.ok && !(v.needs && (this.approved.has('*') || this.approved.has(family(v.needs.kind))))) {
+      if (this.rehearsing) {
+        this.stopped ??= { kind: 'rehearse', text: describe(w) };
+        return 'stop';
+      }
       // (one question at a time: what else the step sends waits behind it, or is stopped with it)
       const first = !this.stopped;
       if (!v.needs) this.stopped ??= { kind: 'refused', text: v.reason };
@@ -317,6 +329,7 @@ export class Ledger {
       return canHold && this.stopped?.held ? 'hold' : 'stop';
     }
     // approved by its token, in full knowledge of the earlier answer
+    if (quiet) return undefined; // telemetry after all: no receipt
     const agreed = (v?.ok && !!v.warn) || this.approved.size > 0;
     if (get) return undefined;
     // (a page that tries again by itself within the step has its own reasons; PUT and DELETE say what should be, so the

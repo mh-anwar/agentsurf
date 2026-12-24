@@ -252,6 +252,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
       // AGENTSURF_REPEATS=allow: a request is sent again without a stop also when the first answer was unclear
+      oneCall: config.oneCall,
       stopRepeats: !/^(?:allow|0|off|false|no)$/i.test(env.AGENTSURF_REPEATS ?? ''),
       browser,
       userBrowser,

@@ -119,6 +119,8 @@ export interface RuntimeOptions {
   secretOrigins?: Record<string, string[]>;
   /** an agent's step that would repeat a request whose answer was unclear is stopped once (src/writes) */
   stopRepeats?: boolean;
+  /** this runtime is closed after one call (a shell call without the helper): its browser keeps nothing for the next */
+  oneCall?: boolean;
   /** the real browser automatic escalation ends at (default chrome) */
   browser?: BrowserTier;
   /** browser pages of every session open in the user's own browser, where a person can see and use them */
@@ -3406,6 +3408,7 @@ export class RuntimeImpl implements Runtime {
       secretNames: o.secretNames ?? [],
       secretOrigins: o.secretOrigins ?? {},
       stopRepeats: o.stopRepeats ?? true,
+      oneCall: !!o.oneCall,
       defaultEngine: o.defaultEngine,
       emulate: o.emulate,
       fileRoots: o.fileRoots,

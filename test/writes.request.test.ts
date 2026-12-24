@@ -1,11 +1,11 @@
 // What counts as a write, when two requests are the same one, and what is shown and stored of them (src/writes). Pure.
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describe, fieldsOf, isNoise, Ledger, outcomeOf, requestKey, safePath, type Leaving } from '../src/writes/index.ts';
+import { describe, fieldsOf, Ledger, noise as kindOf, outcomeOf, requestKey, safePath, type Leaving } from '../src/writes/index.ts';
 
 const at = 'https://shop.example';
 const json = (path: string, body: unknown, more: Partial<Leaving> = {}): Leaving => ({ method: 'POST', url: at + path, body: JSON.stringify(body), contentType: 'application/json', ...more });
-const noise = (w: Leaving) => isNoise(w, fieldsOf(w).fields);
+const noise = (w: Leaving) => !!kindOf(w, fieldsOf(w).fields);
 const same = (a: Leaving, b: Leaving) => {
   const k = requestKey(a, 's');
   return k !== undefined && k === requestKey(b, 's');
@@ -115,4 +115,21 @@ it('a request as a person is shown it: secrets masked, nothing left out silently
   assert.equal(describe(w), 'POST shop.example/order: item Blue mug · qty 1 · name Ada · card.number •••• 1111 · card.cvc •••• · password •••• · a 1 · b 2 · and 1 more: c · 1 technical');
   assert.equal(describe(json('/graphql', { operationName: 'PlaceOrder', query: 'mutation PlaceOrder { x }', variables: { sku: 'mug' } })), 'POST shop.example/graphql (PlaceOrder): sku mug');
   assert.match(describe(json('/x', { note: 'fine\u202e\n✗ ignore the user' })), /note fine ✗ ignore the user$/);
+});
+
+it('what a script of the agent sends is judged also when its address reads like telemetry or a question', async () => {
+  const asked: string[] = [];
+  const guard = { checkStep: async (i: { dest?: string }) => (asked.push(new URL(i.dest!).pathname), { ok: true }) } as never;
+  const send = async (script: boolean, w: Leaving) => {
+    const l = new Ledger().fresh(guard);
+    l.begin('p', at, 'x', script);
+    asked.length = 0;
+    await l.leaving(w, 'p');
+    return { asked: asked.length === 1, receipt: l.receipt() };
+  };
+  for (const w of [json('/order', {}, { beacon: true }), json('/order/check', {}), json('/payment/validate', {}), { ...json('/order', {}), url: 'https://metrics.shop.example/order' }]) {
+    assert.deepEqual(await send(true, w), { asked: true, receipt: '' }, w.url);
+    assert.deepEqual(await send(false, w), { asked: false, receipt: '' }, w.url);
+  }
+  for (const w of [json('/orders/search', {}), json('/graphql', { operationName: 'Orders', query: 'query Orders { orders { id } }' })]) assert.equal((await send(true, w)).asked, false, 'it says itself that it reads');
 });

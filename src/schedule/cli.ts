@@ -124,7 +124,7 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
           io.err(`no schedule '${name}'`);
           return 1;
         }
-        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env, oneCall: true });
         try {
           const r = await runEntry(rt, env, entry);
           io.out(r.record.text);
@@ -135,7 +135,7 @@ export async function scheduleCommand(argv: string[], io: IO = stdio, env: Recor
         }
       }
       case 'daemon': {
-        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env, oneCall: true });
         const d = startDaemon(rt, env, {
           tickMs: p.str.tick ? Number(p.str.tick) : undefined,
           onRun: (e, r) => io.err(`${new Date().toISOString()} ran ${e.name}: ${r.record.ok ? 'ok' : 'FAILED'} ${r.record.ms}ms${r.record.changed ? ' changed' : ''}${r.logged ? '' : ' (unchanged, not recorded)'}`),

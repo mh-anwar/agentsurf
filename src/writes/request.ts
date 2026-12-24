@@ -64,22 +64,29 @@ const parts = (url: string): string[] => {
   }
 };
 
-/** Telemetry, autosave and questions asked by POST: they neither get a receipt nor a question. */
-export function isNoise(w: Leaving, fields: Map<string, string>): boolean {
-  if (w.beacon) return true;
+/** the last path part looks something up, whatever comes before it */
+const LOOKUP = /^(?:search|query|find|lookup|list|count|filter|suggest(?:ions?)?|auto[-_]?complete|typeahead|facets)$/i;
+
+/**
+ * Telemetry, autosave and questions asked by POST: they neither get a receipt nor a question. 'read': it says itself that
+ * it only reads (a GraphQL query, …/search). 'likely': its address reads that way, which is enough for what a page's own
+ * buttons send; what a script of the agent sends is put to the guard all the same (Ledger.leaving).
+ */
+export function noise(w: Leaving, fields: Map<string, string>): 'read' | 'likely' | undefined {
+  const p = parts(w.url);
+  const end = p[p.length - 1] ?? '';
+  const g = graphql(fields, w.url);
+  if ((g && !g.mutation) || (LOOKUP.test(end) && !/^DELETE$/i.test(w.method))) return 'read';
+  if (w.beacon) return 'likely';
   let host = '';
   try {
     host = new URL(w.url).hostname;
   } catch {
-    return true;
+    return 'likely';
   }
-  if (!w.nav && (tracker(host) || NOISE_HOST.test(host))) return true;
-  const p = parts(w.url);
-  if (!w.nav && p.some((x) => NOISE_PART.test(x))) return true;
-  if (/^DELETE$/i.test(w.method)) return false;
-  if (reads(p[p.length - 1] ?? '')) return true;
-  const g = graphql(fields, w.url);
-  return !!g && !g.mutation;
+  if (!w.nav && (tracker(host) || NOISE_HOST.test(host))) return 'likely';
+  if (!w.nav && p.some((x) => NOISE_PART.test(x))) return 'likely';
+  return !/^DELETE$/i.test(w.method) && reads(end) ? 'likely' : undefined;
 }
 
 // ───────────────────────────── fields ─────────────────────────────

@@ -136,7 +136,7 @@ export async function programCommand(argv: string[], io: IO = stdio, env: Record
           const i = x.indexOf('=');
           return `${x.slice(0, i)}=${quoteValue(x.slice(i + 1))}`;
         });
-        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env, oneCall: true });
         try {
           const r = await rt.run(p.str.session ?? 'cli', `program(${[quoteValue(name), ...args].join(', ')})`, { budget: p.str.budget ? Number(p.str.budget) : undefined });
           io.out(p.bool.has('json') ? JSON.stringify(r, null, 2) : r.text);

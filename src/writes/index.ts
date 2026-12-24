@@ -11,7 +11,7 @@ import { Ledger, showsWrites, type Stop } from './ledger.ts';
 import { isWrite, riskyGet, type Leaving } from './request.ts';
 
 export { Ledger, outcomeOf, showsWrites, type Entry, type LedgerState, type Outcome } from './ledger.ts';
-export { describe, fieldsOf, isNoise, isWrite, requestKey, riskyGet, safePath, type Leaving } from './request.ts';
+export { describe, fieldsOf, isWrite, noise, requestKey, riskyGet, safePath, type Leaving } from './request.ts';
 
 /** steps that can make a page send something; the others look, load or wait (handoff: what the person does is theirs) */
 const ACTING = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'drag', 'drop', 'upload', 'js', 'peek', 'call', 'login', 'search', 'hover', 'scroll', 'back', 'forward']);
@@ -91,7 +91,9 @@ export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void
   justSent.delete(rc);
   await dropHeld(rc);
   l.stopRepeats = rc.interactive && rc.rt.opts.stopRepeats;
-  l.begin(rc.ctx.id, from, by);
+  // a browser that ends with this call holds nothing for the next one; a question to the person is answered within the call
+  l.keeps = !rc.rt.opts.oneCall || !!(rc.guard as { asks?: boolean }).asks;
+  l.begin(rc.ctx.id, from, by, SCRIPT.has(step.verb));
   let failed: unknown;
   try {
     await run();
