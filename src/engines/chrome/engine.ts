@@ -928,7 +928,9 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (v.warn) d.note(clip(v.warn, 200));
         const reshape = method === 'POST' || req.headers ? { method, body: req.body, contentType: req.contentType, headers: req.headers } as const : undefined;
         if (method === 'POST') slot.committed = true;
-        d.expect(req.url, reshape);
+        // the page as plain HTTP just fetched it: not asked for again (the user's own profile has cookies that fetch did not)
+        const have = !reshape && !driverOpts.shared && !driverOpts.lightpanda && !ctx.net ? req.have : undefined;
+        d.expect(req.url, reshape, have);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
         return finish(d, ctx, t0, bytes0, deadline);

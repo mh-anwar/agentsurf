@@ -54,6 +54,7 @@ import {
   type EngineCaps,
   type Fetcher,
   type Field,
+  type FetchedDoc,
   type FormDef,
   type Guard,
   type Loaded,
@@ -381,7 +382,8 @@ export class RunCtx {
     return e;
   }
 
-  async toPage(loaded: Loaded, tier: Tier): Promise<Page> {
+  /** `climbs`: an empty shell is not shown but opened in a script engine, so its frames are not fetched */
+  async toPage(loaded: Loaded, tier: Tier, climbs = false): Promise<Page> {
     let page: Page;
     if (loaded.doc) {
       const doc = loaded.doc;
@@ -396,7 +398,7 @@ export class RunCtx {
     if (loaded.events) for (const e of loaded.events.slice(0, 6)) HAR_MISS.test(e) ? this.note(e) : page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
     if (loaded.pictures) keepPictures(page, loaded.pictures);
-    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
+    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell)) await this.inlineFrames(page);
     return page;
   }
 
@@ -555,6 +557,9 @@ export class RunCtx {
     let hops = 0;
     let blipped = false;
     let asFile = false;
+    // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
+    let have: FetchedDoc | undefined;
+    const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -575,7 +580,8 @@ export class RunCtx {
       try {
         needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
-        loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
+        if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
+        else loaded = await eng.open(this.ctx, have ? { ...req, url: have.url, have } : req);
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
@@ -631,7 +637,7 @@ export class RunCtx {
           loaded = await this.engine(tier).snapshot!(this.ctx).catch(() => loaded);
         }
       }
-      page = await this.toPage(loaded, tier);
+      page = await this.toPage(loaded, tier, climbs);
       this.wallSeen = method === 'GET' ? browserWall(loaded) ?? (loaded.escalate?.startsWith('bot wall') ? loaded.escalate.replace(/^bot wall \(?|\)$/g, '') : undefined) : undefined;
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
@@ -658,12 +664,8 @@ export class RunCtx {
         loaded.escalate = `bot wall (${ghostWall})`;
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
-      // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
-      if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
-      if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
+      if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
       if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
-      // its menus are in the HTML and next to nothing between them
-      if (tier === 'wire' && method === 'GET' && loaded.status === 200 && !loaded.escalate && !page.shell && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) loaded.escalate = "the page's main content is drawn by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
@@ -677,6 +679,11 @@ export class RunCtx {
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
       let up = method === 'GET' && !pinned && !asFile ? await this.nextTier(tier) : undefined;
+      if (tier === 'wire') {
+        have = this.reusable(loaded);
+        // a bot wall: the light script engine comes from the same address with less of a browser, and is refused again
+        if (isLight(up) && loaded.escalate?.startsWith('bot wall')) up = (await this.nextTier(up)) ?? up;
+      }
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
         const skip = await this.skipLight(page, req.url, up);
@@ -725,6 +732,17 @@ export class RunCtx {
     }
     this.setPage(page, { push: o?.push });
     await this.outlastLoading();
+  }
+
+  /**
+   * A fetched document the script engines may start from. Not a wall's or a challenge's (its script reloads the page
+   * for the browser it runs in), nor one a real browser of this session would have been sent differently.
+   */
+  private reusable(loaded: Loaded): FetchedDoc | undefined {
+    const f = loaded.fetched;
+    if (!f || f.status !== 200 || !loaded.doc || loaded.escalate?.startsWith('bot wall') || SELF_CHECK.test(loaded.doc.meta.title ?? '')) return undefined;
+    if (this.ctx.own || this.rt.opts.userBrowser || this.ctx.net || this.ctx.emulate || f.bytes.length > MAX_HAVE) return undefined;
+    return f;
   }
 
   /** Make sure the script engine really holds this session's page (it may have been evicted). */
@@ -3367,6 +3385,29 @@ const pathOf = (url: string): string => {
     return url;
   }
 };
+
+/** the largest fetched document handed on to a script engine */
+const MAX_HAVE = 8 << 20;
+
+/** Why a page fetched without scripts (and not an empty shell, Page.shell) should be opened in a script engine. */
+function needsScripts(page: Page, doc: Doc | undefined): string | undefined {
+  // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
+  if (doc?.meta.shadow) return "the page's web components are filled in by its scripts";
+  if (page.shell) return undefined;
+  if (pendingMain(page)) return 'the page is still loading its content with scripts';
+  // its menus are in the HTML and next to nothing between them
+  if (page.status === 200 && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) return "the page's main content is drawn by its scripts";
+  return undefined;
+}
+
+/** NavRequest.hollow: this document, before its stylesheets and frames are read, already goes on to a script engine. */
+function goesUp(doc: Doc, status: number): boolean {
+  if (status !== 200 || !doc.meta.scripts) return false;
+  const page = compile(doc, 'http://localhost/', { tier: 'wire', status });
+  // (a frame read in under its line may be the content the page seems to lack)
+  const frames = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.l.startsWith('frame: ')));
+  return !!page.shell || !!doc.meta.shadow || (!frames && !!needsScripts(page, doc));
+}
 
 const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;
 
