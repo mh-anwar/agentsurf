@@ -18,7 +18,7 @@ import { actByFp, allActs, kindsFor, type Resolved } from '../session.ts';
 import { AwError, type Page } from '../types.ts';
 import { blockText } from '../blocks.ts';
 import { fileTrails, memoryTrails, type Trails } from './files.ts';
-import { addStep, alike, chainFrom, fits, isPersonal, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sameKind, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
+import { addStep, alike, chainFrom, fits, isPersonal, labelOf, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sameKind, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
 
 export { fileTrails, memoryTrails } from './files.ts';
 export * from './leg.ts';
@@ -230,8 +230,7 @@ function acted(rc: RunCtx, step: Step, w: Walk, origin: string | undefined): voi
     return;
   }
   const path = pathOf(pre.url);
-  const label = hit ? `${hit.act.k}|${lc(hit.act.l)}` : '';
-  const there = !hit || [...(w.open?.labels ?? [])].some((l) => lc(l) === label);
+  const there = !hit || !!w.open?.labels.has(labelOf(hit.act));
   if (!w.open || w.open.path !== path || !there) {
     closeLeg(w);
     w.open = { steps: [], shape: shapeOf(page), labels: labelsOf(page), path, was: linesOf(page), proven: false };

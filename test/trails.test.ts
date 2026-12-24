@@ -133,10 +133,10 @@ describe('trails in runs', () => {
 
   it('a control named by its number counts by its name', async () => {
     const text = await run('a', `open('${base}/')`);
-    const n = /\{Region\}(\d+)/.exec(text)![1];
-    await run('a', `select(${n}, 'North')`);
-    await run('a', `fill(${n}, 'North'); click('Search'); find('Rows for')`);
-    assert.match(await run('b', `open('${base}/'); select('Region', 'South')`), /fill\(\d+, …\) on \[Region\] worked here before/);
+    const region = /\{Region\}(\d+)/.exec(text)![1];
+    assert.match(await run('a', `open('${base}/menu'); fill(${region}, 'North')`), /is not on this page any more/);
+    await run('a', "fill('Size', '3'); click('Compare'); find('Rows for')");
+    assert.match(await run('b', `open('${base}/menu'); fill('Region', 'South')`), /fill\(\d+, …\) on \[Size\] worked here before/);
   });
 
   it('a menu that is on every page does not make every page the same', async () => {

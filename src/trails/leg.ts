@@ -93,35 +93,39 @@ export function isPersonal(page: Page): boolean {
   return allActs(page).some(({ act }) => act.type === 'password' || LEAVES.test(act.l.trim()) || ((act.k === 'input' || act.k === 'textarea') && CARD.test(act.l)));
 }
 
-/** The controls this one stands in a list with, itself included; empty when it stands alone. */
-function listOf(page: Page, r: Resolved): Resolved[] {
-  const { act, block } = r;
-  const kin = allActs(page).filter((x) => x.act.k === act.k);
-  if (act.form !== undefined && act.fi !== undefined && (act.k === 'check' || act.k === 'radio')) {
-    const name = page.forms[act.form]?.fields[act.fi]?.name;
-    const same = kin.filter((x) => x.act.form === act.form && x.act.fi !== undefined && page.forms[act.form!]?.fields[x.act.fi]?.name === name);
-    if (same.length > 1) return same;
-  }
-  const near = kin.filter((x) => x.block === block || (block.g !== undefined && x.block.g === block.g));
-  return new Set(near.map((x) => norm(x.act.l))).size >= MANY || (act.k === 'radio' && near.length > 1) ? near : [];
-}
-/** The controls of the list with this mark, when the page has it. */
-export function listed(page: Page, one: string): Resolved[] {
+const LISTED = /^(?:link|button|click|check|radio)$/;
+/** Lower case and one space: enough to compare labels of one page with each other, and cheap on a page with thousands. */
+const plain = (l: string) => l.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Every list of controls on the page, in one pass: a form's boxes of one name, or controls of a kind in one block or group of blocks. */
+function listsOf(page: Page): Resolved[][] {
+  const groups = new Map<string, Resolved[]>();
+  const put = (key: string, r: Resolved) => void (groups.get(key)?.push(r) ?? groups.set(key, [r]));
+  const choice = (key: string) => key.startsWith('field');
   for (const r of allActs(page)) {
-    if (!/^(?:link|button|click|check|radio)$/.test(r.act.k)) continue;
-    const list = listOf(page, r);
-    if (list.length && listMark(list) === one) return list;
+    const { act, block, index } = r;
+    if (!LISTED.test(act.k)) continue;
+    const name = act.form !== undefined && act.fi !== undefined && (act.k === 'check' || act.k === 'radio') ? page.forms[act.form]?.fields[act.fi]?.name : undefined;
+    if (name) put(`field ${act.form} ${name}`, r);
+    put(block.g === undefined ? `${act.k} block ${index}` : `${act.k} group ${block.g}`, r);
   }
-  return [];
+  return [...groups].filter(([key, list]) => list.length > 1 && (choice(key) || list[0].act.k === 'radio' || (list.length >= MANY && new Set(list.map((x) => plain(x.act.l))).size >= MANY))).map(([, list]) => list);
 }
-const listMark = (list: Resolved[]) => hash([...new Set(list.map((x) => norm(x.act.l)))].sort().join('\n'));
+
+/** The controls this one stands in a list with, itself included; empty when it stands alone. */
+const listOf = (page: Page, r: Resolved): Resolved[] => listsOf(page).find((l) => l.some((x) => x.act.f === r.act.f)) ?? [];
+/** The controls of the list with this mark, when the page has it. */
+export const listed = (page: Page, one: string): Resolved[] => listsOf(page).find((l) => listMark(l) === one) ?? [];
+const listMark = (list: Resolved[]) => hash([...new Set(list.map((x) => plain(x.act.l)))].sort().join('\n'));
 
 /** The controls a verb can act on that carry this name. */
 export function named(page: Page, v: Verb, name: string): Resolved[] {
   const kinds = kindsFor(v);
   const want = norm(name);
+  const start = plain(name).slice(0, 1);
   const seen = new Set<string>();
-  return allActs(page).filter((x) => (!kinds || kinds.has(x.act.k) || (v === 'select' && x.act.pop)) && norm(cleanName(x.act.l) ?? '') === want && !seen.has(x.act.f) && seen.add(x.act.f));
+  // the first letter first: cleaning a name is slow work on a page with thousands
+  return allActs(page).filter((x) => plain(x.act.l).startsWith(start) && (!kinds || kinds.has(x.act.k) || (v === 'select' && x.act.pop)) && norm(cleanName(x.act.l) ?? '') === want && !seen.has(x.act.f) && seen.add(x.act.f));
 }
 
 /** The form a step sends, if it sends one by POST and its button does not merely go on. */
@@ -161,12 +165,16 @@ export function mayBeSent(page: Page, field: Act | undefined): boolean {
 /** Marks of the page's fields and buttons, without the site's frame around it: which page of a site this is, in a way that says nothing about it. */
 export function shapeOf(page: Page): string[] {
   const out = new Set<string>();
-  for (const { act, block } of allActs(page)) if (act.k !== 'link' && (block.r === 'main' || block.r === 'other' || block.r === 'dialog' || block.r === 'aside')) out.add(mark(act.l));
-  return [...out].slice(0, 16);
+  for (const { act, block } of allActs(page)) {
+    if (act.k !== 'link' && (block.r === 'main' || block.r === 'other' || block.r === 'dialog' || block.r === 'aside')) out.add(mark(act.l));
+    if (out.size >= 16) break;
+  }
+  return [...out];
 }
 
 /** What stands on a page, to tell later whether a control was there: verb-independent. */
-export const labelsOf = (page: Page): Set<string> => new Set(allActs(page).map((x) => `${x.act.k}|${norm(x.act.l)}`));
+export const labelOf = (act: Act): string => `${act.k}|${plain(act.l)}`;
+export const labelsOf = (page: Page): Set<string> => new Set(allActs(page).map((x) => labelOf(x.act)));
 
 /** Are these marks of the same kind of page? Most of the one are in the other, and the other has not much else. */
 export function alike(shape: string[], now: string[]): boolean {
@@ -195,8 +203,8 @@ export function fits(leg: Leg, page: Page): boolean {
 
 /** Steps with the same names are one leg, whatever list they passed; a leg without any name is told by its list. */
 export const legId = (steps: LegStep[]) => {
-  const plain = !steps.some((s) => s.n);
-  return hash(steps.map((s) => [s.v, s.n ? norm(s.n) : s.one ? (plain ? s.one : '*') : '', s.nth ?? ''].join('|')).join('\n'));
+  const nameless = !steps.some((s) => s.n);
+  return hash(steps.map((s) => [s.v, s.n ? norm(s.n) : s.one ? (nameless ? s.one : '*') : '', s.nth ?? ''].join('|')).join('\n'));
 };
 
 /** Add a step to the ones made on a page: the same field again replaces, the same button again repeats. */
