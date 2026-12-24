@@ -769,6 +769,38 @@ export function sectionRange(page: Page, name: string): { from: number; to: numb
   return best < 0 ? undefined : sectionAt(page, best);
 }
 
+/** what may stand before a name in a signature */
+const KEYWORDS = /^(?:(?:async|class|exception|classmethod|staticmethod|static|abstractmethod|final|property|function) )+/;
+/** a dotted name that ends like a common address: a heading that only says it may as well mean the site */
+const ADDRESS = /\.(?:com|org|net|edu|gov|io|dev|app|ai|co|[a-z]{2})$/;
+
+/**
+ * The entry of a reference page that is about `name`, a dotted one (fs.readFile, subprocess.run, server.port): the
+ * heading or the paragraph that starts with exactly that name, as a signature or on its own. A paragraph's entry ends at
+ * the next entry or heading. Where the page leaves the module out (Popen.wait for subprocess.Popen.wait), the shorter
+ * name counts when only one entry has it.
+ */
+export function entryRange(page: Page, name: string): { from: number; to: number } | undefined {
+  const heads = page.blocks.map((b) => ((b.k === 'h' || b.k === 'p') && isContent(b.r) ? blockText(b).replace(KEYWORDS, '') : ''));
+  const about = (n: string): number[] =>
+    heads.flatMap((t, i) => {
+      if (!t.startsWith(n)) return [];
+      const rest = t.slice(n.length);
+      return /^\s*[([]/.test(rest) || (/^(?:$|:| =)/.test(rest) && !ADDRESS.test(n)) ? [i] : [];
+    });
+  let at = about(name);
+  for (let n = name; !at.length && n.split('.').length > 2; ) {
+    n = n.slice(n.indexOf('.') + 1);
+    at = about(n);
+    if (at.length > 1) return undefined;
+  }
+  if (!at.length) return undefined;
+  const from = at.find((i) => page.blocks[i].k === 'h') ?? at[0];
+  if (page.blocks[from].k === 'h') return sectionAt(page, from);
+  const next = heads.findIndex((t, i) => i > from && (page.blocks[i].k === 'h' || /^[\w$]+(?:\.[\w$]+)+(?:\(|:|$)/.test(t)));
+  return { from, to: next < 0 ? page.blocks.length : next };
+}
+
 /** From the heading at `best` to the next one of its level or above. */
 function sectionAt(page: Page, best: number): { from: number; to: number } {
   const lv = page.blocks[best].lv ?? 1;

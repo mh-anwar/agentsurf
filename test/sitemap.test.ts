@@ -227,7 +227,7 @@ describe('collect(..., crawl=1)', () => {
   it('collects over the saved map; one merged result with a receipt', async () => {
     const s = sid();
     await rt.run(s, `map('${docsUrl}', save=1, match='/guide/')`);
-    const r = await rt.run(s, "collect(name='link', price='money', crawl=1)", { budget: 8000 });
+    const r = await rt.run(s, "collect(name='link', price='money', evidence=1, crawl=1)", { budget: 8000 });
     assert.ok(r.ok, r.text);
     const d = json(r.text);
     assert.equal(d.rows.length, 12); // 6 pages x 2 items
@@ -244,7 +244,7 @@ describe('collect(..., crawl=1)', () => {
   it('max caps the visits: not complete, the rest counted as skipped (limit)', async () => {
     const s = sid();
     await rt.run(s, `map('${docsUrl}', save=1, match='/guide/')`);
-    const d = json((await rt.run(s, "collect(name='link', price='money', crawl=1, max=2)", { budget: 8000 })).text);
+    const d = json((await rt.run(s, "collect(name='link', price='money', evidence=1, crawl=1, max=2)", { budget: 8000 })).text);
     assert.equal(d.rows.length, 4);
     assert.equal(d.coverage.visited, 2);
     assert.equal(d.coverage.total, 6);
@@ -256,7 +256,7 @@ describe('collect(..., crawl=1)', () => {
   it('error pages are skipped with a reason; other pages still count; pages without records are not failures', async () => {
     const s = sid();
     await rt.run(s, `map('${docsUrl}', save=1, match='/docs/')`);
-    const d = json((await rt.run(s, "collect(name='link', price='money', crawl=1, max=20)", { budget: 9000 })).text);
+    const d = json((await rt.run(s, "collect(name='link', price='money', evidence=1, crawl=1, max=20)", { budget: 9000 })).text);
     assert.equal(d.coverage.total, 9);
     assert.equal(d.coverage.visited, 8); // api/3 is a 404
     assert.deepEqual(d.coverage.skipped, { http_error: 1 });
@@ -268,7 +268,7 @@ describe('collect(..., crawl=1)', () => {
     const s = sid();
     docsPhase = 1;
     await rt.run(s, `map('${docsUrl}', save=1, match='/guide/')`);
-    const q = "collect(name='link', price='money', href='url', crawl=1, diff='cat', key='href')";
+    const q = "collect(name='link', price='money', href='url', evidence=1, crawl=1, diff='cat', key='href')";
     const first = json((await rt.run(s, q, { budget: 9000 })).text);
     assert.equal(first.changes.status, 'created');
     docsPhase = 2;

@@ -51,13 +51,15 @@ function named(page: Page, rc: RunCtx, target: unknown): Resolved | undefined {
 const SENDS = new Set(['click', 'submit', 'press']);
 /** the fields the program has filled since its last step of another kind, and the steps that filled them */
 const filled = new WeakMap<RunCtx, Map<string, Step>>();
+/** the note that the last click set nothing off, until a wait() shows otherwise */
+const late = new WeakMap<RunCtx, string>();
 
 export async function beforeStep(rc: RunCtx, step: Step): Promise<Before | undefined> {
   rc.idle = false;
   if (!rc.interactive || !rc.rec.page) return undefined;
   if (SENDS.has(step.verb)) for (const [f, by] of filled.get(rc) ?? []) if (!(await keeps(rc, f, by))) throw new AwError('bad_request', `not run: ${lost(rc, f, by)}`, "fill(target, 'text', keys=1) types key by key; view() shows what the page asks for");
   if (!/^(?:fill|select|check|uncheck)$/.test(step.verb)) filled.delete(rc);
-  if (!WATCHED.has(step.verb)) return undefined;
+  if (!WATCHED.has(step.verb) && !(late.has(rc) && /^(?:wait|expect)$/.test(step.verb))) return undefined;
   return { page: { ...rc.page, blocks: [...rc.page.blocks] }, act: { ...(named(rc.page, rc, step.args[0])?.act as Act) } };
 }
 
@@ -142,6 +144,12 @@ export async function sayOutcome(rc: RunCtx, step: Step, was: Before, next?: Ste
   try {
     const page = rc.rec.page;
     if (!page || rc.rec.lazy) return;
+    // what the click was to bring did come, only later: the note about it was a false alarm
+    if ((step.verb === 'wait' && typeof step.args[0] === 'string') || step.verb === 'expect') {
+      const i = rc.notes.findIndex((n) => n.startsWith('nothing happened after ') && n === late.get(rc));
+      if (i >= 0) rc.notes.splice(i, 1);
+      return;
+    }
     // the view printed after the last step carries these itself
     if (next) for (const n of page.notes) if (OF_ACTION.test(n)) rc.note(n);
     if (step.verb === 'fill') return await fillOutcome(rc, step, was);
@@ -153,7 +161,9 @@ export async function sayOutcome(rc: RunCtx, step: Step, was: Before, next?: Ste
     // a choice made already, a field clicked to type in it: no effect is what was asked for
     const settled = step.verb !== 'press' && (was.act?.on || /^(?:input|textarea|select|check|radio|file)$/.test(was.act?.k ?? ''));
     if (rc.idle && !settled && !OUTSIDE.test(`${was.act?.l ?? ''} ${target ?? ''}`) && same(was.page.blocks.map((b) => b.hx), page.blocks.map((b) => b.hx))) {
-      rc.note(`nothing happened after ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src}: no request, no change on the page; it may need something else set first`);
+      const said = `nothing happened after ${step.src.length > 60 ? step.src.slice(0, 59) + '…' : step.src}: no request, no change on the page; it may need something else set first`;
+      late.set(rc, said);
+      rc.note(said);
     }
   } catch {
     // an outcome that cannot be read is not reported
