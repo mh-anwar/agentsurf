@@ -1034,6 +1034,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const have = !reshape && !driverOpts.shared && !driverOpts.lightpanda && !ctx.net ? req.have : undefined;
         d.expect(req.url, reshape, have);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
+        if (req.enough && (await d.parsed(settleBy(deadline)))) {
+          const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
+          if (early?.doc && req.enough(early.doc)) return early;
+        }
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
         return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });

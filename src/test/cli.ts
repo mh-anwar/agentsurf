@@ -168,6 +168,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   }
   if (f.str['from-playwright'] !== undefined) return fromPlaywright(f, io);
   const env = process.env;
+  // a test's own `agentsurf run` commands start clean and leave nothing running (src/helper)
+  env.AGENTSURF_STAY_OPEN ??= '0';
   // --lazy: actions return once dispatched and the next step catches up (experimental; docs/research/LAZY-ACTIONS.md)
   if (f.bool.has('lazy')) env.AGENTSURF_TEST_LAZY = '1';
   const engine = f.str.engine?.toLowerCase();

@@ -98,7 +98,7 @@ test('a secret is refused on another origin', async () => {
 
 test('shipped MCP collects typed product data with evidence and coverage', async () => {
   const m = await rpc('tools/call', { name: 'web', arguments: {
-    run: `open('${farm.url}/shop/products'); collect(name='link', price='money', href='url')`,
+    run: `open('${farm.url}/shop/products'); collect(name='link', price='money', href='url', evidence=1)`,
     session: 'collection-e2e', budget: 12000,
   } });
   assert.ok(m.result && !m.result.isError, JSON.stringify(m));

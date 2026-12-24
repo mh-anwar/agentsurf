@@ -4,6 +4,7 @@
 //   agentsurf                 MCP server on stdio (what an agent harness launches)
 //   agentsurf run "<program>" run one program and print the result (sessions persist between calls)
 //   agentsurf run -f prog.aw  the same, the program from a file (- for stdin)
+//   agentsurf status | stop   the helpers that keep pages open between runs (src/helper)
 //   agentsurf test [paths]    run *.aw end-to-end tests; failures in a few lines
 //   agentsurf serve           MCP over HTTP + REST, for many agents
 //   agentsurf tool            print the tool definition (mcp | openai | anthropic)
@@ -11,43 +12,16 @@
 //   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
 //   agentsurf usage [--days N] summary of the usage log
 
-import { readFileSync } from 'node:fs';
-import { createAgentsurf, type AgentsurfConfig } from './index.ts';
-import { sayFailure, survivePipe } from './lastline.ts';
+import { config, parseArgs, runOptions } from './args.ts';
+import type { AgentsurfConfig } from './index.ts';
+import { printRun, quickRun, repeatable, type Handed } from './run.ts';
 import { TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';
 
 import { BUILD, VERSION } from './version.ts';
 
-interface Flags {
-  _: string[];
-  [k: string]: string | boolean | string[];
-}
-
-/** options that never take a value: `agentsurf run --stats "program"` must not read the program as the value of --stats */
-const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
-
-function parseArgs(argv: string[]): Flags {
-  const f: Flags = { _: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--') {
-      f._.push(...argv.slice(i + 1));
-      break;
-    }
-    if (a.startsWith('--')) {
-      const eq = a.indexOf('=');
-      if (eq > 0) f[a.slice(2, eq)] = a.slice(eq + 1);
-      else if (!SWITCHES.has(a.slice(2)) && i + 1 < argv.length && (!argv[i + 1].startsWith('-') || argv[i + 1] === '-')) f[a.slice(2)] = argv[++i];
-      else f[a.slice(2)] = true;
-    } else if (a.length === 2 && a[0] === '-') {
-      const k = { s: 'session', b: 'budget', p: 'port', f: 'file', h: 'help', v: 'version' }[a[1]] ?? a[1];
-      if (i + 1 < argv.length && (!argv[i + 1].startsWith('-') || argv[i + 1] === '-') && k !== 'help' && k !== 'version') f[k] = argv[++i];
-      else f[k] = true;
-    } else f._.push(a);
-  }
-  return f;
-}
+/** (loaded when a command needs it: `agentsurf run` usually has its helper do the work) */
+const createAgentsurf = async (c: AgentsurfConfig) => (await import('./index.ts')).createAgentsurf(c);
 
 const HELP = `agentsurf ${VERSION} - a browser for agents
 
@@ -61,6 +35,9 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
         -s, --session NAME       session to use (default "cli"; sessions persist in ~/.agentsurf)
         -b, --budget N           max tokens of output (default 2000)
         --json                   print the full result as JSON
+        The page stays open for the next call, in a small helper process that ends after 10 idle minutes
+        (AGENTSURF_STAY_OPEN=0 turns that off; off by default when CI is set)
+  agentsurf status | stop         the helpers that keep pages open: show them, or end them now (--json)
   agentsurf serve                 MCP (Streamable HTTP) at /mcp and REST at /v1/run
         -p, --port N             default 4455        --host H   default 127.0.0.1
         --workers N              processes (default 1)
@@ -84,21 +61,6 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
 
   Program example:  agentsurf run "open('news.ycombinator.com'); find('rust')"
 `;
-
-function config(f: Flags): AgentsurfConfig {
-  const c: AgentsurfConfig = {};
-  if (typeof f.store === 'string') c.store = f.store;
-  if (f['no-chrome']) c.chrome = false;
-  if (f['no-ghost']) c.ghost = false;
-  if (f['no-cache']) c.cache = false;
-  if (typeof f.cdp === 'string') c.cdp = f.cdp;
-  if (typeof f.budget === 'string') c.budget = Number(f.budget);
-  if (typeof f.browser === 'string') {
-    const b = f.browser.toLowerCase() === 'safari' ? 'webkit' : f.browser.toLowerCase();
-    if (b === 'chrome' || b === 'firefox' || b === 'webkit') c.browser = b;
-  }
-  return c;
-}
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -224,48 +186,34 @@ async function main() {
   }
 
   if (cmd === 'run') {
-    const given = f._.slice(1).join(' ');
-    if (f.file === true || (f.file && given)) {
-      console.error(f.file === true ? 'agentsurf run: -f needs a file (or - for stdin)' : 'agentsurf run: give the program as an argument or with -f, not both');
-      process.exitCode = 2;
-      return;
-    }
-    const from = typeof f.file === 'string' ? f.file : given;
-    let program = given;
-    if (from === '-' || (!from && !process.stdin.isTTY)) program = await readStdin();
-    else if (f.file) {
-      try {
-        program = readFileSync(from, 'utf8').replace(/^\ufeff/, '');
-      } catch (e) {
-        console.error(`agentsurf run: cannot read ${from}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
-        process.exitCode = 2;
-        return;
-      }
-    }
-    if (!program.trim()) {
-      console.error('usage: agentsurf run "<program>"   (or -f FILE, or - for stdin)');
-      process.exitCode = 2;
-      return;
-    }
+    // the packaged launcher has asked the helper already (scripts/launcher.mjs)
+    const h = (globalThis as { __agentsurfRun?: Handed }).__agentsurfRun ?? (await quickRun(argv));
+    if (h.done) return;
+    const session = typeof f.session === 'string' ? f.session : 'cli';
     const rt = await createAgentsurf(config(f));
     attachUsageLog(rt, 'shell');
-    survivePipe();
     try {
-      const r = await rt.run(typeof f.session === 'string' ? f.session : 'cli', program, { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true, files: f.json ? 'also' : 'only' });
-      if (f.json) console.log(JSON.stringify(r, null, 2));
-      else {
-        console.log(r.text);
-        if (r.images?.length) console.error(`(${r.images.length} image(s) omitted; use --json)`);
-        if (f.stats) console.error(`[${r.stats.steps} steps, ${r.stats.fetches} fetches, ${r.stats.ms} ms, ~${r.stats.tokens} tokens, ${r.stats.tier ?? '-'}]`);
+      if (h.lost?.owner) await rt.dropLease(session, h.lost.owner);
+      if (h.lost && !repeatable(h.program)) {
+        const text = `✗ the background helper stopped during this call (${h.lost.why}); its steps may or may not have run\nlook before you repeat a step that sends or changes something: view()`;
+        printRun({ ok: false, text, stats: { steps: 0, ms: 0, tokens: 0, fetches: 0 } }, f);
+        return;
       }
-      if (!r.ok) {
-        process.exitCode = 1;
-        if (!f.json) sayFailure(r.text);
-      }
+      printRun(await rt.run(session, h.program, runOptions(f)), f);
     } finally {
       await rt.close();
     }
     return;
+  }
+
+  if (cmd === 'helper') {
+    const { helperMain } = await import('./helper/serve.ts');
+    return void (await helperMain(String(f._[1] ?? '')));
+  }
+
+  if (cmd === 'status' || cmd === 'stop') {
+    const { statusText, stopText } = await import('./helper/control.ts');
+    return void console.log(await (cmd === 'status' ? statusText : stopText)(!!f.json));
   }
 
   if (cmd === 'mcp') {
@@ -328,15 +276,6 @@ async function main() {
 
   console.error(`unknown command '${cmd}'\n\n${HELP}`);
   process.exitCode = 2;
-}
-
-function readStdin(): Promise<string> {
-  return new Promise((resolve) => {
-    let s = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (s += c));
-    process.stdin.on('end', () => resolve(s));
-  });
 }
 
 main().catch((e) => {

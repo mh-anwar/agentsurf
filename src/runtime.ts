@@ -17,6 +17,7 @@ import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
+import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
 import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
@@ -26,7 +27,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, entryRange, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -42,7 +43,7 @@ import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
 import { isToolsEvent } from './webmcpline.ts';
-import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, wantsLocator, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -291,6 +292,9 @@ function originOf(url: string): string {
 }
 
 /** One run of one program. Extension verbs receive this. */
+/** A title without its counters, clocks and marks: "(3) Inbox •" is "inbox". */
+const titleWords = (t: string): string => t.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
+
 export class RunCtx {
   rt: RuntimeImpl;
   rec: SessionRecord;
@@ -928,9 +932,13 @@ export class RunCtx {
   /**
    * A click that took a single-page app somewhere else (new title or path) while the page still shows what it showed
    * before: the new view is on its way (a place in a map's result list, a slow route). At most 4 s, for an agent.
+   * A title that only counts ("(3) Inbox") is no new place, and an address where a new title brought nothing once is
+   * not waited on for its title again.
    */
   async outlastRoute(was: Page): Promise<void> {
-    const moved = () => this.page.title !== was.title || pathOf(this.page.url) !== pathOf(was.url);
+    const place = pathOf(was.url);
+    const elsewhere = () => pathOf(this.page.url) !== place;
+    const moved = () => elsewhere() || (titleWords(this.page.title) !== titleWords(was.title) && this.rec.retitles !== place);
     if (!this.interactive || !this.isLive() || !moved()) return;
     const old = new Set(was.blocks.map((b) => b.hx));
     // three new lines, or most of the old ones gone (a one-line "Thank you" page)
@@ -943,6 +951,7 @@ export class RunCtx {
       await waitForChange(this, { intervalMs: 300, attempt: i, end });
       await this.reread();
     }
+    if (!arrived() && !elsewhere() && Date.now() >= end) this.rec.retitles = place;
   }
 
   /**
@@ -1521,7 +1530,7 @@ async function browseOnce(rc: RunCtx, req: NavRequest): Promise<Loaded> {
   const id = `${rc.ctx.id}~search`;
   rc.fetches++;
   try {
-    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000 }, { url: req.url });
+    return await eng.open({ ...rc.ctx, id, jar: rc.rt.deps.createJar([]), storage: {}, net: undefined, emulate: undefined, own: undefined, url: undefined, timeoutMs: 10_000, signal: req.signal && rc.ctx.signal ? AbortSignal.any([req.signal, rc.ctx.signal]) : (req.signal ?? rc.ctx.signal) }, { url: req.url, enough: req.enough });
   } finally {
     await eng.release(id).catch(() => {});
   }
@@ -2180,6 +2189,13 @@ const VERBS: Record<string, VerbHandler> = {
   async read(rc, step) {
     const arg = step.args.length ? str(step.args[0]) : '';
     const links = step.opts.links === true || step.opts.links === 'true';
+    // fs.readFile is an entry of the page that is open before it is an address
+    const entry = rc.rec.page && /^[\w$]+(?:\.[\w$]+)+$/.test(arg) ? entryRange(rc.rec.page, arg) : undefined;
+    if (entry) {
+      rc.note(`'${arg}' is an entry on this page; as an address it is read('https://${arg}')`);
+      rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: entry.from, to: entry.to, links }).text);
+      return;
+    }
     if (arg && (/^[a-z]+:\/\//i.test(arg) || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(arg))) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
@@ -2590,10 +2606,11 @@ const VERBS: Record<string, VerbHandler> = {
 
   async hover(rc, step) {
     if (!rc.isLive()) await rc.escalate('hover needs a script engine');
-    await rc.liveOn(step, (n) => ({ do: 'hover', n }));
+    await rc.liveOn(step, (n) => ({ do: 'hover', n })).catch(async (e) => rc.live({ do: 'hover', n: await textTarget(rc, step.args[0], e) }));
   },
 
   async scroll(rc, step) {
+    if (step.opts.until !== undefined) return scrollUntil(rc, step, () => VERBS.scroll(rc, { ...step, args: ['bottom'], opts: {} }));
     // scroll(dy=600): turn the mouse wheel (down is positive), at x=, y= or the middle of the view; for pages that scroll in a canvas
     if (step.opts.dy !== undefined) {
       const dy = Number(step.opts.dy);
@@ -2610,6 +2627,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.escalate('scrolling loads more on this page');
     }
     const a = step.args[0];
+    if (typeof a === 'string' && !/^(?:|top|bottom|up|down|end)$/i.test(a.trim())) throw new AwError('bad_request', `scroll takes 'bottom', 'top' or a number of pixels, not '${a}'`, `find('words') needs no scrolling; a list that loads more as it is scrolled: scroll(until='${a}')`);
     await rc.ensureLive();
     await rc.live({ do: 'scroll', to: typeof a === 'number' ? a : lc(str(a)) === 'top' ? 'top' : 'bottom' });
   },
@@ -2871,7 +2889,15 @@ const VERBS: Record<string, VerbHandler> = {
     if (step.args.length < 2) throw new AwError('bad_request', "drag needs two targets: drag('item', 'Done column')");
     await rc.escalate('dragging needs a script engine');
     const toStep: Step = { ...step, verb: 'drag', args: [step.args[1]], opts: {} };
+    await rc.ensureLive();
+    let to: number | undefined; // a drop target is seldom a control: the text it shows will do
+    try {
+      rc.resolve(toStep);
+    } catch (e) {
+      to = await textTarget(rc, step.args[1], e);
+    }
     await rc.liveOn({ ...step, args: [step.args[0]] }, (n) => {
+      if (to !== undefined) return { do: 'drag', n, to };
       const r = rc.resolve(toStep);
       if ('portable' in r || r.act.n === undefined) throw new AwError('stale', 'the drop target is not on the live page');
       return { do: 'drag', n, to: r.act.n };
@@ -3253,6 +3279,9 @@ function setChecked(rc: RunCtx, act: Act, block: Block, on: boolean) {
 
 // ───────────────────────────── runtime ─────────────────────────────
 
+/** Which save of a session a record is. */
+const stampOf = (rec: SessionRecord): string => `${rec.created}.${rec.view.seq}`;
+
 export class RuntimeImpl implements Runtime {
   deps: RuntimeDeps;
   opts: Required<Omit<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots' | 'light'>> & Pick<RuntimeOptions, 'defaultEngine' | 'emulate' | 'fileRoots'> & { light: LightChoice };
@@ -3358,6 +3387,8 @@ export class RuntimeImpl implements Runtime {
       const e = this.deps.engines[tier];
       p = e ? e.available().catch(() => false) : Promise.resolve(false);
       this.avail.set(tier, p);
+      // a browser installed later is found by a process that lives on
+      void p.then((ok) => ok || setTimeout(() => this.avail.delete(tier), 5000).unref());
     }
     return p;
   }
@@ -3407,7 +3438,35 @@ export class RuntimeImpl implements Runtime {
     return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
   }
 
-  private readonly leaseOwner = Math.random().toString(36).slice(2);
+  readonly leaseOwner = Math.random().toString(36).slice(2);
+
+  /** Free a session whose run died with its process (the caller knows that `owner` is gone), rather than wait for the lease to run out. */
+  async dropLease(session: string, owner: string): Promise<void> {
+    const cur = await this.deps.store.get<{ o: string }>(LEASE_NS, session);
+    if (cur?.o === owner) await this.deps.store.cas?.(LEASE_NS, session, cur, undefined);
+  }
+
+  /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
+  private readonly held = new Map<string, { stamp: string; ids: string[] }>();
+
+  private hold(rec: SessionRecord): void {
+    this.held.delete(rec.id);
+    this.held.set(rec.id, { stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
+    if (this.held.size > 5000) this.held.delete(this.held.keys().next().value!);
+  }
+
+  /** The sessions with pages open in this process, least recently used first. */
+  openPages(): { session: string; pages: number; busy: boolean }[] {
+    const engines = Object.values(this.deps.engines);
+    return [...this.held].map(([session, h]) => ({ session, pages: h.ids.filter((id) => engines.some((e) => e?.live?.(id))).length, busy: this.locks.has(session) })).filter((x) => x.pages);
+  }
+
+  /** Close the session's pages here. Its record stays: the next run opens the page again from it. */
+  async letGo(session: string): Promise<void> {
+    const ids = this.held.get(session)?.ids ?? [];
+    this.held.delete(session);
+    for (const id of ids) for (const e of Object.values(this.deps.engines)) if (e?.live?.(id)) await e.release(id).catch(() => {});
+  }
 
   /**
    * Runs on one session also take turns across workers and processes that share the store (two writers of one session
@@ -3563,6 +3622,9 @@ export class RuntimeImpl implements Runtime {
     // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
     const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
+    // another process ran this session since: the page still open here is not the one the record describes
+    const held = this.held.get(session);
+    if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal, ask);
     rc.program = program;
@@ -3667,6 +3729,7 @@ export class RuntimeImpl implements Runtime {
     rec.guard = rc.guard.state();
     try {
       await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
+      this.hold(rec);
     } catch (e) {
       this.count('errors');
       return { ok: false, text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };

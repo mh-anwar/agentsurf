@@ -112,11 +112,11 @@ test('each(crawl=1) filters mapped URLs whose path has a stray percent sign', as
 
 test("collect(crawl=1) carries each page's duplicate rows into its receipt", async () => {
   const s = sid();
-  const one = await rt.run(s, `open('${base}/dupes'); collect(name='link', price='money')`);
+  const one = await rt.run(s, `open('${base}/dupes'); collect(name='link', price='money', evidence=1)`);
   const single = JSON.parse(one.text.slice(one.text.indexOf('{"schema"')));
   assert.equal(single.coverage.duplicates, 1);
   await rt.run(s, `map('${base}', match='/dupes', save=1)`);
-  const r = await rt.run(s, "collect(name='link', price='money', crawl=1)", { budget: 3000 });
+  const r = await rt.run(s, "collect(name='link', price='money', evidence=1, crawl=1)", { budget: 3000 });
   assert.ok(r.ok, r.text);
   const crawl = JSON.parse(r.text.slice(r.text.indexOf('{"schema"')));
   assert.equal(crawl.rows.length, 2);

@@ -260,6 +260,20 @@ async function within(rc: RunCtx, step: Step): Promise<void> {
   rc.note(`later steps act inside ${scope} (within() ends it)`);
 }
 
+/**
+ * Something on the page that is no control, by the text it shows: a file name whose menu opens on hover, the heading of
+ * a column a card is dropped on. The error of the search for a control stands when no element, or more than one, shows it.
+ */
+export async function textTarget(rc: RunCtx, target: unknown, miss: unknown): Promise<number> {
+  if (typeof target !== 'string' || !(miss instanceof AwError) || miss.code !== 'bad_request' || !/^nothing /.test(miss.message)) throw miss;
+  const r = await locate(rc, { text: target, within: (rc.rec as { within?: string }).within }).catch(() => undefined);
+  const seen = (r?.matches ?? []).filter((m) => m.visible);
+  const exact = seen.filter((m) => squash(m.text).toLowerCase() === squash(target).toLowerCase());
+  const pool = exact.length ? exact : seen;
+  if (pool.length !== 1) throw miss;
+  return pool[0].n;
+}
+
 const NOT_FILLABLE = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'group', 'region', 'dialog', 'img', 'heading']);
 const FITS: Record<string, (role: string) => boolean> = {
   fill: (r) => !NOT_FILLABLE.has(r),

@@ -81,6 +81,8 @@ export interface SessionRecord {
   opened?: { url: string; final: string; at: number };
   /** what the usage log calls this session: random, so it says nothing about the session's name, the machine or the user */
   logId?: string;
+  /** the address (path) where a new title came without new content (RunCtx.outlastRoute) */
+  retitles?: string;
   /** the page the engines recognised as a bot wall, and by what */
   wall?: { url: string; title: string; why: string };
   /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */

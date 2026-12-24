@@ -42,6 +42,24 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 A run that fails exits with 1 and repeats its failure as the last line (`failed: click('Pay') — nothing clickable matches …`);
 when its output goes into a pipe the line is also on stderr, so `| head`, `| tail` and `| grep` do not hide it.
 
+### Pages stay open between runs
+
+The page of an `agentsurf run -s NAME` is still open in the next one, with everything done in it: the first call starts a
+small helper process in the background that keeps the sessions' pages and the browser, and later calls use it. It ends by
+itself after 10 minutes without a call.
+
+- `agentsurf status` shows the helpers that are running, their open pages and memory; `agentsurf stop` ends them. Both take
+  `--json`. Sessions are kept either way: without a helper a page is opened again from its address, as a note says.
+- Calls share a helper only if everything that decides what they may do is the same: environment, folder, options, policy and
+  secrets. Another setting, or another folder, gets a helper of its own (four at most), so a page stays open for calls from
+  the same folder.
+- `AGENTSURF_STAY_OPEN=0` turns it off. It is off by default when `CI` is set, in `agentsurf test` and under `node --test`
+  (`AGENTSURF_STAY_OPEN=1` turns it on there), and always off on Windows, with `AGENTSURF_CDP` and with a store in memory.
+- Only your own user can reach it: it listens on a unix socket in `~/.agentsurf/run`, never on a port.
+- Limits: `AGENTSURF_STAY_OPEN_IDLE=600` (seconds), `AGENTSURF_STAY_OPEN_PAGES=8`, `AGENTSURF_STAY_OPEN_MB=2000` (memory with the
+  browser). Beyond them the page used longest ago is closed.
+- If the helper dies during a call that may have changed something, the call fails and says so; it is not run twice.
+
 ### Reporting a bug
 
 An agent that finds agentsurf itself getting something wrong (a control missing from the view, a click
@@ -66,7 +84,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `find('words')` | only the lines of this page that match |
 | `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
-| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
+| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
@@ -119,7 +137,8 @@ what changed.
   sliding panel; at most 0.3 s), then presses its centre, checking that the element is what is at that point. When something
   covers it, the click is scripted and says so.
 * **Canvas and map UIs.** `click(x=420, y=310)` presses that point of the visible page (CSS pixels; `double=1`, `button='right'`
-  work); `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
+  work); `scroll(until='Event 97')` loads a list that grows as it is scrolled until the text shows; it stops the program when the list ends
+  without it, after `max=` scrolls (50, at most 200) or when the time of the call (or `timeout=` seconds) is up, and says which; `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
@@ -131,6 +150,8 @@ with what is there:
   that is for links only, never a button.
 - Words inside another word do not count (`Men` is not `Women`), nor do words that only stand in a link's address.
 - Several matches are listed with what tells them apart: the words before each, its heading, or where it leads.
+- `read('fs.readFile')`: a dotted name that starts a heading or a signature on the open page is that entry, up to the next one;
+  otherwise it is an address, as `read('example.com')` is.
 - `read('Section')` falls back to the closest heading or the line with those words, and says so. After a `wait`, `read` or
   `find` that failed, the steps that only look still run, up to the first one that acts.
 
@@ -912,9 +933,23 @@ open('shop.example/catalog'); collect(name='link', price='money', href='url', pa
 
 `collect` extracts repeated lists, table rows and cards without a model call. Name 1–12 fields
 using `text` (whole row), `link` (link label), `url` (link destination), `money` (currency-prefixed
-number), or `number`. Missing or ambiguous values are `null` with per-field errors. Every extracted
-value includes the source quote; every row includes its page URL and block hash. Monetary numbers
-use US/UK punctuation; `currencies` retains the observed marker ($ is not assumed to mean USD).
+number), or `number`. Missing or ambiguous values are `null` with per-field errors. Monetary numbers
+use US/UK punctuation; `currency` retains the observed marker ($ is not assumed to mean USD).
+
+The result is JSON that names the columns once and each page's address once:
+
+```
+{"columns":["name","price"],"currency":{"price":"£"},"pages":[
+{"url":"https://shop.example/catalog","rows":[
+["Oak desk",90],
+["Pine chair",null]],"errors":["row 2, price: ambiguous"]}],
+"coverage":{"complete":false,"stop":"page_limit",…}}
+```
+
+Rows in `errors` are counted from 1 within their page. A column with prices in several currencies is followed by one that
+names each (`price currency`). `evidence=1` gives the long form instead: `rows` with `values`, the source quote of
+every value (`evidence`), `currencies`, and the page URL and block hash of every row. It is about five times as long.
+
 Numbers that exceed the safe range or fail an exact decimal round trip become invalid, rather
 than silently rounding. Currency markers participate in semantic comparisons. Leading refund signs and qualified markers
 such as CA$ are preserved. Unsupported space-grouped or accounting notation is rejected as a whole.
@@ -1233,6 +1268,7 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
 | `AGENTSURF_PAGE_TOOLS=0` | do not mention the tools a page publishes when it opens; `tools()` and `call()` still work ([more](#tools-a-page-publishes)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
+| `AGENTSURF_STAY_OPEN=0`, `AGENTSURF_STAY_OPEN_IDLE`, `AGENTSURF_STAY_OPEN_PAGES`, `AGENTSURF_STAY_OPEN_MB` | keep pages open between `agentsurf run` calls or not, and the limits ([more](#pages-stay-open-between-runs)) |
 | `AGENTSURF_USAGE_LOG=/file`, `AGENTSURF_USAGE_TEST=1` | keep a usage log, one JSON line per run over the shell or MCP; `agentsurf usage` sums it up. A line has the time, the agentsurf version, `shell` or `mcp`, a random id shared by the runs of one session and used nowhere else, the site's host, the step names, whether it worked, engine, size and duration, and for a failure its wording with quoted text and numbers masked. Never page content, what was typed, or an address past the host. The second marks runs of a benchmark or a test, which the summary leaves out (set by agentsurf's own; assumed under `node --test`) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 

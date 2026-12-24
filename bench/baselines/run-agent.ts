@@ -11,7 +11,7 @@
 // The stream-json transcript is parsed to count tool calls and the size of what tools returned.
 
 import { spawn } from 'node:child_process';
-import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, accessSync, constants, createWriteStream } from 'node:fs';
+import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, cpSync, accessSync, constants, createWriteStream, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -29,8 +29,10 @@ import {
   writePlaywrightCliConfig,
 } from './tools.ts';
 import type { CliTool, McpVariant } from './tools.ts';
+import type { McpServerSpec } from './mcp-client.ts';
 import { tokens } from './measure.ts';
 import { timeSplit, type TimeSplit } from './timing.ts';
+import { ASK, readFinalPage, type FinalPage } from './final-page.ts';
 
 export type ToolId =
   | 'none'
@@ -71,6 +73,8 @@ export interface AgentTaskInput {
   maxBudgetUsd?: number;
   /** Use this MCP server instead of the one `tool` names (a build of agentsurf). `root` is the run's private temp dir. */
   mcp?: (root: string) => McpVariant;
+  /** Ask the tool, once the agent is done, for the address of the page it is on (final-page.ts). Not part of the measured time. */
+  finalPage?: boolean;
 }
 
 export interface ToolCallRecord {
@@ -119,6 +123,10 @@ export interface AgentTaskResult {
   transcriptPath: string;
   /** Where the time went (timing.ts). Unset when the transcript has no timestamps. */
   time?: TimeSplit;
+  /** Why the agent did not have its tool when it started; unset when it did (missingTool()). */
+  missingTool?: string;
+  /** Only with `finalPage`; unset when the tool could not say. */
+  finalPage?: FinalPage;
 }
 
 const CLAUDE = process.env.AW_BASELINE_CLAUDE ?? 'claude';
@@ -127,8 +135,22 @@ interface Prepared {
   args: string[];
   env: Record<string, string>;
   cleanup: () => Promise<void>;
+  /** The MCP server the agent must have; unset for a command line tool. */
+  server?: string;
   /** Awaited before claude starts (e.g. a browser the tool attaches to must be accepting connections). */
   ready?: Promise<void>;
+  /** With `finalPage`: read where the tool ended up. Called after claude has gone, before cleanup. */
+  finalPage?: () => Promise<FinalPage | undefined>;
+}
+
+/** The server's launch command, wrapped to say at the end which page it is on. */
+function askFinalPage(server: string, spec: McpServerSpec, root: string): { spec: McpServerSpec; finalPage: () => Promise<FinalPage | undefined> } {
+  if (!ASK[server]) throw new Error(`no way to ask ${server} for its page address (final-page.ts)`);
+  const out = join(root, 'final-page.json');
+  return {
+    spec: { ...spec, command: process.execPath, args: [join(import.meta.dirname, 'final-page.ts'), out, server, '--', spec.command, ...(spec.args ?? [])] },
+    finalPage: () => readFinalPage(out),
+  };
 }
 
 function freePort(): Promise<number> {
@@ -147,7 +169,7 @@ function freePort(): Promise<number> {
  * helpers), browser_screenshot, and two account tools. None runs an LLM; the agent is the one model.
  * It attaches to a Chrome by BU_CDP_URL, so give it the shared Chromium, headless, on a private port.
  */
-async function prepareBrowserUse(common: string[], root: string): Promise<Prepared> {
+async function prepareBrowserUse(common: string[], root: string, finalPage = false): Promise<Prepared> {
   const port = await freePort();
   const chrome = spawn(
     CHROME,
@@ -165,9 +187,12 @@ async function prepareBrowserUse(common: string[], root: string): Promise<Prepar
     BROWSER_USE_LOGGING_LEVEL: 'result',
   };
   const cfgPath = join(root, 'mcp.json');
-  writeFileSync(cfgPath, JSON.stringify({ mcpServers: { 'browser-use': { type: 'stdio', command: BROWSER_USE.command, args: BROWSER_USE.args, env } } }, null, 2));
+  const asked = finalPage ? askFinalPage('browser-use', { command: BROWSER_USE.command, args: BROWSER_USE.args }, root) : undefined;
+  const { command, args } = asked?.spec ?? BROWSER_USE;
+  writeFileSync(cfgPath, JSON.stringify({ mcpServers: { 'browser-use': { type: 'stdio', command, args, env } } }, null, 2));
   const ready = (async () => {
-    for (let i = 0; i < 100; i++) {
+    // up to a minute: on a busy machine Chrome takes far longer than usual, and this is before the clock starts
+    for (let i = 0; i < 600; i++) {
       try {
         if ((await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return;
       } catch {}
@@ -179,6 +204,8 @@ async function prepareBrowserUse(common: string[], root: string): Promise<Prepar
     args: [...common, '--mcp-config', cfgPath, '--tools', '', '--allowedTools', 'mcp__browser-use'],
     env: {},
     ready,
+    finalPage: asked?.finalPage,
+    server: 'browser-use',
     cleanup: async () => {
       try {
         process.kill(-chrome.pid!, 'SIGKILL');
@@ -233,17 +260,19 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
   ];
   const env: Record<string, string> = {};
   let cleanup = async () => {};
+  let finalPage: Prepared['finalPage'];
 
   if (input.tool === 'none' && !input.mcp) {
     return { args: [...common, '--tools', ''], env, cleanup };
   }
 
-  if (input.tool === 'browser-use' && !input.mcp) return prepareBrowserUse(common, root);
+  if (input.tool === 'browser-use' && !input.mcp) return prepareBrowserUse(common, root, input.finalPage);
 
   const v: McpVariant | undefined = input.mcp?.(root) ?? MCP_VARIANTS.find((x) => x.id === input.tool);
   if (v) {
     const cfgPath = join(root, 'mcp.json');
-    writeFileSync(cfgPath, JSON.stringify(mcpConfigJson(v), null, 2));
+    const asked = input.finalPage ? askFinalPage(v.server, v.spec, root) : undefined;
+    writeFileSync(cfgPath, JSON.stringify(mcpConfigJson(asked ? { ...v, spec: asked.spec } : v), null, 2));
     // agent-browser's MCP server shares daemons by session name; give the run its own.
     if (v.id === 'agent-browser-mcp') {
       const session = `aw-${randomUUID().slice(0, 8)}`;
@@ -256,6 +285,8 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
     return {
       args: [...common, '--mcp-config', cfgPath, '--tools', '', '--allowedTools', `mcp__${v.server}`],
       env,
+      finalPage: asked?.finalPage,
+      server: v.server,
       cleanup,
     };
   }
@@ -274,8 +305,9 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
     const session = `aw-${randomUUID().slice(0, 8)}`;
     const sessionLog = join(root, 'browser-sessions.jsonl');
     writeFileSync(sessionLog, '');
+    const closedAt = join(root, 'closed-at.json');
     writeFileSync(join(binDir, 'agent-browser'), `#!/usr/bin/env node
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const args = process.argv.slice(2);
 let session = process.env.AGENT_BROWSER_SESSION;
@@ -286,6 +318,12 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i].startsWith('--session=')) { session = scoped(args[i].slice(10)); args[i] = '--session=' + session; }
 }
 if (session) appendFileSync(${JSON.stringify(sessionLog)}, JSON.stringify(session) + '\\n');
+if (${JSON.stringify(!!input.finalPage)} && args.includes('close')) {
+  // the agent is about to close its browser: note which page it was on
+  const get = (what) => spawnSync(${JSON.stringify(BIN.agentBrowser)}, [...(session ? ['--session', session] : []), 'get', what], { encoding: 'utf8', timeout: 5000 }).stdout?.trim() ?? '';
+  const url = get('url');
+  if (/^https?:/.test(url)) writeFileSync(${JSON.stringify(closedAt)}, JSON.stringify({ url, title: get('title') }));
+}
 const result = spawnSync(${JSON.stringify(BIN.agentBrowser)}, args, { stdio: 'inherit', env: process.env });
 if (result.error) { process.stderr.write(String(result.error) + '\\n'); process.exit(1); }
 process.exit(result.status ?? 1);
@@ -293,6 +331,15 @@ process.exit(result.status ?? 1);
     Object.assign(env, AGENT_BROWSER_ENV);
     env.AGENT_BROWSER_SESSION = session;
     env.AGENT_BROWSER_SCREENSHOT_DIR = cwd;
+    // the session the agent used last
+    finalPage = async () => {
+      const last = readFileSync(sessionLog, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as string).at(-1);
+      if (!last) return undefined;
+      const get = (what: string) => runText(BIN.agentBrowser, ['--session', last, 'get', what], { ...process.env, ...env }, cwd);
+      const url = (await get('url')).match(/https?:\S+/)?.[0];
+      if (url) return { url, title: (await get('title')).trim() };
+      return existsSync(closedAt) ? (JSON.parse(readFileSync(closedAt, 'utf8')) as FinalPage) : undefined;
+    };
     cleanup = async () => {
       const sessions = new Set<string>([session, ...readFileSync(sessionLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as string)]);
       for (const name of sessions) await runQuiet(BIN.agentBrowser, ['--session', name, 'close'], { ...process.env, ...env }, cwd);
@@ -306,6 +353,7 @@ process.exit(result.status ?? 1);
     cleanup = async () => {
       await runQuiet(process.execPath, [BIN.playwrightCli, 'close-all'], { ...process.env, ...env }, cwd);
     };
+    finalPage = async () => ASK.playwright!.read(await runText(process.execPath, [BIN.playwrightCli, 'tab-list'], { ...process.env, ...env }, cwd));
   }
   env.PATH = `${binDir}:${process.env.PATH ?? ''}`;
   return {
@@ -323,6 +371,7 @@ process.exit(result.status ?? 1);
       skillPrompt(t, cwd),
     ],
     env,
+    finalPage: input.finalPage ? finalPage : undefined,
     cleanup: async () => cleanup(),
   };
 }
@@ -339,6 +388,29 @@ function runQuiet(cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd: stri
       clearTimeout(t);
       resolve();
     });
+  });
+}
+
+/**
+ * Why a run says nothing about its tool: claude's first message must show the server under test connected and offering a tool (for a
+ * command line tool, the shell). Without that the model answered with no browser. Undefined when all is well.
+ */
+export function missingTool(r: { toolsOffered: string[]; mcpServers: unknown }, server: string | undefined): string | undefined {
+  if (!server) return r.toolsOffered.includes('Bash') ? undefined : 'the agent was not offered a shell';
+  const status = Array.isArray(r.mcpServers) ? (r.mcpServers as { name?: string; status?: string }[]).find((s) => s.name === server)?.status : undefined;
+  if (status !== 'connected') return `the ${server} server was ${status ?? 'not listed'} when the agent started`;
+  return r.toolsOffered.some((t) => t.startsWith(`mcp__${server}__`)) ? undefined : `the ${server} server offered no tools`;
+}
+
+/** What a command prints, or '' when it fails or takes longer than 10 s. */
+function runText(cmd: string, args: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<string> {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, args, { env, cwd, stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    p.stdout.setEncoding('utf8').on('data', (c) => (out += c));
+    const t = setTimeout(() => p.kill('SIGKILL'), 10_000);
+    p.on('error', () => { clearTimeout(t); resolve(''); });
+    p.on('exit', (code) => { clearTimeout(t); setTimeout(() => resolve(code ? '' : out), 20); });
   });
 }
 
@@ -500,11 +572,14 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
   });
   const ended = Date.now();
   const wall = ended - t0;
+  // (a run in which claude never started a server has no page to ask about)
+  const finalPage = lines.some((l) => l.includes('"tool_use"')) ? await prep.finalPage?.().catch(() => undefined) : undefined;
   await prep.cleanup().catch(() => {});
   // root holds the default cwd (if we made it), the MCP config and the PATH shims.
   rmSync(root, { recursive: true, force: true });
 
   const parsed = parseStream(lines);
+  const missing = input.tool === 'none' && !input.mcp ? undefined : missingTool(parsed, prep.server);
   let error = parsed.error;
   if (timedOut) error = `timeout after ${input.timeoutMs ?? 300_000} ms` + (error ? ` (${error})` : '');
   else if (spawnError) error = spawnError;
@@ -515,7 +590,7 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
       if (tail) error += `: ${tail.slice(0, 300)}`;
     } catch {}
   }
-  return { ...parsed, durationMs: wall, error, transcriptPath, time: timeSplit(lines, wall, ended) };
+  return { ...parsed, durationMs: wall, error, transcriptPath, time: timeSplit(lines, wall, ended), ...(finalPage ? { finalPage } : {}), ...(missing ? { missingTool: missing } : {}) };
 }
 
 function killGroup(pid: number | undefined, sig: NodeJS.Signals): void {

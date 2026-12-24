@@ -201,6 +201,12 @@ test('calls that buy or commit wait for approval, whatever the tool says of itse
   const token = /confirm\('([0-9a-f]{8})'\)/.exec(await run('g', "call('place_order', id='7')"))![1];
   assert.match(await run('g', `confirm('${token}'); call('place_order', id='8')`), /needs the user's approval/, 'the approval is for that call only');
   assert.match(await run('g', `confirm('${token}'); call('place_order', id='7')`), /place_order ran/);
+  // the token written into the call, as with submit(): it approves the call and is not sent to the site
+  const nested = `call('place_order', id='7', note={"a": 1}`;
+  const t2 = /confirm\('([0-9a-f]{8})'\)/.exec(await run('g', `${nested})`))![1];
+  const sent = await run('g', `${nested}, confirm='${t2}')`);
+  assert.match(sent, /place_order ran/);
+  assert.doesNotMatch(sent, new RegExp(t2));
 });
 
 test('where a person can be asked, they decide: no, yes, and a tool swapped while they think', async () => {

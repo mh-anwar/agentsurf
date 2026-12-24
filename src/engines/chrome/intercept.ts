@@ -17,9 +17,9 @@ export const DROPPED_TYPES: readonly string[] = ['Font', 'Media', 'TextTrack', '
 export const ALL_REQUESTS: readonly FetchPattern[] = [{ urlPattern: '*', requestStage: 'Request' }];
 
 /**
- * Lightpanda only: documents are paused again once their response headers are in. Lightpanda neither downloads nor
- * keeps the page on a 204, so the engine decides there (page.ts onResponse) and aborts the navigation, which leaves the
- * current page standing.
+ * Documents are paused again once their response headers are in. In Chrome for the bytes of a PDF, which it later only
+ * gives as its viewer's HTML (page.ts keepPdf). Lightpanda neither downloads nor keeps the page on a 204, so the engine
+ * decides there (page.ts onResponse) and aborts the navigation, which leaves the current page standing.
  */
 export const DOCUMENT_RESPONSES: FetchPattern = { resourceType: 'Document', requestStage: 'Response' };
 
