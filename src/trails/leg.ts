@@ -163,11 +163,11 @@ export function mayBeSent(page: Page, field: Act | undefined): boolean {
 }
 
 /** Marks of the page's fields and buttons, without the site's frame around it: which page of a site this is, in a way that says nothing about it. */
-export function shapeOf(page: Page): string[] {
+export function shapeOf(page: Page, max = 16): string[] {
   const out = new Set<string>();
   for (const { act, block } of allActs(page)) {
     if (act.k !== 'link' && (block.r === 'main' || block.r === 'other' || block.r === 'dialog' || block.r === 'aside')) out.add(mark(act.l));
-    if (out.size >= 16) break;
+    if (out.size >= max) break;
   }
   return [...out];
 }
@@ -180,6 +180,11 @@ export const labelsOf = (page: Page): Set<string> => new Set(allActs(page).map((
 export function alike(shape: string[], now: string[]): boolean {
   const both = shape.filter((m) => now.includes(m)).length;
   return both >= shape.length * 0.7 && both >= now.length * 0.6;
+}
+/** Half of the marks are somewhere on the page, whatever else is (a banner, an opened calendar): enough beside a control known by name. */
+export function hasMost(shape: string[], page: Page): boolean {
+  const now = new Set(shapeOf(page, 500));
+  return shape.filter((m) => now.has(m)).length >= shape.length * 0.5;
 }
 export const sameKind = (shape: string[], page: Page): boolean => alike(shape, shapeOf(page));
 

@@ -18,7 +18,7 @@ import { actByFp, allActs, kindsFor, type Resolved } from '../session.ts';
 import { AwError, type Page } from '../types.ts';
 import { blockText } from '../blocks.ts';
 import { fileTrails, memoryTrails, type Trails } from './files.ts';
-import { addStep, alike, chainFrom, fits, isPersonal, labelOf, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sameKind, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
+import { addStep, alike, chainFrom, fits, hasMost, isPersonal, labelOf, labelsOf, legId, listed, MAX_FIXES, MAX_LEGS, MAX_TOLD, mayBeSent, missMark, named, sayChain, sayLeg, sayStep, shapeOf, stepOn, type Fix, type Leg, type LegStep, type Site, type Verb } from './leg.ts';
 
 export { fileTrails, memoryTrails } from './files.ts';
 export * from './leg.ts';
@@ -344,7 +344,7 @@ const stuck = (step: Step, err: AwError): boolean => missed(step, err) || (/^(?:
 
 /** What stood in for this very step on this kind of page, or the steps after which the control it names was there. */
 function repair(rc: RunCtx, page: Page, step: Step, mark: string, site: Site): { text: string } | undefined {
-  const fix = site.fixes.filter((f) => f.miss === mark && f.told < MAX_TOLD + f.ok && sameKind(f.shape, page)).sort((a, b) => b.ok - a.ok || b.at - a.at)[0];
+  const fix = site.fixes.filter((f) => f.miss === mark && f.told < MAX_TOLD + f.ok && hasMost(f.shape, page)).sort((a, b) => b.ok - a.ok || b.at - a.at)[0];
   if (fix) {
     const { to } = fix;
     let hit: Resolved | undefined;

@@ -17,6 +17,8 @@ export interface TrailTask {
   ahead: boolean;
   /** written after the last look at transcripts and before the measured build: nothing was tuned on it */
   fresh?: boolean;
+  /** pages where agents were seen to take a wrong kind of control at first: what a repair is for */
+  misses?: boolean;
   prompt(t: Truth, url: string): string;
   check(answer: string, state: ServerState, t: Truth): { pass: boolean; why: string };
 }
@@ -121,7 +123,7 @@ export const learn: TrailTask[] = [
     check: (a) => ok(hasNumber(a, 52), 'expected 52'),
   },
   {
-    id: 'films', site: 'scrapethissite', live: true, ahead: true,
+    id: 'films', misses: true, site: 'scrapethissite', live: true, ahead: true,
     prompt: () => 'On https://www.scrapethissite.com/pages/ajax-javascript/ how many nominations did The King\'s Speech get for 2010, and how many Oscars did it win?',
     check: (a) => ok(hasNumber(a, 12) && hasNumber(a, 4), 'expected 12 and 4'),
   },
@@ -131,12 +133,12 @@ export const learn: TrailTask[] = [
     check: (a) => ok(/it'?s enabled/i.test(a) && /it'?s gone/i.test(a), "expected It's enabled! and It's gone!"),
   },
   {
-    id: 'arxiv', site: 'arxiv', live: true, ahead: true,
+    id: 'arxiv', misses: true, site: 'arxiv', live: true, ahead: true,
     prompt: () => 'Use the advanced search of arXiv (https://arxiv.org/search/advanced) to find the paper by Vaswani with "attention is all you need" in the title. On which date was it first submitted?',
     check: (a) => ok(/12 June,? 2017|June 12,? 2017|2017-06-12/i.test(a), 'expected 12 June 2017'),
   },
   {
-    id: 'dates', site: 'timeanddate', live: true, ahead: false,
+    id: 'dates', misses: true, site: 'timeanddate', live: true, ahead: false,
     prompt: () => 'Use the calculator at https://www.timeanddate.com/date/dateadd.html: which date is 2 years, 5 months and 40 days after 4 July 2020?',
     check: (a) => ok(/13 January,? 2023|January 13,? 2023|2023-01-13/i.test(a), 'expected 13 January 2023'),
   },
@@ -161,7 +163,7 @@ export const learn: TrailTask[] = [
     check: (a, s, t) => { const n = inStock(t, 'desk-lamps', 4).length; return ok(!s.cartEvents.length && hasNumber(a, n), `expected ${n}, cart untouched (${s.cartEvents.length})`); },
   },
   {
-    id: 'films-winner', site: 'scrapethissite', live: true, ahead: true, fresh: true,
+    id: 'films-winner', misses: true, site: 'scrapethissite', live: true, ahead: true, fresh: true,
     prompt: () => 'On https://www.scrapethissite.com/pages/ajax-javascript/ how many nominations did Argo get for 2012?',
     check: (a) => ok(hasNumber(a, 7), 'expected 7'),
   },
@@ -171,12 +173,12 @@ export const learn: TrailTask[] = [
     check: (a) => ok(hasNumber(a, 13), 'expected 13'),
   },
   {
-    id: 'dates-before', site: 'timeanddate', live: true, ahead: false, fresh: true,
+    id: 'dates-before', misses: true, site: 'timeanddate', live: true, ahead: false, fresh: true,
     prompt: () => 'Use the calculator at https://www.timeanddate.com/date/dateadd.html: which date is 100 days before 1 March 2024?',
     check: (a) => ok(/22 November,? 2023|November 22,? 2023|2023-11-22/i.test(a), 'expected 22 November 2023'),
   },
   {
-    id: 'arxiv-author', site: 'arxiv', live: true, ahead: true, fresh: true,
+    id: 'arxiv-author', misses: true, site: 'arxiv', live: true, ahead: true, fresh: true,
     prompt: () => 'Use the advanced search of arXiv (https://arxiv.org/search/advanced) to find the paper by Devlin with "pre-training of deep bidirectional transformers" in the title. On which date was it first submitted?',
     check: (a) => ok(/11 October,? 2018|October 11,? 2018|2018-10-11/i.test(a), 'expected 11 October 2018'),
   },

@@ -213,6 +213,7 @@ if (positionals[0] === 'report') {
     ['local', (r) => r.split === 'local'],
     ['live', (r) => r.split === 'live'],
     ['held-out tasks', (r) => !!learn.find((t) => t.id === r.task)!.fresh],
+    ['pages where a first try tends to miss', (r) => !!learn.find((t) => t.id === r.task)!.misses],
     ['something lies ahead', (r) => learn.find((t) => t.id === r.task)!.ahead],
     ['nothing lies ahead', (r) => !learn.find((t) => t.id === r.task)!.ahead],
   ];
