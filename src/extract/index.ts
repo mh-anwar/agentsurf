@@ -120,21 +120,47 @@ const MAX_PAGES = 20;
 /** …and no further one is begun after this long */
 const WALK_MS = 30_000;
 
+/** The pages a session's last walk read. It leaves the session on the last one, and the next question is about the same list. */
+interface Walked {
+  pages: Page[];
+  /** the page it ended on, to know it again */
+  end: string;
+  at: number;
+  asked: string;
+  /** it stopped before the end of the list */
+  stopped: boolean;
+  /** the list has no more pages */
+  ended: boolean;
+}
+const walks = new Map<string, Walked>();
+/** how long those pages stand for the list */
+const WALKED_MS = 120_000;
+
+/** What records() with these words can answer from. The same words after a walk that stopped early: none, it goes on from there. */
+function walked(rc: RunCtx, words: string, pages: number): Walked | undefined {
+  const w = walks.get(rc.ctx.id);
+  if (!w || pages < 2 || Date.now() - w.at > WALKED_MS || w.end !== signature(rc.page)) return undefined;
+  return w.stopped && w.asked === words ? undefined : w;
+}
+
 async function records(rc: RunCtx, step: Step): Promise<void> {
   let q = [...new Set(terms(str(step.args[0])))];
   let dropped = '';
+  const asked = Math.max(1, num(step.opts.pages, 1));
+  const pages = Math.min(MAX_PAGES, asked);
+  const words = str(step.args[0]);
+  const prior = walked(rc, words, pages);
+  const stored = prior?.pages ?? [];
   if (q.length) {
     // Generic field requests like "price" mean show the data. Specific queries remain
     // filters across all pages, even when the first page has no match.
-    const first = recordBlocks(rc.page, 1);
+    const first = recordBlocks(stored[0] ?? rc.page, 1);
     if (first.length && q.some((word) => GENERIC_FIELDS.has(word)) && !first.some((b) => matches(b, q))) {
       const kept = q.filter((word) => !GENERIC_FIELDS.has(word));
       dropped = kept.length ? `no record has the word${q.length - kept.length > 1 ? 's' : ''} ${q.filter((w) => GENERIC_FIELDS.has(w)).map((w) => `'${w}'`).join(', ')} (words filter what is written on an item), so only the rest is used. ` : `no record mentions '${str(step.args[0])}', so all are shown. `;
       q = kept;
     }
   }
-  const asked = Math.max(1, num(step.opts.pages, 1));
-  const pages = Math.min(MAX_PAGES, asked);
   const t0 = Date.now();
   /** why it stopped before the pages asked for, when there may be more */
   let stopped = '';
@@ -153,8 +179,12 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
   const first: string[] = [];
   /** the budget ran out while the pager still had a page to read */
   let unread = false;
+  /** there are no more pages */
+  let ended = false;
+  const walk: Page[] = [];
   for (;;) {
-    const page = rc.page;
+    const page = stored[visited] ?? rc.page;
+    walk.push(page);
     visited++;
     read.add(page.url);
     const recs = recordBlocks(page, 1).filter(b => !b.hd);
@@ -181,6 +211,11 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
       gap = 0;
       lines.push(line);
     }
+    if (visited < pages && stored[visited]) continue;
+    if (prior?.ended && visited === stored.length) {
+      ended = true;
+      break;
+    }
     const next = nextLink(page);
     if (visited >= pages || (visited > 1 && Date.now() - t0 > WALK_MS)) {
       if (visited < asked && (next || nextButton(page))) stopped = visited >= pages ? `${pages} pages per call` : 'time is up for this call';
@@ -192,11 +227,17 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     }
     if (next?.href && next.href !== page.url) {
       // a pager that leads back to a page already read (the last page's "Next" to page 1) is the end
-      if (read.has(next.href)) break;
+      if (read.has(next.href)) {
+        ended = true;
+        break;
+      }
       await rc.navigate({ url: next.href, referer: page.url });
       continue;
     }
-    if (!page.stats.scripts && !rc.isLive()) break;
+    if (!page.stats.scripts && !rc.isLive()) {
+      ended = true;
+      break;
+    }
     const before = new Set(recordBlocks(rc.page, 1).map((b) => b.hx));
     // a pager made of buttons (a single-page app): press its Next
     const button = nextButton(page);
@@ -210,7 +251,10 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
       }
       if (recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) barren = 0;
       // a page of the list may have nothing on it (an advert); one that did not change is the last
-      else if (signature(rc.page) === was) break;
+      else if (signature(rc.page) === was) {
+        ended = true;
+        break;
+      }
       else if (++barren > 1) {
         stopped = 'two pages in a row brought no new rows';
         break;
@@ -225,7 +269,16 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     }
     // Engine escalation can regroup the first batch, and virtualized feeds replace rows
     // without growing the DOM. Progress is new content, rather than a larger row count.
-    if (!recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) break;
+    if (!recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) {
+      ended = true;
+      break;
+    }
+  }
+  // (a shorter look at pages read before does not shorten what is known of the list)
+  if (walk.length > 1 && walk.length >= stored.length) {
+    walks.delete(rc.ctx.id);
+    walks.set(rc.ctx.id, { pages: walk, end: signature(rc.page), at: prior?.at ?? Date.now(), asked: words, stopped: !!stopped || unread, ended });
+    if (walks.size > 20) walks.delete(walks.keys().next().value!);
   }
   const head = `${dropped}${total} record${total === 1 ? '' : 's'}${q.length ? ` matching '${str(step.args[0])}'` : ''}${visited > 1 ? ` over ${visited} pages` : ''}`;
   const goOn = stopped ? `stopped after page ${visited} of this walk: ${stopped}; there may be more. The same records() again goes on from here` : '';

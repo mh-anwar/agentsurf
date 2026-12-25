@@ -178,3 +178,18 @@ test('a pager of buttons: a page without items is walked past, and stopping earl
     srv.close();
   }
 });
+
+test('a second question about a list that was just walked is answered from the same pages', async () => {
+  const s = fresh();
+  hits = 0;
+  const r = await rt.run(s, `open('${url}/list'); records('chair', pages=3); records('oak', pages=3)`);
+  assert.equal(hits, 3, 'three pages, once');
+  assert.match(r.text, /matching 'chair' over 3 pages/);
+  // (it was on page 3 by then: walking on from there would have missed the first two)
+  assert.match(r.text, /5 records matching 'oak' over 3 pages:[\s\S]*\[Oak Desk\]/);
+  assert.match((await rt.run(s, "records('pine', pages=3)")).text, /5 records matching 'pine' over 3 pages/);
+  assert.equal(hits, 3);
+  assert.match((await rt.run(s, "records('stool')")).text, /5 records matching 'stool'(?! over)/, 'without pages=, the page it is on');
+  await rt.run(s, `open('${url}/list?page=2'); records('oak', pages=2)`);
+  assert.equal(hits, 5, 'another page: walked again');
+});
