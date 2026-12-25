@@ -8,6 +8,7 @@ import { createGuard, defaultPolicy, scoreInjection } from '../src/guard/index.t
 import { MemoryStore } from '../src/store/index.ts';
 import { readBody } from '../src/readers/index.ts';
 import { register } from '../src/extract/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 // 25 products, 10 per page, each with a detail page carrying a weight and a review
 const P = Array.from({ length: 25 }, (_, i) => ({
@@ -91,12 +92,14 @@ test('records lists the repeated items one per line, without the page chrome', a
   assert.doesNotMatch(out, /Privacy|Terms/);
 });
 
+/** the records themselves, without the line that names a few of those left out */
+const listed = (text: string) => text.replace(/^\(\d+ without .*$/m, '');
 test('records follows Next across pages and filters by words', async () => {
   const r = await rt.run(fresh(), `open('${url}/list'); records('chair', pages=3)`);
   assert.ok(r.ok, r.text);
   assert.match(r.text, /5 records matching 'chair' over 3 pages:/);
   for (const w of ['Oak', 'Pine', 'Birch', 'Maple', 'Cedar']) assert.match(r.text, new RegExp(`${w} Chair`));
-  assert.doesNotMatch(r.text, /Desk/);
+  assert.doesNotMatch(listed(r.text), /Desk/);
   assert.equal(r.stats.fetches, 3);
 });
 
@@ -145,7 +148,7 @@ test('specific record filters survive first-page misses and match only later pag
   const r = await rt.run(fresh(), `open('${url}/list'); records('stool', pages=3)`);
   assert.ok(r.ok, r.text);
   assert.match(r.text, /5 records matching 'stool' over 3 pages/);
-  assert.doesNotMatch(r.text, /Desk|Chair|Lamp|Shelf/);
+  assert.doesNotMatch(listed(r.text), /Desk|Chair|Lamp|Shelf/);
 });
 
 test('unmatched specific queries do not turn into unrelated records', async () => {
@@ -154,4 +157,39 @@ test('unmatched specific queries do not turn into unrelated records', async () =
   assert.match(r.text, /0 records matching 'unobtainium'/);
   assert.match(r.text, /search\('exact item name'\)/);
   assert.doesNotMatch(r.text, /Oak Desk|Pine Chair/);
+});
+
+test('a pager of buttons: a page without items is walked past, and stopping early is said', async () => {
+  const ad = (pages: number, bare: number[]) => `<!doctype html><title>Ad</title><main><h1>Weekly ad</h1><ul id=l></ul><p id=s></p><button id=n aria-label="Next page">›</button></main>
+    <script>let p=1;const bare=${JSON.stringify(bare)};const draw=()=>{l.innerHTML=bare.includes(p)?'':[1,2,3,4].map((i)=>'<li><a href="/o/'+p+'-'+i+'">'+(p===5&&i===2?'Copper kettle':'Offer '+p+'-'+i)+'</a> $'+p+'.0'+i+'</li>').join('');s.textContent='page '+p+' of ${pages}';n.disabled=p===${pages}};n.onclick=()=>{p++;draw()};draw()</script>`;
+  const srv = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(req.url === '/short' ? ad(6, [3]) : req.url === '/long' ? ad(24, []) : ad(9, [3, 4])));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const full = await createAgentsurf({ store: 'memory:', cache: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
+  try {
+    const ask = async (path: string, asked: number) => (await full.run(fresh(), `engine('chrome'); open('${at}${path}'); records('kettle', pages=${asked})`, { interactive: true })).text;
+    const all = await ask('/short', 10);
+    assert.match(all, /1 record matching 'kettle' over 6 pages:/);
+    assert.doesNotMatch(all, /stopped after/);
+    assert.match(await ask('/long', 24), /over 20 pages[\s\S]*stopped after page 20 of this walk: 20 pages per call; there may be more/);
+    assert.match(await ask('/gap', 9), /stopped after page 3 of this walk: two pages in a row brought no new rows[\s\S]*0 records matching 'kettle' over 3 pages/);
+  } finally {
+    await full.close();
+    srv.close();
+  }
+});
+
+test('a second question about a list that was just walked is answered from the same pages', async () => {
+  const s = fresh();
+  hits = 0;
+  const r = await rt.run(s, `open('${url}/list'); records('chair', pages=3); records('oak', pages=3)`);
+  assert.equal(hits, 3, 'three pages, once');
+  assert.match(r.text, /matching 'chair' over 3 pages/);
+  // (it was on page 3 by then: walking on from there would have missed the first two)
+  assert.match(r.text, /5 records matching 'oak' over 3 pages:[\s\S]*\[Oak Desk\]/);
+  assert.match((await rt.run(s, "records('pine', pages=3)")).text, /5 records matching 'pine' over 3 pages/);
+  assert.equal(hits, 3);
+  assert.match((await rt.run(s, "records('stool')")).text, /5 records matching 'stool'(?! over)/, 'without pages=, the page it is on');
+  await rt.run(s, `open('${url}/list?page=2'); records('oak', pages=2)`);
+  assert.equal(hits, 5, 'another page: walked again');
 });

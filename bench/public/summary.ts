@@ -12,7 +12,7 @@ export interface Row {
   ques: string;
   web: string;
   ref: string;
-  refType: 'golden' | 'possible';
+  refType: 'golden' | 'possible' | 'none';
   date: string;
   model?: string;
   answer: string; // final answer text (after "ANSWER:" if present)
@@ -20,6 +20,8 @@ export interface Row {
   hasAnswerLine: boolean;
   /** what the judge saw: the tool results of the run (see evidence() in run.ts) */
   lastPage: string;
+  /** v3: the page the tool was on when the agent finished; null when it could not say */
+  finalPage?: { url: string; title: string } | null;
   turns: number;
   toolCalls: number;
   totalInputTokens: number;
@@ -89,14 +91,14 @@ function timeTable(rows: Row[], tools: string[]): string[] {
 }
 
 /** Every later tool against the first, task by task. */
-function pairedTables(rows: Row[], tools: string[]): string[] {
+function pairedTables(rows: Row[], tools: string[], by: 'task' | 'site'): string[] {
   if (tools.length < 2) return [];
   const [base, ...others] = tools as [string, ...string[]];
   const L = [`## Paired, task by task, against ${base}`, ''];
-  L.push('A task counts once (the mean of its repeats), over the repeats both tools ran. The difference is the other tool minus ' + base + '; the interval is a 95% bootstrap over tasks. "better" or "worse" needs the interval to leave out zero and a sign-flip test to give p < 0.05, which takes at least 6 tasks that differ. Five measures are tested, so expect a false verdict in one comparison now and then.', '');
+  L.push('A task counts once (the mean of its repeats), over the repeats both tools ran. The difference is the other tool minus ' + base + '; the interval is a 95% bootstrap over ' + by + 's. "better" or "worse" needs the interval to leave out zero and a sign-flip test to give p < 0.05, which takes at least 6 tasks that differ. Five measures are tested, so expect a false verdict in one comparison now and then.', '');
   for (const other of others) {
     L.push(`### ${other} against ${base}`, '', `| Measure | Tasks | Runs each | ${base} | ${other} | Difference [95% interval] | p | Tasks higher / lower / same | ${other} is |`, '|:--|--:|--:|--:|--:|:--|--:|:--|:--|');
-    for (const m of paired(rows, base, other)) {
+    for (const m of paired(rows, base, other, undefined, by)) {
       if (!m.tasks) {
         L.push(`| ${m.name} | 0 | 0 | - | - | - | - | - | no difference shown |`);
         continue;
@@ -111,15 +113,34 @@ function pairedTables(rows: Row[], tools: string[]): string[] {
   return L;
 }
 
+/** The two results named before the sealed run of v3 (bench/reports/webbench-sealed-v3/PLAN.md), resampled by site. */
+function namedResults(rows: Row[], tools: string[], open: Set<string>): string[] {
+  const [base, ...others] = tools as [string, ...string[]];
+  const L = ['## The two results named in advance', '', `Tasks passed, on all sites and on the sites open to both probes. Differences are against ${base}; sites are resampled, not tasks, because the tasks of one site rise and fall together.`, '',
+    `| | Tasks | Sites | ${tools.join(' | ')} |`, `|:--|--:|--:|${tools.map(() => ':--').join('|')}|`];
+  for (const [name, set] of [['All sites', rows], ['Open sites', rows.filter((r) => open.has(r.site))]] as const) {
+    const cells = tools.map((t) => {
+      const own = rate(set.filter((r) => r.tool === t));
+      if (t === base) return own;
+      const m = paired(set, base, t, undefined, 'site').find((x) => x.name === 'pass')!;
+      const pts = (x: number) => `${x > 0 ? '+' : ''}${(100 * x).toFixed(0)}`;
+      return m.tasks ? `${own}; ${pts(m.diff)} pts [${pts(m.lo)}, ${pts(m.hi)}], p = ${m.p.toFixed(3)}, **${m.verdict}**` : own;
+    });
+    L.push(`| ${name} | ${new Set(set.map((r) => r.task)).size} | ${new Set(set.map((r) => r.site)).size} | ${cells.join(' | ')} |`);
+  }
+  return others.length ? [...L, ''] : [];
+}
+
 export function summarize(
   rows: Row[],
   tools: string[],
   meta: { model: string; split: string; repeats: number },
-  extra: { failures?: { tool: string; reason: string }[]; torn?: number } = {},
+  extra: { failures?: { tool: string; reason: string }[]; torn?: number; bySite?: { open: Set<string> } } = {},
 ): string {
   const L: string[] = [];
   const tasks = [...new Set(rows.map((r) => r.task))];
-  L.push(`# Public benchmark: WebVoyager sample (${new Date().toISOString().slice(0, 10)}, agent model ${meta.model}, split ${meta.split}, ${tasks.length} tasks, repeats ${meta.repeats})`, '');
+  L.push(`# Public benchmark: ${/-v3(-all)?$/.test(meta.split) ? 'WebBench' : 'WebVoyager'} sample (${new Date().toISOString().slice(0, 10)}, agent model ${meta.model}, split ${meta.split}, ${tasks.length} tasks, repeats ${meta.repeats})`, '');
+  if (extra.bySite) L.push(...namedResults(rows, tools, extra.bySite.open));
   L.push('Pass rate = judge SUCCESS / judged runs, with a 95% Wilson interval. Live sites drift; read small differences as noise.', '');
   L.push('| Tool | Runs | Pass rate [95% CI] | Median input tok | p90 input tok | Total input tok | Cost | Median wall | Median calls | Errors | Timeouts | Perm. denials | Unjudged |');
   L.push('|:--|--:|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|');
@@ -131,7 +152,7 @@ export function summarize(
   L.push('', `Agent cost is claude's total_cost_usd at list prices. Judge cost (not included above): $${judgeCost.toFixed(2)}. "Errors" are runs where claude reported a non-success result (max turns, API error, harness error) excluding timeouts; such runs are still judged on whatever answer exists.`, '');
   if (extra.failures?.length) L.push(`Attempts not saved because the API or the harness failed (the cell runs again on resume): ${tools.map((t) => `${t} ${extra.failures!.filter((f) => f.tool === t).length}`).join(', ')}.`, '');
   if (extra.torn) L.push(`${extra.torn} cut-off line(s) in results.jsonl were skipped.`, '');
-  L.push(...timeTable(rows, tools), ...pairedTables(rows, tools));
+  L.push(...timeTable(rows, tools), ...pairedTables(rows, tools, extra.bySite ? 'site' : 'task'));
 
   const sites = [...new Set(rows.map((r) => r.site))].sort();
   L.push('## Pass by site', '', `| Site | ${tools.join(' | ')} |`, `|:--|${tools.map(() => '--:').join('|')}|`);

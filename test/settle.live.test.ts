@@ -24,6 +24,9 @@ const PAGES: Record<string, string> = {
   '/fade': html('Phones', `<style>body{opacity:0}</style><main><h1>Phones</h1><p>From $999</p></main><script>setTimeout(()=>{document.body.style.opacity=1},2500)</script>`),
   '/route': html('List', `<main><h1>Places</h1><p>One</p><p>Two</p><button id=b>Open Two</button><div id=o></div></main><script>
     b.onclick=()=>{document.title='Two';setTimeout(()=>{o.innerHTML='<h2>Two</h2><p>Closes at nine</p><p>12 reviews</p>'},1800)}</script>`),
+  '/titles': html('Inbox', `<main><h1>Mail</h1><p>One</p><p>Two</p><p>Three</p><button id=c>Count</button><button id=p>Pause</button><button id=g>Go</button><div id=o></div></main><script>
+    let n=0;c.onclick=()=>{document.title='('+(++n)+') Inbox'};p.onclick=()=>{document.title=document.title==='Paused'?'Playing':'Paused'}
+    g.onclick=()=>{history.pushState(0,'','/titles/two');document.title='Two';setTimeout(()=>{o.innerHTML='<h2>Two</h2><p>Closes at nine</p><p>12 reviews</p>'},1500)}</script>`),
 };
 
 describe('tables, lines and labels', () => {
@@ -99,7 +102,7 @@ describe('a page in Chrome, as an agent reads it', () => {
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '0' /* a page on this machine gets its pictures otherwise */ } });
   });
   after(async () => {
     await rt?.close();
@@ -121,6 +124,23 @@ describe('a page in Chrome, as an agent reads it', () => {
   it('a page faded in by its scripts is read once it can be seen', async () => {
     const r = await agent('f', `engine('chrome'); open('${base}/fade'); find('$999')`);
     assert.match(r.text, /From \$999/);
+  });
+
+  it('a new title is waited on for new content only while that may come', async () => {
+    const took = async (program: string) => {
+      const t0 = Date.now();
+      const r = await agent('t', program);
+      assert.ok(r.ok, r.text);
+      return { ms: Date.now() - t0, text: r.text };
+    };
+    await took(`engine('chrome'); open('${base}/titles')`);
+    const count = await took("click('Count')");
+    assert.ok(count.ms < 2500, `a counter in the title took ${count.ms} ms`);
+    const first = await took("click('Pause')");
+    const second = await took("click('Pause')");
+    assert.ok(second.ms < first.ms - 1500, `the second time took ${second.ms} ms, the first ${first.ms}`);
+    // a new address is still waited on
+    assert.match((await took("click('Go')")).text, /Closes at nine/);
   });
 
   it("a search form whose URL only brings the page back is typed into instead", async () => {

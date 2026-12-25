@@ -381,6 +381,290 @@
       }
     }
   },
+  "hard": {
+    "source": "bench/reports/webbench-sealed-v3",
+    "date": "2026-12-25",
+    "model": "claude-haiku-5-5",
+    "all": {
+      "of": 232,
+      "sites": 120,
+      "tools": {
+        "agentsurf": {
+          "version": "56f741f",
+          "passed": 121,
+          "of": 232,
+          "low": 46,
+          "high": 58,
+          "tokens": 73252,
+          "calls": 7,
+          "seconds": 32.048,
+          "cost": 0.0037589399999999997
+        },
+        "playwright-mcp": {
+          "version": "0.0.88",
+          "passed": 94,
+          "of": 232,
+          "low": 34,
+          "high": 47,
+          "tokens": 234781.5,
+          "calls": 14,
+          "seconds": 33.317,
+          "cost": 0.008585434999999999,
+          "against": {
+            "passed": {
+              "change": -12,
+              "p": 0.0018,
+              "verdict": "worse"
+            },
+            "tokens": {
+              "change": 152,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "calls": {
+              "change": 64,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "seconds": {
+              "change": 1,
+              "p": 0.8995,
+              "verdict": "no difference shown"
+            },
+            "toolSeconds": {
+              "change": -7,
+              "p": 0.5724,
+              "verdict": "no difference shown"
+            }
+          }
+        },
+        "chrome-devtools-mcp": {
+          "version": "1.17.0",
+          "passed": 96,
+          "of": 232,
+          "low": 35,
+          "high": 48,
+          "tokens": 326203.5,
+          "calls": 14,
+          "seconds": 32.9765,
+          "cost": 0.010234405000000002,
+          "against": {
+            "passed": {
+              "change": -11,
+              "p": 0.0057,
+              "verdict": "worse"
+            },
+            "tokens": {
+              "change": 247,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "calls": {
+              "change": 70,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "seconds": {
+              "change": 8,
+              "p": 0.5082,
+              "verdict": "no difference shown"
+            },
+            "toolSeconds": {
+              "change": -2,
+              "p": 0.8918,
+              "verdict": "no difference shown"
+            }
+          }
+        }
+      }
+    },
+    "open": {
+      "of": 175,
+      "sites": 96,
+      "tools": {
+        "agentsurf": {
+          "version": "56f741f",
+          "passed": 100,
+          "of": 175,
+          "low": 50,
+          "high": 64,
+          "tokens": 72894,
+          "calls": 7,
+          "seconds": 30.917,
+          "cost": 0.00382456
+        },
+        "playwright-mcp": {
+          "version": "0.0.88",
+          "passed": 90,
+          "of": 175,
+          "low": 44,
+          "high": 59,
+          "tokens": 314184,
+          "calls": 18,
+          "seconds": 36.794,
+          "cost": 0.01007861,
+          "against": {
+            "passed": {
+              "change": -6,
+              "p": 0.1651,
+              "verdict": "no difference shown"
+            },
+            "tokens": {
+              "change": 221,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "calls": {
+              "change": 101,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "seconds": {
+              "change": 20,
+              "p": 0.0499,
+              "verdict": "worse"
+            },
+            "toolSeconds": {
+              "change": 10,
+              "p": 0.4851,
+              "verdict": "no difference shown"
+            }
+          }
+        },
+        "chrome-devtools-mcp": {
+          "version": "1.17.0",
+          "passed": 91,
+          "of": 175,
+          "low": 45,
+          "high": 59,
+          "tokens": 416737,
+          "calls": 17,
+          "seconds": 37.555,
+          "cost": 0.01244565,
+          "against": {
+            "passed": {
+              "change": -5,
+              "p": 0.2246,
+              "verdict": "no difference shown"
+            },
+            "tokens": {
+              "change": 335,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "calls": {
+              "change": 103,
+              "p": 0,
+              "verdict": "worse"
+            },
+            "seconds": {
+              "change": 27,
+              "p": 0.0292,
+              "verdict": "worse"
+            },
+            "toolSeconds": {
+              "change": 14,
+              "p": 0.4313,
+              "verdict": "no difference shown"
+            }
+          }
+        }
+      }
+    },
+    "closed": {
+      "of": 57,
+      "sites": 24,
+      "tools": {
+        "agentsurf": {
+          "version": "56f741f",
+          "passed": 21,
+          "of": 57,
+          "low": 26,
+          "high": 50,
+          "tokens": 77932,
+          "calls": 8,
+          "seconds": 39.04,
+          "cost": 0.00363503
+        },
+        "playwright-mcp": {
+          "version": "0.0.88",
+          "passed": 4,
+          "of": 57,
+          "low": 3,
+          "high": 17,
+          "tokens": 49649,
+          "calls": 5,
+          "seconds": 12.267,
+          "cost": 0.0018776100000000003,
+          "against": {
+            "passed": {
+              "change": -30,
+              "p": 0.0022,
+              "verdict": "worse"
+            },
+            "tokens": {
+              "change": -40,
+              "p": 0.0646,
+              "verdict": "no difference shown"
+            },
+            "calls": {
+              "change": -39,
+              "p": 0.0059,
+              "verdict": "better"
+            },
+            "seconds": {
+              "change": -48,
+              "p": 0.0021,
+              "verdict": "better"
+            },
+            "toolSeconds": {
+              "change": -48,
+              "p": 0.0118,
+              "verdict": "better"
+            }
+          }
+        },
+        "chrome-devtools-mcp": {
+          "version": "1.17.0",
+          "passed": 5,
+          "of": 57,
+          "low": 4,
+          "high": 19,
+          "tokens": 96523,
+          "calls": 6,
+          "seconds": 9.917,
+          "cost": 0.0025109999999999998,
+          "against": {
+            "passed": {
+              "change": -28,
+              "p": 0.0083,
+              "verdict": "worse"
+            },
+            "tokens": {
+              "change": 2,
+              "p": 0.939,
+              "verdict": "no difference shown"
+            },
+            "calls": {
+              "change": -27,
+              "p": 0.0702,
+              "verdict": "no difference shown"
+            },
+            "seconds": {
+              "change": -42,
+              "p": 0.1245,
+              "verdict": "no difference shown"
+            },
+            "toolSeconds": {
+              "change": -42,
+              "p": 0.2543,
+              "verdict": "no difference shown"
+            }
+          }
+        }
+      }
+    }
+  },
   "pages": {
     "source": "bench/reports/page-view-2026-12-24",
     "date": "2026-12-24",

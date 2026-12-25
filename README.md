@@ -5,7 +5,7 @@
 **The browser that gives your AI agent less to read.** One MCP tool that runs several browser steps per call.
 
 <!-- figures:lead -->
-In 60 tasks on live websites it passed as many as the five other tools we ran and read the least: a median of **30k tokens per task, against 95k for Playwright MCP and 148k for Chrome DevTools MCP**. It was about as fast as Playwright MCP.
+On 232 tasks nobody had seen, on 120 live sites, it passed **121, against 94 for Playwright MCP and 96 for Chrome DevTools MCP**, on a median of **73k tokens per task instead of 235k and 326k**. Most of that lead is getting into sites that refuse the others: on the 96 that let everybody in, no difference was shown. On 60 easier tasks all six tools we ran were equally accurate, and agentsurf read the least.
 <!-- /figures -->
 
 ## One task, two tools
@@ -61,12 +61,28 @@ For any other MCP client:
 
 ## The numbers
 
+<!-- figures:numbers -->
+### Harder tasks: 232 on 120 sites, three tools
+
+|  | Passed, all 120 sites | Passed, 96 open sites | Tokens | Calls | Seconds | Cost |
+|:--|--:|--:|--:|--:|--:|--:|
+| **agentsurf** | **121/232 (52%)** | **100/175 (57%)** | **73k** | **7** | **32.0** | **$0.0038** |
+| Playwright MCP 0.0.88 | 94/232 (41%) | 90/175 (51%) | 235k | 14 | 33.3 | $0.0086 |
+| Chrome DevTools MCP 1.17.0 | 96/232 (41%) | 91/175 (52%) | 326k | 14 | 33.0 | $0.0102 |
+
+[WebBench](https://github.com/Halluminate/WebBench) tasks that agentsurf was not tuned on, December 25, 2026, Claude Haiku 5.5; medians per task over all sites. [Raw results and method](bench/reports/webbench-sealed-v3/README.md), planned and published before the run.
+
+- **agentsurf passed more** than Playwright MCP (p = 0.002) and Chrome DevTools MCP (p = 0.006).
+- **Most of the lead is getting in.** An open site let both a plain request and stock Chromium in. There the lead is smaller and not shown (p = 0.165 and p = 0.225). On the 24 others agentsurf passed 21 of 57, the two 4 and 5.
+- **Fewer tokens and calls** than either (p < 0.001). **Time:** no difference shown.
+
+### Easier tasks: 60 on 13 sites, six tools
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts: tasks passed, which is a tie, and tokens read per task, where agentsurf is lowest. The table below has the figures.">
 </picture>
 
-<!-- figures:numbers -->
 |  | Passed | Tokens per task | Tool calls | Seconds | Cost per task |
 |:--|--:|--:|--:|--:|--:|
 | **agentsurf** | **48/60** | **30k** | **4** | **13.0** | **$0.0025** |

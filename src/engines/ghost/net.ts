@@ -5,6 +5,7 @@
 import { AwError } from '../../types.ts';
 import type { CookieData, CookieJar, NavRequest, SessionCtx } from '../../types.ts';
 import { replayFetch } from '../../har.ts';
+import { sending } from '../../writes/index.ts';
 import { basicChallenge, basicFor, mayAnswer, preemptiveBasic, rememberChallenge, sessionHeaders } from '../../netcontrol.ts';
 
 export type FetchKind = 'document' | 'script' | 'xhr' | 'style';
@@ -22,6 +23,8 @@ export interface GhostRequest extends NavRequest {
   follow?: boolean;
   /** largest body accepted */
   maxBytes?: number;
+  /** false: asked for by a page that has just opened, not by the one the agent's step acted on */
+  own?: boolean;
 }
 
 export interface GhostResponse {
@@ -242,7 +245,8 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
         const init = { method, headers: h, body: method === 'GET' || method === 'HEAD' ? undefined : (body as any), redirect: 'manual' as const, signal };
         const to = url;
         const real = async () => (o.dispatcher ? ((await (await import('undici')).fetch(to, { ...init, dispatcher: o.dispatcher as any })) as unknown as Response) : await fetch(to, init));
-        res = await replayFetch(ctx, { url: to, method, headers: h, body: init.body }, req.kind, real);
+        const w = { method, url: to, body: body as string | Uint8Array | undefined, contentType: ctype, nav: req.kind === 'document', own: req.own };
+        res = await replayFetch(ctx, { url: to, method, headers: h, body: init.body }, req.kind, () => (req.kind === 'script' || req.kind === 'style' ? real() : sending(ctx, w, real)));
       } catch (e: any) {
         if (e instanceof AwError) throw e;
         if (signal.aborted) throw new AwError('timeout', `${target.host} did not answer in time`);

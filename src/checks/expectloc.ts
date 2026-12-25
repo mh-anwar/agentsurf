@@ -207,7 +207,7 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
   }
   const textOnly2 = textOnly && !spec.text;
   if (!spec.role && !spec.label && !spec.testid && !spec.css && !spec.text && spec.name === undefined && !spec.within) throw new AwError('bad_request', "expect needs something to find: role='button', name='Save', label='Email', testid='…' or css='…'");
-  const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), 60000);
+  const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
   const inScope = textOnly2 && !!spec.within;
   const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
   let r = await locate(rc, look);
@@ -260,6 +260,31 @@ async function within(rc: RunCtx, step: Step): Promise<void> {
   rc.note(`later steps act inside ${scope} (within() ends it)`);
 }
 
+/**
+ * Something on the page that is no control, by the text it shows: a file name whose menu opens on hover, the heading of
+ * a column a card is dropped on. The error of the search for a control stands when no element, or more than one, shows it.
+ */
+export async function textTarget(rc: RunCtx, target: unknown, miss: unknown): Promise<number> {
+  if (typeof target !== 'string' || !(miss instanceof AwError) || miss.code !== 'bad_request' || !/^nothing /.test(miss.message)) throw miss;
+  const r = await locate(rc, { text: target, within: (rc.rec as { within?: string }).within }).catch(() => undefined);
+  const seen = (r?.matches ?? []).filter((m) => m.visible);
+  const exact = seen.filter((m) => squash(m.text).toLowerCase() === squash(target).toLowerCase());
+  const pool = exact.length ? exact : seen;
+  if (pool.length !== 1) throw miss;
+  return pool[0].n;
+}
+
+/**
+ * click('Search') where "Search" is a bare div: when exactly one visible element reads just that, it is what a person would
+ * press. The page view lists it as a control from then on, so the step goes the way of any button, approval included.
+ */
+export async function pressText(rc: RunCtx, target: unknown): Promise<number | undefined> {
+  if (typeof target !== 'string' || !squash(target) || target.length > 200) return undefined;
+  const r = await locate(rc, { text: target, press: true, within: (rc.rec as { within?: string }).within }).catch(() => undefined);
+  const hits = (r?.matches ?? []).filter((m) => m.visible && squash(m.text).toLowerCase() === squash(target).toLowerCase());
+  return hits.length === 1 && !hits[0].disabled ? hits[0].n : undefined;
+}
+
 const NOT_FILLABLE = new Set(['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'option', 'group', 'region', 'dialog', 'img', 'heading']);
 const FITS: Record<string, (role: string) => boolean> = {
   fill: (r) => !NOT_FILLABLE.has(r),
@@ -302,6 +327,8 @@ export async function locateTarget(rc: RunCtx, step: Step, opts: { actionable?: 
     }
     // fill aims at something that takes text, check at a box, select at a list: a "Show password" button next to the field is not a candidate
     const fits = FITS[step.verb];
+    // a choice inside a list has a name too, but nothing can be typed into it
+    if (step.verb === 'fill') vis = vis.filter((m) => m.role !== 'option');
     if (fits && vis.length > 1) {
       const narrowed = vis.filter((m) => fits(m.role));
       if (narrowed.length) vis = narrowed;

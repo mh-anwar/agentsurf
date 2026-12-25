@@ -11,7 +11,18 @@ if (have[0] < need[0] || (have[0] === need[0] && have[1] < need[1]) || (have[0] 
   );
   process.exit(1);
 }
-import('./main.mjs').catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// `agentsurf run` first asks the helper that keeps pages open (client.mjs, a small file); main.mjs is loaded only if it is needed
+const quick = process.argv.includes('run')
+  ? import('./client.mjs')
+      .then((m) => m.quickRun(process.argv.slice(2)))
+      .then((h) => {
+        globalThis.__agentsurfRun = h;
+        return h.done;
+      })
+  : Promise.resolve(false);
+quick
+  .then((done) => (done ? undefined : import('./main.mjs')))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });

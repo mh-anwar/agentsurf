@@ -1,18 +1,34 @@
 title: agentsurf benchmark numbers and their limits
-description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the same model. Accuracy is a tie, agentsurf read the fewest tokens, and no tool was shown to be faster. Raw data included.
+description: Two tests of browser tools for AI agents on live websites. agentsurf passed the most of {{hard.of}} harder tasks and read the fewest tokens; {{tasks.of}} easier ones were a tie. Raw data included.
 ---
 <section>
 <div class="wrap">
 <div class="stack prose">
 <h1>The numbers, and what they do not show</h1>
-<p>Six tools did the same {{tasks.of}} tasks on live websites with the same model, {{model}}. The tasks come from WebVoyager, a public set written by others, and agentsurf was not tuned on them. We <a href="{{tasks.raw}}/PLAN.md">published the plan</a> before the run. A second model judged each answer without seeing which tool gave it.</p>
+<p>We ran two tests on live websites. In both, a second model judged each answer without seeing which tool gave it, and the plan was published before the run.</p>
+<h2>Harder tasks: {{hard.of}} on {{hard.sites}} sites, three tools</h2>
+<p>The tasks come from WebBench, a public set written by others. Nobody had read or tuned on them.</p>
+</div>
+<div style="margin-top:1.5rem">
+{{table.hard}}
+</div>
+<div class="stack prose" style="margin-top:1rem">
+<p><a href="{{hard.raw}}">The report, every answer, verdict and count</a></p>
+<ul>
+<li><strong>agentsurf passed more tasks</strong> than Playwright MCP ({{hard.playwright-mcp.p}}) and Chrome DevTools MCP ({{hard.chrome-devtools-mcp.p}}).</li>
+<li><strong>Most of the lead is getting in.</strong> An open site let both a plain request and stock Chromium in, looked at before the run. On those {{hard.open.sites}} sites the lead is smaller and was not shown. On the {{hard.closed.sites}} others agentsurf passed {{hard.agentsurf.closed}} of {{hard.closed.of}} tasks, Playwright MCP {{hard.playwright-mcp.closed}} and Chrome DevTools MCP {{hard.chrome-devtools-mcp.closed}}.</li>
+<li><strong>agentsurf read fewer tokens and made fewer calls</strong> than either (p &lt; 0.001). No difference in time was shown.</li>
+<li>One run per task, one small model, one night, from Canada, with agentsurf at commit <code>{{hard.commit}}</code>.</li>
+</ul>
+<h2>Easier tasks: {{tasks.of}} on {{tasks.sites}} sites, six tools</h2>
+<p>Six tools did the same {{tasks.of}} tasks on live websites with the same model, {{model}}. The tasks come from WebVoyager, a public set written by others, and agentsurf was not tuned on them. The <a href="{{tasks.raw}}/PLAN.md">plan</a>.</p>
 </div>
 <div style="margin-top:2rem">
 {{table.tasks}}
 </div>
 <div class="stack prose" style="margin-top:1rem">
 <p><a href="{{tasks.raw}}">Every answer, verdict and count</a></p>
-<h2>What we conclude</h2>
+<h3>What we conclude</h3>
 <ul>
 <li><strong>Accuracy is a tie.</strong> The tools passed {{tasks.lowest}} to {{tasks.highest}} of {{tasks.of}}. The 95% interval for agentsurf is {{agentsurf.interval}}, and the others overlap it almost entirely.</li>
 <li><strong>agentsurf read the fewest tokens and made the fewest calls</strong>, against each of the five (p &lt; 0.001). On single tasks others sometimes read less: browser-use on {{browser-use.beaten}} of {{tasks.of}}, Playwright MCP on {{playwright-mcp.beaten}}.</li>
@@ -20,7 +36,7 @@ description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the s
 <li><strong>Tokens are not dollars.</strong> Tokens read again from the cache cost less than new ones. Playwright MCP read {{playwright-mcp.ratio}} times as many tokens as agentsurf and cost {{playwright-mcp.costRatio}} times as much.</li>
 <li><strong>Allrecipes refused agentsurf</strong> and three other tools on all {{allrecipes.of}} of its tasks. Lightpanda passed all of them and agent-browser two.</li>
 </ul>
-<h2>Time</h2>
+<h3>Time</h3>
 <p>The medians of agentsurf, Playwright MCP, Chrome DevTools MCP and Lightpanda lie within a second of each other. The means differ more, because the others had more long tasks. We call a tool slower only if a comparison of the same tasks shows it.</p>
 </div>
 <div style="margin-top:1.5rem">
@@ -28,7 +44,7 @@ description: {{tasks.of}} live-web tasks, six browser tools for AI agents, the s
 </div>
 <div class="stack prose" style="margin-top:1rem">
 <p>agentsurf spends more of its time in the tool than Playwright MCP, Chrome DevTools MCP and Lightpanda, and less in the model.</p>
-<h2>Limits</h2>
+<h3>Limits</h3>
 <ul>
 <li>One run per task, with one small model, on one day, from one machine in Canada. Live sites change from hour to hour. Another model may use the tools differently.</li>
 <li>Five measures against five tools are 25 tests. About one false “worse” or “better” is to be expected.</li>

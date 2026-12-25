@@ -1,5 +1,6 @@
 // `agentsurf program ...`: the command-line side of saved programs.
 
+import { sayFailure } from '../lastline.ts';
 import { readFileSync } from 'node:fs';
 import { createAgentsurf, type AgentsurfConfig } from '../index.ts';
 import { cleanName, deleteProgramFile, loadProgram, parseProgramText, programNames, programsDir, programText, quoteValue, readProgramFile, validateProgram, writeProgramFile } from './files.ts';
@@ -135,10 +136,11 @@ export async function programCommand(argv: string[], io: IO = stdio, env: Record
           const i = x.indexOf('=');
           return `${x.slice(0, i)}=${quoteValue(x.slice(i + 1))}`;
         });
-        const rt = await createAgentsurf({ ...runtimeConfig(p), env });
+        const rt = await createAgentsurf({ ...runtimeConfig(p), env, oneCall: true });
         try {
           const r = await rt.run(p.str.session ?? 'cli', `program(${[quoteValue(name), ...args].join(', ')})`, { budget: p.str.budget ? Number(p.str.budget) : undefined });
           io.out(p.bool.has('json') ? JSON.stringify(r, null, 2) : r.text);
+          if (!r.ok && !p.bool.has('json')) sayFailure(r.text, io.out, io.err);
           return r.ok ? 0 : 1;
         } finally {
           await rt.close();

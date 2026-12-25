@@ -92,7 +92,7 @@ interface Pending {
   timer: NodeJS.Timeout;
 }
 
-function bridgeStateFile(env: Record<string, string | undefined> = process.env): string {
+export function bridgeStateFile(env: Record<string, string | undefined> = process.env): string {
   return join(env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'bridge.json');
 }
 

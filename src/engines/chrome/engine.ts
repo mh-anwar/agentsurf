@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { Action, ActOptions, Engine, EngineCaps, Loaded, NavRequest, SessionCtx, SnapshotOptions, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
+import { chose, noOption, pickOption } from '../../options.ts';
 import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
 import { connect, type CdpSession } from './cdp.ts';
@@ -19,6 +20,7 @@ import { beginPulse, readPulse } from './pulse.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
 import type { PageData } from '../../pagedata/source.ts';
+import { MEASURE_JS, PICTURE_JS } from '../pictures.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -95,9 +97,12 @@ const HTML_MIME = /^(text\/html|application\/xhtml\+xml)$/;
 /** actions that only edit a field: the page reacts within a frame or two, so a short settle is enough */
 interface Out {
   value?: string;
+  file?: Loaded['file'];
 }
 
 const LIGHT: Record<string, true> = { fill: true, check: true, select: true, hover: true, shot: true, log: true, dialog: true };
+/** actions that send nothing by themselves: what the page sends then is not theirs */
+const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot: true, har: true, dialog: true, handoff: true };
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
@@ -112,6 +117,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
+    localPictures: opts.images !== false,
+    proxied: !!opts.proxy || !!opts.shared,
     isTracker: hostMatcher(hosts),
     trackerHosts: hosts,
     probe: opts.listenerProbe !== false,
@@ -121,6 +128,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     fastSettle: opts.fastSettle,
     defaultUserAgent: '',
     shared: !!opts.shared && !!opts.endpoint,
+    endsWithUs: !opts.endpoint && !opts.spawnServe && !opts.lightpanda,
     downloadDir: opts.downloadDir === false ? false : opts.downloadDir ?? join(process.env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf'), 'downloads'),
     caps,
     lightpanda: !!opts.lightpanda,
@@ -216,7 +224,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   /** leave room after settling to read the page and sync state */
   const settleBy = (deadline: number) => deadline - Math.min(1500, Math.max(200, (deadline - Date.now()) * 0.15));
 
-  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false): Promise<Loaded> {
+  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false, opened = false): Promise<Loaded> {
     await d.finishDownloads(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
@@ -231,8 +239,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     // after a wait or a script that only looked: the page as the session has it is not read once more
     if (passive && !image && (await d.asRead(ctx.url))) {
       await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
-      return { ...out, value, ms: Math.round(performance.now() - t0) };
+      return { ...out, value, warn: d.takeWarnings(), ms: Math.round(performance.now() - t0) };
     }
+    // what the page offers agents to call directly (WebMCP): asked while the page is read, so that a page without tools waits for nothing
+    const offered = HTML_MIME.test(mime) ? span('webmcp', () => d.pageTools(opened)) : '';
     let isDoc = true;
     if (!HTML_MIME.test(mime) && /^https?:/i.test(d.url)) {
       // JSON, XML, plain text, an image: hand the bytes to a reader instead of Chromium's viewer DOM
@@ -260,10 +270,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (image) out.image = image;
     if (value !== undefined) out.value = value;
     const events = d.takeEvents();
-    // what the page offers agents to call directly (WebMCP), ahead of the other notes
-    const tools = out.doc ? await span('webmcp', () => d.pageTools()) : '';
-    if (tools) events.unshift(`this page offers tools: ${tools.length > 700 ? tools.slice(0, 700) + '… (tools() lists all)' : tools}. call('name', param='value') runs one`);
+    const tools = out.doc ? await offered : '';
+    if (tools) events.unshift(tools);
     if (events.length) out.events = events;
+    const warn = d.takeWarnings();
+    if (warn.length) out.warn = warn;
     out.bytes = Math.max(0, Math.round(d.bytes - bytes0));
     out.ms = Math.round(performance.now() - t0);
     return out;
@@ -361,6 +372,19 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     for (const ch of Array.from(text)) await pressKeys(d, ch === '\n' ? 'Enter' : ch);
   }
 
+  /** An option of a native list; `custom` when the control is no such list. */
+  async function selectNative(d: PageDriver, id: number, wanted: string): Promise<{ custom?: boolean; tag: string }> {
+    const r = await d.call<any>('select', id, wanted);
+    if (r?.none) {
+      const p = pickOption(r.names, wanted, r.values);
+      const no = noOption(p, r.names, wanted);
+      if (p.at === undefined) throw new AwError('bad_request', no.msg, no.hint);
+      await d.call('select', id, wanted, p.at);
+      if (p.loose) d.note(chose(r.names[p.at], wanted));
+    }
+    return r ?? { tag: '' };
+  }
+
   /** Custom dropdown (ARIA combobox / listbox: Radix, Headless UI, MUI, React-Select): open, find the option by name, click it, check. */
   async function selectCustom(d: PageDriver, id: number, wanted: string, tag: string): Promise<void> {
     const c = await d.call<any>('comboInfo', id);
@@ -368,14 +392,35 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (c.leaves) throw new AwError('bad_request', 'that is a link to another page, not a drop-down', 'click it to follow it');
     if (!c.open) await click(d, id);
     const t0 = Date.now();
-    let typed = false;
+    let typed = 0;
     let f: any;
+    let seen = '';
+    let loose = false;
+    let p: ReturnType<typeof pickOption> = {};
     for (;;) {
-      f = await d.call<any>('findOptions', c.t, wanted);
-      if (f.n || Date.now() - t0 > 1500) break;
+      f = await d.call<any>('findOptions', c.t, wanted).catch((e) => {
+        // the click led away: said, and never tried again
+        if (e instanceof AwError && e.code === 'stale') throw new AwError('bad_request', `that is a ${tag}, not a select, and clicking it changed the page`, 'read the page to see where it led');
+        throw e;
+      });
+      if (f.n) break;
+      // no option of that very name: one that can only be meant, once the list stands still (more may be on their way in)
+      const names = f.names.join('\n');
+      p = names && names === seen ? pickOption(f.names, wanted) : {};
+      seen = names;
+      const now = Date.now();
+      if (p.at !== undefined && now - t0 > 200 && (!c.input || (typed && now - typed > 250))) {
+        const exact = await d.call<any>('findOptions', c.t, f.names[p.at]);
+        if (exact.n) {
+          f = exact;
+          loose = true;
+          break;
+        }
+      }
+      if (now - t0 > 1500) break;
       // a searchable box lists nothing (or the wrong things) until something is typed
-      if (c.input && !typed && Date.now() - t0 > 250) {
-        typed = true;
+      if (c.input && !typed && now - t0 > 250) {
+        typed = now;
         await d.call('focus', c.t);
         await typeKeys(d, wanted);
         continue;
@@ -383,8 +428,17 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       await sleep(60);
     }
     if (!f.n) {
+      if (c.input && !f.count) {
+        // no list came: a field to type in, and that is what is done
+        await fill(d, c.t, wanted);
+        d.note(`that is a text field, not a list: typed "${clip(wanted, 60)}"`);
+        return;
+      }
+      // a step that fails leaves the field as it was
+      if (typed) await fill(d, c.t, c.value).catch(() => {});
       if (!f.count) throw new AwError('bad_request', `that is a ${tag}, not a select, and clicking it opened no list of options`, 'click it and read the page to see what it does');
-      throw new AwError('bad_request', `no option "${clip(wanted, 60)}"`, `options: ${f.names.join(' | ')}${f.count > f.names.length ? ' | …' : ''}`);
+      const no = noOption(p, f.names, wanted);
+      throw new AwError('bad_request', no.msg, no.hint);
     }
     if (f.disabled) throw new AwError('bad_request', `option "${clip(f.label, 60)}" is disabled`);
     await click(d, f.n);
@@ -395,7 +449,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       if (v.ok) break;
     }
     if (!v.ok) d.note(`clicked option "${clip(f.label, 60)}" but the control still reads "${clip(String(v.shows ?? ''), 60)}"; it may not have taken`);
-    else d.note(`chose option "${clip(f.label, 80)}"`);
+    else d.note(loose ? chose(f.label, wanted) : `chose option "${clip(f.label, 80)}"`);
   }
 
   /** A slider or stepper made of divs (ARIA): moved with the arrow keys, the one way in they all share, until it stands at the value. */
@@ -454,7 +508,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       return fill(d, to, value, keys, 2);
     }
     if (p.kind === 'select') {
-      await d.call('select', id, text);
+      await selectNative(d, id, text);
       return;
     }
     if (p.kind === 'set') {
@@ -604,6 +658,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   async function wait(d: PageDriver, a: Extract<Action, { do: 'wait' }>, deadline: number, out: Out): Promise<void> {
     const started = Date.now();
+    const holds = d.holds;
+    // a request of the step before is held for the user's approval: what is waited for will not come
+    const stopped = () => {
+      if (d.holds !== holds) throw new AwError('policy', 'held for approval');
+    };
     const end = Math.min(settleBy(deadline), a.ms !== undefined ? started + Math.max(0, a.ms) : Infinity);
     const seconds = () => Math.max(1, Math.round((Date.now() - started) / 1000));
     if (a.any || a.gone || a.url || a.state) {
@@ -627,6 +686,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         }
         if (ok) return;
         if (d.crashed) throw new AwError('gone', d.crashed);
+        stopped();
         const left = end - Date.now();
         if (left <= 0) break;
         if (i % 5 === 4 && (await idle())) break;
@@ -640,12 +700,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       ].filter(Boolean).join(' and ');
       const quiet = a.idleMs && end - Date.now() > 0 ? '; nothing more is on its way' : '';
       const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
-      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
+      // (a wait that ran its time is told how to go on by the runtime, which knows what the call has left: waitMissed)
+      throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, quiet ? `read() shows the page; ${again} waits the full time` : 'read() shows the page');
     }
     if (!a.text) {
       if (!a.ms) return;
       for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
         if (d.crashed) throw new AwError('gone', d.crashed);
+        stopped();
         if (a.idleMs && (await d.rested(a.idleMs))) return;
         await sleep(Math.min(a.idleMs ? 100 : left, left));
       }
@@ -653,10 +715,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     const idle = missWatch(d, a.idleMs);
     // with an idle limit, look in short slices so a page that has gone quiet is noticed
-    const slice = a.idleMs ? 300 : 5000;
+    const slice = a.idleMs ? 300 : 1000;
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) break;
+      stopped();
       try {
         if (await d.run<boolean>(`__awh.waitText(${JSON.stringify(a.text)},${Math.min(left, slice)})`, { awaitPromise: true, timeoutMs: Math.min(left, slice) + 2000 })) return;
       } catch (e) {
@@ -743,45 +806,105 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (a.pdf) need('pdf', 'a PDF of the page');
     else need('pixels', 'a screenshot');
     if (a.pdf) {
-      const r = await d.s.send<{ data: string }>('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, 30_000);
-      out.value = 'saved PDF: ' + keep(d, Buffer.from(r.data, 'base64'), 'page', 'pdf');
+      let r: { data: string };
+      try {
+        d.tellPictures(await d.showPictures({ css: true }));
+        r = await d.s.send<{ data: string }>('Page.printToPDF', { printBackground: true, preferCSSPageSize: true }, 30_000);
+      } finally {
+        await d.restorePictures();
+      }
+      out.file = { mime: 'application/pdf', data: r.data };
       return undefined;
     }
     const MAX_W = 1024;
-    // a picture at a given viewport width (shot(widths=…)) is kept at full size: it is a file, not a message
     if (a.w !== undefined) await relayout(d);
+    const at = a.full ? await d.run<number[]>('[scrollX,scrollY]') : undefined;
+    try {
+      return await capture(d, a, out, MAX_W);
+    } finally {
+      await d.restorePictures();
+      if (at && tallWindows.delete(d)) {
+        await tallWindow(d, d.viewport.height);
+        tallWindows.delete(d);
+        await d.run(`scrollTo({left:${at[0]},top:${at[1]},behavior:'instant'})`);
+      }
+    }
+  }
+
+  /**
+   * A page longer than this is captured whole in a window as tall as the picture: asked for what lies beyond the window, the
+   * browser never answers on some long pages (Wikipedia's), and the page is lost.
+   */
+  const LONG_PAGE = 16_000;
+  const tallWindows = new WeakSet<PageDriver>();
+  async function tallWindow(d: PageDriver, height: number): Promise<void> {
+    const e = d.ctx?.emulate;
+    tallWindows.add(d);
+    await d.s.send('Emulation.setDeviceMetricsOverride', { width: d.viewport.width, height, deviceScaleFactor: e?.dpr ?? 1, mobile: !!e?.mobile });
+    await d.run("scrollTo({left:0,top:0,behavior:'instant'})");
+    await relayout(d);
+  }
+
+  async function capture(d: PageDriver, a: Extract<Action, { do: 'shot' }>, out: Out, MAX_W: number): Promise<Loaded['image'] | undefined> {
     let clipRect: { x: number; y: number; width: number; height: number; scale: number } | undefined;
+    // only for what reaches past the visible part: on some long pages (Wikipedia's) the browser never answers that request
     let beyond = false;
+    const view = async (): Promise<{ pageX: number; pageY: number }> => {
+      const m = await d.s.send<any>('Page.getLayoutMetrics');
+      const v = m.cssVisualViewport ?? m.visualViewport;
+      return { pageX: v?.pageX ?? 0, pageY: v?.pageY ?? 0 };
+    };
+    // the pictures this one shows come first: they decide where everything else is
+    const see = async (box: { x: number; y: number; w: number; h: number }) => d.tellPictures(await d.showPictures({ box, css: true }));
     if (a.n !== undefined) {
+      await see(await d.call<any>('rect', a.n));
       const r = await d.call<any>('rect', a.n);
       if (r.w < 1 || r.h < 1) throw new AwError('bad_request', 'that element has no visible box to capture');
       clipRect = { x: Math.max(0, r.x), y: Math.max(0, r.y), width: r.w, height: Math.min(r.h, 6000), scale: Math.min(1, MAX_W / r.w) };
-      beyond = true;
+      const at = await view();
+      beyond = r.x < at.pageX || r.y < at.pageY || r.x + r.w > at.pageX + d.viewport.width || r.y + clipRect.height > at.pageY + d.viewport.height;
     } else if (a.full) {
-      const m = await d.s.send<any>('Page.getLayoutMetrics');
-      const size = m.cssContentSize ?? m.contentSize;
+      const content = async (): Promise<{ width: number; height: number }> => {
+        const m = await d.s.send<any>('Page.getLayoutMetrics');
+        return m.cssContentSize ?? m.contentSize;
+      };
+      const long = (await content()).height > LONG_PAGE;
+      if (long) await tallWindow(d, 8000);
+      await see({ x: 0, y: 0, w: 20_000, h: 8000 });
+      const size = await content();
       const height = Math.min(size.height, 8000);
       if (size.height > height) d.note(`the page is ${Math.round(size.height)} px tall; the screenshot shows the first ${height} px`);
       clipRect = { x: 0, y: 0, width: size.width, height, scale: Math.min(1, MAX_W / size.width) };
-      beyond = true;
+      beyond = !long;
     } else {
       const v = d.viewport;
-      const m = await d.s.send<any>('Page.getLayoutMetrics');
-      const vv = m.cssVisualViewport ?? m.visualViewport ?? { pageX: 0, pageY: 0 };
-      clipRect = { x: vv.pageX ?? 0, y: vv.pageY ?? 0, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
-      beyond = true;
+      const at = await view();
+      await see({ x: at.pageX, y: at.pageY, w: v.width, h: v.height });
+      const vv = await view();
+      clipRect = { x: vv.pageX, y: vv.pageY, width: v.width, height: v.height, scale: Math.min(1, MAX_W / v.width) };
     }
-    if (a.w !== undefined) clipRect.scale = 1;
-    let r: { data: string };
+    // a file is full size; so is a picture at a width of its own (shot(widths=…)) that is not also a file
+    const small = a.w !== undefined && !a.file ? 1 : clipRect.scale;
+    const take = (format: string, quality: number | undefined, scale: number) =>
+      d.s.send<{ data: string }>('Page.captureScreenshot', { format, ...(format === 'png' ? {} : { quality: quality ?? 80 }), clip: { ...clipRect, scale }, captureBeyondViewport: beyond, optimizeForSpeed: true });
+    let r: { data: string } | undefined;
     try {
       // element numbers are drawn for this picture only and taken off again before anything else happens
       if (a.labels?.length) await labelsOn(d, a.labels, { x: clipRect.x, y: clipRect.y, w: clipRect.width, h: clipRect.height });
-      r = await d.s.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: 60, clip: clipRect, captureBeyondViewport: beyond, optimizeForSpeed: true });
+      if (a.file) out.file = { mime: `image/${a.file.type}`, data: (await take(a.file.type, a.file.quality, 1)).data };
+      if (!a.quiet) r = await take('jpeg', 60, small);
     } finally {
       if (a.labels?.length) await labelsOff(d);
     }
-    if (a.save) out.value = 'saved screenshot: ' + keep(d, Buffer.from(r.data, 'base64'), a.w !== undefined ? `shot-w${a.w}` : 'shot', 'jpg');
-    return a.quiet && a.save ? undefined : { mime: 'image/jpeg', data: r.data };
+    return r && { mime: 'image/jpeg', data: r.data };
+  }
+
+  /** js() that reads a picture gets the real one; js() that measures is told when a picture has the blank one's size. */
+  async function picturesForJs(d: PageDriver, code: string): Promise<void> {
+    if (!d.picturesBlocked) return;
+    if (PICTURE_JS.test(code)) return void (await d.showPictures({ max: 100 }));
+    const n = MEASURE_JS.test(code) ? await d.blankSized() : 0;
+    if (n) d.warn(`${n} picture${n === 1 ? ' on this page is' : 's on this page are'} not loaded and measure${n === 1 ? 's' : ''} 24x24; shot() loads the ones in view, then measure again`);
   }
 
   async function perform(slot: Slot<PageDriver>, action: Action, deadline: number, out: Out): Promise<Loaded['image'] | undefined> {
@@ -797,7 +920,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'js':
         if (!action.ro) slot.committed = true;
-        out.value = await d.evalJs(action.code);
+        await picturesForJs(d, action.code);
+        await d.watchPresses();
+        // (a script that waits for its own request, held for approval, would wait for the user)
+        out.value = await d.untilHeld(() => d.evalJs(action.code));
+        return;
+      case 'held':
+        slot.committed = true;
+        out.value = await d.sendHeld(deadline);
         return;
       case 'log':
         out.value = await d.readLog(action);
@@ -847,8 +977,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         return;
       case 'select': {
         slot.committed = true;
-        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
-        if (r && r.custom) await selectCustom(d, action.n, String(action.value ?? ''), r.tag);
+        const r = await selectNative(d, action.n, String(action.value ?? ''));
+        if (r.custom) await selectCustom(d, action.n, String(action.value ?? ''), r.tag);
         return;
       }
       case 'check':
@@ -891,12 +1021,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       case 'shot':
         return shot(d, action, out);
       case 'probe':
-        if (action.what === 'overflow' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
+        if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
+        // a layout without its pictures is another layout
+        if ((action.what === 'overflow' || action.what === 'audit') && d.picturesBlocked) await d.showPictures();
         out.value = await runCheck(d, action);
         return;
       case 'record':
         need('pixels', 'recording the screen');
+        if (action.op === 'start' && d.picturesBlocked) await d.showPictures();
         out.value = action.op === 'start' ? await recordStart(d, action.name) : await recordStop(d);
         return;
       default:
@@ -962,8 +1095,12 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const have = !reshape && !driverOpts.shared && !driverOpts.lightpanda && !ctx.net ? req.have : undefined;
         d.expect(req.url, reshape, have);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
+        if (req.enough && (await d.parsed(settleBy(deadline)))) {
+          const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
+          if (early?.doc && req.enough(early.doc)) return early;
+        }
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
-        return finish(d, ctx, t0, bytes0, deadline);
+        return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });
     },
 
@@ -986,6 +1123,15 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // a navigation that failed left the browser's error page here; the agent was shown the page before it
           if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
         }
+        if (!LOOKING[action.do]) {
+          d.actDoc = d.docSeq;
+          if (action.do !== 'held') d.forgetPresses();
+        }
+        if (action.do === 'held' && action.op !== 'send') {
+          if (action.op === 'keep') d.keepHeld();
+          else await d.dropHeld();
+          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: 0 };
+        }
         // a read-only look (a check, the element search): no settling, no fresh read of the page
         if ((action.do === 'probe' || (action.do === 'js' && action.ro)) && !fresh) {
           const out: Out = {};
@@ -993,7 +1139,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           // anything happened, and must not wait)
           if (d.pending && !(action.do === 'probe' && action.what === 'activity')) await d.land(settleBy(deadline));
           await span(action.do === 'js' ? 'act' : action.what === 'locate' ? 'locate' : 'checks', () => perform(slot, action, deadline, out));
-          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value };
+          return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value: out.value, warn: d.takeWarnings() };
         }
         d.setActing(true);
         const since = Date.now();
@@ -1034,6 +1180,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         const p = watched ? await readPulse(d, d.eventCount()) : {};
         if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
         const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value, passive);
+        if (out.file) done.file = out.file;
         return p.idle ? { ...done, idle: true } : done;
       });
     },

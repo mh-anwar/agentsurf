@@ -1,0 +1,100 @@
+{
+  "fixed": {
+    "sampleSha256": "b86537e4c0b2cb656e88ca8e1fe1b89c2c7275dff232d38b5fdfa25e2698ab3c",
+    "model": "haiku",
+    "turns": 25,
+    "timeoutSec": 300,
+    "judgeModel": "opus",
+    "judgeRules": "cbf764ad91d1",
+    "openSha256": "c3205a36b9ab2ae42abfad0e42adefca9bbc73a2b87ea3ccddc5c8c414a9d82f",
+    "tools": {
+      "browser": "Google Chrome for Testing 161.0.8219.4",
+      "agentsurf": "src 3bcf5f7d6f75a8a59e38c8fea41aa7d2a66c9917",
+      "playwright-mcp": "0.0.88",
+      "chrome-devtools-mcp": "1.17.0"
+    }
+  },
+  "run": {
+    "at": "2026-12-25T07:34:25.068Z",
+    "gitHead": "3dbb8fc6ccd77ccb86ab82bfbb9d2428d89424bf",
+    "node": "v24.24.0",
+    "claude": "2.1.358 (Claude Code)",
+    "versions": {
+      "@playwright/mcp": "0.0.88",
+      "chrome-devtools-mcp": "1.17.0",
+      "agent-browser": "0.45.1",
+      "@playwright/cli": "0.1.27",
+      "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.67.0-alpha-2026-12-17",
+      "@mozilla/readability": "0.6.0",
+      "turndown": "7.2.5",
+      "jsdom": "31.0.0",
+      "gpt-tokenizer": "4.1.0",
+      "lightpanda": "not installed"
+    },
+    "browser": "Google Chrome for Testing 161.0.8219.4",
+    "launch": {
+      "playwright-mcp": {
+        "command": "/opt/sharedbox/node/v24.24.0/bin/node",
+        "args": [
+          "~/agentsurf-bv3/bench/baselines/node_modules/@playwright/mcp/cli.js",
+          "--headless",
+          "--isolated",
+          "--no-sandbox",
+          "--executable-path",
+          "~/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome"
+        ]
+      },
+      "chrome-devtools-mcp": {
+        "command": "/opt/sharedbox/node/v24.24.0/bin/node",
+        "args": [
+          "~/agentsurf-bv3/bench/baselines/node_modules/chrome-devtools-mcp/out/Default/gen/src/bin/chrome-devtools-mcp.js",
+          "--headless",
+          "--isolated",
+          "--executablePath",
+          "~/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome",
+          "--chromeArg=--no-sandbox"
+        ],
+        "env": {
+          "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1"
+        }
+      },
+      "agentsurf": {
+        "command": "node",
+        "args": [
+          "~/agentsurf-bv3/src/cli.ts",
+          "mcp"
+        ],
+        "env": {
+          "AGENTSURF_USAGE_TEST": "1",
+          "AGENTSURF_STORE": "memory:",
+          "AGENTSURF_ALLOW_PRIVATE": "1"
+        }
+      }
+    },
+    "tools": [
+      "agentsurf",
+      "playwright-mcp",
+      "chrome-devtools-mcp"
+    ],
+    "split": "sealed-v3-all",
+    "repeats": 1
+  },
+  "halves": [
+    {
+      "cpus": 8,
+      "starts": [
+        "2026-12-25T07:34:25.068Z",
+        "2026-12-25T10:27:16.960Z"
+      ],
+      "tasks": 116
+    },
+    {
+      "cpus": 12,
+      "starts": [
+        "2026-12-25T07:34:25.981Z",
+        "2026-12-25T10:27:17.028Z"
+      ],
+      "tasks": 116
+    }
+  ]
+}

@@ -110,6 +110,8 @@ export interface Block {
   hd?: boolean;
   /** the text reads like instructions aimed at an AI agent (prompt injection); rendered with a ⚠ */
   sus?: 1;
+  /** some of its text may be invisible to a person (rendered with ⚠?): 1 it stands on a picture that was not read, 2 covered, all but transparent, or on an empty canvas, 3 it was read without a layout, which it takes to tell */
+  dim?: 1 | 2 | 3;
   /** content hash (text + control state). Equal hash = the agent has seen exactly this line. */
   hx: string;
 }
@@ -180,6 +182,13 @@ export interface NavRequest {
    * the stylesheets are not fetched.
    */
   hollow?: (doc: Doc, status: number) => boolean;
+  /**
+   * chrome: is this document, as it stands once parsed, all the caller wants of it? Then it is handed over at once, and
+   * nobody waits for the rest of the page to load and go quiet. (Web search: the results are in the HTML.)
+   */
+  enough?: (doc: Doc) => boolean;
+  /** gives this one request up (the call goes on) */
+  signal?: AbortSignal;
 }
 
 /** An HTML document as the site sent it (decoded from its content-encoding). Its cookies are in the session's jar. */
@@ -207,10 +216,14 @@ export interface Loaded {
   cached?: boolean;
   /** things worth telling the agent: JS dialogs, console errors, downloads, blocked popups */
   events?: string[];
+  /** things the agent must hear with this step's own answer, not with the page */
+  warn?: string[];
   /** set when the engine believes the page did not work at this tier (reason) */
   escalate?: string;
   /** screenshot result */
   image?: { mime: string; data: string };
+  /** a screenshot or PDF to save, base64 (Action shot: file, pdf) */
+  file?: { mime: string; data: string };
   /** response headers the runtime may care about (lower-case names) */
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
@@ -371,16 +384,19 @@ export type Action =
       full?: boolean;
       n?: number;
       pdf?: boolean;
-      save?: boolean;
-      /** a screenshot at this viewport width (src/checks): full size, layout given a moment, the width in the file name */
+      /** also (or, for a PDF, instead) as a file's bytes, full size: Loaded.file. Written by src/checks/shot.ts */
+      file?: { type: 'png' | 'jpeg' | 'webp'; quality?: number };
+      /** a screenshot at this viewport width: the layout is given a moment */
       w?: number;
-      /** with save: keep the file and do not return the image */
+      /** do not return the image, only the file */
       quiet?: boolean;
       /** draw these element numbers (live node id -> the number the text view shows) onto the picture */
       labels?: { n: number; num: number }[];
     }
   /** page-side checks of src/checks: overflow, audit, problems (console/requests), imgdiff; changed: wait for the page to change (src/eventwait.ts); witness/activity: lazy actions (docs/research/LAZY-ACTIONS.md) */
-  | { do: 'probe'; what: 'overflow' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures'; args?: Record<string, unknown> }
+  /** a request held for approval (src/writes): send that very request, or drop it */
+  | { do: 'held'; op: 'send' | 'drop' | 'keep' }
+  | { do: 'probe'; what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> }
   | { do: 'record'; op: 'start' | 'stop'; name?: string }
   | { do: 'upload'; n: number; files: { name: string; mime: string; data: string }[] }
   | { do: 'drop'; n: number; files: { name: string; mime: string; data: string }[] }
@@ -432,8 +448,12 @@ export interface SessionCtx {
   net?: NetControl;
   /** an agent's call, not a test step: a page whose text is there is read while its ads and trackers go on loading */
   agent?: boolean;
+  /** this program takes a picture, checks layout or reads a picture (src/pictures/wanted.ts): pages it opens load theirs from the start */
+  pictures?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
+  /** the session's ledger of writes: engines report each request that changes something as it leaves, and its answer */
+  writes?: import('./writes/index.ts').Ledger;
 }
 
 export interface Engine {
@@ -503,7 +523,7 @@ export class AwError extends Error {
 
 // ───────────────────────────── guard ─────────────────────────────
 
-export type Verdict = { ok: true; warn?: string } | { ok: false; reason: string };
+export type Verdict = { ok: true; warn?: string } | { ok: false; reason: string; /** the user can approve it: the token, what it is, and what says so */ needs?: { token: string; kind: string; why: string } };
 
 export interface StepInfo {
   verb: string;
@@ -518,6 +538,12 @@ export interface StepInfo {
   text?: string;
   /** names and labels of the fields the step sends (a form's, or a live page's filled inputs): card details make it a payment */
   fields?: string[];
+  /** verb 'request', a request as it leaves the browser (src/writes): its HTTP method, and what its body says it does (a GraphQL mutation, action=…) */
+  http?: string;
+  does?: string;
+  /** for the question to the person: the fields with their values, secrets masked; and what agentsurf knows of an earlier try */
+  shown?: string[];
+  said?: string;
 }
 
 /**
@@ -668,6 +694,11 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /**
+   * The caller reads files on this machine (a shell): every shot() is saved and its path printed. 'only': the picture itself
+   * is not returned.
+   */
+  files?: 'also' | 'only';
   /** the result also carries what the program's last js() gave (the test runner's as=) */
   value?: boolean;
 }
@@ -701,6 +732,8 @@ export interface RunEvent {
   stats: RunStats;
   /** first lines of the output, for the inspector */
   preview: string;
+  /** the session, for the usage log: random, kept with the session and used nowhere else */
+  logId?: string;
 }
 
 export interface ToolSpec {

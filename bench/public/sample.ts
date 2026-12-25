@@ -6,10 +6,12 @@
 // The runner only ever reads those files; this script refuses to overwrite one without --force so a
 // sample is never regenerated silently. It prints ids and counts, never task text: sealed tasks are not to be read.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Rng } from '../sites/rng.ts';
+import { SAMPLE_V3_ALL_PATH, SAMPLE_V3_PATH, WEBBENCH_PATH, webBenchTasks, type SampleV3 } from './webbench.ts';
 
 export const HERE = import.meta.dirname;
 export const SAMPLE_PATH = join(HERE, 'sample-v1.json');
@@ -24,7 +26,7 @@ export interface PublicTask {
   web: string;
   ref: string;
   /** "golden": the answer must match. "possible": an example; live data may differ. */
-  refType: 'golden' | 'possible';
+  refType: 'golden' | 'possible' | 'none';
 }
 export interface Sample {
   version: 1 | 2;
@@ -147,6 +149,27 @@ export function buildV2(k: number, seed: number, sealed: number, earlier: Sample
   }
   const tasks = sites.flatMap((site) => picks.get(site)!.map((r, i) => toTask(r, i < counts[site]!.dev ? 'dev' : 'sealed', refs)));
   return { version: 2, source: SOURCE, k, seed, cutoff: CUTOFF, createdFor: new Date().toISOString().slice(0, 10), counts, dropped, tasks };
+}
+
+/** '3-all': every eligible sealed task of v3, the frozen 80 among them. */
+export type SampleVersion = 1 | 2 | 3 | '3-all';
+
+/** The tasks of a sample. v3's files hold ids only; the text comes from the WebBench file beside them. */
+export function sampleTasks(version: SampleVersion): PublicTask[] {
+  if (version === 1 || version === 2) return loadSample(version).tasks;
+  const text = new Map(webBenchTasks().map((t) => [t.id, t]));
+  return (JSON.parse(readFileSync(version === 3 ? SAMPLE_V3_PATH : SAMPLE_V3_ALL_PATH, 'utf8')) as Pick<SampleV3, 'tasks'>).tasks.map((t) => {
+    const ques = text.get(t.id)?.ques;
+    if (!ques) throw new Error(`${t.id} is not in the WebBench file`);
+    return { ...t, ques, ref: '', refType: 'none' };
+  });
+}
+
+/** What pins a sample: the bytes of its file, and for v3 of the task file too. */
+export function sampleHash(version: SampleVersion): string {
+  const h = createHash('sha256');
+  for (const p of { 1: [SAMPLE_PATH], 2: [SAMPLE_V2_PATH], 3: [SAMPLE_V3_PATH, WEBBENCH_PATH], '3-all': [SAMPLE_V3_ALL_PATH, WEBBENCH_PATH] }[version]) h.update(readFileSync(p));
+  return h.digest('hex');
 }
 
 export function loadSample(version: 1 | 2 = 1): Sample {

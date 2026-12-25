@@ -232,8 +232,10 @@ export class ResultsStore {
  * Why a run says nothing about the tool (the API or the harness failed), or undefined when it is an outcome.
  * A timeout, running out of turns and a request the tool's own output made too large are outcomes.
  */
-export function infraReason(r: { error?: string; answer: string; toolCalls: number; totalInputTokens: number }): string | undefined {
+export function infraReason(r: { error?: string; answer: string; toolCalls: number; totalInputTokens: number; missingTool?: string }): string | undefined {
   if (!r.totalInputTokens && !r.toolCalls) return `the model never ran${r.error ? `: ${r.error.slice(0, 200)}` : ''}`;
+  // before timeouts: a run that timed out because its browser never started is not the tool's
+  if (r.missingTool) return r.missingTool;
   if (!r.error || r.error.startsWith('timeout')) return undefined;
   const status = r.error.match(/^\w+ (401|403|408|429|5\d\d)\b/)?.[1];
   if (status) return `API error ${status}`;

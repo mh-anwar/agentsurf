@@ -4,6 +4,7 @@
 import type { RunCtx } from './runtime.ts';
 import { OWN_LINE } from './render.ts';
 import type { Loaded, Page } from './types.ts';
+import { isToolsEvent } from './webmcpline.ts';
 
 /** The engine hands a string over as JSON ("a\nb"): the string itself. Anything else is compact JSON already. */
 export function jsString(value: string | undefined): string {
@@ -85,7 +86,7 @@ export function afterJs(rc: RunCtx, before: Page, due: boolean, res: Loaded): vo
   rc.stale = changed;
   if (!changed) {
     // what the page did meanwhile (an alert, a refused request) is told with the page, which is not shown
-    for (const e of res.events ?? []) if (!e.startsWith('this page offers tools')) rc.note(e);
+    for (const e of res.events ?? []) if (!isToolsEvent(e)) rc.note(e);
     return;
   }
   const last = rc.rec.view.last;

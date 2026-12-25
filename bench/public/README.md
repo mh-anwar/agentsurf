@@ -1,4 +1,4 @@
-# Public benchmark: WebVoyager on the live web
+# Public benchmark: WebVoyager and WebBench on the live web
 
 The farm benchmark (`bench/run.ts`) grades against ground truth we control. This harness runs the
 same tools on tasks someone else wrote, on real sites, so the numbers can be checked against
@@ -14,6 +14,9 @@ licensed **Apache-2.0** (checked through the GitHub license API); the license te
 follows WebVoyager's evaluation criteria (full completion, answer consistent with page evidence)
 but is our own text.
 
+The third sample's tasks are from **WebBench** (Halluminate, 2025), <https://github.com/Halluminate/WebBench>, **MIT**; `data/WebBench_tasks.csv`
+is an unmodified copy, its licence is `data/LICENSE-WebBench.txt`. Why this set, and the rules it was filtered by: [SAMPLE-V3.md](SAMPLE-V3.md).
+
 ## Files
 
 | File | Purpose |
@@ -22,6 +25,13 @@ but is our own text.
 | `sample.ts` | Builds the frozen samples (run once; refuses to overwrite) |
 | `sample-v1.json` | The first sample: 136 tasks, 95 `dev`, 41 `sealed`, plus the dropped ids and reasons |
 | `sample-v2.json` | The second sample, none of v1's tasks: 130 tasks, 70 `dev-v2`, 60 `sealed-v2` |
+| `sample-v3.json` | The third sample, from WebBench: 60 `dev-v3`, 80 `sealed-v3`, one task per site, no site in both. Ids only, no task text |
+| `sample-v3-all.json` | Every eligible sealed task of v3: 232 on 120 sites, the frozen 80 first. Split `sealed-v3-all`. Ids only |
+| `webbench.ts`, `SAMPLE-V3.md` | How v3 was split, filtered, probed and drawn |
+| `agreement.ts`, `LABELS-V3.md` | How runs are labelled by hand, and how well the judge agrees |
+| `judge-check.ts` | Would another judge model do? Judges the labelled runs again, into a file of its own |
+| `evidence.ts` | What the judge gets from a transcript |
+| `power.ts` | How many tasks and repeats a difference of a given size needs |
 | `run.ts` | Runner CLI |
 | `builds.ts` | `--builds`: checks each build of agentsurf and runs it as its own tool |
 | `store.ts` | Append-only results, the one-runner lock, what counts as a failed attempt |
@@ -50,21 +60,27 @@ needs to be installed for this mode.
 - Before any model is called, each build must start as an MCP server, and all builds must find the same
   optional packages (`jsdom`, `unpdf`, `playwright-core`) beside them: a build copied somewhere without
   `node_modules` would be compared with one hand tied.
-- A build is pinned by the hash of its two files. Rebuilding in place stops the run, and a resume with a
+- A build is pinned by the hash of its program files. Rebuilding in place stops the run, and a resume with a
   different build is refused.
 - Each run gets an empty `AGENTSURF_HOME` and an in-memory store, so nothing learned carries between runs or builds.
+- On `dev-v3` use three repeats: with 60 tasks that shows a difference of about 7 to 11 points in accuracy; one run shows only 13 to 20. Tasks picked because an old build failed them
+  (`--tasks`) are a quick look at a fix, not evidence: some would pass on a second try anyway.
 - To check the harness itself, name one build twice (`a=…,b=…`): it must show no difference.
 
 ## Running
 
 ```
-box heavy -- node bench/public/run.ts --tools agentsurf,playwright-mcp,agent-browser,browser-use \
+node bench/public/run.ts --tools agentsurf,playwright-mcp,agent-browser,browser-use \
   --split dev --limit 50 --out bench/out/public-dev50
 ```
 
+Do not start it under treehouse's `heavy`: that counts every server and browser the harness starts as a job of its own and pauses them until a slot
+is free, so agents run without a browser (2026-12-24, 27 rows void). For a memory limit:
+`systemd-run --user --scope -p MemoryMax=12G node bench/public/run.ts …`.
+
 Options: `--tools a,b` (any of `agentsurf, playwright-mcp, playwright-mcp-vision, chrome-devtools-mcp,
 chrome-devtools-mcp-slim, agent-browser-mcp, lightpanda-mcp, agent-browser, playwright-cli, browser-use`),
-`--split dev|sealed|all|dev-v2|sealed-v2` (default dev; `all` is v1), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
+`--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3|sealed-v3-all` (default dev; `all` is v1), `--limit N`, `--sites Allrecipes,ArXiv`, `--model haiku`,
 `--turns 25`, `--repeats 1`, `--timeout 300` (seconds per run), `--out dir`, `--builds name=path,…` (instead of
 `--tools`), `--shards N`, `--shard i/N`, `--merge`, `--rejudge` (run the judge again on all saved rows;
 with `--unjudged-only`, on those it could not judge), `--summary-only`.
@@ -81,12 +97,20 @@ command. A changed sample, model, turn limit, timeout, judge model or build is r
 - `results.jsonl` is only ever appended to. A finished cell cannot be written again, and a row that records
   no run at all is refused.
 - `runner.lock` refuses a second runner on the same directory. A lock left by a dead process is taken over.
-- An attempt that says nothing about the tool (usage limit, API error, sign-in, a crashed harness) goes to
+- An attempt that says nothing about the tool (usage limit, API error, sign-in, a crashed harness, a tool that was not connected when the agent
+  started) goes to
   `failures.jsonl`, not to the results, and runs again next time. Timeouts and running out of turns are
   results. Five such failures in a row stop the run.
 - A task's tools are saved together: if one attempt fails that way, the others of that task and repeat are
   dropped too, so a pair was always run back to back.
 - `--rejudge` appends to `rejudge.jsonl`; the newest verdict counts, the older ones stay.
+
+### Side by side
+
+`--jobs N` runs N tasks at a time from one list, never two of one site, so nobody waits for a slow share. Agents mostly wait for sites and for the
+model: two at a time used a third of one core. Use about **one job per 1.5 threads** (6 on 8 threads, 8 on 12), less if something else runs there. Two
+machines: `--shard 1/2 --jobs 6` on one, `--shard 2/2 --jobs 8` on the other, then copy the `shard-*` directories together and `--merge`. A task's runs
+stay on one machine, back to back.
 
 ### Shards
 
@@ -130,6 +154,11 @@ node bench/public/load.ts --from <a results directory> --levels 1,4,6,8
    print the judge's reasons for sealed tasks.
    **Use `dev` and `dev-v2` while building. Run `sealed-v2` rarely, for numbers you intend to report, do not
    read its tasks, and do not tune on it.**
+   **v3** (WebBench, [SAMPLE-V3.md](SAMPLE-V3.md)) is wider: 140 sites, none of WebVoyager's, one task each, and tasks that take three steps or
+   more. Its two parts share no site, so what is learned about a site on `dev-v3` cannot help on `sealed-v3`. The same rule holds for `sealed-v3`.
+   `sealed-v3-all` extends the sealed part to all 232 eligible tasks, with up to five per site, so its results are resampled by site, and are given twice: on all sites and on
+   the open ones. Which are open is decided first (`webbench.ts --open`); the runner refuses to start without that, and pins it together with every tool's version. Its plan:
+   `bench/reports/webbench-sealed-v3/PLAN.md`.
 2. **Agent.** `claude -p` with one tool allowed, same isolation as the farm benchmark
    (`bench/baselines/run-agent.ts`): empty cwd, no user settings, strict MCP config, deny by default.
    The same model drives every tool. Prompt = task text, start URL, today's date, and "When done,
@@ -149,6 +178,13 @@ node bench/public/load.ts --from <a results directory> --levels 1,4,6,8
    answer from 2024. Now it sees the whole run, and a golden value that changes over time may be newer on the live
    page. `--rejudge` applies the current judge to saved runs and keeps the earlier verdicts in `judges`. Pass rates
    from before and after this change are not comparable.
+   **v3 is judged by other instructions** (`judgePromptV3`), the same for every tool, because its tasks have no reference answer and many end in a page
+   state. That judge also gets the address and title of the page the tool was on when the agent finished, the last three pictures the tool
+   returned, and up to 240k characters of its output (80k of the last result, 40k of earlier ones), so a tool that prints much is not judged on the
+   first tenth of it. What a tool prints about itself is taken out (`blind()`). The address is asked of the tool itself, in its own cheapest way,
+   after the agent has finished and outside the measured time (`baselines/final-page.ts`): some tools print an address with every result and some
+   never do. The runner also tells every agent on v3 not to sign in, buy, book, post or send anything. A hash of the instructions
+   is in the manifest and in every verdict. v1 and v2 are judged as before.
 5. **Summary.** Per tool: pass rate with a 95% Wilson interval, median/p90/total input tokens (uncached
    + cache read + cache write), cost, median wall time, median tool calls, errors, timeouts,
    permission denials. Then a per-site table and a matched-cells table (task x repeat pairs every
@@ -192,7 +228,7 @@ node bench/public/load.ts --from <a results directory> --levels 1,4,6,8
   compresses differences. Interleaving limits drift between tools, not between runs on different days.
 - The judge reads tool results as text, and each tool formats them differently (a screenshot tool's evidence is
   mostly invisible to it), so evidence quality varies by tool. Judge agreement with humans
-  is not measured here. Spot check with `results.jsonl` (`answer`, `lastPage`, `judge.reason`) and
+  is not measured for v1 and v2; for v3 see `bench/reports/webbench-dev-v3-*`. Spot check with `results.jsonl` (`answer`, `lastPage`, `judge.reason`) and
   use `--rejudge` after any judge change.
 - Reference answers marked `possible` are stale examples; many tasks have no single right answer.
 - 136 tasks (95 dev) gives wide intervals; with ~50 runs per tool, differences under about 15

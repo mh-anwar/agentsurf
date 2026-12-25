@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Action, Engine, Loaded, NavRequest, SessionCtx, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
+import { chose, noOption, pickOption } from '../../options.ts';
 import { picturesExpr } from '../../pictures/find.ts';
 import { hostMatcher, TRACKER_HOSTS } from '../chrome/blocklist.ts';
 import { parseChord, type Chord } from '../chrome/keys.ts';
@@ -26,7 +27,9 @@ export interface PlaywrightEngineOptions {
   /** the browser is shut down after this long with no contexts (default 2 minutes; 0 = never) */
   browserIdleMs?: number;
   viewport?: { width: number; height: number };
+  /** true: every page's pictures; false: only what a screenshot needs; unset: local pages have theirs from the start too */
   images?: boolean;
+  proxied?: boolean;
   blockHosts?: string[] | false;
   listenerProbe?: boolean;
   netQuietMs?: number;
@@ -110,6 +113,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   const driverOpts: DriverOptions = {
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
+    localPictures: opts.images !== false,
+    proxied: !!opts.proxied,
     isTracker: hostMatcher(hosts),
     probe: opts.listenerProbe !== false,
     netQuietMs: opts.netQuietMs ?? 300,
@@ -411,6 +416,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (image) out.image = image;
     const events = d.takeEvents();
     if (events.length) out.events = events;
+    const warn = d.takeWarnings();
+    if (warn.length) out.warn = warn;
     out.bytes = Math.max(0, Math.round(d.bytes - bytes0));
     out.ms = Math.round(performance.now() - t0);
     return out;
@@ -450,6 +457,19 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await d.page.keyboard.press(pwKey(parseChord(spec)));
   }
 
+  /** An option of a native list; `custom` when the control is no such list. */
+  async function selectNative(d: PwDriver, id: number, wanted: string): Promise<{ custom?: boolean; tag: string }> {
+    const r = await d.call<any>('select', id, wanted);
+    if (r?.none) {
+      const p = pickOption(r.names, wanted, r.values);
+      const no = noOption(p, r.names, wanted);
+      if (p.at === undefined) throw new AwError('bad_request', no.msg, no.hint);
+      await d.call('select', id, wanted, p.at);
+      if (p.loose) d.note(chose(r.names[p.at], wanted));
+    }
+    return r ?? { tag: '' };
+  }
+
   async function fill(d: PwDriver, id: number, value: string, keys = false, hop = false): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
@@ -457,7 +477,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     if (p.to && !hop) return fill(d, p.to, value, keys, true);
     if (p.to || p.opens) throw new AwError('bad_request', 'that cannot be filled', 'click it, then fill the field it opens');
     if (p.kind === 'select') {
-      await d.call('select', id, text);
+      await selectNative(d, id, text);
       return;
     }
     if (p.kind === 'set') {
@@ -610,8 +630,12 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     await fc.setFiles(fc.isMultiple() ? payload : payload.slice(0, 1));
   }
 
-  async function shot(d: PwDriver, a: { full?: boolean; n?: number }): Promise<NonNullable<Loaded['image']>> {
+  async function shot(d: PwDriver, a: Extract<Action, { do: 'shot' }>): Promise<{ image?: Loaded['image']; file?: Loaded['file'] }> {
+    if (a.file?.type === 'webp') throw new AwError('unsupported', `${name} saves screenshots as .png or .jpg`);
     const o: Record<string, unknown> = { type: 'jpeg', quality: 60, timeout: 15_000, animations: 'disabled', caret: 'hide' };
+    const rect = a.n !== undefined ? await d.call<any>('rect', a.n) : undefined;
+    const view = rect || a.full ? undefined : await d.run<{ x: number; y: number; w: number; h: number }>('({x:scrollX,y:scrollY,w:innerWidth,h:innerHeight})').catch(() => undefined);
+    await d.showPictures(rect ?? (a.full ? { x: 0, y: 0, w: 20_000, h: 8000 } : view));
     if (a.n !== undefined) {
       const r = await d.call<any>('rect', a.n);
       if (r.w < 1 || r.h < 1) throw new AwError('bad_request', 'that element has no visible box to capture');
@@ -624,11 +648,16 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       o.fullPage = true;
       if (height > 0) o.clip = { x: 0, y: 0, width: d.opts.viewport.width, height };
     }
-    const buf: Buffer = await d.page.screenshot(o);
-    return { mime: 'image/jpeg', data: buf.toString('base64') };
+    const take = async (type: 'png' | 'jpeg', quality?: number) => ({ mime: `image/${type}`, data: ((await d.page.screenshot({ ...o, type, quality })) as Buffer).toString('base64') });
+    try {
+      const file = a.file && (await take(a.file.type as 'png' | 'jpeg', a.file.type === 'png' ? undefined : a.file.quality ?? 80));
+      return { file, image: a.quiet ? undefined : await take('jpeg', 60) };
+    } finally {
+      await d.restorePictures();
+    }
   }
 
-  async function perform(slot: Slot, action: Action, deadline: number): Promise<Loaded['image'] | undefined> {
+  async function perform(slot: Slot, action: Action, deadline: number, out: { file?: Loaded['file'] }): Promise<Loaded['image'] | undefined> {
     const d = slot.d;
     switch (action.do) {
       case 'click':
@@ -641,8 +670,9 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         return;
       case 'select':
         slot.committed = true;
-        const r = await d.call<any>('select', action.n, String(action.value ?? ''));
-        if (r && r.custom) throw new AwError('bad_request', `that is a ${r.tag}, not a select`, 'click it to open the list, then click the option (select() on custom dropdowns needs the chrome engine)');
+        const r = await selectNative(d, action.n, String(action.value ?? ''));
+        if (r.custom && (r.tag === 'input' || r.tag === 'textarea')) throw new AwError('bad_request', 'that is a text field, not a list', 'fill() types into it');
+        if (r.custom) throw new AwError('bad_request', `that is a ${r.tag}, not a select`, 'click it to open the list, then click the option (select() on custom dropdowns needs the chrome engine)');
         return;
       case 'check':
         slot.committed = true;
@@ -676,7 +706,11 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         await upload(d, action.n, action.files);
         return;
       case 'shot':
-        return shot(d, action);
+        {
+          const r = await shot(d, action);
+          out.file = r.file;
+          return r.image;
+        }
       default:
         throw new AwError('bad_request', `unknown action "${(action as { do: string }).do}"`);
     }
@@ -737,7 +771,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         }
         d.setActing(true);
         const since = Date.now();
-        const image = await perform(slot, action, deadline);
+        const out: { file?: Loaded['file'] } = {};
+        const image = await perform(slot, action, deadline, out);
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
@@ -746,7 +781,8 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
         d.setActing(false);
-        return finish(d, ctx, t0, bytes0, deadline, image);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image);
+        return out.file ? { ...done, file: out.file } : done;
       });
     },
 

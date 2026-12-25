@@ -38,6 +38,7 @@ export {
 } from './secrets.ts';
 export { DEFAULT_FLOW_LIMITS, FlowTracker, type FlowHit, type FlowKind, type FlowLimits, type FlowState } from './flow.ts';
 export { classifyStep, confirmToken, isMutating, liveStep, StepGate, type Consequence, type GateState } from './actions.ts';
+export { pageWords, questionText, type Answer, type AskingRunOptions, type AskPerson, type AskVerdict, type Question } from './ask.ts';
 export { INJECTION_THRESHOLD, scoreInjection, type InjectionScore } from './inject.ts';
 export {
   authorityOf,

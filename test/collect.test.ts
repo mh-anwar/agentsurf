@@ -48,7 +48,7 @@ before(async () => {
 after(async () => { await rt?.close(); await new Promise<void>(r => server.close(() => r())); });
 
 async function run(path = '/list', opts = ", pages=3", budget = 10000) {
-  const result = await rt.run(`collect-${++seq}`, `open('${url}${path}'); collect(name='link', price='money', href='url'${opts})`, { budget });
+  const result = await rt.run(`collect-${++seq}`, `open('${url}${path}'); collect(name='link', price='money', href='url', evidence=1${opts})`, { budget });
   assert.ok(result.ok, result.text);
   const data = JSON.parse(result.text.slice(result.text.indexOf('{"schema"')));
   return { result, ...data };
@@ -157,7 +157,7 @@ test('short final lists keep both row boundaries and all records', async () => {
 
 
 test('semantic baselines persist across calls, isolate sessions and survive incomplete runs', async () => {
-  const command = `open('${url}/monitor'); collect(name='link', price='money', href='url', diff='catalog', key='href', pages=3)`;
+  const command = `open('${url}/monitor'); collect(name='link', price='money', href='url', diff='catalog', key='href', evidence=1, pages=3)`;
   const call = async (session: string, budget = 10000) => {
     const r = await rt.run(session, command, { budget });
     assert.ok(r.ok, r.text);

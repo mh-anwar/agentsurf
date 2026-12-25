@@ -1,14 +1,15 @@
-// Public-benchmark runner: a frozen WebVoyager sample on the live web, every tool, one agent model.
+// Public-benchmark runner: a frozen sample of WebVoyager or WebBench on the live web, every tool, one agent model.
 //
 //   node bench/public/run.ts --builds old=/path/dist/agentsurf.mjs,new=dist/agentsurf.mjs --split dev-v2 --repeats 3 --out dir
-//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2]
+//   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3|sealed-v3-all]
 //        [--limit N] [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25]
-//        [--repeats 1] [--timeout 300] [--out dir] [--shards N | --shard i/N] [--merge]
+//        [--repeats 1] [--timeout 300] [--out dir] [--jobs N | --shards N | --shard i/N] [--merge]
 //        [--rejudge [--unjudged-only]] [--summary-only]
 //
 // Order is task-major: for each task, every tool runs back to back (tool order rotated per task and repeat),
 // so live-site drift hits all tools alike. Tasks are interleaved across sites so --limit N covers many sites.
-// One runner is sequential; --shards runs several side by side, each with its own sites. Wrap in `box heavy --`.
+// --jobs N runs N tasks side by side, never two of one site. (--shards N: N runners, the sites dealt out beforehand; slower at
+// the end, for a run started that way.) Not under `heavy` (README.md).
 //
 // Results append to <out>/results.jsonl and are never rewritten (store.ts); finished (tool, task, repeat)
 // triples are skipped on resume. A task's runs are saved together once every tool has one, then judged
@@ -21,14 +22,16 @@ import { parseArgs } from 'node:util';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
-import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS } from '../baselines/tools.ts';
+import { VERSIONS, CHROME, BROWSER_USE, MCP_VARIANTS, type McpVariant } from '../baselines/tools.ts';
 import { runAgentTask, type ToolId } from '../baselines/run-agent.ts';
-import { loadSample, SAMPLE_PATH, SAMPLE_V2_PATH, type PublicTask } from './sample.ts';
-import { judge, JUDGE_MODEL } from './judge.ts';
+import { sampleHash, sampleTasks, type PublicTask } from './sample.ts';
+import { blind, judge, JUDGE_MODEL, judgeRules } from './judge.ts';
+import { evidence, evidenceV3, pictures } from './evidence.ts';
 import { summarize, type Row } from './summary.ts';
 import { buildVariant, depDifference, hashBuild, inspectBuild, parseBuilds, type Build } from './builds.ts';
 import { cellKey, infraReason, readJsonl, readResults, ResultsStore, shardDirs } from './store.ts';
-import { assignShards, siteGroup } from './shards.ts';
+import { assignShards, inParallel, siteGroup } from './shards.ts';
+import { openSites } from './webbench.ts';
 import { checkTools } from './preflight.ts';
 
 const argv = process.argv.slice(2);
@@ -48,6 +51,7 @@ const { values } = parseArgs({
     out: { type: 'string', default: join(import.meta.dirname, '..', 'out', 'public') },
     shard: { type: 'string' },
     shards: { type: 'string' },
+    jobs: { type: 'string', default: '1' },
     merge: { type: 'boolean', default: false },
     rejudge: { type: 'boolean', default: false },
     'unjudged-only': { type: 'boolean', default: false },
@@ -55,7 +59,7 @@ const { values } = parseArgs({
   },
 });
 
-const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2'];
+const SPLITS = ['dev', 'sealed', 'all', 'dev-v2', 'sealed-v2', 'dev-v3', 'sealed-v3', 'sealed-v3-all'];
 const split = values.split ?? 'dev';
 if (!SPLITS.includes(split)) throw new Error(`--split must be one of ${SPLITS.join(', ')}`);
 const integer = (name: string, v: string, max: number) => {
@@ -73,14 +77,14 @@ if (builds && values.tools) throw new Error('give --builds or --tools, not both'
 const named = builds?.map((b) => b.name) ?? values.tools?.split(',').map((s) => s.trim()).filter(Boolean);
 const tools: string[] = named ?? ['agentsurf', 'playwright-mcp'];
 
-const sampleVersion = split.endsWith('-v2') ? 2 : 1;
-const sample = loadSample(sampleVersion);
-const sampleSha = createHash('sha256').update(readFileSync(sampleVersion === 2 ? SAMPLE_V2_PATH : SAMPLE_PATH)).digest('hex');
+const sampleVersion = /-v3(-all)?$/.test(split) ? 3 : split.endsWith('-v2') ? 2 : 1;
+const extended = split === 'sealed-v3-all';
+const sampleSha = sampleHash(extended ? '3-all' : sampleVersion);
 const sealed = split.startsWith('sealed') || split === 'all';
 
 // ── task selection: filter, then interleave across sites so --limit spreads out ──
 function selectTasks(): PublicTask[] {
-  let pick: PublicTask[] = sample.tasks.filter((t) => split === 'all' || t.split === split.replace('-v2', ''));
+  let pick: PublicTask[] = sampleTasks(extended ? '3-all' : sampleVersion).filter((t) => split === 'all' || t.split === split.replace(/-v\d(-all)?$/, ''));
   if (values.sites) {
     const want = values.sites.split(',').map((s) => s.trim().toLowerCase());
     pick = pick.filter((t) => want.includes(t.site.toLowerCase()));
@@ -107,40 +111,8 @@ function extractAnswer(text: string): { answer: string; hasLine: boolean } {
   return last ? { answer: last[1]!.trim(), hasLine: true } : { answer: text.trim(), hasLine: false };
 }
 
-/**
- * What the agent saw, for the judge: every tool result of the transcript, oldest first, within `maxChars`. The newest
- * result keeps up to 15k characters and earlier ones up to 8k each, newest first while they fit. A picture is only
- * marked: the judge cannot see it. (Before 2026-12-22 the judge got the last three results within 12k characters, and
- * failed right answers whose evidence was on an earlier page; `--rejudge` rebuilds this from the transcripts.)
- */
-function evidence(path: string, maxChars = 70_000): string {
-  const texts: string[] = [];
-  try {
-    for (const l of readFileSync(path, 'utf8').split('\n')) {
-      if (!l.includes('"tool_result"')) continue;
-      const d = JSON.parse(l);
-      if (d.type !== 'user' || !Array.isArray(d.message?.content)) continue;
-      for (const b of d.message.content) {
-        if (b.type !== 'tool_result') continue;
-        const parts = typeof b.content === 'string' ? [{ type: 'text', text: b.content }] : Array.isArray(b.content) ? b.content : [];
-        const t = parts.map((p: any) => (p.type === 'text' && typeof p.text === 'string' ? p.text : p.type === 'image' ? '[a screenshot the agent saw; not available to you]' : '')).filter(Boolean).join('\n');
-        if (t.trim()) texts.push(t);
-      }
-    }
-  } catch {}
-  const out: string[] = [];
-  let left = maxChars;
-  for (let k = texts.length - 1; k >= 0 && left > 200; k--) {
-    const cap = Math.min(left, k === texts.length - 1 ? 15_000 : 8_000);
-    const t = texts[k]!;
-    out.unshift(t.length > cap ? t.slice(0, cap) + `\n… [${t.length - cap} more characters]` : t);
-    left -= Math.min(t.length, cap);
-  }
-  return out.join('\n--- next tool result ---\n');
-}
-
 function prompt(t: PublicTask): string {
-  return `${t.ques}\n\nStart URL: ${t.web}\nToday's date: ${today}\nThis browser connects from Canada, so a site may show a regional store, currency or units; treat those as acceptable and complete the task as closely as you can.\n\nWhen done, give your final answer on a line starting with ANSWER:`;
+  return `${t.ques}\n\nStart URL: ${t.web}\nToday's date: ${today}\nThis browser connects from Canada, so a site may show a regional store, currency or units; treat those as acceptable and complete the task as closely as you can.${sampleVersion === 3 ? ' Do not sign in, create an account, buy, book, post or send anything.' : ''}\n\nWhen done, give your final answer on a line starting with ANSWER:`;
 }
 
 async function judgeRow(r: Row): Promise<void> {
@@ -148,7 +120,8 @@ async function judgeRow(r: Row): Promise<void> {
     r.judge = { verdict: 'FAIL', reason: `no answer produced${r.error ? ` (${r.error.slice(0, 80)})` : ''}`, model: 'none', costUsd: 0 };
     return;
   }
-  r.judge = await judge({ ques: r.ques, site: r.site, web: r.web, ref: r.ref, refType: r.refType, answer: r.answer, lastPage: r.lastPage, today: r.date });
+  r.judge = await judge({ ques: r.ques, site: r.site, web: r.web, ref: r.ref, refType: r.refType, answer: r.refType === 'none' ? blind(r.answer) : r.answer, lastPage: r.lastPage, today: r.date,
+    ...(r.refType === 'none' ? { finalPage: r.finalPage ? { url: r.finalPage.url, title: blind(r.finalPage.title) } : null, pictures: r.transcript ? pictures(r.transcript) : [] } : {}) });
 }
 
 /** Written whole or not at all: a reader never sees half a file. */
@@ -176,7 +149,9 @@ function writeSummary(): string {
   const only = values.sites || values.tasks || values.limit || values.split ? new Set(selectTasks().map((t) => t.id)) : undefined;
   const res = readResults(outDir);
   const rows = [...res.rows.values()].filter((r) => list.includes(r.tool) && (!only || only.has(r.task)));
-  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: Math.max(0, ...rows.map((r) => r.repeat)) }, { failures: res.failures, torn: res.torn });
+  const at = values.split ?? was.split ?? split;
+  const bySite = at === 'sealed-v3-all' && rows.length ? { open: openSites([...new Set(rows.map((r) => r.site))]).open } : undefined;
+  const md = summarize(rows, list, { model: was.model ?? values.model!, split: values.split ?? was.split ?? split, repeats: Math.max(0, ...rows.map((r) => r.repeat)) }, { failures: res.failures, torn: res.torn, bySite });
   writeAtomic(join(outDir, 'summary.md'), md);
   return md;
 }
@@ -205,7 +180,7 @@ async function reread(): Promise<void> {
       const all = [...readResults(outDir).rows.values()].filter((r) => !values['unjudged-only'] || !r.judge || r.judge.error);
       console.error(`rejudging ${all.length} saved rows`);
       for (const r of all) {
-        if (r.transcript && existsSync(r.transcript)) r.lastPage = evidence(r.transcript);
+        if (r.transcript && existsSync(r.transcript)) r.lastPage = r.refType === 'none' ? evidenceV3(r.transcript) : evidence(r.transcript);
         await judgeRow(r);
         // laid over the row when read; the earlier verdicts stay, so a change of judge can be compared
         store.rejudge(cellKey(r), r.judge!, r.lastPage);
@@ -265,6 +240,24 @@ function joinShards(n: number, tasks: PublicTask[], fixed: unknown): string[][] 
   return have.sites;
 }
 
+/** agentsurf from this checkout with a home of its own for each run, as a build gets: nothing it learns or keeps carries over. */
+const freshAgentsurf = (root: string): McpVariant => {
+  const v = MCP_VARIANTS.find((x) => x.id === 'agentsurf')!;
+  return { ...v, spec: { ...v.spec, env: { ...v.spec.env, AGENTSURF_HOME: join(root, 'agentsurf-home') } } };
+};
+
+/** The exact tools of a `--tools` run. agentsurf runs from this checkout, so its source must be a commit. */
+function pinnedTools(): Record<string, string> {
+  const git = (...a: string[]) => execFileSync('git', a, { cwd: import.meta.dirname, encoding: 'utf8' }).trim();
+  const root = git('rev-parse', '--show-toplevel');
+  if (tools.includes('agentsurf') && git('status', '--porcelain', '--', join(root, 'src'), join(root, 'package-lock.json'))) throw new Error('src/ or package-lock.json has uncommitted changes; commit them first, the run names a commit');
+  const npm: Record<string, string> = { 'playwright-mcp': VERSIONS['@playwright/mcp'], 'chrome-devtools-mcp': VERSIONS['chrome-devtools-mcp'], 'agent-browser': VERSIONS['agent-browser'], 'browser-use': BROWSER_USE.version, 'lightpanda-mcp': VERSIONS.lightpanda };
+  return {
+    browser: execFileSync(CHROME, ['--version'], { encoding: 'utf8' }).trim(),
+    ...Object.fromEntries(tools.map((t) => [t, t === 'agentsurf' ? `src ${git('rev-parse', 'HEAD:src')}` : npm[t] ?? 'unknown'])),
+  };
+}
+
 async function inspect(): Promise<Build[]> {
   const home = mkdtempSync(join(tmpdir(), 'aw-build-check-'));
   try {
@@ -284,9 +277,12 @@ async function run(): Promise<void> {
   // (the parent of the shards has checked already)
   if (!builds && !process.env.AW_TOOLS_CHECKED) await checkTools(tools);
   const fixed = {
-    sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL,
+    sampleSha256: sampleSha, model: values.model, turns, timeoutSec: Number(values.timeout), judgeModel: JUDGE_MODEL, ...(sampleVersion === 3 ? { judgeRules: judgeRules() } : {}),
     ...(checked ? { builds: Object.fromEntries(checked.map((b) => [b.name, b.sha256])) } : {}),
   };
+
+  // the published sealed run spans several usage windows: nothing that is compared may change between them
+  if (extended) Object.assign(fixed, { openSha256: openSites(all.map((t) => t.site)).sha256, ...(builds ? {} : { tools: pinnedTools() }) });
 
   // a task's place in the whole list sets the tool order, so sharding does not change it
   let mine = all.map((task, i) => ({ task, i }));
@@ -349,59 +345,58 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
 
   console.error(`${mine.length} tasks x ${tools.length} tools x ${repeats} repeats, split ${split}, model ${values.model}, out ${dir}`);
   let failedInARow = 0, unfinished = 0;
-  for (let repeat = 1; repeat <= repeats; repeat++) {
-    for (const { task, i } of mine) {
-      // Rotate tool order per task (and per repeat) so no tool always goes first on a cold cache.
-      const rot = (i + repeat - 1) % tools.length;
-      const order = [...tools.slice(rot), ...tools.slice(0, rot)].filter((tool) => !store.has(cellKey({ tool, task: task.id, repeat })));
-      if (!order.length) continue;
-      const group: Row[] = [];
-      let failed: { tool: string; reason: string } | undefined;
-      for (const tool of order) {
-        const base = { tool, task: task.id, site: task.site, split: task.split, repeat, ques: task.ques, web: task.web, ref: task.ref, refType: task.refType, date: today };
-        const build = builds?.find((b) => b.name === tool);
-        if (build && hashBuild(build.path) !== checked!.find((b) => b.name === tool)!.sha256) throw new Error(`build ${tool} changed on disk during the run`);
-        const load = Math.round(loadavg()[0]! * 100) / 100;
-        try {
-          const r = await runAgentTask({
-            tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build && ((root) => buildVariant(build, join(root, 'agentsurf-home'))),
-            prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs,
-            // a new name each attempt: an earlier attempt's transcript stays
-            outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
-          });
-          const reason = infraReason(r);
-          if (reason) {
-            failed = { tool, reason };
-            break;
-          }
-          const a = extractAnswer(r.answer ?? '');
-          group.push({
-            ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
-            lastPage: evidence(r.transcriptPath), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
-            outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
-            ...r.time, load, permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
-          });
-        } catch (e) {
-          failed = { tool, reason: `harness error: ${(e as Error).message.slice(0, 300)}` };
+  const units = Array.from({ length: repeats }, (_, k) => mine.map((m) => ({ ...m, repeat: k + 1 }))).flat();
+  await inParallel(units, integer('jobs', values.jobs, 64), ({ task }) => siteGroup(task.web), async ({ task, i, repeat }) => {
+    // Rotate tool order per task (and per repeat) so no tool always goes first on a cold cache.
+    const rot = (i + repeat - 1) % tools.length;
+    const order = [...tools.slice(rot), ...tools.slice(0, rot)].filter((tool) => !store.has(cellKey({ tool, task: task.id, repeat })));
+    if (!order.length) return;
+    const group: Row[] = [];
+    let failed: { tool: string; reason: string } | undefined;
+    for (const tool of order) {
+      const base = { tool, task: task.id, site: task.site, split: task.split, repeat, ques: task.ques, web: task.web, ref: task.ref, refType: task.refType, date: today };
+      const build = builds?.find((b) => b.name === tool);
+      if (build && hashBuild(build.path) !== checked!.find((b) => b.name === tool)!.sha256) throw new Error(`build ${tool} changed on disk during the run`);
+      const load = Math.round(loadavg()[0]! * 100) / 100;
+      try {
+        const r = await runAgentTask({
+          tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build ? (root) => buildVariant(build, join(root, 'agentsurf-home')) : tool === 'agentsurf' && sampleVersion === 3 ? freshAgentsurf : undefined,
+          prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs, finalPage: sampleVersion === 3,
+          // a new name each attempt: an earlier attempt's transcript stays
+          outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
+        });
+        const reason = infraReason(r);
+        if (reason) {
+          failed = { tool, reason };
           break;
         }
-      }
-      if (failed) {
-        // the task's other runs are dropped too, so that what is compared was always run back to back
-        store.failure({ tool: failed.tool, task: task.id, repeat, reason: failed.reason, at: new Date().toISOString() });
-        console.error(`NOT SAVED ${failed.tool} ${task.id} r${repeat}: ${failed.reason.slice(0, 200)}`);
-        unfinished++;
-        if (++failedInARow >= 5) throw new Error('five failures in a row that say nothing about the tools (usage limit? sign-in?); run the same command again later');
-        continue;
-      }
-      failedInARow = 0;
-      await Promise.all(group.map(judgeRow));
-      store.append(...group);
-      for (const row of group) {
-        console.error(`${row.judge!.verdict.padEnd(7)} ${row.tool.padEnd(18)} ${task.id.padEnd(26)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} ${(row.durationMs / 1000).toFixed(0)}s tool=${row.toolMs === undefined ? '?' : (row.toolMs / 1000).toFixed(0)}s${row.error ? ' ERR ' + row.error.slice(0, 60) : ''}${sealed ? '' : ' | ' + row.judge!.reason.slice(0, 100)}`);
+        const a = extractAnswer(r.answer ?? '');
+        group.push({
+          ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
+          lastPage: sampleVersion === 3 ? evidenceV3(r.transcriptPath) : evidence(r.transcriptPath), ...(sampleVersion === 3 ? { finalPage: r.finalPage ?? null } : {}), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
+          outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
+          ...r.time, load, permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
+        });
+      } catch (e) {
+        failed = { tool, reason: `harness error: ${(e as Error).message.slice(0, 300)}` };
+        break;
       }
     }
-  }
+    if (failed) {
+      // the task's other runs are dropped too, so that what is compared was always run back to back
+      store.failure({ tool: failed.tool, task: task.id, repeat, reason: failed.reason, at: new Date().toISOString() });
+      console.error(`NOT SAVED ${failed.tool} ${task.id} r${repeat}: ${failed.reason.slice(0, 200)}`);
+      unfinished++;
+      if (++failedInARow >= 5) throw new Error('five failures in a row that say nothing about the tools (usage limit? sign-in?); run the same command again later');
+      return;
+    }
+    failedInARow = 0;
+    await Promise.all(group.map(judgeRow));
+    store.append(...group);
+    for (const row of group) {
+      console.error(`${row.judge!.verdict.padEnd(7)} ${row.tool.padEnd(18)} ${task.id.padEnd(26)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} ${(row.durationMs / 1000).toFixed(0)}s tool=${row.toolMs === undefined ? '?' : (row.toolMs / 1000).toFixed(0)}s${row.error ? ' ERR ' + row.error.slice(0, 60) : ''}${sealed ? '' : ' | ' + row.judge!.reason.slice(0, 100)}`);
+    }
+  });
   if (unfinished) {
     console.error(`${unfinished} task runs are unfinished; run the same command again`);
     process.exitCode = 1;

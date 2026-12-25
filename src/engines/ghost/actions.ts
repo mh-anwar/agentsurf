@@ -2,6 +2,8 @@
 // Runs in the page process. Every function here is synchronous page-code dispatch; the caller
 // runs it under the CPU guard and settles the page afterwards.
 
+import { chose, noOption, pickOption } from '../../options.ts';
+
 export class ActError extends Error {
   code: string;
   hint?: string;
@@ -215,17 +217,14 @@ export function select(env: ActEnv, el: any, value: string): void {
   }
   if (disabled(el)) throw new ActError('bad_request', `[${label(el)}] is disabled`);
   const opts: any[] = Array.from(el.options);
-  const want = value.trim().toLowerCase().replace(/\s+/g, ' ');
-  const text = (o: any) => String(o.label || o.textContent || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const opt =
-    opts.find((o) => text(o) === want) ||
-    opts.find((o) => String(o.value).toLowerCase() === want) ||
-    opts.find((o) => text(o).startsWith(want)) ||
-    opts.find((o) => want && text(o).includes(want));
-  if (!opt) {
-    const names = opts.slice(0, 12).map((o) => text(o) || o.value);
-    throw new ActError('bad_request', `no option "${value}" in [${label(el)}]`, 'options: ' + names.join(', '));
+  const names = opts.map((o) => String(o.label || o.textContent || '').replace(/\s+/g, ' ').trim());
+  const p = pickOption(names, value, opts.map((o) => String(o.value)));
+  if (p.at === undefined) {
+    const no = noOption(p, names, value);
+    throw new ActError('bad_request', no.msg, no.hint);
   }
+  const opt = opts[p.at];
+  if (p.loose) env.note('select', chose(names[p.at], value));
   if (opt.disabled) throw new ActError('bad_request', `option "${value}" is disabled`);
   el.focus();
   if (el.multiple) opt.selected = true;

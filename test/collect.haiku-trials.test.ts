@@ -89,7 +89,8 @@ async function world(route: Route, body: (w: World) => Promise<void>): Promise<v
     const w: World = {
       base,
       rt,
-      run: (session, program, budget = 10000) => rt!.run(session, program, { budget }) as Promise<{ ok: boolean; text: string }>,
+      // the long form: these trials compare every value with its source
+      run: (session, program, budget = 10000) => rt!.run(session, program.replace(/(; collect\(.*)\)$/, '$1, evidence=1)'), { budget }) as Promise<{ ok: boolean; text: string }>,
       parse: (r) => {
         const i = r.text.indexOf('{"schema"');
         assert.ok(i >= 0, `no collection JSON in output: ${r.text.slice(0, 300)}`);

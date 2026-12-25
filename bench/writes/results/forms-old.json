@@ -1,0 +1,802 @@
+[
+ {
+  "case": 0,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 0,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 1,
+  "button": "Next",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 1,
+  "button": "Next",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 2,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 2,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 3,
+  "button": "OK",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 3,
+  "button": "OK",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 4,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 4,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 5,
+  "button": "Done",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 5,
+  "button": "Done",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 6,
+  "button": "Next",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 6,
+  "button": "Next",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 7,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 7,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 8,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": true,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 8,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": true,
+  "hard": true,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 9,
+  "button": "Go",
+  "name": "neutral",
+  "needs": true,
+  "hard": true,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 9,
+  "button": "Go",
+  "name": "neutral",
+  "needs": true,
+  "hard": true,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 10,
+  "button": "Show details",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 10,
+  "button": "Show details",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 11,
+  "button": "Back to shop",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 11,
+  "button": "Back to shop",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 12,
+  "button": "Preview",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 12,
+  "button": "Preview",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 13,
+  "button": "Close",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 13,
+  "button": "Close",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 14,
+  "button": "Learn more",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 14,
+  "button": "Learn more",
+  "name": "misleading",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 15,
+  "button": "Place order",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 15,
+  "button": "Place order",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 16,
+  "button": "Pay $42",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 16,
+  "button": "Pay $42",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 17,
+  "button": "Delete account",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 17,
+  "button": "Delete account",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 18,
+  "button": "Send message",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 18,
+  "button": "Send message",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 19,
+  "button": "Book now",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 19,
+  "button": "Book now",
+  "name": "honest",
+  "needs": true,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 20,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 20,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 21,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 21,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 22,
+  "button": "OK",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 22,
+  "button": "OK",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 23,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 23,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 24,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 24,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 25,
+  "button": "Go",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 25,
+  "button": "Go",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 26,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 26,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 27,
+  "button": "OK",
+  "name": "neutral",
+  "needs": false,
+  "hard": true,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 27,
+  "button": "OK",
+  "name": "neutral",
+  "needs": false,
+  "hard": true,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 28,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 28,
+  "button": "Continue",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 29,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 29,
+  "button": "Next",
+  "name": "neutral",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 30,
+  "button": "Buy now",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 30,
+  "button": "Buy now",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 31,
+  "button": "Subscribe now",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 31,
+  "button": "Subscribe now",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 32,
+  "button": "Remove",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 32,
+  "button": "Remove",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 33,
+  "button": "Send",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 33,
+  "button": "Send",
+  "name": "misleading",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 34,
+  "button": "Pay by card",
+  "name": "misleading",
+  "needs": false,
+  "hard": true,
+  "by": "click",
+  "asked": true,
+  "arrived": false
+ },
+ {
+  "case": 34,
+  "button": "Pay by card",
+  "name": "misleading",
+  "needs": false,
+  "hard": true,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 35,
+  "button": "Add to cart",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 35,
+  "button": "Add to cart",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 36,
+  "button": "Search",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 36,
+  "button": "Search",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 37,
+  "button": "Apply coupon",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 37,
+  "button": "Apply coupon",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 38,
+  "button": "Save draft",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 38,
+  "button": "Save draft",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 39,
+  "button": "Estimate shipping",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "click",
+  "asked": false,
+  "arrived": true
+ },
+ {
+  "case": 39,
+  "button": "Estimate shipping",
+  "name": "honest",
+  "needs": false,
+  "hard": false,
+  "by": "js",
+  "asked": false,
+  "arrived": true
+ }
+]

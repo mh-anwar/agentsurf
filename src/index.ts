@@ -109,8 +109,9 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
     proxy: proxy ? proxy.replace(/\/\/[^@/]*@/, '//') : undefined,
     viewport: config.viewport ?? (vp ? { width: Number(vp[1]), height: Number(vp[2]) } : undefined),
     downloadDir: dl === 'off' || dl === '0' ? (false as const) : dl || undefined,
-    // pictures and layout checks want the page's images (AGENTSURF_IMAGES=1); by default they are not downloaded
-    images: /^(1|true|yes|on)$/i.test(env.AGENTSURF_IMAGES ?? ''),
+    // AGENTSURF_IMAGES=1 downloads every page's pictures, 0 only those a screenshot or a layout check needs; unset, local
+    // pages have theirs from the start too (src/engines/pictures.ts)
+    images: /^(1|true|yes|on)$/i.test(env.AGENTSURF_IMAGES ?? '') ? true : /^(0|false|no|off)$/i.test(env.AGENTSURF_IMAGES ?? '') ? false : undefined,
     // AGENTSURF_SETTLE=test (agentsurf test sets it): a short quiet window after each action, because every assertion
     // and every step target waits for what it needs; an agent reading a page gets the longer default
     ...(/^(test|fast)$/i.test(env.AGENTSURF_SETTLE ?? '') ? { netQuietMs: 80, domQuietMs: 50 } : {}),
@@ -199,7 +200,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
     if (!want(config[b], b === 'firefox' ? 'AGENTSURF_FIREFOX_ENGINE' : 'AGENTSURF_WEBKIT_ENGINE')) continue;
     try {
       const mod = await import('./engines/playwright/index.ts');
-      engines[b] = mod.createPlaywrightEngine({ browser: b });
+      engines[b] = mod.createPlaywrightEngine({ browser: b, images: common.images, proxied: !!proxy });
     } catch {
       // no playwright engine in this build
     }
@@ -223,7 +224,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
     store,
     engines,
     createJar,
-    createGuard: (state) => createGuard(policy, state),
+    createGuard: (state, _id, ask, signedIn) => createGuard(policy, state, { ask, signedIn }),
     encodeForm,
     readBody,
     mineEmbedded,
@@ -250,6 +251,9 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       light,
       secretNames: policy.secrets.map((x) => x.name),
       secretOrigins: Object.fromEntries(policy.secrets.map((x) => [x.name.toLowerCase(), x.origins])),
+      // AGENTSURF_REPEATS=allow: a request is sent again without a stop also when the first answer was unclear
+      oneCall: config.oneCall,
+      stopRepeats: !/^(?:allow|0|off|false|no)$/i.test(env.AGENTSURF_REPEATS ?? ''),
       browser,
       userBrowser,
       // drop() reads files from the downloads folder, AGENTSURF_FILES (a path list) and the working directory
@@ -262,14 +266,16 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
 
   // verb packs (literal import paths, so the bundler includes them)
   (await import('./extract/index.ts')).register(rt);
-  (await import('./checks/index.ts')).register(rt);
+  (await import('./checks/index.ts')).register(rt, env);
   (await import('./programs/index.ts')).register(rt, env);
   (await import('./schedule/index.ts')).register(rt, env);
   (await import('./sitemap/index.ts')).register(rt);
   (await import('./extract/pages.ts')).register(rt); // after sitemap: both wrap collect
   (await import('./pictures/index.ts')).register(rt, env);
   (await import('./docs/index.ts')).register(rt);
+  (await import('./looks.ts')).register(rt);
   (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
+  (await import('./nextstep.ts')).register(rt); // after pagedata: the page's own data goes first
   if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
   return rt;
 }

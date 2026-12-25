@@ -415,7 +415,7 @@ export function installHelpers(win: any): void {
         const max = Number(e.getAttribute('aria-valuemax') ?? e.max ?? 100) || 100;
         if (!(at >= max) && shown(e)) return true;
       }
-      const line = /^(?:loading|please wait|processing|computing|calculating|searching|fetching|working|signing in|submitting|one moment|just a moment|hang tight|thinking|generating)\b.{0,60}$/i;
+      const line = /^(?:loading|please wait|wait(?:ing)?|processing|computing|calculating|searching|fetching|working|signing in|submitting|one moment|just a moment|hang tight|thinking|generating)\b.{0,60}$/i;
       const text = String((doc.body && doc.body.innerText) || '');
       return text.length < 400_000 && text.split('\n').some((l) => l.length < 80 && line.test(l.trim()) && /…|\.\.\.|^\s*(?:loading|please wait)\s*$/i.test(l));
     },
@@ -716,8 +716,8 @@ export function installHelpers(win: any): void {
       return { value: readValue(el) };
     },
 
-    /** choose an option by label, then by value, ignoring case and surrounding space */
-    select(id: number, wanted: string): any {
+    /** choose an option by label, then by value, ignoring case and surrounding space; `at`: the one with this index. None so named: all of them, to choose from. */
+    select(id: number, wanted: string, at?: number): any {
       let el = node(id);
       if (!el) return STALE;
       // one of its options, or a label or wrapper around it, stands for the list
@@ -730,13 +730,13 @@ export function installHelpers(win: any): void {
       if (isDisabled(el)) return { err: 'bad_request', msg: 'that select is disabled' };
       const opts = el.options;
       const want = norm(wanted);
-      let hit: any = null;
-      for (let i = 0; i < opts.length && !hit; i++) if (norm(opts[i].label || opts[i].textContent || '') === want) hit = opts[i];
+      const labelOf = (o: any): string => String(o.label || o.textContent || '').replace(/\s+/g, ' ').trim();
+      let hit: any = at === undefined ? null : opts[at] || null;
+      for (let i = 0; i < opts.length && !hit; i++) if (norm(labelOf(opts[i])) === want) hit = opts[i];
       for (let i = 0; i < opts.length && !hit; i++) if (norm(opts[i].value) === want) hit = opts[i];
       if (!hit) {
-        const have: string[] = [];
-        for (let i = 0; i < opts.length && have.length < 12; i++) have.push(String(opts[i].label || opts[i].textContent || '').replace(/\s+/g, ' ').trim());
-        return { err: 'bad_request', msg: `no option "${String(wanted).slice(0, 60)}"`, hint: `options: ${have.join(' | ')}${opts.length > 12 ? ' | …' : ''}` };
+        const all = Array.prototype.slice.call(opts, 0, 2000);
+        return { none: true, names: all.map(labelOf), values: all.map((o: any) => String(o.value)) };
       }
       if (hit.disabled) return { err: 'bad_request', msg: `option "${String(wanted).slice(0, 60)}" is disabled` };
       try {
@@ -771,10 +771,11 @@ export function installHelpers(win: any): void {
       const tag = tagOf(t);
       const a = t.closest ? t.closest('a[href]') : null;
       const leaves = !!a && !t.matches(sel) && !/^(#|javascript:|$)/i.test(a.getAttribute('href') || '');
-      return { leaves, t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input: tag === 'input' || tag === 'textarea', disabled: dis, tag: tagOf(el) };
+      const input = tag === 'input' || tag === 'textarea';
+      return { leaves, t: regId(t), open: t.getAttribute('aria-expanded') === 'true', input, value: input ? String(t.value) : '', disabled: dis, tag: tagOf(el) };
     },
 
-    /** the options on offer now, and the one that answers to `wanted` (exact, then ignoring case, then a substring) */
+    /** the options on offer now, and the one with the name `wanted` (exact, then ignoring case, then its value) */
     findOptions(id: number, wanted: string): any {
       const t = node(id);
       if (!t) return STALE;
@@ -812,9 +813,8 @@ export function installHelpers(win: any): void {
       let at = names.findIndex((x) => x === w);
       if (at < 0) at = names.findIndex((x) => x.toLowerCase() === wl);
       if (at < 0) at = opts.findIndex((e: any) => String(e.getAttribute('data-value') || e.getAttribute('value') || '').toLowerCase() === wl);
-      if (at < 0) at = names.findIndex((x) => x.toLowerCase().includes(wl));
       const disabled = at >= 0 && (opts[at].getAttribute('aria-disabled') === 'true' || opts[at].hasAttribute('data-disabled'));
-      return { count: opts.length, names: names.slice(0, 12), n: at >= 0 ? regId(opts[at]) : 0, label: at >= 0 ? names[at] : '', disabled };
+      return { count: opts.length, names: names.slice(0, 500), n: at >= 0 ? regId(opts[at]) : 0, label: at >= 0 ? names[at] : '', disabled };
     },
 
     /** after the option was clicked: does the control show it (or the option say it is chosen)? */
@@ -938,6 +938,48 @@ export function installHelpers(win: any): void {
     },
 
     /** the start of what the page says, for a timeout message */
+    /** html('part'): one element as HTML, by id, CSS selector or text (the smallest element with it, and what it stands in) */
+    html(o: { n?: number; part?: string }): { html: string; of: number } | null {
+      const squash = (s: any) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      let el: any = o.n !== undefined ? node(o.n) : null;
+      let of = 1;
+      if (o.n === undefined && o.part === undefined) el = doc.querySelector('main,[role=main]') || doc.body;
+      else if (o.n === undefined) {
+        let all: any[] = [];
+        try {
+          all = Array.from(doc.querySelectorAll(o.part));
+        } catch {}
+        el = all[0];
+        of = all.length;
+        if (!el) {
+          const want = squash(o.part);
+          of = 1;
+          for (let at: any = want && doc.body; at; ) {
+            if (!squash(at.textContent).includes(want)) break;
+            if (!/^(?:script|style|noscript|template)$/.test(tagOf(at))) el = at;
+            at = Array.from(at.children).find((c: any) => !/^(?:script|style|noscript|template)$/.test(tagOf(c)) && squash(c.textContent).includes(want));
+          }
+          // the words alone say little: up to the element that holds them with their neighbours, while that stays small
+          while (el && el.parentElement && el.parentElement !== doc.documentElement && el.parentElement !== doc.body && el.parentElement.outerHTML.length <= 1500) el = el.parentElement;
+        }
+      }
+      if (!el) return null;
+      const c = el.cloneNode(true);
+      const each = [c].concat(Array.from(c.querySelectorAll ? c.querySelectorAll('*') : []));
+      for (const e of each) {
+        if (e !== c && /^(?:script|style|noscript|template)$/.test(tagOf(e))) {
+          e.remove();
+          continue;
+        }
+        if (tagOf(e) === 'svg') e.textContent = '';
+        for (const a of Array.from(e.attributes || []) as any[]) {
+          if (tagOf(e) === 'input' && a.name === 'value' && /password/i.test(e.getAttribute('type') || '')) e.setAttribute('value', '');
+          else if (a.value.length > 200) e.setAttribute(a.name, a.value.slice(0, 80) + '…');
+        }
+      }
+      return { html: String(c.outerHTML).replace(/<!--[^]*?-->/g, '').replace(/[ \t]*\n\s*/g, '\n').replace(/[ \t]{2,}/g, ' '), of };
+    },
+
     glance(): string {
       return String((doc.body && doc.body.innerText) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
     },
@@ -1034,12 +1076,6 @@ export function installHelpers(win: any): void {
 }
 
 /**
- * WebMCP: a page may publish tools for agents through navigator.modelContext (registerTool / provideContext).
- * Runs in the page's MAIN world at document start and keeps what the page registers where agentsurf can list and
- * call it; where the browser has no navigator.modelContext yet, it provides one. Nothing here is trusted: the
- * names, descriptions and results are page content.
- */
-/**
  * Lightpanda only (its confirm() has already returned false when Page.javascriptDialogOpening fires): alert, confirm
  * and prompt answered in the page the way the chrome engine answers real dialogs (`ans`, the agent's dialog() choice),
  * each reported through the CDP binding `name` so the agent hears of it. Runs in the main world before page scripts;
@@ -1078,58 +1114,6 @@ export function dialogShim(win: any, name: string, ans: { accept: boolean; text:
     Object.defineProperty(win, '__awDialogs', { value: { set: (a: { accept: boolean; text: string }) => void (ans = a) }, configurable: false });
   } catch {}
 }
-
-export function webmcpShim(win: any): void {
-  try {
-    const key = win.Symbol.for('agentsurf.webmcp');
-    if (win[key]) return;
-    const reg = new win.Map();
-    win.Object.defineProperty(win, key, { value: reg });
-    const keep = (t: any) => {
-      try {
-        if (t && typeof t.name === 'string' && typeof t.execute === 'function') reg.set(t.name, t);
-      } catch {}
-    };
-    const drop = (n: any) => {
-      try {
-        reg.delete(typeof n === 'string' ? n : n && n.name);
-      } catch {}
-    };
-    const all = (c: any) => {
-      reg.clear();
-      try {
-        for (const t of (c && c.tools) || []) keep(t);
-      } catch {}
-    };
-    const seen: Record<string, (a: any) => void> = { registerTool: keep, unregisterTool: drop, provideContext: all, clearContext: () => reg.clear() };
-    const nav = win.navigator;
-    const mc = nav && nav.modelContext;
-    if (mc) {
-      for (const m of win.Object.keys(seen)) {
-        const orig = mc[m];
-        if (typeof orig !== 'function') continue;
-        mc[m] = function (this: any, ...a: any[]) {
-          seen[m](a[0]);
-          return orig.apply(this, a);
-        };
-      }
-    } else if (nav) {
-      const api = {
-        registerTool(t: any) {
-          keep(t);
-          return { unregister: () => drop(t) };
-        },
-        unregisterTool: drop,
-        provideContext: all,
-        clearContext: () => reg.clear(),
-      };
-      win.Object.defineProperty(nav, 'modelContext', { value: api, configurable: true });
-    }
-  } catch {}
-}
-
-/** Main-world expression: the page's registered tools as JSON ('' when there are none). */
-export const WEBMCP_LIST = `(()=>{try{const r=window[Symbol.for('agentsurf.webmcp')];if(!r||!r.size)return '';return JSON.stringify([...r.values()].slice(0,40).map(t=>{const p=(t.inputSchema&&t.inputSchema.properties)||{};const q=(t.inputSchema&&t.inputSchema.required)||[];return {name:String(t.name).slice(0,80),description:String(t.description||'').replace(/\\s+/g,' ').slice(0,240),params:Object.keys(p).slice(0,20).map(k=>({name:k,type:String((p[k]&&p[k].type)||''),required:q.includes(k)}))}}))}catch(e){return ''}})()`;
 
 /**
  * Runs in the page's MAIN world at document start. Remembers which elements got a click-type

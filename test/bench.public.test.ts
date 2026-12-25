@@ -7,10 +7,11 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { hashBuild } from '../bench/public/builds.ts';
 import { timeSplit, unionMs } from '../bench/baselines/timing.ts';
 import { bootstrapCI, paired, signFlipP } from '../bench/public/stats.ts';
 import { cellKey, infraReason, lockDir, readResults, ResultsStore } from '../bench/public/store.ts';
-import { assignShards, siteGroup } from '../bench/public/shards.ts';
+import { assignShards, inParallel, siteGroup } from '../bench/public/shards.ts';
 import { build, buildV2, loadSample, staleReason } from '../bench/public/sample.ts';
 import { summarize, type Row } from '../bench/public/summary.ts';
 
@@ -213,6 +214,30 @@ describe('shards', () => {
       assert.deepEqual(assignShards(tasks, n), sites);
     }
   });
+
+  test('--jobs: side by side, in order, never two of one site; an error stops new tasks and lets those under way finish', async () => {
+    const items = ['a1', 'a2', 'b1', 'c1', 'c2', 'd1'];
+    const began: string[] = [];
+    const now = new Set<string>();
+    let most = 0;
+    const work = (bad?: string) => async (x: string) => {
+      assert.ok(!now.has(x[0]!), `two of ${x[0]} at once`);
+      began.push(x);
+      now.add(x[0]!);
+      most = Math.max(most, now.size);
+      await new Promise((r) => setTimeout(r, x === 'a1' ? 30 : 10));
+      now.delete(x[0]!);
+      if (x === bad) throw new Error(x);
+    };
+    await inParallel(items, 3, (x) => x[0]!, work());
+    assert.deepEqual(began.slice(0, 3), ['a1', 'b1', 'c1']);
+    assert.deepEqual([...began].sort(), items);
+    assert.equal(most, 3);
+    began.length = 0;
+    await assert.rejects(inParallel(items, 3, (x) => x[0]!, work('b1')), /b1/);
+    assert.deepEqual(began, ['a1', 'b1', 'c1']);
+    assert.equal(now.size, 0);
+  });
 });
 
 describe('samples', () => {
@@ -250,6 +275,7 @@ if (args[args.indexOf('--output-format') + 1] === 'json') {
   const t = Date.now();
   const at = (ms) => new Date(t + ms).toISOString();
   const usage = { input_tokens: 5, cache_read_input_tokens: 100, output_tokens: 3 };
+  console.log(JSON.stringify({ type: 'system', subtype: 'init', tools: ['mcp__agentsurf__browse'], mcp_servers: [{ name: 'agentsurf', status: process.env.FAKE_STATUS ?? 'connected' }] }));
   console.log(JSON.stringify({ type: 'assistant', timestamp: at(0), message: { id: 'm1', usage, content: [{ type: 'tool_use', id: 'u1', name: 'mcp__agentsurf__browse' }] } }));
   console.log(JSON.stringify({ type: 'user', timestamp: at(2), message: { content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'page' }] } }));
   console.log(JSON.stringify(process.env.FAKE_LIMIT
@@ -301,6 +327,12 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.equal(lines(join(out, 'failures.jsonl')).length, 2);
     assert.match(readFileSync(join(out, 'summary.md'), 'utf8'), /### new against old/);
 
+    // a server that is not connected when the agent starts: the answer it gave without a browser is no result
+    const pending = run(['--limit', '2', '--repeats', '3', '--out', out], { FAKE_STATUS: 'pending' });
+    assert.equal(pending.status, 1, pending.stderr);
+    assert.equal(readFileSync(join(out, 'results.jsonl'), 'utf8'), bytes);
+    assert.deepEqual(lines(join(out, 'failures.jsonl')).slice(2).map((f) => f.reason), Array(2).fill('the agentsurf server was pending when the agent started'));
+
     const release = lockDir(out);
     const second = run(['--limit', '2', '--repeats', '3', '--out', out]);
     release();
@@ -332,6 +364,14 @@ else createInterface({ input: process.stdin }).on('line', (l) => {
     assert.match(run(['--limit', '5', '--out', out]).stderr, /sharded run/);
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+test('a build is pinned by all its program files', () => {
+  const d = temp();
+  for (const f of ['agentsurf.mjs', 'ghost-child.mjs', 'main.mjs']) writeFileSync(join(d, f), f);
+  const before = hashBuild(join(d, 'agentsurf.mjs'));
+  writeFileSync(join(d, 'main.mjs'), 'rebuilt');
+  assert.notEqual(hashBuild(join(d, 'agentsurf.mjs')), before);
 });
 
 test('a tool that is not installed stops the run before it can be scored', async () => {

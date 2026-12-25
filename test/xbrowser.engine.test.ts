@@ -3,6 +3,9 @@
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { decodePng } from '../src/checks/gif.ts';
 import { createPlaywrightEngine, pwKey, RESTORED, type BrowserName, type PlaywrightEngine } from '../src/engines/playwright/index.ts';
 import { parseChord } from '../src/engines/chrome/keys.ts';
 import { AwError, type Loaded } from '../src/types.ts';
@@ -234,6 +237,35 @@ for (const name of ['firefox', 'webkit'] as BrowserName[]) {
           assert.equal(bytes[0], 0xff);
           assert.equal(bytes[1], 0xd8);
           assert.ok(r.doc);
+        }
+      });
+
+      it('a screenshot loads the pictures the page was opened without, and can be a full-size PNG', async () => {
+        const svg = (c: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="${c}"/></svg>`;
+        const seen: string[] = [];
+        const srv = createServer((q, s) => {
+          seen.push(q.url!);
+          if (q.url === '/red.svg' || q.url === '/blue.svg') return void s.writeHead(200, { 'content-type': 'image/svg+xml' }).end(svg(q.url === '/red.svg' ? '#d00000' : '#0000d0'));
+          s.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'text/html' }).end('<!doctype html><title>p</title><style>body{margin:0}img{display:block}div{width:300px;height:200px;background:url(/blue.svg)}</style><img src="/red.svg"><div></div><img src="/gone.png">');
+        });
+        await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+        const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+        const textOnly = createPlaywrightEngine({ browser: name, images: false });
+        try {
+          const p = ctx('pics');
+          await textOnly.open(p, { url });
+          assert.ok(!seen.includes('/red.svg'), 'text needs no pictures');
+          const r = await textOnly.act(p, { do: 'shot', file: { type: 'png' } });
+          assert.deepEqual(r.warn, ['1 picture is missing from this screenshot (gone.png)']);
+          const im = decodePng(Buffer.from(r.file!.data, 'base64'));
+          const at = (x: number, y: number) => [...im.px.subarray((y * im.w + x) * 4, (y * im.w + x) * 4 + 3)];
+          assert.deepEqual([im.w, im.h], [1280, 800]);
+          assert.deepEqual([at(150, 100), at(150, 300)], [[208, 0, 0], [0, 0, 208]]);
+          assert.ok(!seen.some((u) => u.includes('aw-pic')), 'the site sees its own addresses');
+        } finally {
+          await textOnly.close();
+          srv.closeAllConnections();
+          srv.close();
         }
       });
 

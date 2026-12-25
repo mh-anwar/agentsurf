@@ -8,7 +8,7 @@ import { writeFileSync } from 'node:fs';
 const PROGRAM = "open('https://books.toscrape.com'); click('Poetry'); find('£'); click('Poems That Make Grown Women Cry'); find('available')";
 const COLS = 98, MAX = 17, LINE = 21, PAD = 20, CHAR = 8.43;
 const t0 = Date.now();
-const r = spawnSync(process.execPath, ['dist/agentsurf.mjs', 'run', '--session', `rec-${process.pid}`, PROGRAM], { encoding: 'utf8', env: { ...process.env, AGENTSURF_STORE: 'memory:' } });
+const r = spawnSync(process.execPath, ['dist/agentsurf.mjs', 'run', '--session', `rec-${process.pid}`, PROGRAM], { encoding: 'utf8', env: { ...process.env, AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:' } });
 if (r.status !== 0) throw new Error(r.stdout + r.stderr);
 const seconds = (Date.now() - t0) / 1000;
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

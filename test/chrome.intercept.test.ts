@@ -1,6 +1,7 @@
 // Pure pattern building for the Chrome engine's request interception (no browser).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { hostMatcher, TRACKER_HOSTS } from '../src/engines/chrome/blocklist.ts';
 import { ALL_REQUESTS, blockedUrls, fetchPatterns, hasExoticHosts, interceptAll, trackerBlockPatterns, trackerSubdomainPatterns } from '../src/engines/chrome/intercept.ts';
 import { permissiveGuard } from '../src/guard/guard.ts';
 import { createGuard } from '../src/guard/guard.ts';
@@ -45,6 +46,14 @@ describe('chrome interception patterns', () => {
     assert.equal(hasExoticHosts(['a.com', 'b*.com']), true);
     assert.equal(hasExoticHosts(['a.com']), false);
     assert.deepEqual(trackerBlockPatterns(['x y']), []);
+  });
+  it('the built-in list: plain hosts, each once, and none that a site is made of', () => {
+    assert.equal(hasExoticHosts(TRACKER_HOSTS), false);
+    assert.equal(new Set(TRACKER_HOSTS).size, TRACKER_HOSTS.length);
+    const drops = hostMatcher(TRACKER_HOSTS);
+    for (const h of ['sync.smilewanted.com', 'mc.yandex.ru', 'static.cloudflareinsights.com', 'o1.ingest.us.sentry.io']) assert.equal(drops(h), true, h);
+    // a consent manager, a bot check, a tag manager, a player, a CDN, a chat, and the companies behind some of the hosts
+    for (const h of ['cdn.cookielaw.org', 'challenges.cloudflare.com', 'cdnjs.cloudflare.com', 'assets.adobedtm.com', 'cdn.jwplayer.com', 'cdn.jsdelivr.net', 'widget.intercom.io', 'www.yahoo.com', 'yandex.ru', 'www.reddit.com', 'sentry.io', 'mail.ru', 'open.spotify.com', 'qualtrics.com']) assert.equal(drops(h), false, h);
   });
   it('a block pattern never matches a URL that only names the tracker in its path or query', () => {
     // CDP's glob: * matches any run of characters; the pattern must match the whole URL

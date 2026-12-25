@@ -1,0 +1,504 @@
+[
+ {
+  "flow": "trip",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "youtube",
+  "build": "old",
+  "lines": 2,
+  "items": 4,
+  "later": 1,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 48,
+  "text": [
+   "sent: POST /api/stats/playback → 204; POST /api/stats/atr → no answer yet: it may have gone through",
+   "sent: earlier POST /api/stats/atr → 204; POST /youtubei/v1/next → 200"
+  ]
+ },
+ {
+  "flow": "trip",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "autodesk",
+  "build": "old",
+  "lines": 1,
+  "items": 2,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 35,
+  "text": [
+   "sent: POST events.launchdarkly.com/events/bulk/• → 202; POST smetrics.autodesk.com/b/ss/autodesk-new-gl/1/JS-2.22.0/• → 200"
+  ]
+ },
+ {
+  "flow": "web search",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "youtube",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "autodesk",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "bbc",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "wikipedia",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "ikea",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "bbc",
+  "build": "old",
+  "lines": 1,
+  "items": 1,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 11,
+  "text": [
+   "sent: POST a1.api.bbc.co.uk/event → 204"
+  ]
+ },
+ {
+  "flow": "web search",
+  "build": "old",
+  "lines": 1,
+  "items": 1,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 12,
+  "text": [
+   "sent: POST html.duckduckgo.com/html → 202"
+  ]
+ },
+ {
+  "flow": "ebay",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 2,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "ikea",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "airbnb",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "ebay",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 2,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "airbnb",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "reuters",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "reuters",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "stackoverflow",
+  "build": "old",
+  "lines": 1,
+  "items": 1,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 20,
+  "text": [
+   "sent: POST id5-sync.com/gm/v3 → no answer yet: it may have gone through"
+  ]
+ },
+ {
+  "flow": "wikipedia",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "imdb",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "bestbuy",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "stackoverflow",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "soundcloud",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "bandcamp",
+  "build": "old",
+  "lines": 1,
+  "items": 1,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 13,
+  "text": [
+   "sent: POST /api/discover/1/discover_web → 200"
+  ]
+ },
+ {
+  "flow": "bestbuy",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "bandcamp",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "soundcloud",
+  "build": "old",
+  "lines": 1,
+  "items": 1,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 10,
+  "text": [
+   "sent: POST id5-sync.com/gm/v3 → 200"
+  ]
+ },
+ {
+  "flow": "tripadvisor",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 3,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "tripadvisor",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 3,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "steam",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "imdb",
+  "build": "old",
+  "lines": 2,
+  "items": 3,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 38,
+  "text": [
+   "sent: POST data.ad-score.com/data/cors → 200 (3 times); POST d9.flashtalking.com/lgc → 200",
+   "sent: POST data.ad-score.com/data/cors → 200"
+  ]
+ },
+ {
+  "flow": "steam",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 1,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "twitch",
+  "build": "old",
+  "lines": 1,
+  "items": 2,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 21,
+  "text": [
+   "sent: POST k.twitchcdn.net/•/•/tl → 200; POST gql.twitch.tv/integrity → 200"
+  ]
+ },
+ {
+  "flow": "twitch",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "zalando",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "weather",
+  "build": "new",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "zalando",
+  "build": "old",
+  "lines": 0,
+  "items": 0,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 0,
+  "text": []
+ },
+ {
+  "flow": "weather",
+  "build": "old",
+  "lines": 1,
+  "items": 5,
+  "later": 0,
+  "stops": 0,
+  "leaks": 0,
+  "failed": 0,
+  "tokens": 93,
+  "text": [
+   "sent: POST voidcolor.com/86zd/•/•/•/7gl7b3awkessclphi9db0tvriwbwceo…/enbid1xm0traan… → 204; POST voidcolor.com/47f3/•/•/•/i9db0tvriwavqe1esmspwebadbaanne…/onadaadsysteme… → 200; POST voidcolor.com/mvjb/•/•/•/•/95iu0cprebidadserver1y7eopenrtb… → 200; POST voidcolor.com/25bt/•/•/•/3awkessclphi9db0tvri"
+  ]
+ }
+]

@@ -34,7 +34,7 @@ export function blockHash(b: Omit<Block, 'hx'> | Block): string {
 
 /** A link actionable. Two links with the same target and label are the same action, so they share a fingerprint. */
 export function linkAct(label: string, href: string): Act {
-  const l = squash(label).slice(0, 160);
+  const l = squash(label).slice(0, 300);
   return { f: 'L' + hash(href + '\n' + l), k: 'link', l, href };
 }
 

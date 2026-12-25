@@ -29,7 +29,7 @@ const ALIAS: Record<string, string> = {
   tick: 'check', setchecked: 'check', untick: 'uncheck',
   grep: 'find', locate: 'find', lookup: 'find', query: 'find', findtext: 'find',
   text: 'read', content: 'read', gettext: 'read', innertext: 'read', textcontent: 'read', more: 'read', next: 'read',
-  snapshot: 'view', look: 'view', observe: 'view', page: 'view', show: 'view', state: 'view', fresh: 'view', ariasnapshot: 'view',
+  snapshot: 'view', observe: 'view', page: 'view', show: 'view', state: 'view', fresh: 'view', ariasnapshot: 'view',
   screenshot: 'shot', capture: 'shot',
   key: 'press', keypress: 'press', keyboard: 'press', hit: 'press',
   sleep: 'wait', pause: 'wait', waitfor: 'wait', waitfortimeout: 'wait', waitforselector: 'wait', waitfortext: 'wait', waitforloadstate: 'wait', waitforurl: 'wait',
@@ -40,6 +40,8 @@ const ALIAS: Record<string, string> = {
   urls: 'links', hrefs: 'links',
   pictures: 'images', photos: 'images', listimages: 'images', getimages: 'images', imgs: 'images', savefile: 'download', downloadfile: 'download', downloads: 'download', saveimages: 'download',
   headings: 'outline', toc: 'outline',
+  geturl: 'url', currenturl: 'url', getcurrenturl: 'url', pageurl: 'url', address: 'url', location: 'url', title: 'url', gettitle: 'url', pagetitle: 'url',
+  gethtml: 'html', innerhtml: 'html', outerhtml: 'html', pagesource: 'html', source: 'html', markup: 'html',
   scrollto: 'scroll', scrollintoview: 'scroll',
   use: 'engine', tier: 'engine',
   setinputfiles: 'upload', attach: 'upload',
@@ -67,11 +69,11 @@ const ALIAS: Record<string, string> = {
 
 export const VERBS = new Set([
   'open', 'back', 'reload', 'search',
-  'view', 'read', 'find', 'links', 'outline', 'shot',
+  'view', 'read', 'find', 'links', 'outline', 'shot', 'url', 'html',
   'click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'hover', 'scroll', 'upload', 'wait',
   'expect', 'engine', 'confirm', 'js', 'console', 'network', 'dialog', 'emulate', 'forward', 'drag',
   'extract', 'each', 'fork', 'watch', 'cookies', 'profile', 'login', 'tab', 'tabs', 'newtab', 'bug', 'help', 'handoff',
-  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek',
+  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek', 'rehearse',
 ]);
 
 /** Playwright locator builders: the string they carry is the target. */
@@ -635,7 +637,7 @@ function playwrightExpect(chain: Call[], src: string): Step | undefined {
   }
 }
 
-const ONE_ARG = new Set(['open', 'find', 'read', 'search', 'expect', 'links', 'view', 'wait', 'engine', 'confirm', 'scroll', 'check', 'uncheck', 'submit', 'hover']);
+const ONE_ARG = new Set(['open', 'find', 'read', 'search', 'expect', 'links', 'view', 'wait', 'engine', 'confirm', 'scroll', 'check', 'uncheck', 'submit', 'hover', 'html']);
 
 function joinShell(verb: string, args: Arg[]): Arg[] {
   if (args.length <= 1) return args;

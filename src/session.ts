@@ -41,6 +41,8 @@ export interface SessionRecord {
   tiers?: Record<string, Tier>;
   /** fingerprint of the last field filled (default target for submit() and press('Enter')) */
   lastField?: string;
+  /** the last field filled in, once the page was read again at the same address: whose form the agent is in */
+  formField?: string;
   /** within(...): steps and expects act inside this scope ('dialog:Report a problem', 'row:Ada', 'css=…') until within() or open() */
   within?: string;
   /** values filled on the current wire-tier page: fingerprint -> value, replayed if the page moves to a script engine */
@@ -54,9 +56,13 @@ export interface SessionRecord {
   /** the session holds a sign-in (profile(), login(), a typed {{secret:…}}): it keeps one browser identity, so the
    * lightpanda engine (which always says Lightpanda/1.0) is not used for it automatically */
   signedIn?: boolean;
+  /** the sites it signed in to, as far as we know: a password typed there, or a saved sign-in's cookies (registrable domains) */
+  signedAt?: string[];
   /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the
    *  current document's, so only expect(console=…, all=1) and expect(requests=…, all=1) count them */
   earlier?: import('./engines/chrome/page.ts').Problem[];
+  /** the site whose published tools (WebMCP) this session was told of */
+  toldTools?: string;
   /** a sign-in was just loaded: the next page says so if none of its cookies are for that page's host */
   profileCheck?: { name: string; domains: string[] };
   /** pages left by back(), most recent last, for forward() */
@@ -77,10 +83,22 @@ export interface SessionRecord {
   lazy?: { at: number; light: boolean; unread: boolean; step?: string };
   /** the last open(): the address asked for, where it landed, and when (an agent's open() of it again keeps the page) */
   opened?: { url: string; final: string; at: number };
+  /** what the usage log calls this session: random, so it says nothing about the session's name, the machine or the user */
+  logId?: string;
+  /** sites whose own search did not work in this session: origin -> why, the page (path) it was looked for on, when, and how often (from the second time on it is not tried) */
+  noSearch?: Record<string, { why: string; on: string; at: number; tries: number }>;
+  /** the address (path) where a new title came without new content (RunCtx.outlastRoute) */
+  retitles?: string;
+  /** the host whose bot check a wait has already sat through for nothing */
+  checked?: string;
+  /** the page the engines recognised as a bot wall, and by what */
+  wall?: { url: string; title: string; why: string };
   /** src/pagedata: the list last said to be shown in part, and the page last looked at for one */
   data?: { said?: string; looked?: string };
   /** what site memory needs to know of this session (src/sitemem) */
   mem?: import('./sitemem/index.ts').MemState;
+  /** what the agent's steps sent and what came back (src/writes): addresses, statuses and hashes, no field values */
+  writes?: import('./writes/index.ts').LedgerState;
 }
 
 /** A tab that is not the current one: its page model and history. A live script-engine page stays open under liveId(). */
@@ -121,6 +139,7 @@ export async function loadSession(store: Store, id: string, forkFrom?: string, r
     // a fork is a copy of the record; a live script-engine page is not copied, it re-opens from cookies
     const copy: SessionRecord = structuredClone(src);
     copy.id = id;
+    delete copy.logId;
     copy.created = copy.touched = Date.now();
     return copy;
   }
@@ -452,7 +471,9 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
     let sugg = suggestions(pool, target as string, refs);
     if (sugg) sugg = `. Closest: ${sugg}`;
     else if (o.verb === 'fill' && pool.length) sugg = `. Fields here: ${pool.slice(0, 6).map((r) => `[${r.act.l}]${refs.of(r.act)}`).join(' ')}`;
-    const text = asText(page, target as string, refs);
+    // the name of a choice in a list, taken for a field or a button
+    const lists = pool.length || o.verb !== 'select' ? allActs(page).filter((r) => r.act.k === 'select' && r.act.opts?.some((x) => loose(x) === loose(target as string))) : [];
+    const text = o.agent && o.verb !== 'select' && lists.length === 1 ? `'${target}' is a choice in the list {${lists[0].act.l}}: select(${refs.of(lists[0].act)}, '${String(target).replace(/'/g, "\\'")}')` : asText(page, target as string, refs);
     throw new AwError('bad_request', `nothing ${o.verb === 'fill' ? 'fillable' : 'clickable'} matches '${target}'${sugg}`, text || "find('words') searches the page; view() shows all of it");
   }
   // letter for letter tells links apart, never a link from the button that says the same
@@ -515,9 +536,15 @@ export function resolveTarget(page: Page, refs: SessionRefs, target: Arg, o: Res
   // a form's submit shown twice (above and below its fields) is one target; so is, of several, the one in the form
   // the agent has just filled in
   const inForm = top.filter((r) => r.act.form !== undefined && r.act.k === 'button' && (o.form === undefined || r.act.form === o.form));
-  if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === top.length ? sameSubmit(page, inForm) : o.form !== undefined)) return inForm[0];
+  if (inForm.length && inForm.every((r) => r.act.form === inForm[0].act.form && r.act.type === inForm[0].act.type) && (inForm.length === 1 || sameSubmit(page, inForm)) && (inForm.length === top.length || o.form !== undefined)) return inForm[0];
   const main = o.agent && new Set(top.map((r) => loose(r.act.l))).size > 1 ? undefined : primaryControl(page, top);
   if (main) return main;
+  // a link that stands in the footer once more: the one on the page itself
+  const above = top.filter((r) => r.block.r !== 'footer');
+  if (o.agent && above.length === 1 && top.every((r) => r.act.k === 'link')) {
+    o.say?.(`took [${above[0].act.l}]${refs.of(above[0].act)}, not the one of that name in the footer`);
+    return above[0];
+  }
   throw new AwError('bad_request', `'${target}' matches ${top.length} things; use the number, or near='text on the same line'`, listCandidates(top, refs, page));
 }
 
@@ -568,14 +595,48 @@ function meant(page: Page, refs: SessionRefs, pool: Resolved[], target: string, 
     if (one(at)) return one(at);
   }
   // a name cut short: links only, a button is pressed by its own name
-  const cut = one(pool.filter((r) => r.act.k === 'link' && cutShort(r.act.l, target)));
+  const links = pool.filter((r) => r.act.k === 'link' && !r.act.dis);
+  const cut = one(links.filter((r) => cutShort(r.act.l, target)));
   if (cut) return took(cut);
+  if (o.verb === 'click') {
+    // 'View cart' for the link [Cart (1)]
+    const place = /^(?:view|open|show|see|visit|go to)\s+(?:the |my |your )?(\S.*)$/i.exec(target.trim())?.[1];
+    const to = place && one(links.filter((r) => nameScore(r.act.l, place) >= 96));
+    if (to) return took(to);
+    // a page's title as a search result gives it, "Academic Calendars - University of Rochester", on that very site
+    const [first, ...site] = target.split(/\s+[-\u2013\u2014|\u00b7]\s+/);
+    const here = loose(`${page.title} ${hostOf(page.url).replace(/\./g, ' ')}`).split(' ');
+    if (site.length && loose(first).includes(' ') && loose(site.join(' ')).split(' ').every((w) => here.includes(w))) {
+      const page1 = one(links.filter((r) => nameScore(r.act.l, first) >= 70));
+      if (page1) return took(page1);
+    }
+  }
   if (o.verb === 'fill' && anyField(target, hostOf(page.url))) {
     const fields = pool.filter((r) => (r.act.k === 'input' || r.act.k === 'textarea') && !r.act.dis && (r.act.type === undefined || /^(text|search|url)$/.test(r.act.type)));
     const search = fields.filter((r) => r.act.type === 'search' || /search|query|keyword|\bfind\b/.test(norm([r.act.l, ...(r.act.al ?? []), fieldName(page, r.act)].join(' '))));
     return took(one(search) ?? (fields.length === 1 ? fields[0] : undefined));
   }
   return undefined;
+}
+
+/** words that say "a list", not which */
+const ANY_LIST = /^(?:select|choose|pick|option|options|list|menu|dropdown|drop|down|filter|filters|by|the|a|an|of|for)$/;
+
+/**
+ * select('Year', '2010') where the years are links or buttons and not a list: the one control with that very name, if it
+ * stands under words that name the choice. `fresh`: what opened when the control was clicked, so where it stands says enough.
+ */
+export function offered(page: Page, target: string, want: string, fresh?: Set<string>): Resolved | undefined {
+  const hits = allActs(page).filter((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click' || r.act.k === 'radio') && !r.act.dis && (fresh ? !fresh.has(r.act.f) : r.block.r !== 'footer') && nameScore(r.act.l, want) >= 97);
+  if (new Set(hits.map((r) => sameAs(page, r))).size !== 1) return undefined;
+  if (fresh) return hits[0];
+  const words = loose(target).split(' ').filter((w) => w.length > 2 && !ANY_LIST.test(w)).map((w) => w.replace(/s$/, ''));
+  // the line it stands on and the four lines of text above it; the other choices in between are no text
+  const text = (b: Block) => b.i.filter((x) => typeof x === 'string').join(' ').trim();
+  const lines = [text(hits[0].block)];
+  for (let i = hits[0].index - 1, far = 0; i >= 0 && far < 4 && hits[0].index - i < 60; i--) if (text(page.blocks[i])) lines.push(text(page.blocks[i])), far++;
+  const about = loose(lines.join(' ')).split(' ');
+  return words.length && words.every((w) => about.some((a) => a === w || a === w + 's')) ? hits[0] : undefined;
 }
 
 /** Every word of `near` is somewhere on the page (its title counts): loose on wording, not on what is there. */

@@ -129,7 +129,7 @@ async function readVerb(rc: RunCtx, step: Step, read: (rc: RunCtx, step: Step) =
     if (arg) {
       const url = normalizeUrl(arg, rc.rec.page?.url);
       const u = new URL(url);
-      rc.outflow(u.pathname + u.search, u.origin);
+      await rc.outflow(u.pathname + u.search, u.origin, u.href);
       await rc.navigate({ url, read: true });
     }
     rc.emit(renderSizedOutline(rc.page, rc.remaining));
@@ -219,7 +219,7 @@ async function readLlms(rc: RunCtx, arg: string): Promise<void> {
     throw new AwError('bad_request', `${origin} has no /${file}`, 'find() and outline() work on the page itself; map() lists the site\'s URLs');
   }
   const url = `${origin}/${file}`;
-  rc.outflow('/' + file, origin);
+  await rc.outflow('/' + file, origin);
   await rc.navigate({ url, read: true });
   rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: 0 }).text);
 }

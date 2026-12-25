@@ -20,3 +20,27 @@ export function assignShards(tasks: { web: string }[], n: number): string[][] {
   }
   return shards.map((s) => s.sites);
 }
+
+/**
+ * Do every item, `n` at a time and in order, but never two of the same `group` at once: the next item whose group is
+ * free is taken. The first error stops new items; those under way are finished before it is thrown.
+ */
+export async function inParallel<T>(items: T[], n: number, group: (x: T) => string, work: (x: T) => Promise<void>): Promise<void> {
+  const todo = [...items];
+  const busy = new Map<string, Promise<void>>();
+  let failed: { e: unknown } | undefined;
+  while (!failed && (todo.length || busy.size)) {
+    for (let i = 0; busy.size < n && i < todo.length; ) {
+      const g = group(todo[i]!);
+      if (busy.has(g)) {
+        i++;
+        continue;
+      }
+      const [item] = todo.splice(i, 1);
+      busy.set(g, work(item!).catch((e) => void (failed ??= { e })).then(() => void busy.delete(g)));
+    }
+    await Promise.race(busy.values());
+  }
+  await Promise.all(busy.values());
+  if (failed) throw failed.e;
+}

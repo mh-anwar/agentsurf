@@ -2,7 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { McpClient } from '../baselines/mcp-client.ts';
 import type { McpVariant } from '../baselines/tools.ts';
@@ -13,7 +13,7 @@ const OPTIONAL = ['jsdom', 'unpdf', 'playwright-core'];
 export interface Build {
   name: string;
   path: string;
-  /** agentsurf.mjs and ghost-child.mjs together */
+  /** every program file of the build together */
   sha256: string;
   version: string;
   deps: Record<string, string | null>;
@@ -31,12 +31,14 @@ export function parseBuilds(spec: string): { name: string; path: string }[] {
   return out;
 }
 
+/** agentsurf.mjs only starts main.mjs, so every .mjs beside it counts. A build from before the split has two files and keeps the hash it had. */
 export function hashBuild(path: string): string {
+  const dir = dirname(path);
+  const required = [path, join(dir, 'ghost-child.mjs')];
+  for (const f of required) if (!existsSync(f)) throw new Error(`not a built agentsurf: ${f} is missing (npm run build)`);
+  const others = readdirSync(dir).filter((f) => f.endsWith('.mjs')).map((f) => join(dir, f)).filter((f) => !required.includes(f)).sort();
   const h = createHash('sha256');
-  for (const f of [path, join(dirname(path), 'ghost-child.mjs')]) {
-    if (!existsSync(f)) throw new Error(`not a built agentsurf: ${f} is missing (npm run build)`);
-    h.update(readFileSync(f));
-  }
+  for (const f of [...required, ...others]) h.update(readFileSync(f));
   return h.digest('hex');
 }
 
@@ -56,7 +58,7 @@ export function buildVariant(b: { name: string; path: string }, home: string): M
     id: b.name,
     server: 'agentsurf', // the agent sees the same tool names whichever build it has
     label: b.name,
-    spec: { command: process.execPath, args: [b.path, 'mcp'], env: { AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1' } },
+    spec: { command: process.execPath, args: [b.path, 'mcp'], env: { AGENTSURF_USAGE_TEST: '1', AGENTSURF_STORE: 'memory:', AGENTSURF_HOME: home, AGENTSURF_ALLOW_PRIVATE: '1' } },
   };
 }
 

@@ -15,7 +15,7 @@ export interface LaunchOptions {
   executable?: string;
   /** connect to a running browser (ws://… or http://host:port) instead of launching one */
   endpoint?: string;
-  /** load images (default false: they cost memory and bandwidth and the agent never sees pixels) */
+  /** true: load every page's pictures; false: only what a screenshot or a layout check needs; unset: also those of local pages (../pictures.ts) */
   images?: boolean;
   /** force --no-sandbox. Default: only when AGENTSURF_NO_SANDBOX=1 or the sandboxed launch fails with the namespace error */
   noSandbox?: boolean;
@@ -361,6 +361,15 @@ function killTree(child: ChildProcess): void {
   }
 }
 
+/**
+ * A browser killed while it was starting can leave its crash handler behind, holding our end of its pipes: they must not
+ * keep a finished program alive.
+ */
+function letGo(child: ChildProcess): void {
+  child.unref();
+  for (const s of child.stdio) s?.destroy();
+}
+
 function removeDir(dir: string): void {
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
@@ -525,6 +534,7 @@ async function attempt(executable: string, opts: LaunchOptions, noSandbox: boole
     let flush: NodeJS.Timeout | undefined;
     await Promise.race([exited, new Promise((r) => (flush = setTimeout(r, 1500)))]);
     clearTimeout(flush);
+    letGo(child);
     owned.delete(entry);
     removeDir(dir);
     if (e instanceof LaunchFailure) throw new LaunchFailure(e.message, err);
@@ -558,6 +568,7 @@ async function attemptTwice(executable: string, opts: LaunchOptions, noSandbox: 
         if (a === won) return;
         a.cdp.close('another browser answered first');
         killTree(a.child);
+        letGo(a.child);
       },
       () => {},
     );

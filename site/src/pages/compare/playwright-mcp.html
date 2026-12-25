@@ -7,7 +7,7 @@ description: A Playwright MCP alternative that reads less: equal accuracy and ab
 <p>Both let an agent use a browser over MCP. Playwright MCP has {{playwright-mcp.tools}} tools that each do one thing. agentsurf has one tool that takes several steps at once.</p>
 <p>If you are looking for an alternative because Playwright MCP fills your agent's context, that is the difference we measured. In accuracy and speed our test showed no difference.</p>
 {{versus.playwright-mcp}}
-<p class="soft">One run per task with {{model}}. The passes are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/microsoft/playwright-mcp">Playwright MCP</a> {{playwright-mcp.version}}.</p>
+<p class="soft">One run per task with {{model}}. The passes are a tie. On <a href="../../numbers/">{{hard.of}} harder tasks</a> agentsurf passed {{hard.agentsurf.passed}} and Playwright MCP {{hard.playwright-mcp.passed}}, most of that lead from sites that refuse others. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/microsoft/playwright-mcp">Playwright MCP</a> {{playwright-mcp.version}}.</p>
 <h2>Choose Playwright MCP when</h2>
 <ul>
 <li>You want the established choice. Microsoft makes it, it is built on Playwright, and far more people use it than agentsurf.</li>

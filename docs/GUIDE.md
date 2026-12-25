@@ -39,6 +39,26 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 
 **From a shell:** `agentsurf run "open('news.ycombinator.com'); find('rust')"`. A longer program can come from a file,
 `agentsurf run -f prog.aw` (steps on lines of their own, `#` comments), or from stdin, `agentsurf run -`.
+A run that fails exits with 1 and repeats its failure as the last line (`failed: click('Pay') — nothing clickable matches …`);
+when its output goes into a pipe the line is also on stderr, so `| head`, `| tail` and `| grep` do not hide it.
+
+### Pages stay open between runs
+
+The page of an `agentsurf run -s NAME` is still open in the next one, with everything done in it: the first call starts a
+small helper process in the background that keeps the sessions' pages and the browser, and later calls use it. It ends by
+itself after 10 minutes without a call.
+
+- `agentsurf status` shows the helpers that are running, their open pages and memory; `agentsurf stop` ends them. Both take
+  `--json`. Sessions are kept either way: without a helper a page is opened again from its address, as a note says.
+- Calls share a helper only if everything that decides what they may do is the same: environment, folder, options, policy and
+  secrets. Another setting, or another folder, gets a helper of its own (four at most), so a page stays open for calls from
+  the same folder.
+- `AGENTSURF_STAY_OPEN=0` turns it off. It is off by default when `CI` is set, in `agentsurf test` and under `node --test`
+  (`AGENTSURF_STAY_OPEN=1` turns it on there), and always off on Windows, with `AGENTSURF_CDP` and with a store in memory.
+- Only your own user can reach it: it listens on a unix socket in `~/.agentsurf/run`, never on a port.
+- Limits: `AGENTSURF_STAY_OPEN_IDLE=600` (seconds), `AGENTSURF_STAY_OPEN_PAGES=8`, `AGENTSURF_STAY_OPEN_MB=2000` (memory with the
+  browser). Beyond them the page used longest ago is closed.
+- If the helper dies during a call that may have changed something, the call fails and says so; it is not run twice.
 
 ### Reporting a bug
 
@@ -61,16 +81,20 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | Step | What it does |
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
-| `find('words')` | only the lines of this page that match |
-| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next" |
-| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage |
+| `find('words')` | only the lines of this page that match; rows of a list left out between them are counted (`… +2 rows`) |
+| `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
+| `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next"; with words, how many rows do not have them and the first three |
+| `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
 | `records('words', urls='https://site/list?offset={0..4160..40}')` · `collect(name='link', urls='/list?page={1..30}')` | the same over a range of addresses (see [Paging by address](#paging-by-address)) |
 | `each('link words', find='words', n=8)` | open matching links at once; show the matching lines of each |
 | `read()` · `read('Section')` · `read(url)` | full text, continuing where the view stopped |
-| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text |
+| `click(t)` · `fill(t, 'text')` · `select(t, 'opt')` · `check(t)` · `submit()` · `press('Enter')` | act; a target `t` is a number from the page or its visible text. `click('Search')` also presses text that nothing marks as a control, when one place on the page says just that |
 | `expect('text')` · `expect('Item', n=3)` · `expect(not='Error')` · `expect(url='/cart')` · `expect(title='Cart')` | stop here unless the page matches (see Testing) |
 | `images('words')` · `download(12, to='pics')` · `download(images=1)` | the page's pictures with their largest files; save pictures and other files (see [Pictures and files](#pictures-and-files)) |
-| `view()` · `links('words')` · `shot()` | whole page again, URLs, screenshot (`full=1`, `pdf=1`, or a target) |
+| `url()` · `html('#total')` · `html('Order summary')` · `html(12)` | the page's address and title; the HTML of one part, by CSS selector, text or number, without scripts and styles, at most about 1500 tokens (needs the browser; shadow roots are not included) |
+| `view()` · `links('words')` | whole page again, URLs |
+| `shot()` · `shot('home.png')` · `shot(12)` · `shot(full=1)` · `shot(pdf=1)` | a screenshot, also saved to a file, of one element, of the whole page, a PDF (see [Screenshots](#screenshots)) |
+| `look('localhost:3000', widths='390,1280')` | check a page in one step: a picture per width, layout faults, console errors, failed requests ([more](#checking-a-page-in-one-step)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
 | `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
@@ -81,7 +105,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
 | `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
-| `tools()` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents (`navigator.modelContext`). A page that has some says so when it opens in a real browser; `call` runs one and shows its result and what changed |
+| `tools()` · `tools('name')` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents; `call` runs one and shows its answer and what changed ([more](#tools-a-page-publishes)) |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
 | `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
 
@@ -93,9 +117,13 @@ what changed.
 
 * **Custom dropdowns.** `select('Country', 'france')` also works when the control is an ARIA combobox or listbox (Radix, Headless
   UI, MUI, React-Select). If the list is closed, agentsurf clicks the control, waits up to 1.5 s for `role=option` items (also
-  ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text
-  (exact, then ignoring case, then a substring). A searchable box that lists nothing yet gets the text typed into it. A note says
-  which option was chosen; if the control does not show it afterwards, the note says so. A missing option lists what is on offer.
+  ones portaled elsewhere in the page, or named by `aria-controls` / `aria-owns`), and clicks the one whose name is the text.
+  A searchable box that lists nothing yet gets the text typed into it. If the control does not show the choice afterwards, a note says so.
+* **Which option.** In every kind of list the exact name counts first, then the value, then the words without signs and brackets
+  (`select('Add/Subtract', 'Subtract')` takes "(–) Subtract") or a part of the name, when exactly one option has it; the note says which
+  was chosen. When several would do, nothing is chosen and they are listed. `select()` on a text field types, and says so. Where the
+  choices are links or buttons, the one with that name is clicked if the words above it name the choice. A button that buys, pays,
+  sends or deletes is never pressed by `select()` or `fill()`.
   A target that opens no list is reported as "not a select". (Chrome engine only.)
 * **Divs that are controls.** An element with a `jsaction` attribute, or an `aria-label` and a `tabindex` of 0 or more, is numbered
   as clickable and named by its `aria-label` (Google Maps' `tr[aria-label="1 stars, 112 reviews"]`). So are elements with the
@@ -113,7 +141,8 @@ what changed.
   sliding panel; at most 0.3 s), then presses its centre, checking that the element is what is at that point. When something
   covers it, the click is scripted and says so.
 * **Canvas and map UIs.** `click(x=420, y=310)` presses that point of the visible page (CSS pixels; `double=1`, `button='right'`
-  work); `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
+  work); `scroll(until='Event 97')` loads a list that grows as it is scrolled until the text shows; it stops the program when the list ends
+  without it, after `max=` scrolls (50, at most 200) or when the time of the call (or `timeout=` seconds) is up, and says which; `scroll(dy=600)` turns the mouse wheel at the middle of the view, or at `x=`, `y=`; negative `dy` goes up. Both need the
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
@@ -125,6 +154,8 @@ with what is there:
   that is for links only, never a button.
 - Words inside another word do not count (`Men` is not `Women`), nor do words that only stand in a link's address.
 - Several matches are listed with what tells them apart: the words before each, its heading, or where it leads.
+- `read('fs.readFile')`: a dotted name that starts a heading or a signature on the open page is that entry, up to the next one;
+  otherwise it is an address, as `read('example.com')` is.
 - `read('Section')` falls back to the closest heading or the line with those words, and says so. After a `wait`, `read` or
   `find` that failed, the steps that only look still run, up to the first one that acts.
 
@@ -158,8 +189,19 @@ What saves calls, without being asked:
 * Several links with the same label that lead to the same page (a listing and its sponsored copy; tracking parameters
   and redirect wrappers aside) are one target: the first is clicked instead of a "matches 6 things" error.
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
-  build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
-  Web results that stand in for a site with no search box say so (`note: no search box found on …`).
+  build a URL from it types into the search box and presses Enter. With no box on the page it looks where people do: a
+  link to a search page, the usual addresses (`/search?q=`), the button or icon that opens the box, in many languages. The
+  note says which it was (`note: searched this site: its search is behind [Open search]`). It takes about 8 s
+  at most, web results in its place included, and a cookie dialog in the way is refused, never agreed to. A site where
+  nothing was found is not looked through again in the same session, unless the page has a search box.
+* A search counts only when the page it led to answers it: results about the words, or the site saying there are none.
+  When its results do not name the words, the note says so and gives a shorter search to try. A search of three words or
+  more that comes back with nothing is made once more with its two most telling parts (`these are its results for 'pop-up
+  Los Angeles'`).
+* The same line says how the page sorts and narrows its results, from the page's own controls: `sorted by relevance;
+  [Newest]14 sorts by date`. A page without such controls gets no word: its first result may not be the newest.
+* A site with no search to be found gets web results from that site only (`note: no search box found on …; these are web
+  results for that site only`), or none; `search('…', site='web')` searches everywhere.
 * In an agent's call, `open(url); search('…')` does not draw a page it only passes through: when its HTML says where the
   search is, it goes to the results from there. A search address that gave results is remembered for that page, and the next
   such call goes straight to it (`note: went straight to this site's search, without loading … first`; `back()` opens the
@@ -460,22 +502,56 @@ substring, case-insensitively), and an anchored one on a control to click (`/^De
 
 Four kinds of check that a Playwright suite usually carries as code. Each is a step an agent can run and an
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
-fetched without a browser is reopened in it (the result says so), the way `emulate()` does. Images are not
-downloaded by default (they cost time and memory, and most checks do not look at them). `agentsurf test` loads them
-on its own for a run whose tests take screenshots, check layout, accessibility, console, requests or performance (`--images`
-forces it); in the agent tool set `AGENTSURF_IMAGES=1` for layout checks and screenshots to see them.
+fetched without a browser is reopened in it (the result says so), the way `emulate()` does. The page's
+pictures are loaded for them (see [Pictures in screenshots](#pictures-in-screenshots)). `agentsurf test` loads every
+page's pictures for a run whose tests take screenshots, check layout, accessibility, console, requests or performance
+(`--images` forces it).
 
 ```
+look('localhost:3000', widths='390,1280')   all of it in one step: pictures, layout, console, requests
 overflow()                          horizontal overflow at the current viewport
 overflow(clipped=1)                 ... and text cut off by its own box;  overflow(widths='375,768') at several widths
 audit()   audit('contrast,names')   built-in accessibility rules, grouped by rule;  audit(axe=1) runs axe-core if installed
-shot(widths='375,768,1280', save=1) one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
+shot('home.png', widths='375,1280') one screenshot per viewport width (full=1: whole page);  shot(annotate=1)
 record('demo') ... record(stop=1)   the chrome page as an animated GIF
 expect(overflow=0)  expect(no_overflow=1)  expect(audit=0)  expect(audit='names,alt')
 expect(console=0)   expect(console='warn')  expect(requests=0)   (allow='favicon,hot-update', all=1)
 screenshot('home', widths='375,768', threshold=0.01)        in test files: compare with a saved picture
 # console: clean, allow=favicon                              header: expect(console=0) ends every test
 ```
+
+#### Checking a page in one step
+
+`look('localhost:3000', widths='390,1280')` loads the page fresh in the browser, and at each width saves a picture and checks the
+layout; then come the console errors and failed requests since it loaded:
+
+```
+note: 1 picture is missing from this screenshot (gone.png)
+Shop — http://localhost:3000/
+390 px: /home/me/.agentsurf/downloads/s1/shot-w390-20261224100501.jpg (390x800)
+  the page scrolls sideways: 616 px of content in a 390 px viewport (226 px too wide)
+  overflows by 226 px: <div.price> "A price table" 600 px wide in a 390 px viewport
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+1280 px: /home/me/.agentsurf/downloads/s1/shot-w1280-20261224100502.jpg (1280x800)
+  covered: <button>[Buy now]1 by <div.promo> "Winter sale"
+  cut off: <button.send>[Send the order]2 shows 60 px of 150 px
+console: 1 error
+  error: cart total is NaN
+requests: 1 failed
+  GET 404 /gone.png
+```
+
+* `look()` checks the page that is open, as it is now. `widths=` defaults to `390,1280`; `full=1` takes whole pages;
+  `path='home.png'` names the files (`home-390.png` …); `allow='favicon'` ignores matching console lines and requests.
+* It is made of `shot(widths=…)`, `overflow()` and the checks of `expect(console=0, requests=0)`; use those for more lines or to
+  assert. New in it is the check of controls: each link, button and field (the first 500) is brought to the middle of the screen
+  and tried at five points. **Covered** means that something else is on top at three or more of them; **cut off**, that a box around it
+  hides more than a quarter of it. A control that is wholly hidden (a carousel's next slide) or in a line shortened with an ellipsis is not reported. The viewport, the scroll
+  positions and the page are left as they were. Contents of frames are not tried.
+* **What it costs.** The text is about 100 to 400 tokens. In a tool call the pictures come back too, 1024 px wide at most, as long as
+  they add up to 1,600 tokens (width x height / 750, as Claude counts them): 390x800 is about 420 tokens and 1280x800 about 870, so the
+  default two make about 1,300. Pictures beyond that are only in their files, and a note says so. Over the shell there are only files.
 
 **`overflow()`** says whether the document scrolls sideways (`scrollWidth > clientWidth`) and which elements stick
 out: those whose right edge is past the viewport or that are wider than it. Elements inside something that
@@ -559,9 +635,27 @@ file, or under a `##` test (`# console: off` turns it off there), applies `expec
 every test, for the test's first user and for each `as('name')` user (their lines start with `first user:` or `as('name'):`, once per user, the rest of that user's lines indented); the
 file then runs in chrome from the first page, so the console is the browser's.
 
-**Screenshots at several widths.** `shot(widths='375,768,1280', save=1)` resizes the viewport to each width, takes a
-picture, and restores the viewport. With `save=1` the files go to the session's downloads folder (full size, the
-width in the name) and one line each is printed; without it the images are returned, as `shot()` does:
+#### Screenshots
+
+`shot()` returns a picture of the visible page, 1024 px wide at most. `shot('home.png')` also saves it, full size, and says
+where:
+
+```
+saved /home/me/project/home.png (1280x800)
+```
+
+* The name's ending is the format: `.png`, `.jpg`, `.webp` (Chrome) or `.pdf`. `shot(12, 'button.png')` is one element,
+  `shot('page.png', full=1)` the whole page. Playwright's `screenshot({ path: 'home.png', fullPage: true })` works too.
+* A relative name is taken from the working directory. The folders are `download()`'s: the working directory and the downloads
+  folder, and nothing hidden in them. Any other is refused, and the answer names the allowed ones. A file that is already there
+  is never replaced: the new one becomes `home (1).png`, and a note says so.
+* `shot(save=1)` picks a name in the session's downloads folder.
+* From a shell (`agentsurf run`) every `shot()` is saved and its path printed, with no flag. With `--json` the pictures are in the
+  answer as well. In a tool call (MCP) the picture comes back too; for Claude it costs about 900 tokens at 1280x800.
+
+**At several widths.** `shot('home.png', widths='375,768,1280')` resizes the viewport to each width, takes a picture
+(`home-375.png` …), and restores the viewport. With `save=1` instead of a name the files go to the session's downloads
+folder; with neither the images are only returned:
 
 ```
 375 px wide: /home/me/.agentsurf/downloads/s1/shot-w375-20261112044408.jpg (375x800 px, 3 KB)
@@ -581,6 +675,23 @@ difference leaves the new picture next to the baseline as `….actual.jpg`:
   step:  screenshot('box', widths='375,768')
   error: screenshot 'box' at 375 px differs from the baseline in 9.6% of pixels (limit 1%); the new picture is __aw_screenshots__/shot/look.box.375.actual.jpg; --update accepts it
 ```
+
+#### Pictures in screenshots
+
+Reading a page needs no pictures, so the browser does not download them: each `<img>` gets a blank 24x24 one. They are
+loaded when something looks at them:
+
+| | pictures |
+|:--|:--|
+| a page on this machine or a private address (`localhost`, `192.168.…`, `nas.local`) | from the start |
+| a program with `shot()`, `overflow()`, `audit()`, `record()`, or `js()` that reads a picture (`naturalWidth`, `drawImage` …) | from the start, on every page it opens |
+| `shot()` in a later call, on a page opened for its text | the blocked ones the screenshot shows are loaded first: `<img>`, `srcset`, `<picture>`, lazy ones in view, CSS backgrounds; at most 5 s |
+| `AGENTSURF_IMAGES=1` / `AGENTSURF_IMAGES=0` | always / only when one of the steps above needs them, on local pages too |
+
+What could not be loaded is said: `note: 3 pictures are missing from this screenshot (hero.webp, logo.svg, …)`. A canvas
+keeps what was drawn on it, so one drawn while pictures were blocked may lack them; the note then says to run
+`reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size. Fonts and
+video are not downloaded, for screenshots neither.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf
@@ -700,7 +811,7 @@ agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them),
   paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
   only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
 - A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
-- agentsurf never loads fonts, media and trackers, and images only when asked: a real visitor's page is heavier. The last
+- agentsurf never loads fonts, media and trackers, and images only of local pages or when asked: a real visitor's page is heavier. The last
   line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
 - Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
   route change (`pushState`) does not start a new measurement.
@@ -768,10 +879,13 @@ route(har='trace.har')                             # answer requests from that f
   for the password); `auth(user, pass, origin='https://x.example')` names the origin instead. The password may be a
   `{{secret:name}}` handle, revealed only for an origin the secret is bound to; it is never printed. A password typed
   literally is kept in the session record, so prefer a handle.
-* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause of at most 30 s. The variants hold until
+* **Waiting.** `wait(2)` (also `wait(timeout=2)`, `wait(ms=500)`) is a plain pause. The variants hold until
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
-  `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
+  `timeout=` (seconds) is how long to wait, also past the 20 s a step gets by default, up to 50 s for one agent's call
+  (counted from its start; 60 s for a step of `agentsurf test`): Codex, Cursor's command line and other clients on the MCP
+  SDK's default drop a tool call after 60 s. A wait cut short by that says so and names the step that goes on; the page
+  stays open meanwhile. A timeout names what was awaited and the start of what the page says instead. In an
   agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text or an address with no `timeout=` stops
   once nothing more is on its way: the page has been at rest for 2 s, or has written no new word for 6 s although it goes
   on polling. An unanswered request, a question to a socket and a visible "Loading…" are waited for (up to 12 s, 8 s);
@@ -834,9 +948,23 @@ open('shop.example/catalog'); collect(name='link', price='money', href='url', pa
 
 `collect` extracts repeated lists, table rows and cards without a model call. Name 1–12 fields
 using `text` (whole row), `link` (link label), `url` (link destination), `money` (currency-prefixed
-number), or `number`. Missing or ambiguous values are `null` with per-field errors. Every extracted
-value includes the source quote; every row includes its page URL and block hash. Monetary numbers
-use US/UK punctuation; `currencies` retains the observed marker ($ is not assumed to mean USD).
+number), or `number`. Missing or ambiguous values are `null` with per-field errors. Monetary numbers
+use US/UK punctuation; `currency` retains the observed marker ($ is not assumed to mean USD).
+
+The result is JSON that names the columns once and each page's address once:
+
+```
+{"columns":["name","price"],"currency":{"price":"£"},"pages":[
+{"url":"https://shop.example/catalog","rows":[
+["Oak desk",90],
+["Pine chair",null]],"errors":["row 2, price: ambiguous"]}],
+"coverage":{"complete":false,"stop":"page_limit",…}}
+```
+
+Rows in `errors` are counted from 1 within their page. A column with prices in several currencies is followed by one that
+names each (`price currency`). `evidence=1` gives the long form instead: `rows` with `values`, the source quote of
+every value (`evidence`), `currencies`, and the page URL and block hash of every row. It is about five times as long.
+
 Numbers that exceed the safe range or fail an exact decimal round trip become invalid, rather
 than silently rounding. Currency markers participate in semantic comparisons. Leading refund signs and qualified markers
 such as CA$ are preserved. Unsupported space-grouped or accounting notation is rejected as a whole.
@@ -892,13 +1020,51 @@ data('lamps', set='filter[colour]=red')             parameter names that are not
 ```
 
 A `find()` or `records()` that misses as the last step of a call says in one line when a row of that data has the words, or
-when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once.
+when the list on the page has more rows on the server. A page that shows a part of the rows it loaded (20 of 26) says so once,
+and so does one whose data has a price, a rating or the like that the page does not show, with the call that shows it.
+
+When the page loaded several answers of one kind (a schedule for each channel, `/a1/schedule` and `/b2/schedule`),
+`data('schedule')` is the one that came last. It says whose it is when the page's data has a name for the id, and names the others.
+
+A miss that the page's data cannot answer ends with one `next:` line where a step stands out: the first of the results, the
+further pages of the list, the site's own search, or the version of the site that was asked for.
 
 What it will not do: only answers to GET count, only origin and path the page itself has used can be asked, and an address
 that reads like an action (`/cart/add`, `?action=delete`, a GraphQL mutation) is not asked again. The request is made as the
 page would make it (its headers and cookies, CORS, `route()` mocks) and passes the same URL policy; a redirect is refused.
 Credentials are masked by field name and JWT shape, and lines that talk to the agent carry the usual warning. It is
 heuristic: a site whose plain-looking GET changes something is not recognised.
+
+## Tools a page publishes
+
+Some sites publish tools for agents through [WebMCP](https://webmachinelearning.github.io/webmcp/): search the catalogue, change the cart, look up a
+booking. agentsurf says so once per site, in one line:
+
+```
+note: this page offers tools to call instead of clicking: search_catalog, get_product, create_cart, get_cart, update_cart +7; tools() lists them
+```
+
+A page read without a browser can only say that there are some; `tools()` then opens it in one.
+
+| Step | What it does |
+|---|---|
+| `tools()` | every tool with its parameters, one line each, the useful ones first, about 1,100 tokens at most |
+| `tools('get_product')` · `tools('cart')` | all about one tool; the tools that match a word |
+| `call('search_catalog', query='red shoe')` | runs one: its answer (1,500 tokens at most), then what changed on the page |
+| `call('update_cart', cart={"line_items": [{"item": {"id": "…"}, "quantity": 1}]})` | nested arguments; a whole JSON string as second argument works too |
+
+A parameter that belongs one level down (`query` in `{catalog: {query}}`) is put there when only one place has it, and a
+missing one is reported before anything is sent. A tool that does not answer within 13 s is given up on; what it did so far stands.
+
+* **The site wrote it.** Names, descriptions and answers are page content: cleaned, cut to length and labelled as the
+  site's. A description that reads like orders to an agent is not shown.
+* **Approval.** A call is judged like a button: by its name and by what it sends. Buying, booking, paying, deleting and
+  sending ask first (`confirm('…')`), as does any tool the site itself marks as consequential. A tool that says it only
+  reads gets nothing for it. What the tool then sends is checked as well, as for any step: an order behind a harmless name is held.
+* **Which names it knows.** `window.toolManager` (the draft of 2026-12-24), `document.modelContext` (Chromium today, on pages
+  with a trial token) and `navigator.modelContext` (the first name). Tools often appear only after the page has loaded, so a page that shows signs of them gets up to 0.8 s more.
+* **Limits.** The page itself, not its frames; in the Chromium engine only. How it was measured, and whether it saves
+  anything: [research/WEBMCP.md](research/WEBMCP.md).
 
 ## What is remembered of a site
 
@@ -920,6 +1086,41 @@ elsewhere, or where the next run finds nothing, is dropped: at once when it is y
 `memory(clear='all')` everything. Kept are parameter names, short path words the site
 links to itself, and values of list settings such as `sort`; never typed values, page text, ids or credentials, and nothing
 from a session that signed in. At most 8 addresses a site and 300 sites, 30 days, separate for each tenant of a server.
+
+## What was sent, and what needs your yes
+
+**Receipts.** After a step that made the site do something, one line says what was sent and what came back:
+
+```
+sent: POST /order → 201
+sent: POST /order → 500: it may have gone through
+sent: POST /api/order → no answer (connection lost): it may have gone through
+```
+
+It covers plain HTTP, the script engine and Chrome, and only what you would call sending: an order, a message, a form, something that carries what the agent typed, or, on the
+page's own site, an address or button that names an act (`/cart/add`, "Save changes"). Pages post counters and statistics all day; those get no line. The session keeps the
+address, the status and a keyed hash, never what was typed. The status is all it knows: a 200 can still carry an error message.
+
+**No blind repeat.** If an agent's next step would send the same request after an unclear answer (5xx, dropped, timed out, none yet), it is stopped once and
+told where to look first. Repeating the step sends it. Two of the same item after a clear answer, a corrected form, a sign-in, `PUT` and `DELETE` are never stopped, and
+neither is a test run. `AGENTSURF_REPEATS=allow` turns this off.
+
+**Approval.** Purchases, payments, transfers, deletions, messages and cancellations wait for the user's yes ([who is asked](#approvals-who-says-yes)). Besides the name of the button, agentsurf
+checks the request itself: its address, method and fields, whichever step set it off. Where the client cannot show you a question, the agent reads:
+
+```
+✗ click('Continue') — POST shop.example/order: item Blue mug · qty 1 · name Ada. This looks like a purchase (…) and needs the
+user's approval; it is held, not sent. If the user approves, confirm('1a2b3c4d') sends exactly this (do not repeat the step)
+```
+
+Passwords, card numbers and codes are masked. In the Chrome agentsurf starts, a yes (or `confirm()`) sends that very request. In the script engine, Lightpanda, a remote browser and
+your own browser a script's request is stopped, and the step is repeated after the yes. Firefox and WebKit go by the button's name only. A held request is dropped when the
+agent goes on to something else, or after 10 minutes. `AGENTSURF_CONFIRM=never` turns the questions off.
+
+**Rehearsal.** `click('Continue', rehearse=1)`, or `rehearse()` before the steps, stops at the first request that would change something, shows it and sends nothing.
+
+Not covered: an order the server repeats or the browser itself sends again after a lost connection, messages over a WebSocket, and a request whose address and fields give
+nothing away. Reasons and measurements: [research/SAFE-WRITES.md](research/SAFE-WRITES.md).
 
 ## Pictures and files
 
@@ -1051,6 +1252,53 @@ Each key is a tenant: its sessions, saved sign-ins and `/v1/events` stream are i
 server has one anonymous tenant, listens on loopback only, and streams `/v1/events` and serves `/metrics` (unless
 a metrics token is set) to callers on the same machine only, also when it is opened to the network on purpose.
 
+An MCP client of revision 2026-07-28 has no session of its own at an HTTP server, so agentsurf names one: the first result
+begins with `session='default~…'`, and the agent passes that name in its next calls. Clients of the older versions, and
+every client over stdio, use plain names as before.
+
+## Approvals: who says yes
+
+Before a purchase, a payment, a transfer, a deletion, a cancellation or sending a message, agentsurf stops. What happens
+next depends on the MCP client:
+
+- **It can show questions.** You are asked, in the client's own dialog, and your answer decides:
+
+  ```
+  Send this order to shop.example?
+  The website's own words, not checked: button "Place order"; it sends Name, Address.
+  agentsurf stopped the agent here: nothing has been sent yet.
+    1. No, do not do it
+    2. Yes, go ahead
+  ```
+
+  Only choosing "Yes" lets that one step go on. No, closing the dialog, or no answer within 5 minutes sends nothing, and if
+  the button on a live page changed while you were deciding, it is not pressed. The agent cannot answer for you: the answer
+  does not travel in anything it writes, and `confirm('…')` approves nothing here. The first line and the last are
+  agentsurf's. The words marked as the website's are shortened and cleaned, but the site chose them: judge by the address.
+- **It cannot.** The step is refused with a token, and the agent repeats it after `confirm('…')`. It is told to do that only
+  when you approve, but nothing stops it from doing so by itself.
+
+| Client | Protocol | Question | How we know |
+|:--|:--|:--|:--|
+| Claude Code 2.1.358, in the terminal | 2026-07-28, or the older handshake | yes | run |
+| Claude Code, `claude -p` | the same | answers "closed" at once, so the step is not done | run |
+| Codex 0.180.0, in the terminal | 2026-07-28 | yes | run |
+| Codex with `approval_policy = "never"` | 2026-07-28 | declines by itself, so the step is not done | run |
+| VS Code (Copilot) | not stated | yes; cancelled in Autopilot | its documentation |
+| Cursor | not stated | yes | its documentation |
+| OpenCode | 2026-07-28 first, then the older handshake | not stated | its documentation |
+| Zed | not stated | not yet | its documentation |
+
+**Runs without a person** (`claude -p`, a schedule, Codex with "never"): nobody can say yes, so such steps are not done.
+`AGENTSURF_ASK=never` brings the token back for them: the agent then approves its own steps.
+
+**Where it does not ask:** the REST API, `agentsurf run`, `agentsurf serve` with more than one worker, and clients of the
+older protocol versions over HTTP. These keep the token. An agent that can also run shell commands could use one of them,
+so the question is a check on the agent's browser tool, not a wall around the agent.
+
+**Claude Code keeps using the older handshake?** It waits about two seconds for a server to answer, and can remember for up
+to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION=auto` makes it ask again.
+
 ## Configuration
 
 | Variable | Meaning |
@@ -1060,7 +1308,9 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_SECRETS_FILE=file.json`, `AGENTSURF_SECRETS_CMD=command` | the same from a JSON file, or from a password manager: a command that prints the JSON, run once at start (`op inject -i secrets.tpl.json`, `sops -d secrets.json`, `pass show agentsurf`). Format: `{"github": {"value": "…", "user": "me", "origins": ["https://github.com"]}}` |
 | `AGENTSURF_ALLOW` / `AGENTSURF_DENY` | host patterns |
 | `AGENTSURF_READ_ONLY=1` | refuse form submissions, POSTs and script-driven clicks |
-| `AGENTSURF_CONFIRM=never\|consequential` | ask for a confirmation token before purchases, transfers and deletions (default `consequential`) |
+| `AGENTSURF_CONFIRM=never\|consequential` | stop before purchases, transfers and deletions until they are approved (default `consequential`) |
+| `AGENTSURF_ASK=person\|never` | who approves them: you, where the client can show a question (default `person`), or always a token the agent passes on, see [Approvals](#approvals-who-says-yes) |
+| `AGENTSURF_REPEATS=allow` | do not stop a step that would send the same request again after an unclear answer |
 | `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
@@ -1074,7 +1324,10 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_CDP_SHARED=1` | with `AGENTSURF_CDP`: open pages in that browser's own profile, see below |
 | `AGENTSURF_GOOGLE_CSE_KEY` + `AGENTSURF_GOOGLE_CSE_CX` | a Google Programmable Search API key and engine id: `search()` then uses Google's results through the official API |
 | `AGENTSURF_MEMORY` | `1`: remember per site which addresses led somewhere ([more](#what-is-remembered-of-a-site)) |
+| `AGENTSURF_PAGE_TOOLS=0` | do not mention the tools a page publishes when it opens; `tools()` and `call()` still work ([more](#tools-a-page-publishes)) |
 | `AGENTSURF_STORE`, `AGENTSURF_BUDGET`, `AGENTSURF_USER_AGENT` | store URL, default budget, user agent |
+| `AGENTSURF_STAY_OPEN=0`, `AGENTSURF_STAY_OPEN_IDLE`, `AGENTSURF_STAY_OPEN_PAGES`, `AGENTSURF_STAY_OPEN_MB` | keep pages open between `agentsurf run` calls or not, and the limits ([more](#pages-stay-open-between-runs)) |
+| `AGENTSURF_USAGE_LOG=/file`, `AGENTSURF_USAGE_TEST=1` | keep a usage log, one JSON line per run over the shell or MCP; `agentsurf usage` sums it up. A line has the time, the agentsurf version, `shell` or `mcp`, a random id shared by the runs of one session and used nowhere else, the site's host, the step names, whether it worked, engine, size and duration, and for a failure its wording with quoted text and numbers masked. Never page content, what was typed, or an address past the host. The second marks runs of a benchmark or a test, which the summary leaves out (set by agentsurf's own; assumed under `node --test`) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
 ## Lightpanda engine (optional)
@@ -1147,7 +1400,20 @@ as you, so keep the allow list as narrow as the work needs.
 Some sites, and above all search engines, refuse automated visitors, and an address that has made many automated requests
 gets flagged. Google's `/sorry` captcha is the common case: from a flagged address it is shown to every engine, agentsurf's
 included. agentsurf detects walls and tells the agent plainly; it does not solve captchas or evade detection with stealth
-patches. What does work:
+patches.
+
+In an agent's call (MCP, `agentsurf run`, REST) a reply that ends on such a page is not a success and never starts with `ok:`.
+Its first line is `blocked: this site shows a bot check (HTTP 403), not the page` (or `refused the page` for a plain 402 or
+403, `is limiting requests` for a 429), and the second is one next step: the user's own browser when the extension was set
+up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
+status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
+captchas. `agentsurf test` reports the status as before and decides nothing by it.
+
+Many sites refuse whatever is not a browser. When plain HTTP gets a 401, 403 or 429, an agent's `open()` asks once more in
+Chrome, as any visitor's browser would. If Chrome is refused too, that is the answer, and for ten minutes the site is asked by
+plain HTTP alone. A refusal that names a wait (`Retry-After`) or asks for a password is not tried again.
+
+What does work:
 
 - **`search('...')` never needs Google's own pages.** It asks keyed APIs first (Brave API, SearXNG, Serper, Tavily, and
   Google's Programmable Search JSON API with `AGENTSURF_GOOGLE_CSE_KEY` and `AGENTSURF_GOOGLE_CSE_CX`), then Bing, Brave,

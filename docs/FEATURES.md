@@ -41,6 +41,10 @@ The full reference is in [GUIDE.md](GUIDE.md). For the short version, see the [R
   blame; `expect(lcp=2500, cls=0.1, kb=500)` fails a test that goes over.
 - **Tests without the live site.** `route(har='trace.har', update=1)` records, `route(har='trace.har')` replays, and
   `agentsurf test --har` does it for a suite.
+- **Screenshots.** `shot('home.png')` saves the page as it looks, pictures included, and prints the path; `full=1`, `widths='390,1280'`
+  or an element's number choose what is in it. A note counts pictures that could not be loaded.
+- **Check a page in one step.** `look('localhost:3000', widths='390,1280')` gives a picture per width, what overflows, is covered or
+  cut off, console errors and failed requests, in about 20 lines.
 - **Pictures and files.** `images()` lists a page's pictures at the largest size it names; `download(images=1, to='pics')` saves them.
 - **The page's own data.** `data()` lists the JSON the page loaded, and `data('products', find='usb hub')` reads it as rows.
 - **Collect data.** `records('price', pages=3)` and `collect(...)` return structured rows across
@@ -63,7 +67,10 @@ The full reference is in [GUIDE.md](GUIDE.md). For the short version, see the [R
 - **Report bugs in one step.** `bug('expected | what happened')` saves the program and engine,
   never the page, for whoever maintains agentsurf on the machine.
 - **Any browser.** Chrome by default; `engine('firefox')` or `engine('safari')` (WebKit) when you need it.
+- **Says what it sent.** `sent: POST /order → 500: it may have gone through`: one line after a step that made a site do
+  something. The same request is not sent again blindly after an unclear answer, and `rehearse=1` shows what would go out
+  without sending it.
 - **Guarded.** Secrets the model never sees, SSRF protection, cross-site data-flow checks,
-  confirmation before purchases and transfers, and prompt-injection lines flagged with ⚠.
+  confirmation before purchases and transfers (the request itself is checked, not only the button), and prompt-injection lines flagged with ⚠.
 - **Scales.** A session is a small JSON record, not a browser process. Serve many agents over MCP
   or HTTP with a shared store (`agentsurf serve`).
