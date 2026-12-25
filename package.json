@@ -1,6 +1,6 @@
 {
   "name": "agentsurf",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.mh-anwar/agentsurf",
   "description": "Let your AI agent use the web without burning through tokens. A browser for agents: one MCP tool, several steps per call.",
   "type": "module",
