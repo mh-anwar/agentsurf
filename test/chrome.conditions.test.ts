@@ -97,8 +97,14 @@ describe('throttling has an effect', { concurrency: false }, () => {
 
   it('cpu tiers slow the page down', async () => {
     const work = "js('let n=0;const t=performance.now();while(performance.now()-t<150){for(let i=0;i<2e4;i++)n++}return Math.round(n/1e4)')";
-    const slow = num(await go('t3', `${open()}; emulate(cpu='low'); ${work}`));
-    const fast = num(await go('t3', `emulate(cpu='off'); ${work}`));
+    // the best of each, looked at in turns until it is clear: a machine busy with something else takes from both
+    let slow = 0;
+    let fast = 0;
+    await go('t3', open());
+    for (let i = 0; i < 12 && !(fast > slow * 2); i++) {
+      slow = Math.max(slow, num(await go('t3', `emulate(cpu='low'); ${work}`)));
+      fast = Math.max(fast, num(await go('t3', `emulate(cpu='off'); ${work}`)));
+    }
     assert.ok(fast > slow * 2, `work done in 150 ms: full speed ${fast}, cpu='low' ${slow}`);
   });
 

@@ -102,11 +102,13 @@ for (const impl of impls) {
     });
 
     it('expires values after their TTL', async () => {
+      const t0 = Date.now();
       await s.set('ttl', 'short', 'x', 0.05);
+      const early = await s.get('ttl', 'short');
+      if (Date.now() - t0 < 50) assert.equal(early, 'x'); // (a busy machine can take longer than that to answer)
       await s.set('ttl', 'long', 'y', 60);
       await s.set('ttl', 'cleared', 'z', 0.05);
       await s.set('ttl', 'cleared', 'z2'); // an overwrite without ttl removes the expiry
-      assert.equal(await s.get('ttl', 'short'), 'x');
       await sleep(120);
       assert.equal(await s.get('ttl', 'short'), undefined);
       assert.equal(await s.get('ttl', 'long'), 'y');

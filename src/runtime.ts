@@ -222,7 +222,7 @@ export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefine
 }
 
 /** ghost took longer than this on a page while a real browser was there to fall back on: the browser is the better engine for it */
-const GHOST_SLOW_MS = 4500;
+const GHOST_SLOW = 0.9;
 const engineNames = (lightpanda: boolean) =>
   `auto, wire (HTTP only), ghost (JavaScript, no pixels), ${lightpanda ? 'lightpanda (JavaScript, no pixels or layout), ' : ''}chrome, firefox, webkit (Safari's engine; alias safari), mine (the user's own browser, through the agentsurf extension)`;
 
@@ -859,7 +859,7 @@ export class RunCtx {
       }
       if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
-      const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
+      const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW * (this.rt.opts.ghostTryMs || 5000);
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       // a 429 that is not a wall is the site rate limiting us: another engine would only add to its load and be refused too
       // 402 and 429 are the site's answer, not a page that failed to render: another engine would be refused too

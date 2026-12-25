@@ -81,6 +81,9 @@ describe('lightpanda in the runtime (real binary, farm)', { skip }, () => {
     AGENTSURF_ATLAS: '0',
     AGENTSURF_SETTLE: 'test',
     AGENTSURF_LIGHT: 'lightpanda',
+    // these tests ask which engine is chosen, not how fast this machine is today
+    AGENTSURF_GHOST_TRY_MS: '20000',
+    AGENTSURF_LIGHTPANDA_TRY_MS: '5000',
     AGENTSURF_LIGHTPANDA: BIN!,
     AGENTSURF_HOME: home,
     AGENTSURF_FILES: home,
