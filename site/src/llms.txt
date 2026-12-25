@@ -2,7 +2,9 @@
 
 > A browser for AI agents: one MCP tool, `web`, that runs several browser steps per call and returns short text. MIT licence, Node 22.15 or newer. Install: `npx -y agentsurf setup`
 
-In a test of {{tasks.of}} live-web tasks on {{tasks.date}} with {{model}}, agentsurf passed {{agentsurf.passed}} and read a median of {{agentsurf.tokens}} tokens per task. Playwright MCP passed {{playwright-mcp.passed}} and read {{playwright-mcp.tokens}}. The accuracy of all six tools tested is a tie. agentsurf ({{agentsurf.seconds}} s in the median) was about as fast as Playwright MCP ({{playwright-mcp.seconds}} s); no tool was shown to be faster. One run per task, run by the authors.
+In a test of {{hard.of}} unseen live-web tasks on {{hard.sites}} sites on {{hard.date}} with {{model}}, agentsurf passed {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}} and Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}; median tokens per task {{hard.agentsurf.tokens}}, {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}. On the {{hard.open.sites}} sites that let every tool in, no difference in accuracy was shown.
+
+In an easier test of {{tasks.of}} live-web tasks on {{tasks.date}} with {{model}}, agentsurf passed {{agentsurf.passed}} and read a median of {{agentsurf.tokens}} tokens per task. Playwright MCP passed {{playwright-mcp.passed}} and read {{playwright-mcp.tokens}}. The accuracy of all six tools tested is a tie. agentsurf ({{agentsurf.seconds}} s in the median) was about as fast as Playwright MCP ({{playwright-mcp.seconds}} s); no tool was shown to be faster. One run per task, run by the authors.
 
 ## Install
 

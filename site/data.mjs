@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { paired } from '../bench/public/stats.ts';
+import { openSites } from '../bench/public/webbench.ts';
 
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const json = (p) => JSON.parse(readFileSync(join(REPO, p), 'utf8'));
@@ -70,6 +71,24 @@ const tasks = {
   repeats: manifest.run.repeats, nobody: ids.filter((t) => !rows.some((r) => r.task === t && r.judge.verdict === 'SUCCESS')).length, beatenOn, bySite: sites, tools,
 };
 
+// ---- the harder tasks: on all sites, and on those that let everybody in (its plan names these two results)
+const hardRows = jsonl(`${sources.hard}/results.jsonl`);
+const hardRun = json(`${sources.hard}/manifest.json`).run;
+const { open } = openSites([...new Set(hardRows.map((r) => r.site))]);
+const part = (set) => {
+  const out = { of: new Set(set.map((r) => r.task)).size, sites: new Set(set.map((r) => r.site)).size, tools: {} };
+  for (const id of hardRun.tools) {
+    const mine = set.filter((r) => r.tool === id);
+    const passed = mine.filter((r) => r.judge.verdict === 'SUCCESS').length;
+    const [low, high] = wilson(passed, mine.length);
+    const med = (f) => median(mine.map(f));
+    out.tools[id] = { version: id === 'agentsurf' ? sources.hardCommit : hardRun.versions[PACKAGE[id]], passed, of: mine.length, low, high, tokens: med((r) => r.totalInputTokens), calls: med((r) => r.toolCalls), seconds: med((r) => r.durationMs) / 1000, cost: med((r) => r.costUsd) };
+    if (id !== 'agentsurf') out.tools[id].against = Object.fromEntries(paired(set, 'agentsurf', id, undefined, 'site').map((m) => [KEY[m.name], { change: Math.round(m.name === 'pass' ? 100 * m.diff : (100 * m.diff) / m.baseMean), p: Number(m.p.toFixed(4)), verdict: m.verdict }]));
+  }
+  return out;
+};
+const hard = { source: sources.hard, date: hardRun.at.slice(0, 10), model: hardRows[0].model, all: part(hardRows), open: part(hardRows.filter((r) => open.has(r.site))), closed: part(hardRows.filter((r) => !open.has(r.site))) };
+
 // ---- one page view, and the tool definitions sent with every turn
 const snaps = json(`${sources.pages}/snapshots.json`);
 const schemas = json(`${sources.pages}/tool-schemas.json`);
@@ -95,5 +114,5 @@ for (const id of new Set(demoRows.map((r) => r.tool))) {
 }
 
 const version = json('package.json').version;
-writeFileSync(join(REPO, 'site/data/figures.json'), JSON.stringify({ version, tasks, pages, demo }, null, 2) + '\n');
-console.log(`figures.json: ${tasks.of} tasks (${tasks.date}), ${pages.of} pages (${pages.date}), demo of ${demo.date}`);
+writeFileSync(join(REPO, 'site/data/figures.json'), JSON.stringify({ version, tasks, hard, pages, demo }, null, 2) + '\n');
+console.log(`figures.json: ${tasks.of} tasks (${tasks.date}), ${hard.all.of} harder ones (${hard.date}), ${pages.of} pages (${pages.date}), demo of ${demo.date}`);

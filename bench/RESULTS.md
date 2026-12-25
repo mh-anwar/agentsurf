@@ -1,5 +1,11 @@
 # Current checkpoint
 
+**December 25, 232 unseen WebBench tasks on 120 sites, three tools** ([reports/webbench-sealed-v3](reports/webbench-sealed-v3/README.md)): agentsurf passed 121,
+Playwright MCP 94 (p = 0.002), Chrome DevTools MCP 96 (p = 0.006). On the 96 sites open to everybody 100, 90 and 91 of 175: no difference shown. Median input tokens 73k, 235k, 326k.
+
+**December 24, 60 unseen WebVoyager tasks, six tools** ([reports/webvoyager-sealed-v2-2026-12-24](reports/webvoyager-sealed-v2-2026-12-24/README.md)): 45 to 49 of 60 for every tool, a tie;
+agentsurf read the fewest tokens.
+
 **December 22, 41 unseen WebVoyager tasks, six tools** ([reports/webvoyager-sealed-2026-12-22](reports/webvoyager-sealed-2026-12-22/README.md)):
 passed 27 to 29 of 41 for every tool, a tie; median input tokens 40k for agentsurf, 58k browser-use, 109k Playwright MCP, 152k
 agent-browser, 158k Lightpanda MCP, 185k Chrome DevTools MCP.
