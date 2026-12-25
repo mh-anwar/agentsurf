@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="178" viewBox="0 0 860 178" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" role="img" aria-label="agentsurf 121/232, 73k tokens; Playwright MCP 94/232, 235k tokens; Chrome DevTools MCP 96/232, 326k tokens">
+<text x="0" y="22" font-size="15" font-weight="600" fill="#efefef">Tasks passed</text>
+<text x="0" y="41" font-size="12" fill="#9c9c9c">of 232 on 120 live websites, higher is better</text>
+<path d="M160 56V170" stroke="#3a3a3a"/>
+<text x="150" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#efefef">agentsurf</text><path d="M160 62h186.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-186.0z" fill="#338ced"/><text x="358.0" y="75.5" font-size="13" font-weight="600" fill="#efefef">121</text>
+<text x="150" y="109.5" text-anchor="end" font-size="13" fill="#9c9c9c">Playwright MCP</text><path d="M160 96h143.6a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-143.6z" fill="#6b6b6b"/><text x="315.6" y="109.5" font-size="13" fill="#9c9c9c">94</text>
+<text x="150" y="143.5" text-anchor="end" font-size="13" fill="#9c9c9c">Chrome DevTools MCP</text><path d="M160 130h146.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-146.7z" fill="#6b6b6b"/><text x="318.7" y="143.5" font-size="13" fill="#9c9c9c">96</text>
+<text x="570" y="22" font-size="15" font-weight="600" fill="#efefef">Tokens read per task</text>
+<text x="570" y="41" font-size="12" fill="#9c9c9c">median, lower is better</text>
+<path d="M570.5 56V170" stroke="#3a3a3a"/>
+<text x="560.5" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#efefef">agentsurf</text><path d="M570.5 62h38.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-38.7z" fill="#338ced"/><text x="621.2" y="75.5" font-size="13" font-weight="600" fill="#efefef">73k</text>
+<text x="560.5" y="109.5" text-anchor="end" font-size="13" fill="#9c9c9c">Playwright MCP</text><path d="M570.5 96h132.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-132.8z" fill="#6b6b6b"/><text x="715.3" y="109.5" font-size="13" fill="#9c9c9c">235k</text>
+<text x="560.5" y="143.5" text-anchor="end" font-size="13" fill="#9c9c9c">Chrome DevTools MCP</text><path d="M570.5 130h186.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-186.0z" fill="#6b6b6b"/><text x="768.5" y="143.5" font-size="13" fill="#9c9c9c">326k</text>
+</svg>

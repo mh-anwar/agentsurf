@@ -2,10 +2,21 @@
 
 # agentsurf
 
-**The browser that gives your AI agent less to read.** One MCP tool that runs several browser steps per call.
+**Let your AI agent use the web without burning through tokens.**
 
 <!-- figures:lead -->
-On 232 tasks nobody had seen, on 120 live sites, it passed **121, against 94 for Playwright MCP and 96 for Chrome DevTools MCP**, on a median of **73k tokens per task instead of 235k and 326k**. Most of that lead is getting into sites that refuse the others: on the 96 that let everybody in, no difference was shown. On 60 easier tasks all six tools we ran were equally accurate, and agentsurf read the least.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/headline-dark.svg">
+  <img src="assets/headline-light.svg" width="860" alt="Two bar charts, 232 tasks on 120 live websites. Tasks passed: agentsurf 121, Playwright MCP 94, Chrome DevTools MCP 96. Tokens read per task: 73k, 235k and 326k.">
+</picture>
+
+Agents using agentsurf **finished 29% more tasks than with Playwright MCP and read about a third of the tokens**. Most of the extra tasks were on sites that turn other browser tools away; where every tool gets in, the finish rates were too close to call. [All the numbers](#the-numbers).
+
+Most browser tools do one thing per call, and your agent rereads the whole conversation after each one. agentsurf does the lot in one go:
+
+```js
+open('shop.example'); click('Pricing'); find('per month')
+```
 <!-- /figures -->
 
 ## One task, two tools
@@ -14,7 +25,7 @@ The same question for the same model: *which book in the Poetry category of book
 are in stock?* Each block is one turn of the model; its height is what the model had to read.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/demo-dark.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/demo-dark.svg">
   <img src="assets/demo-light.svg" width="860" alt="Both tools gave the same answer. The blocks for agentsurf add up to less than half the height of those for Playwright MCP. Figures below.">
 </picture>
 
@@ -79,7 +90,7 @@ For any other MCP client:
 ### Easier tasks: 60 on 13 sites, six tools
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts: tasks passed, which is a tie, and tokens read per task, where agentsurf is lowest. The table below has the figures.">
 </picture>
 
