@@ -884,7 +884,8 @@ export class PageDriver {
         try {
           host = new URL(url).hostname;
         } catch {}
-        if (host && this.opts.isTracker(host)) {
+        // (an ad company's own site needs what it is made of)
+        if (host && this.opts.isTracker(host) && !(this.navOrigin && registrable(host) === registrable(new URL(this.navOrigin).hostname))) {
           this.counters.trackers++;
           await fail();
           return;

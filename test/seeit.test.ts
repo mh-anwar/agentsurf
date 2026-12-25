@@ -7,7 +7,8 @@ import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentsurf } from '../src/index.ts';
+import { compile, createAgentsurf, parseHtml } from '../src/index.ts';
+import { blockText } from '../src/blocks.ts';
 import { elsewhere } from '../src/nextstep.ts';
 import { loadPolicy } from '../src/guard/index.ts';
 
@@ -339,4 +340,9 @@ describe('gaps found by comparing with what is visible', () => {
     for (const t of ['A guide for your journey', 'Slotted on a dark card', 'Beside its dark box']) assert.ok(a.first.includes(t), t + '\n' + a.first);
     assert.doesNotMatch(a.first, /Invisible/);
   });
+});
+
+it('the bare label over an ad is left out; a heading, a link or a sentence about advertising is not', () => {
+  const page = compile(parseHtml('<title>News</title><main><p>First story, told at some length.</p><div>Advertisement</div><p>ADVERTISEMENT - Continue Reading Below</p><h2>Advertisement</h2><p>The advertisement was banned in May.</p><a href="/ads">Advertisement</a></main>'), 'https://x.test/', { tier: 'wire' });
+  assert.deepEqual(page.blocks.map(blockText), ['First story, told at some length.', 'Advertisement', 'The advertisement was banned in May.', 'Advertisement']);
 });

@@ -116,6 +116,8 @@ function nameFromHref(href: string): string {
   }
 }
 
+const AD_LABEL = /^\s*advertisement(?:\s*[-–—]\s*(?:continue|scroll) (?:reading )?(?:below|to continue))?\s*$/i;
+
 export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const meta = doc.meta;
   const maxBlocks = o.maxBlocks ?? MAX_BLOCKS;
@@ -292,6 +294,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const emit = (k: BlockKind, i: Inline[], extra?: Partial<Block>) => {
     if (!i.length || blocks.length >= maxBlocks) return;
+    // the label over an empty ad slot
+    if (i.length === 1 && k === 'p' && typeof i[0] === 'string' && AD_LABEL.test(i[0])) return;
     const b: Block = { k, r: region, i, hx: '' };
     if (form >= 0) b.fm = form;
     if (extra) Object.assign(b, extra);
