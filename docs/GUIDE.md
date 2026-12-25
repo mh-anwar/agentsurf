@@ -1405,7 +1405,7 @@ patches.
 In an agent's call (MCP, `agentsurf run`, REST) a reply that ends on such a page is not a success and never starts with `ok:`.
 Its first line is `blocked: this site shows a bot check (HTTP 403), not the page` (or `refused the page` for a plain 402 or
 403, `is limiting requests` for a 429), and the second is one next step: the user's own browser when the extension was set
-up on this machine, a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
+up on this machine, the Wayback Machine's copy (`archived()`), a `search()` for another source, or waiting. A page with its content on it is not blocked, whatever its
 status or its words: a paywall that shows the article, an application served with a 403, a sign-in form, an article about
 captchas. `agentsurf test` reports the status as before and decides nothing by it.
 
@@ -1421,6 +1421,12 @@ What does work:
   for about 15 minutes. If an agent `open()`s a Google, Bing or DuckDuckGo results URL and gets a wall, agentsurf answers with
   its own `search()` results for the same query and says so on the page; if that finds nothing it reports that the engine is
   walling this address and suggests `search('...')`.
+- **`archived()` opens the page as the Wayback Machine last saw it.** For what does not change by the hour: instructions, articles,
+  press releases, documentation. Not for prices, listings or search results. `archived('example.com/page')` does the same for any public
+  page, also one that is gone. The newest copy is often a copy of the same bot check, so agentsurf takes the newest one the site answered
+  properly. Every reply that ends on a copy says from which day it is, and its forms cannot be filled in. web.archive.org is asked only
+  when the agent runs the step, and learns the page's address; private hosts, signed-in sessions, the user's own browser and addresses
+  with a token in them are refused. Sites that keep the Wayback Machine out have no copies. `AGENTSURF_DENY=web.archive.org` turns it off.
 - **Your own proxy.** `AGENTSURF_PROXY=http://host:port` (or `socks5://...`) sends every engine through a proxy you supply, for
   example one on a different network. agentsurf does not provide one.
 - **Your own Chrome.** A browser you use every day has history, logins and a clean reputation. Start it with a debugging port

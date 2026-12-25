@@ -14,7 +14,7 @@ import type { Act, Page } from './types.ts';
 
 const MISSED = /^(?:no match for |no line on this page has all |(?:.*\. )?0 records)/;
 /** the parameter of a results page that holds what was searched for */
-const QUERY = /^(?:q|query|search|search_?(?:term|query|text|words?)|s|k|keywords?|term|text|find_desc|ntt)$/i;
+export const QUERY = /^(?:q|query|search|search_?(?:term|query|text|words?)|s|k|keywords?|term|text|find_desc|ntt)$/i;
 
 const quote = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);

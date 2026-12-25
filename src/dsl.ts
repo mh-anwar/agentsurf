@@ -51,6 +51,7 @@ const ALIAS: Record<string, string> = {
   handledialog: 'dialog', acceptdialog: 'dialog', dialogs: 'dialog',
   resize: 'emulate', viewport: 'emulate', setviewportsize: 'emulate', setviewport: 'emulate', device: 'emulate', resizepage: 'emulate', geolocation: 'emulate', setgeolocation: 'emulate', timezone: 'emulate', locale: 'emulate', emulatemedia: 'emulate', setdevice: 'emulate',
   forward: 'forward', goforward: 'forward', go_forward: 'forward',
+  archive: 'archived', wayback: 'archived', archivedcopy: 'archived', cachedcopy: 'archived',
   dragto: 'drag', draganddrop: 'drag', dragndrop: 'drag',
   dblclick: 'click', doubleclick: 'click', rightclick: 'click', contextclick: 'click', contextmenu: 'click',
   pdf: 'shot', savepdf: 'shot', screencast: 'shot',
@@ -73,7 +74,7 @@ export const VERBS = new Set([
   'click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'hover', 'scroll', 'upload', 'wait',
   'expect', 'engine', 'confirm', 'js', 'console', 'network', 'dialog', 'emulate', 'forward', 'drag',
   'extract', 'each', 'fork', 'watch', 'cookies', 'profile', 'login', 'tab', 'tabs', 'newtab', 'bug', 'help', 'handoff',
-  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek', 'rehearse',
+  'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek', 'rehearse', 'archived',
 ]);
 
 /** Playwright locator builders: the string they carry is the target. */

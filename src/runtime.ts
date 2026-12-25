@@ -33,6 +33,7 @@ import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, ren
 import { existsSync, readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
+import { archiveHint, copyNote, copyOf } from './archive.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { registrable } from './net/psl.ts';
 import { liveStep } from './guard/actions.ts';
@@ -453,14 +454,16 @@ export class RunCtx {
   /** The one thing to do next about a refusal that can work. Never a way around a check: a person, another source, or time. */
   async refusalNext(kind: 'check' | 'refused' | 'limited'): Promise<string> {
     const p = this.page;
-    if (kind === 'limited') return 'next: leave this site alone for a while, then open the page again; more requests now make it longer';
+    const saved = await archiveHint(this);
+    if (kind === 'limited') return `next: leave this site alone for a while, then open the page again; more requests now make it longer${saved ? `. Meanwhile ${saved}` : ''}`;
     if (kind === 'check') {
       if (this.rec.own || this.rt.opts.userBrowser) return "next: handoff('Please complete the check on this page') asks the user, whose browser this is, and waits";
       // set up on this machine before, so it is likely to be there
       const { bridgeStateFile } = await import('./bridge/hub.ts');
       if (this.rt.deps.engines.chrome && existsSync(bridgeStateFile())) return `next: engine('mine'); open('${p.url.replace(/'/g, '%27')}') opens it in the user's own browser`;
     }
-    const u = new URL(this.rec.opened?.url ?? p.url);
+    const at = this.rec.opened?.url ?? p.url;
+    const u = new URL(copyOf(at)?.url ?? at);
     let path = u.pathname;
     try {
       path = decodeURIComponent(path);
@@ -468,7 +471,7 @@ export class RunCtx {
       // not UTF-8: as it is written
     }
     const words = path.split('/').map((x) => x.replace(/\.\w+$/, '')).flatMap((x) => x.split(/[^\p{L}\p{N}]+/u)).filter((x) => /\p{L}{3}/u.test(x));
-    return `next: search('${[u.hostname.replace(/^www\./, ''), ...words.slice(-6)].join(' ')}', site='web') looks for another source`;
+    return `next: ${saved ? `${saved}; ` : ''}search('${[u.hostname.replace(/^www\./, ''), ...words.slice(-6)].join(' ')}', site='web') looks for another source`;
   }
 
   /** Show text to the agent: redacted, counted against the budget, recorded for data-flow tracking. */
@@ -2516,8 +2519,8 @@ const VERBS: Record<string, VerbHandler> = {
       if (there(rc.page)) r = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
     }
     // Not one of the words is in the HTML, and the page has scripts: they may draw what was asked for (departures,
-    // standings). "No match" is only true once they have run.
-    if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
+    // standings). "No match" is only true once they have run. (A saved copy's scripts have no site to ask: 20 s for nothing.)
+    if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !copyOf(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
       await rc.escalate(`'${q}' is not in the page without its scripts`);
       if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
       return void rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
@@ -4031,6 +4034,8 @@ export class RuntimeImpl implements Runtime {
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
+    const copy = rc.interactive && rec.page ? copyNote(rec.page.url) : undefined;
+    if (copy) head.push('note: ' + copy);
     for (const n of rc.notes) head.push('note: ' + n);
     const sent = rc.interactive && rc.ctx.writes?.receipt();
     if (sent) head.push(sent);

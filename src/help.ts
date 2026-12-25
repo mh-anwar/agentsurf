@@ -97,10 +97,11 @@ Files already there are skipped, nothing is overwritten. max=30 files per call (
 Pictures that load as you scroll: scroll('bottom') first.`,
   },
   site: {
-    about: 'all the URLs of a site, crawling them, llms.txt',
+    about: 'all the URLs of a site, crawling them, llms.txt, the saved copy of a page that is refused or gone',
     text: `map() or map('docs.example.com', match='/docs/', depth=2, max=200) - URLs from the sitemap, else a bounded walk; map(save=1) keeps the list
 each('words', find='words', crawl=1) · collect(name='text', crawl=1, max=20) - visit the saved map, with a coverage receipt
-read('llms') opens the site's /llms.txt (read('llms-full') for the long one)`,
+read('llms') opens the site's /llms.txt (read('llms-full') for the long one)
+archived() - the page a site refused, as the Wayback Machine last saved it; archived('example.com/page') - any public page, also one that is gone. Only for reading, and it may be months old: the reply says from which day it is. Not for private or signed-in pages.`,
   },
   programs: {
     about: 'saved programs you can run by name; scheduled runs',
@@ -166,7 +167,7 @@ const ALIASES: Record<string, string> = {
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', read: 'extract', outline: 'extract',
   images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
-  map: 'site', crawl: 'site', sitemap: 'site', llms: 'site',
+  map: 'site', crawl: 'site', sitemap: 'site', llms: 'site', archived: 'site', archive: 'site', wayback: 'site', blocked: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
   shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
   look: 'checks', overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',

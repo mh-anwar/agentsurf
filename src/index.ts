@@ -276,6 +276,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   (await import('./looks.ts')).register(rt);
   (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
   (await import('./nextstep.ts')).register(rt); // after pagedata: the page's own data goes first
+  (await import('./archive.ts')).register(rt); // after checks and docs: wraps the steps that fill in forms
   if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
   return rt;
 }
