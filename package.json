@@ -29,7 +29,7 @@
     "test:live": "AGENTSURF_USAGE_TEST=1 AGENTSURF_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts",
     "smoke": "node scripts/smoke-package.mjs",
     "mcpb": "node scripts/mcpb.mjs",
-    "version": "node scripts/set-version.mjs && git add -A src/version.ts server.json gemini-extension.json plugins",
+    "version": "node scripts/set-version.mjs && node site/data.mjs && git add -A src/version.ts server.json gemini-extension.json plugins site/data/figures.json",
     "prepublishOnly": "npm run typecheck && npm test"
   },
   "optionalDependencies": {
