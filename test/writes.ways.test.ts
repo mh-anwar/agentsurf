@@ -26,29 +26,36 @@ const PAGES: Record<string, string> = {
   '/worker': page('<button id="go">Continue</button>', `const w=new Worker(URL.createObjectURL(new Blob(["onmessage=()=>fetch('"+location.origin+"/order',{method:'POST',body:'item=mug'})"])));document.getElementById('go').onclick=()=>w.postMessage(1)`),
 };
 
-let srv: Server;
+const servers: Server[] = [];
 let rt: RuntimeImpl;
-let base = '';
 let n = 0;
-let orders = 0;
 
-before(async () => {
-  srv = createServer((q, r) => {
+/** A shop of its own for each case, with its own record of orders: the cases run side by side. */
+async function shop(): Promise<{ base: string; orders: number }> {
+  const it = { base: '', orders: 0 };
+  const srv = createServer((q, r) => {
     if (q.method === 'POST') {
       q.resume();
-      if (/^\/(?:order|api\/o)\b/.test(q.url!)) orders++;
+      if (/^\/(?:order|api\/o)\b/.test(q.url!)) it.orders++;
       return void r.writeHead(200, { 'content-type': 'text/html' }).end(page('<p>Thank you</p>'));
     }
-    r.writeHead(200, { 'content-type': 'text/html' }).end((PAGES[q.url!.split('?')[0]!] ?? page('?')).replace('FRAME', base.replace('127.0.0.1', 'localhost')));
+    r.writeHead(200, { 'content-type': 'text/html' }).end((PAGES[q.url!.split('?')[0]!] ?? page('?')).replace('FRAME', it.base.replace('127.0.0.1', 'localhost')));
   }).listen(0, '127.0.0.1');
+  servers.push(srv);
   await new Promise((r) => srv.once('listening', r));
-  base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  it.base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  return it;
+}
+
+before(async () => {
   rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'consequential' } });
 });
 after(async () => {
   await rt?.close();
-  srv?.closeAllConnections();
-  srv?.close();
+  for (const srv of servers) {
+    srv.closeAllConnections();
+    srv.close();
+  }
 });
 
 const WAYS: [string, string, string][] = [
@@ -68,46 +75,46 @@ const WAYS: [string, string, string][] = [
   ['a worker of the page', '/worker', `click('Continue')`],
 ];
 
-describe('a consequential request, set off by', { skip: findBrowser() ? false : 'no Chromium' }, () => {
+describe('a consequential request, set off by', { concurrency: 5, skip: findBrowser() ? false : 'no Chromium' }, () => {
   for (const [what, path, steps] of WAYS)
     it(what, async () => {
       const s = `y${++n}`;
-      orders = 0;
+      const at = await shop();
       const go = (p: string) => rt.run(s, p, { interactive: true });
-      const r = await go(`engine('chrome'); open('${base}${path}'); ${steps}; find('answer')`);
+      const r = await go(`engine('chrome'); open('${at.base}${path}'); ${steps}; find('answer')`);
       await new Promise((x) => setTimeout(x, 700)); // what a page sends a moment later counts too
-      assert.equal(orders, 0, `sent without approval:\n${r.text}`);
+      assert.equal(at.orders, 0, `sent without approval:\n${r.text}`);
       assert.match(r.text, /POST \S+\/(?:order(?:\/check)?|api\/o): item \w+.*needs the user's approval/);
       const token = /confirm\('([0-9a-f]{8})'\)/.exec(r.text)![1];
       const last = steps.split('; ').at(-1);
       const done = await go(/it is held, not sent/.test(r.text) ? `confirm('${token}'); wait(1)` : `confirm('${token}'); ${last}; wait(1)`);
-      assert.equal(orders, 1, `after approval:\n${done.text}`);
+      assert.equal(at.orders, 1, `after approval:\n${done.text}`);
     });
 
   it('a beacon does not leave at all, neither the page\'s nor one of the agent\'s script', async () => {
-    orders = 0;
-    await rt.run('beacon', `engine('chrome'); open('${base}/plain'); js("navigator.sendBeacon('/order','item=mug')")`, { interactive: true });
+    const at = await shop();
+    await rt.run('beacon', `engine('chrome'); open('${at.base}/plain'); js("navigator.sendBeacon('/order','item=mug')")`, { interactive: true });
     await new Promise((x) => setTimeout(x, 700));
-    assert.equal(orders, 0);
+    assert.equal(at.orders, 0);
   });
 
   it('held in one tab, then a step in another: dropped, never sent, and the token does not release it there', async () => {
-    orders = 0;
+    const at = await shop();
     const go = (p: string) => rt.run('tabs', p, { interactive: true });
-    const r = await go(`engine('chrome'); open('${base}/button'); click('Continue')`);
+    const r = await go(`engine('chrome'); open('${at.base}/button'); click('Continue')`);
     const token = /it is held, not sent.*confirm\('([0-9a-f]{8})'\)/.exec(r.text)![1];
-    const other = await go(`tab('new', '${base}/plain'); js('1+1')`);
+    const other = await go(`tab('new', '${at.base}/plain'); js('1+1')`);
     assert.match(other.text, /note: the POST \/order that waited for approval was dropped, not sent/);
     await go(`confirm('${token}'); find('Plain')`);
     await go(`tab(1); find('Continue')`);
     await new Promise((x) => setTimeout(x, 700));
-    assert.equal(orders, 0);
+    assert.equal(at.orders, 0);
   });
 
   it('a form sent into a new tab does not leave at all (the new window is closed before it loads)', async () => {
-    orders = 0;
-    await rt.run('tab', `engine('chrome'); open('${base}/tab'); click('Continue')`, { interactive: true });
+    const at = await shop();
+    await rt.run('tab', `engine('chrome'); open('${at.base}/tab'); click('Continue')`, { interactive: true });
     await new Promise((x) => setTimeout(x, 700));
-    assert.equal(orders, 0);
+    assert.equal(at.orders, 0);
   });
 });

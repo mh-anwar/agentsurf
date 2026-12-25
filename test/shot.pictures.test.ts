@@ -1,9 +1,10 @@
 // A screenshot shows the page's pictures although the browser does not download them for text work: real pixel colours
 // from a page on "another site" (a made-up name mapped to this server, so nothing about it is local), and on localhost.
 
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
+import dns from 'node:dns';
 import { mkdtempSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -219,6 +220,21 @@ describe('js() and pictures', { concurrency: false }, () => {
   it('reading a picture gets the real one', async () => {
     await text('js1', '/plain');
     assert.equal((await run('js1', "js('document.images[0].naturalWidth')")).value, '300');
+  });
+
+  it('also when it is not yet known whether the site is on this machine: its name takes a while to look up', async () => {
+    const look = mock.method(dns.promises, 'lookup', async () => {
+      await new Promise((r) => setTimeout(r, 3500)); // the page is handed over after 3 s
+      throw new Error('no such name');
+    });
+    try {
+      await run('js4', "engine('chrome'); open('http://slow.example/plain')");
+      const r = await run('js4', "js('document.images[0].naturalWidth')");
+      assert.equal(r.value, '300', r.text);
+      assert.ok(look.mock.callCount() > 0, 'the name was looked up');
+    } finally {
+      look.mock.restore();
+    }
   });
 
   it('measuring one is told about the size of the blank one', async () => {

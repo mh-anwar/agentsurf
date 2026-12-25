@@ -367,6 +367,8 @@ export class PageDriver {
 
   /** pictures of this document answered with the blank one: address -> the frame that asked */
   private blanked = new Map<string, string>();
+  /** pictures asked for while it is still being looked up whether the site is on this machine */
+  private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
@@ -869,7 +871,7 @@ export class PageDriver {
       const routed = route?.pass ? undefined : route;
       const har = routed ? undefined : this.harFor(p, mainDoc);
       if (!mainDoc && !routed && !har?.answer) {
-        if (type === 'Image' && !this.opts.lightpanda && !(await this.wantsPictures())) {
+        if (type === 'Image' && !this.opts.lightpanda && !(await this.pictureWanted())) {
           this.counters.blocked++;
           if (this.blanked.size < 3000) this.blanked.set(url, String(p.frameId ?? ''));
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
@@ -1149,6 +1151,16 @@ export class PageDriver {
     }
   }
 
+  /** The same for one picture on its way. Finding out can take a while, and a step may need the pictures by then. */
+  private async pictureWanted(): Promise<boolean> {
+    this.undecided++;
+    try {
+      return (await this.wantsPictures()) || this.picturesOn;
+    } finally {
+      this.undecided--;
+    }
+  }
+
   /** The guard's verdict on something the page loads: one per origin, a refusal counted and noted once. */
   private async subVerdict(url: string): Promise<Verdict> {
     const guard = this.ctx?.guard;
@@ -1230,9 +1242,9 @@ export class PageDriver {
     for (const frame of this.styledFrames.splice(0)) await this.inFrame(frame, 'self.__awPicsOff&&self.__awPicsOff()').catch(noop);
   }
 
-  /** Pictures were blocked on this document, and none have been asked for since. */
+  /** Pictures were blocked on this document, or may be in a moment, and none have been asked for since. */
   get picturesBlocked(): boolean {
-    return this.blanked.size > 0 && !this.picturesOn;
+    return (this.blanked.size > 0 || this.undecided > 0) && !this.picturesOn;
   }
 
   /** How many pictures on the page have the blank one's size. */
