@@ -1,6 +1,6 @@
 # Plan for the sealed run of the third sample, written before it
 
-Status: **not run.** Places marked `[on the day]` are filled in, committed and pushed before the first run. Nothing else changes after that.
+Status: **filled in on 2026-12-25, before the first run.** Nothing in it changes after that.
 
 **Question.** On tasks and sites nobody has read or tuned on, does agentsurf pass more tasks than Playwright MCP and Chrome DevTools MCP, and is that still so on
 sites that refuse nobody?
@@ -10,10 +10,10 @@ sites that refuse nobody?
 - **Tasks:** the 232 tasks of `bench/public/sample-v3-all.json`, split `sealed-v3-all`: every sealed task that passed the [rules](../../public/SAMPLE-V3.md), on 120 sites.
   The first 80 are the frozen `sealed-v3`, unchanged. No site is in `dev-v3` or in WebVoyager. Nobody has read them. The file holds ids only, and the runner prints neither tasks nor the
   judge's reasons.
-- **Tools:** agentsurf at commit `[on the day]`, Playwright MCP `[on the day]`, Chrome DevTools MCP `[on the day]`, the last two at their newest release that day.
+- **Tools:** agentsurf at commit `56f741f` (`src` `3bcf5f7`), Playwright MCP 0.0.88, Chrome DevTools MCP 1.17.0, the last two at their newest release that day.
 - **Agent:** Claude Haiku through `claude -p`, 25 turns, 300 s, one run per tool and task: 696 runs. agentsurf starts every run with an empty home and an empty memory.
-- **Judge:** Claude Opus with the v3 instructions, hash `[on the day, from manifest.json]`. It does not see the tool's name. Why not Sonnet: below.
-- **Machines:** two, `[on the day: threads, country]`, behind one internet address, with the same Chromium, Node and `claude`, and nothing else heavy on them. Each does half of the sites, 6 and 8 tasks side by side, never two of one site.
+- **Judge:** Claude Opus with the v3 instructions, hash `cbf764ad91d1`. It does not see the tool's name. Why not Sonnet: below.
+- **Machines:** two, with 8 and 12 threads, in Canada, behind one internet address, with the same Chromium, Node and `claude`, and nothing else heavy on them. Each does half of the sites, 6 tasks side by side on each, never two of one site.
   The three runs of a task stay on one machine, back to back. Not under `heavy`. Load is recorded with every run. (Changed on 2026-12-25, before any run: it said one machine and two at a time, which left the machine idle and took 4.5 hours.)
 
 ## The two results named in advance
@@ -25,7 +25,7 @@ Both are reported next to each other, always. If they disagree, that is the find
 
 **Which sites are open is decided before the run.** On the day, on one of the machines that run the benchmark, `node bench/public/webbench.ts --open` looks at each of the 120 start pages twice with
 both probes, none of the tools. A site is open if at least one of the two looks let both in: status under 400, no robot check, at least 200 characters of text in Chromium. The file
-(`bench/public/data/webbench-open.jsonl`) is committed and pushed first. The runner refuses to start without it and pins its hash, so it cannot change afterwards. No task is dropped by it.
+(`bench/public/data/webbench-open.jsonl`) is committed and pushed first. The runner refuses to start without it and pins its hash, so it cannot change afterwards. No task is dropped by it. On 2026-12-25: 96 of the 120.
 
 **Statistics.** A site has one to five tasks, and they rise and fall together, so sites are resampled, not tasks: a 95% bootstrap interval over sites, and a sign-flip test that turns the sign of whole
 sites. "Better" or "worse" needs the interval to leave out zero and p < 0.05; anything else is reported as "no difference shown". Two results against two tools are four tests, not corrected, and that is said in the
@@ -84,7 +84,7 @@ So Opus stays.
 
 ## Cost and time
 
-From dev-v3: 40 s a run and $0.009 for the agent; judging was $0.17 a run there and $0.25 in the repeat. For 696 runs: about 40 minutes with 14 tasks side by side, about $6 for the agents, and **$120 to $175 for judging**, at list prices.
+From dev-v3: 40 s a run and $0.009 for the agent; judging was $0.17 a run there and $0.25 in the repeat. For 696 runs: about 45 minutes with 12 tasks side by side, about $6 for the agents, and **$120 to $175 for judging**, at list prices.
 
 ## On the day
 
@@ -95,7 +95,7 @@ From dev-v3: 40 s a run and $0.009 for the agent; judging was $0.17 a run there 
 
 ```
 node bench/public/run.ts --tools agentsurf,playwright-mcp,chrome-devtools-mcp \
-  --split sealed-v3-all --repeats 1 --shard 1/2 --jobs 6 --out <dir>     # on the other machine: --shard 2/2 --jobs 8
+  --split sealed-v3-all --repeats 1 --shard 1/2 --jobs 6 --out <dir>     # on the other machine: --shard 2/2 --jobs 6
 ```
 
 Then the two `shard-*` directories are copied together: `node bench/public/run.ts --merge --out <dir>`.
