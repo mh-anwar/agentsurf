@@ -509,6 +509,9 @@ export type ErrCode =
   | 'too_large'
   | 'internal';
 
+/** The one address that is no web page and can be opened all the same: an empty page, for scripts to draw on. */
+export const BLANK = 'about:blank';
+
 export class AwError extends Error {
   code: ErrCode;
   /** optional hint shown to the agent */

@@ -58,6 +58,7 @@ import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
 import {
   AwError,
+  BLANK,
   type Act,
   type Action,
   type StepInfo,
@@ -285,6 +286,7 @@ export function normalizeUrl(input: string, base?: string): string {
   // open(280) with a number this session never gave out: as a host it would be the address 0.0.1.24
   if (/^\d+$/.test(s)) throw new AwError('bad_request', `there is no link ${s} on this page`, "numbers come from the page view: view() shows the current ones, links('words') lists links with their addresses");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
+  if (s.toLowerCase() === BLANK) return BLANK;
   if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (!base || !/^https?:/.test(base))) return pathToFileURL(s).href;
   if (s.startsWith('//')) return 'https:' + s;
   if (/^[/?#.]/.test(s) && !/^\.\w/.test(s)) {
@@ -2295,9 +2297,10 @@ const VERBS: Record<string, VerbHandler> = {
     rc.passed = undefined;
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
+    if (!URL.canParse(url)) throw new AwError('bad_request', `not an address that can be opened: ${clipUrl(str(step.args[0]))}`, "open() takes web addresses, file:///full/path.html and about:blank (an empty page)");
     const u = new URL(url);
     await rc.outflow(u.pathname + u.search + u.hash, u.origin, u.hash ? undefined : u.href);
-    if (keepOpenPage(rc, step, url)) {
+    if (url !== BLANK && keepOpenPage(rc, step, url)) {
       // agents re-open the page they are on at the start of each call; the page stays between calls
       const o = rc.rec.opened;
       rc.note(o && o.url === url && pathOf(o.final) !== pathOf(url) ? `already on ${clipUrl(o.final)}, where ${clipUrl(url)} redirects; reload() fetches it again` : 'already on this page; reload() fetches it again');
@@ -2359,7 +2362,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   async reload(rc) {
     const p = rc.page;
-    if (!/^https?:/.test(p.url)) throw new AwError('bad_request', 'this page cannot be reloaded');
+    if (!/^https?:/.test(p.url) && p.url !== BLANK) throw new AwError('bad_request', 'this page cannot be reloaded');
     await rc.navigate({ url: p.url }, { tier: p.tier, push: false });
   },
 

@@ -458,7 +458,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
   try {
     if (!o.remove && entry && ephemeral(entry)) {
       entry = settle(entry, join(home, '.agentsurf', 'app'), !!o.dryRun);
-      notes.push(`copied to ${dirname(dirname(entry))} so it stays installed`);
+      notes.push(`${o.dryRun ? 'would be ' : ''}copied to ${dirname(dirname(entry))} so it stays installed`);
       command = [node, entry, 'mcp'];
     }
     if (!o.remove) launcher = writeLauncher(home, platform, command, !!o.dryRun);
@@ -493,9 +493,10 @@ export function setup(o: SetupOptions = {}): SetupResult {
 
   const out: string[] = [];
   const verb = o.dryRun ? 'would be ' : '';
-  if (o.remove) out.push('agentsurf: removing the MCP server entry');
+  if (o.dryRun) out.push('Dry run: nothing was changed.');
+  if (o.remove) out.push(`agentsurf: ${o.dryRun ? 'would remove' : 'removing'} the MCP server entry`);
   else {
-    out.push(`agentsurf is installed: ${entry}`);
+    out.push(`agentsurf ${o.dryRun ? 'would be' : 'is'} installed: ${entry}`);
     for (const n of notes) out.push(`  ${n}`);
   }
   if (!changes.length) out.push('No coding agent was found on this machine' + (asked.length ? ` matching: ${asked.join(', ')}` : '') + `.${o.remove ? '' : ` Name yours with --agent (${all.map((t) => t.id).join(', ')}), or add the server below to its MCP settings.`}`);
@@ -507,7 +508,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
   if (!o.remove) {
     const done = changes.filter((c) => c.action === 'added' || c.action === 'updated');
     if (done.length) {
-      out.push('', 'To start using it:');
+      out.push('', o.dryRun ? 'To start using it after a real setup:' : 'To start using it:');
       for (const c of done) out.push(`  ${c.name}: ${all.find((t) => t.id === c.agent)!.reload}`);
     }
     out.push(

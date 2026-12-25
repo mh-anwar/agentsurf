@@ -22,7 +22,7 @@ import { domHost, walkPictures } from '../pictures/find.ts';
 import { importsOf, parseSheet, styleSources, type Sheet } from '../style.ts';
 import { hash } from '../tree.ts';
 import type { Engine, Loaded, NavRequest, SessionCtx, Store } from '../types.ts';
-import { AwError } from '../types.ts';
+import { AwError, BLANK } from '../types.ts';
 import { detectBotWall } from './botwall.ts';
 import { createPageCache, type CacheOptions, type PageCache, type RawHop } from './cache.ts';
 import { decodeBody, isHtml, isTextual, parseContentType, sniff } from './decode.ts';
@@ -284,6 +284,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     } catch {
       throw new AwError('bad_request', `invalid URL: ${req.url.slice(0, 200)}`);
     }
+    if (req.url === BLANK) return { url: BLANK, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: 0, doc: parseHtml('', { url: BLANK }) };
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new AwError('unsupported', `the wire tier only loads http(s) URLs, not ${url.protocol}`);
     let method: 'GET' | 'POST' = req.method === 'POST' ? 'POST' : 'GET';
     let body = method === 'POST' ? req.body : undefined;
