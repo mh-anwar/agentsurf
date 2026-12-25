@@ -1,6 +1,6 @@
 {
   "name": "agentsurf",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "mcpName": "io.github.mh-anwar/agentsurf",
   "description": "A browser for agents, not people: one MCP tool, bounded token output, sessions that are data instead of processes.",
   "type": "module",

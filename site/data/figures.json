@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.2.0",
   "tasks": {
     "source": "bench/reports/webvoyager-sealed-v2-2026-12-24",
     "date": "2026-12-24",
