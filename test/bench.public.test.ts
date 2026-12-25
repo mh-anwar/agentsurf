@@ -11,7 +11,7 @@ import { hashBuild } from '../bench/public/builds.ts';
 import { timeSplit, unionMs } from '../bench/baselines/timing.ts';
 import { bootstrapCI, paired, signFlipP } from '../bench/public/stats.ts';
 import { cellKey, infraReason, lockDir, readResults, ResultsStore } from '../bench/public/store.ts';
-import { assignShards, siteGroup } from '../bench/public/shards.ts';
+import { assignShards, inParallel, siteGroup } from '../bench/public/shards.ts';
 import { build, buildV2, loadSample, staleReason } from '../bench/public/sample.ts';
 import { summarize, type Row } from '../bench/public/summary.ts';
 
@@ -213,6 +213,30 @@ describe('shards', () => {
       assert.deepEqual(new Set(flat), new Set(tasks.map((t) => siteGroup(t.web))));
       assert.deepEqual(assignShards(tasks, n), sites);
     }
+  });
+
+  test('--jobs: side by side, in order, never two of one site; an error stops new tasks and lets those under way finish', async () => {
+    const items = ['a1', 'a2', 'b1', 'c1', 'c2', 'd1'];
+    const began: string[] = [];
+    const now = new Set<string>();
+    let most = 0;
+    const work = (bad?: string) => async (x: string) => {
+      assert.ok(!now.has(x[0]!), `two of ${x[0]} at once`);
+      began.push(x);
+      now.add(x[0]!);
+      most = Math.max(most, now.size);
+      await new Promise((r) => setTimeout(r, x === 'a1' ? 30 : 10));
+      now.delete(x[0]!);
+      if (x === bad) throw new Error(x);
+    };
+    await inParallel(items, 3, (x) => x[0]!, work());
+    assert.deepEqual(began.slice(0, 3), ['a1', 'b1', 'c1']);
+    assert.deepEqual([...began].sort(), items);
+    assert.equal(most, 3);
+    began.length = 0;
+    await assert.rejects(inParallel(items, 3, (x) => x[0]!, work('b1')), /b1/);
+    assert.deepEqual(began, ['a1', 'b1', 'c1']);
+    assert.equal(now.size, 0);
   });
 });
 

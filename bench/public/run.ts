@@ -3,12 +3,13 @@
 //   node bench/public/run.ts --builds old=/path/dist/agentsurf.mjs,new=dist/agentsurf.mjs --split dev-v2 --repeats 3 --out dir
 //   node bench/public/run.ts --tools agentsurf,playwright-mcp [--split dev|sealed|all|dev-v2|sealed-v2|dev-v3|sealed-v3|sealed-v3-all]
 //        [--limit N] [--sites Allrecipes,ArXiv] [--tasks ESPN--6,ArXiv--9] [--model haiku] [--turns 25]
-//        [--repeats 1] [--timeout 300] [--out dir] [--shards N | --shard i/N] [--merge]
+//        [--repeats 1] [--timeout 300] [--out dir] [--jobs N | --shards N | --shard i/N] [--merge]
 //        [--rejudge [--unjudged-only]] [--summary-only]
 //
 // Order is task-major: for each task, every tool runs back to back (tool order rotated per task and repeat),
 // so live-site drift hits all tools alike. Tasks are interleaved across sites so --limit N covers many sites.
-// One runner is sequential; --shards runs several side by side, each with its own sites. Not under `heavy` (README.md).
+// --jobs N runs N tasks side by side, never two of one site. (--shards N: N runners, the sites dealt out beforehand; slower at
+// the end, for a run started that way.) Not under `heavy` (README.md).
 //
 // Results append to <out>/results.jsonl and are never rewritten (store.ts); finished (tool, task, repeat)
 // triples are skipped on resume. A task's runs are saved together once every tool has one, then judged
@@ -29,7 +30,7 @@ import { evidence, evidenceV3, pictures } from './evidence.ts';
 import { summarize, type Row } from './summary.ts';
 import { buildVariant, depDifference, hashBuild, inspectBuild, parseBuilds, type Build } from './builds.ts';
 import { cellKey, infraReason, readJsonl, readResults, ResultsStore, shardDirs } from './store.ts';
-import { assignShards, siteGroup } from './shards.ts';
+import { assignShards, inParallel, siteGroup } from './shards.ts';
 import { openSites } from './webbench.ts';
 import { checkTools } from './preflight.ts';
 
@@ -50,6 +51,7 @@ const { values } = parseArgs({
     out: { type: 'string', default: join(import.meta.dirname, '..', 'out', 'public') },
     shard: { type: 'string' },
     shards: { type: 'string' },
+    jobs: { type: 'string', default: '1' },
     merge: { type: 'boolean', default: false },
     rejudge: { type: 'boolean', default: false },
     'unjudged-only': { type: 'boolean', default: false },
@@ -343,59 +345,58 @@ async function runIn(dir: string, store: ResultsStore, mine: { task: PublicTask;
 
   console.error(`${mine.length} tasks x ${tools.length} tools x ${repeats} repeats, split ${split}, model ${values.model}, out ${dir}`);
   let failedInARow = 0, unfinished = 0;
-  for (let repeat = 1; repeat <= repeats; repeat++) {
-    for (const { task, i } of mine) {
-      // Rotate tool order per task (and per repeat) so no tool always goes first on a cold cache.
-      const rot = (i + repeat - 1) % tools.length;
-      const order = [...tools.slice(rot), ...tools.slice(0, rot)].filter((tool) => !store.has(cellKey({ tool, task: task.id, repeat })));
-      if (!order.length) continue;
-      const group: Row[] = [];
-      let failed: { tool: string; reason: string } | undefined;
-      for (const tool of order) {
-        const base = { tool, task: task.id, site: task.site, split: task.split, repeat, ques: task.ques, web: task.web, ref: task.ref, refType: task.refType, date: today };
-        const build = builds?.find((b) => b.name === tool);
-        if (build && hashBuild(build.path) !== checked!.find((b) => b.name === tool)!.sha256) throw new Error(`build ${tool} changed on disk during the run`);
-        const load = Math.round(loadavg()[0]! * 100) / 100;
-        try {
-          const r = await runAgentTask({
-            tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build ? (root) => buildVariant(build, join(root, 'agentsurf-home')) : tool === 'agentsurf' && sampleVersion === 3 ? freshAgentsurf : undefined,
-            prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs, finalPage: sampleVersion === 3,
-            // a new name each attempt: an earlier attempt's transcript stays
-            outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
-          });
-          const reason = infraReason(r);
-          if (reason) {
-            failed = { tool, reason };
-            break;
-          }
-          const a = extractAnswer(r.answer ?? '');
-          group.push({
-            ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
-            lastPage: sampleVersion === 3 ? evidenceV3(r.transcriptPath) : evidence(r.transcriptPath), ...(sampleVersion === 3 ? { finalPage: r.finalPage ?? null } : {}), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
-            outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
-            ...r.time, load, permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
-          });
-        } catch (e) {
-          failed = { tool, reason: `harness error: ${(e as Error).message.slice(0, 300)}` };
+  const units = Array.from({ length: repeats }, (_, k) => mine.map((m) => ({ ...m, repeat: k + 1 }))).flat();
+  await inParallel(units, integer('jobs', values.jobs, 64), ({ task }) => siteGroup(task.web), async ({ task, i, repeat }) => {
+    // Rotate tool order per task (and per repeat) so no tool always goes first on a cold cache.
+    const rot = (i + repeat - 1) % tools.length;
+    const order = [...tools.slice(rot), ...tools.slice(0, rot)].filter((tool) => !store.has(cellKey({ tool, task: task.id, repeat })));
+    if (!order.length) return;
+    const group: Row[] = [];
+    let failed: { tool: string; reason: string } | undefined;
+    for (const tool of order) {
+      const base = { tool, task: task.id, site: task.site, split: task.split, repeat, ques: task.ques, web: task.web, ref: task.ref, refType: task.refType, date: today };
+      const build = builds?.find((b) => b.name === tool);
+      if (build && hashBuild(build.path) !== checked!.find((b) => b.name === tool)!.sha256) throw new Error(`build ${tool} changed on disk during the run`);
+      const load = Math.round(loadavg()[0]! * 100) / 100;
+      try {
+        const r = await runAgentTask({
+          tool: (build ? 'agentsurf' : tool) as ToolId, mcp: build ? (root) => buildVariant(build, join(root, 'agentsurf-home')) : tool === 'agentsurf' && sampleVersion === 3 ? freshAgentsurf : undefined,
+          prompt: prompt(task), model: values.model, maxTurns: turns, timeoutMs, finalPage: sampleVersion === 3,
+          // a new name each attempt: an earlier attempt's transcript stays
+          outDir: join(dir, 'transcripts'), label: `${task.id.replace(/\W+/g, '_')}--${tool}--r${repeat}--${Date.now().toString(36)}`,
+        });
+        const reason = infraReason(r);
+        if (reason) {
+          failed = { tool, reason };
           break;
         }
-      }
-      if (failed) {
-        // the task's other runs are dropped too, so that what is compared was always run back to back
-        store.failure({ tool: failed.tool, task: task.id, repeat, reason: failed.reason, at: new Date().toISOString() });
-        console.error(`NOT SAVED ${failed.tool} ${task.id} r${repeat}: ${failed.reason.slice(0, 200)}`);
-        unfinished++;
-        if (++failedInARow >= 5) throw new Error('five failures in a row that say nothing about the tools (usage limit? sign-in?); run the same command again later');
-        continue;
-      }
-      failedInARow = 0;
-      await Promise.all(group.map(judgeRow));
-      store.append(...group);
-      for (const row of group) {
-        console.error(`${row.judge!.verdict.padEnd(7)} ${row.tool.padEnd(18)} ${task.id.padEnd(26)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} ${(row.durationMs / 1000).toFixed(0)}s tool=${row.toolMs === undefined ? '?' : (row.toolMs / 1000).toFixed(0)}s${row.error ? ' ERR ' + row.error.slice(0, 60) : ''}${sealed ? '' : ' | ' + row.judge!.reason.slice(0, 100)}`);
+        const a = extractAnswer(r.answer ?? '');
+        group.push({
+          ...base, model: r.model, answer: a.answer.slice(0, 3000), rawAnswer: (r.answer ?? '').slice(0, 4000), hasAnswerLine: a.hasLine,
+          lastPage: sampleVersion === 3 ? evidenceV3(r.transcriptPath) : evidence(r.transcriptPath), ...(sampleVersion === 3 ? { finalPage: r.finalPage ?? null } : {}), turns: r.turns, toolCalls: r.toolCalls, totalInputTokens: r.totalInputTokens,
+          outputTokens: r.outputTokens, toolResultTokens: r.toolResultTokens, costUsd: r.costUsd, durationMs: r.durationMs,
+          ...r.time, load, permissionDenials: r.permissionDenials, error: r.error, transcript: r.transcriptPath, at: new Date().toISOString(),
+        });
+      } catch (e) {
+        failed = { tool, reason: `harness error: ${(e as Error).message.slice(0, 300)}` };
+        break;
       }
     }
-  }
+    if (failed) {
+      // the task's other runs are dropped too, so that what is compared was always run back to back
+      store.failure({ tool: failed.tool, task: task.id, repeat, reason: failed.reason, at: new Date().toISOString() });
+      console.error(`NOT SAVED ${failed.tool} ${task.id} r${repeat}: ${failed.reason.slice(0, 200)}`);
+      unfinished++;
+      if (++failedInARow >= 5) throw new Error('five failures in a row that say nothing about the tools (usage limit? sign-in?); run the same command again later');
+      return;
+    }
+    failedInARow = 0;
+    await Promise.all(group.map(judgeRow));
+    store.append(...group);
+    for (const row of group) {
+      console.error(`${row.judge!.verdict.padEnd(7)} ${row.tool.padEnd(18)} ${task.id.padEnd(26)} r${repeat} calls=${row.toolCalls} in=${row.totalInputTokens} ${(row.durationMs / 1000).toFixed(0)}s tool=${row.toolMs === undefined ? '?' : (row.toolMs / 1000).toFixed(0)}s${row.error ? ' ERR ' + row.error.slice(0, 60) : ''}${sealed ? '' : ' | ' + row.judge!.reason.slice(0, 100)}`);
+    }
+  });
   if (unfinished) {
     console.error(`${unfinished} task runs are unfinished; run the same command again`);
     process.exitCode = 1;

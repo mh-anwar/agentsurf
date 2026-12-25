@@ -105,6 +105,13 @@ command. A changed sample, model, turn limit, timeout, judge model or build is r
   dropped too, so a pair was always run back to back.
 - `--rejudge` appends to `rejudge.jsonl`; the newest verdict counts, the older ones stay.
 
+### Side by side
+
+`--jobs N` runs N tasks at a time from one list, never two of one site, so nobody waits for a slow share. Agents mostly wait for sites and for the
+model: two at a time used a third of one core. Use about **one job per 1.5 threads** (6 on 8 threads, 8 on 12), less if something else runs there. Two
+machines: `--shard 1/2 --jobs 6` on one, `--shard 2/2 --jobs 8` on the other, then copy the `shard-*` directories together and `--merge`. A task's runs
+stay on one machine, back to back.
+
 ### Shards
 
 `--shards N` starts N runners, each with its own sites (by registrable domain, so Google's services stay
