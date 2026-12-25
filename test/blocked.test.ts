@@ -115,6 +115,11 @@ describe('blocked:', () => {
     assert.match(plain.text, /not waited: this site is limiting requests/);
     assert.ok(check.ms > 9000 && check.ms < 20_000, `${check.ms} ms`);
     assert.match(check.text, /still the site's bot check after 1\d s/);
+    const s = `c${n++}`;
+    await run(`engine('chrome'); open('${url}/check200'); wait('Prices', timeout=1)`, s);
+    const t0 = Date.now();
+    assert.match((await run(`wait('Prices', timeout=40)`, s)).text, /still the site's bot check after 2 s/);
+    assert.ok(Date.now() - t0 < 6000, 'the same check a second time');
     // one that lets the visitor through by itself is still waited for
     assert.match(passes.text, /^ok:/);
     assert.match(passes.text, /cables/);

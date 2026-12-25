@@ -19,7 +19,7 @@ import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
-import { findSearch, narrowBox, NEEDS_SCRIPTS, searchBox, SearchClock, typeSearch } from './findsearch.ts';
+import { findSearch, narrowBox, NEEDS_SCRIPTS, SEARCH_LIMIT_MS, searchBox, SearchClock, typeSearch } from './findsearch.ts';
 import { answerFor, fewerWords, fillTemplate, knowsSearch, namesAny, openSearchLink, openSearchTemplate, respell, samePageAgain, spells, templateFrom } from './sitesearch.ts';
 import { arranged } from './arranged.ts';
 import { actText, blockText, words } from './blocks.ts';
@@ -1983,6 +1983,9 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
   let unsure: string | undefined;
   // the address its form led to, for nothing: typing that leads there again is not waited for
   let dead: string | undefined;
+  /** The clock of the search has run out: what was found stands, and no other way is begun. */
+  const over = () => rc.interactive && clock.left() <= 0;
+  const late = `this site's own search gave nothing in ${Math.round(SEARCH_LIMIT_MS / 1000)} s`;
   const maybe = () => {
     if (rc.page.method === 'GET' && rc.page.status < 400 && !spells(from.url, q) && spells(rc.page.url, q) && !samePageAgain(from, rc.page) && new URL(rc.page.url).pathname.length > 1) unsure ??= rc.page.url;
   };
@@ -2018,7 +2021,7 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
     }
   }
   const said = rc.interactive ? await published(rc, from) : undefined;
-  if (said && said !== form) {
+  if (said && said !== form && !over()) {
     const back = rc.page.url;
     await rc.outflow(q, originOf(said));
     await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
@@ -2030,7 +2033,16 @@ async function searchHere(rc: RunCtx, q: string, clock = new SearchClock()): Pro
       await tell('searched this site');
       return true;
     }
-    await rc.navigate({ url: back });
+    // (the site calls this its search too: kept for when the time is up)
+    maybe();
+    if (over() && unsure) return await less(), true;
+    // (with a form, or a page only passed by, the next step opens another page anyway)
+    if (!form && !rc.passed && !over()) await rc.navigate({ url: back });
+  }
+  if (over()) {
+    if (!unsure) return late;
+    if (rc.page.url !== unsure) await rc.navigate({ url: unsure });
+    return await less(), true;
   }
   if (rc.passed) {
     // left before its scripts had drawn it, and its address led nowhere: open it as usual

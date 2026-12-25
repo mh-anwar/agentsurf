@@ -418,6 +418,8 @@ const STATES = new Set(['visible', 'hidden', 'enabled']);
 export const IDLE_MS = 2000;
 /** how long a wait on a bot check goes on, however long it was asked to be */
 const CHECK_MS = 10_000;
+/** …and one more wait on the same site's check, after one that did not get past it */
+const CHECK_AGAIN_MS = 2000;
 
 /** Is this wait more than `wait('text')` / `wait(2)`? Those two keep their original path. */
 export function isAdvancedWait(step: Step): boolean {
@@ -489,7 +491,10 @@ function waitAgain(step: Step, secs?: number): string | undefined {
  */
 export function waitMissed(rc: RunCtx, step: Step, e: unknown, o: { t0: number; asked?: number; still?: boolean; check?: boolean }): unknown {
   if (!(e instanceof AwError) || e.code !== 'timeout' || rc.ctx.signal?.aborted || /nothing more is on its way/.test(e.message)) return e;
-  if (o.check && rc.refusedBy()) return new AwError(e.code, `still the site's bot check after ${Math.max(1, Math.round((Date.now() - o.t0) / 1000))} s`, 'waiting longer does not pass it');
+  if (o.check && rc.refusedBy()) {
+    rc.rec.checked = new URL(rc.page.url).host;
+    return new AwError(e.code, `still the site's bot check after ${Math.max(1, Math.round((Date.now() - o.t0) / 1000))} s`, 'waiting longer does not pass it');
+  }
   if (o.still) return new AwError(e.code, e.message, 'read() shows the page; it is the answer to a form, read without scripts, so waiting does not change it');
   const ms = Date.now() - o.t0;
   const secs = Math.max(1, Math.round(ms / 1000));
@@ -509,7 +514,7 @@ async function waitVerb(rc: RunCtx, step: Step): Promise<void> {
   // what is waited for will not come on the site's refusal; a bot check may let a visitor through by itself, soon or not at all
   const no = rc.interactive && rc.rec.page && !spec.state ? rc.refusedBy() : undefined;
   if (no && no.kind !== 'check') throw new AwError('timeout', `not waited: ${no.line.replace(/^blocked: /, '')}, and waiting does not change that`);
-  const limit = Math.min(spec.timeoutMs ?? rc.ctx.timeoutMs, rc.waitLeft(), no ? CHECK_MS : Infinity);
+  const limit = Math.min(spec.timeoutMs ?? rc.ctx.timeoutMs, rc.waitLeft(), no ? (rc.rec.checked === new URL(rc.page.url).host ? CHECK_AGAIN_MS : CHECK_MS) : Infinity);
   if (no) spec.timeoutMs = limit;
   const t0 = Date.now();
   let target: number | undefined;

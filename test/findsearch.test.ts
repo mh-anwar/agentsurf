@@ -99,7 +99,7 @@ describe('what says it is the search', () => {
   });
 });
 
-type Answer = (u: URL, res: ServerResponse, req: IncomingMessage) => string | undefined;
+type Answer = (u: URL, res: ServerResponse, req: IncomingMessage) => string | null | undefined;
 const servers: Server[] = [];
 /** A site of its own (what is learned is learned per origin). */
 async function site(answer: Answer): Promise<{ base: string; hits: string[] }> {
@@ -109,6 +109,7 @@ async function site(answer: Answer): Promise<{ base: string; hits: string[] }> {
     if (!/favicon/.test(u.pathname)) hits.push(u.pathname + u.search);
     res.setHeader('content-type', 'text/html; charset=utf-8');
     const body = answer(u, res, req);
+    if (body === null) return; // (answered later)
     if (body === undefined && !res.headersSent) res.statusCode = 404;
     res.end(`<!doctype html>${body ?? '<title>Gone</title><p>There is no such page here</p>'}`);
   });
@@ -295,6 +296,19 @@ describe('what is not a search is not called one', () => {
     assert.match(await run(`open('${s.base}/'); search('teapot')`), /note: no search box was found on \S+ earlier in this session, so it was not tried again; these are web results/);
     assert.deepEqual(s.hits, ['/'], 'only the page it was asked to open');
     assert.match(await run(`open('${s.base}/list'); search('teapot')`), /Results for teapot/, 'a page with a box is searched');
+  });
+  it('whose every page is slow: no further way is begun once the time is up, and the web stands in', async () => {
+    const home = `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>`;
+    const s = await site((u, res) => {
+      if (u.pathname !== '/s') return home;
+      setTimeout(() => res.writeHead(302, { location: '/' }).end(), 8000);
+      return null;
+    });
+    const t0 = Date.now();
+    const t = await ask(s.base, 'kettle');
+    assert.match(t, /note: this site's own search gave nothing in 8 s; these are web results/);
+    assert.ok(Date.now() - t0 < 13_000, `took ${Date.now() - t0} ms`);
+    assert.deepEqual(s.hits, ['/', '/s?q=kettle', '/'], 'the front page is not opened once more to type into');
   });
   it('says how the results are sorted, in its own line', async () => {
     const s = await site((u) => (u.pathname === '/' ? `<title>Shop</title><form action="/s"><input type=search name=q></form><main>${filler}</main>` : results(u.searchParams.get('q')!).replace('<ul>', '<p>Sort by: Relevance | <a href="?new">Newest</a></p><ul>')));
