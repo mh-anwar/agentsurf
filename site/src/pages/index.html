@@ -1,11 +1,11 @@
-title: agentsurf: a browser that gives your AI agent less to read
-description: One MCP tool that runs several browser steps per call. It passed {{hard.agentsurf.passed}} of {{hard.of}} live-web tasks, Playwright MCP {{hard.playwright-mcp.passed}}, on {{hard.agentsurf.tokens}} tokens per task instead of {{hard.playwright-mcp.tokens}}. Free, MIT.
+title: agentsurf: let your AI agent use the web without burning through tokens
+description: A browser for AI agents that does several steps in one call. In our test, agents read about a third of the tokens they did with Playwright MCP. Free, MIT.
 ---
 <section class="opening">
 <div class="wrap">
-<h1>The browser that gives your agent less to read</h1>
+<h1>Let your agent use the web without burning through tokens</h1>
 <div class="stack">
-<p>agentsurf lets an AI agent use the web through one tool that takes several steps per call. On {{hard.of}} unseen live-web tasks it passed {{hard.agentsurf.passed}} and Playwright MCP {{hard.playwright-mcp.passed}}, and it read {{hard.agentsurf.tokens}} tokens per task instead of {{hard.playwright-mcp.tokens}}.</p>
+<p>agentsurf opens the page, clicks and finds the answer in one call. On {{hard.sites}} live websites, agents using it finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP and read about a third of the tokens. Most of the extra tasks were on sites that turn other browser tools away.</p>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
 <p class="soft">Works with Claude Code, Codex, Cursor, VS Code, Gemini CLI and others. Or tell your agent: “Read <a href="install.md" class="nowrap">mh-anwar.github.io/agentsurf/install.md</a> and set it up.”</p>
 </div>
@@ -64,21 +64,21 @@ description: One MCP tool that runs several browser steps per call. It passed {{
 
 <section>
 <div class="wrap">
-<h2>{{tasks.of}} tasks on live websites</h2>
+<h2>{{hard.of}} tasks on {{hard.sites}} live websites</h2>
 <div class="pair">
 <div class="stack">
-<h3>Tokens read per task</h3>
-{{bars.tokens}}
+<h3>Tasks passed</h3>
+{{bars.hard.passed}}
 </div>
 <div class="stack">
-<h3>Seconds per task</h3>
-{{bars.seconds}}
+<h3>Tokens read per task</h3>
+{{bars.hard.tokens}}
 </div>
 </div>
 <div class="stack prose" style="margin-top:2rem">
-<p>In a harder test of {{hard.of}} tasks on {{hard.sites}} sites, agentsurf passed {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}} and Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}. Most of that lead is getting into sites that refuse the others; on the {{hard.open.sites}} sites open to all, no difference was shown.</p>
-<p>The charts show {{tasks.of}} easier tasks with six tools. Lower is better in both charts; the bars are medians. Every tool passed between {{tasks.lowest}} and {{tasks.highest}} of the {{tasks.of}} tasks, which is a tie. No tool was shown to be faster than agentsurf. Playwright MCP and Chrome DevTools MCP were about as fast; the other three were slower on average.</p>
-<p>Most of these tokens are read from the provider's cache at a lower price, so the gap in cost is smaller: {{agentsurf.cost}} per task for agentsurf, {{playwright-mcp.cost}} for Playwright MCP.</p>
+<p>agentsurf mostly pulled ahead on sites that turn other tools away. On the {{hard.open.sites}} sites open to all, the pass rates were too close to call. Speed was about the same.</p>
+<p>On {{tasks.of}} easier tasks we compared six tools. All of them passed {{tasks.lowest}} to {{tasks.highest}}, which is a tie, and agentsurf read the least: {{agentsurf.tokens}} tokens per task, against {{browser-use.tokens}} for the next best and {{playwright-mcp.tokens}} for Playwright MCP.</p>
+<p>Most of these tokens are read from the provider's cache at a lower price, so the gap in cost is smaller: {{agentsurf.cost}} per easier task for agentsurf, {{playwright-mcp.cost}} for Playwright MCP.</p>
 <p>One site, Allrecipes, refused agentsurf and let Lightpanda in. One run per task, one small model, one day, run by us. <a href="numbers/">All figures and their limits</a>, and the <a href="{{tasks.raw}}">raw results</a>.</p>
 </div>
 </div>

@@ -127,10 +127,10 @@ class Page {
       Object.defineProperty(win.navigator, 'userAgent', { get: () => msg.userAgent, configurable: true });
       Object.defineProperty(win.navigator, 'appVersion', { get: () => msg.userAgent.replace(/^Mozilla\//, ''), configurable: true });
     } catch {}
-    for (const [store, data] of [[win.localStorage, msg.local], [win.sessionStorage, msg.session]] as const)
+    for (const [store, data] of [['localStorage', msg.local], ['sessionStorage', msg.session]] as const)
       for (const k of Object.keys(data || {}))
         try {
-          store.setItem(k, String(data[k]));
+          win[store].setItem(k, String(data[k])); // (about:blank has none: reading it throws there, as in a browser)
         } catch {}
     // the extractor asks "does a script listen for clicks here?" with this event
     win.addEventListener(this.probe, (e: any) => {

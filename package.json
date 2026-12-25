@@ -2,7 +2,7 @@
   "name": "agentsurf",
   "version": "0.2.0",
   "mcpName": "io.github.mh-anwar/agentsurf",
-  "description": "A browser for agents, not people: one MCP tool, bounded token output, sessions that are data instead of processes.",
+  "description": "Let your AI agent use the web without burning through tokens. A browser for agents: one MCP tool, several steps per call.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -23,7 +23,7 @@
     "build": "node scripts/build.mjs",
     "prepare": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --test --test-concurrency=2 test/*.test.ts",
+    "test": "node scripts/test.mjs",
     "test:webkit": "scripts/with-webkit.sh node --test test/xbrowser.*.test.ts",
     "bench": "AGENTSURF_USAGE_TEST=1 node bench/run.ts",
     "test:live": "AGENTSURF_USAGE_TEST=1 AGENTSURF_LIVE_TESTS=1 node --test --test-concurrency=2 test/search.live.test.ts",

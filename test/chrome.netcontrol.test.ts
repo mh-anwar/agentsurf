@@ -316,10 +316,16 @@ describe('emulation additions', { concurrency: false }, () => {
     const off = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(await go('e2', `emulate(throttle='off'); ${fetchMs}`))?.[1]);
     assert.ok(off < 1000, `throttle off: ${off} ms`);
 
-    const t = await go('e3', `${open()}; emulate(cpu=6); js('(()=>{let n=0;const t=performance.now();while(performance.now()-t<80){for(let i=0;i<2e4;i++)n++}return n})()')`);
-    const slowN = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(t)?.[1]);
-    const t0 = await go('e3', `emulate(cpu=1); js('(()=>{let n=0;const t=performance.now();while(performance.now()-t<80){for(let i=0;i<2e4;i++)n++}return n})()')`);
-    const fastN = Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(t0)?.[1]);
+    // the best of each, looked at in turns until it is clear: a machine busy with something else takes from both
+    const work = "js('(()=>{let n=0;const t=performance.now();while(performance.now()-t<80){for(let i=0;i<2e4;i++)n++}return n})()')";
+    const count = async (steps: string) => Number(/(?:^|\n)(\d+)(?:\n|$)/.exec(await go('e3', `${steps}; ${work}`))?.[1]);
+    let slowN = 0;
+    let fastN = 0;
+    await go('e3', open());
+    for (let i = 0; i < 12 && !(fastN > slowN * 2); i++) {
+      slowN = Math.max(slowN, await count('emulate(cpu=6)'));
+      fastN = Math.max(fastN, await count('emulate(cpu=1)'));
+    }
     assert.ok(fastN > slowN * 2, `iterations in 80 ms: cpu=1 ${fastN}, cpu=6 ${slowN}`);
   });
 

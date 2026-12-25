@@ -80,6 +80,8 @@ const bars = (label, ids, value, text) => {
 const H = F.hard, HT = ['agentsurf', 'playwright-mcp', 'chrome-devtools-mcp'], rivals = HT.slice(1);
 Object.assign(CLAIMS, {
   'harder tasks: agentsurf passed more than both on all sites, shown': rivals.every((t) => H.all.tools[t].against.passed.verdict === 'worse'),
+  'harder tasks: about a third of the tokens of Playwright MCP': Math.abs(H.all.tools.agentsurf.tokens / H.all.tools['playwright-mcp'].tokens - 1 / 3) < 0.04,
+  'harder tasks: most of the lead over both is on the sites that are not open': rivals.every((t) => H.closed.tools.agentsurf.passed - H.closed.tools[t].passed > (H.all.tools.agentsurf.passed - H.all.tools[t].passed) / 2),
   'harder tasks: on open sites its lead is not shown': rivals.every((t) => H.open.tools[t].against.passed.verdict === 'no difference shown' && H.open.tools[t].passed < H.open.tools.agentsurf.passed),
   'harder tasks: both others needed more tokens and calls, p < 0.001': rivals.every((t) => ['tokens', 'calls'].every((m) => H.all.tools[t].against[m].verdict === 'worse' && H.all.tools[t].against[m].p < 0.001)),
   'harder tasks: no difference in time shown': rivals.every((t) => H.all.tools[t].against.seconds.verdict === 'no difference shown'),
@@ -132,13 +134,15 @@ const V = {
   'table.tasks': table(taskHead, byTokens.map(taskRow), { cls: 'wide', caption: taskCaption }),
   'table.time': table(['', 'Median', 'Mean', 'In the tool', 'Against agentsurf'], [...byTokens].sort((a, b) => T[a].secondsMean - T[b].secondsMean).map((t) => [t === 'agentsurf', NAMES[t], s1(T[t].seconds), s1(T[t].secondsMean), s1(T[t].toolSeconds), t === 'agentsurf' ? '' : `${T[t].against.seconds.verdict === 'worse' ? 'slower' : T[t].against.seconds.verdict === 'better' ? 'faster' : 'no difference shown'}, ${pv(T[t].against.seconds.p)}`]), { cls: 'wide', caption: 'Seconds per task. “In the tool” is the median time spent waiting for the tool; the rest is the model. The last column compares the means task by task.' }),
   'hard.of': H.all.of, 'hard.sites': H.all.sites, 'hard.date': day(H.date), 'hard.raw': raw(H.source), 'hard.open.sites': H.open.sites, 'hard.open.of': H.open.of, 'hard.closed.sites': H.closed.sites, 'hard.closed.of': H.closed.of, 'hard.commit': H.all.tools.agentsurf.version,
-  ...Object.fromEntries(HT.flatMap((t) => [[`hard.${t}.passed`, H.all.tools[t].passed], [`hard.${t}.share`, `${Math.round((100 * H.all.tools[t].passed) / H.all.of)}%`], [`hard.${t}.open`, H.open.tools[t].passed], [`hard.${t}.closed`, H.closed.tools[t].passed], [`hard.${t}.tokens`, k(H.all.tools[t].tokens)], ...(t === 'agentsurf' ? [] : [[`hard.${t}.p`, pv(H.all.tools[t].against.passed.p)], [`hard.${t}.open.p`, pv(H.open.tools[t].against.passed.p)]])])),
+  ...Object.fromEntries(HT.flatMap((t) => [[`hard.${t}.passed`, H.all.tools[t].passed], [`hard.${t}.share`, `${Math.round((100 * H.all.tools[t].passed) / H.all.of)}%`], [`hard.${t}.open`, H.open.tools[t].passed], [`hard.${t}.closed`, H.closed.tools[t].passed], [`hard.${t}.tokens`, k(H.all.tools[t].tokens)], ...(t === 'agentsurf' ? [] : [[`hard.${t}.more`, `${Math.round(100 * (H.all.tools.agentsurf.passed / H.all.tools[t].passed - 1))}%`], [`hard.${t}.p`, pv(H.all.tools[t].against.passed.p)], [`hard.${t}.open.p`, pv(H.open.tools[t].against.passed.p)]])])),
   'table.hard': table(hardHead, HT.map(hardRow), { cls: 'wide', caption: `${H.all.of} tasks on ${H.all.sites} live sites, ${day(H.date)}. Tokens, calls, seconds and cost are medians per task over all sites.` }),
   'agentsurf.commit': T.agentsurf.version, 'allrecipes.of': allrecipes.of,
   'table.pages': table(['', 'Tokens, one page view', 'Tool definitions, sent every turn'], pageIds.map(pageRow), { caption: `Median of ${F.pages.of} live pages, ${day(F.pages.date)}, one tokenizer for all.` }),
   'bars.tokens': bars('Median tokens read per task', byTokens, (t) => T[t].tokens, (t) => k(T[t].tokens)),
   'bars.passed': bars(`Tasks passed of ${F.tasks.of}`, byTokens, (t) => T[t].passed, (t) => T[t].passed),
   'bars.seconds': bars('Median seconds per task', byTokens, (t) => T[t].seconds, (t) => s1(T[t].seconds)),
+  'bars.hard.passed': bars(`Tasks passed of ${H.all.of}`, HT, (t) => H.all.tools[t].passed, (t) => H.all.tools[t].passed),
+  'bars.hard.tokens': bars('Median tokens read per task', HT, (t) => H.all.tools[t].tokens, (t) => k(H.all.tools[t].tokens)),
   'lane.agentsurf': lane('agentsurf', '<div class="spare"><img src="assets/wave.webp" width="600" height="640" alt=""></div>'),
   'lane.playwright': lane('playwright-mcp', ''),
   'log.agentsurf': demoLog('agentsurf'), 'log.playwright': demoLog('playwright-mcp'),
@@ -169,9 +173,22 @@ const fill = (text, where, extra = {}) => text.replace(/\{\{([\w.-]+)\}\}/g, (_,
 });
 
 // ---- README.md: the blocks between <!-- figures:name --> and <!-- /figures -->
+// npm rewrites the src of a README's pictures to GitHub but not srcset: a relative one is a broken picture there in dark mode
+const DARK = 'https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/';
 const mdRow = (cells) => `| ${cells.join(' | ')} |`;
 const README = {
-  lead: fill(`On {{hard.of}} tasks nobody had seen, on {{hard.sites}} live sites, it passed **{{hard.agentsurf.passed}}, against {{hard.playwright-mcp.passed}} for Playwright MCP and {{hard.chrome-devtools-mcp.passed}} for Chrome DevTools MCP**, on a median of **{{hard.agentsurf.tokens}} tokens per task instead of {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}**. Most of that lead is getting into sites that refuse the others: on the {{hard.open.sites}} that let everybody in, no difference was shown. On {{tasks.of}} easier tasks all six tools we ran were equally accurate, and agentsurf read the least.`, 'README lead'),
+  lead: fill(`<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${DARK}headline-dark.svg">
+  <img src="assets/headline-light.svg" width="860" alt="Two bar charts, {{hard.of}} tasks on {{hard.sites}} live websites. Tasks passed: agentsurf {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}}, Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}. Tokens read per task: {{hard.agentsurf.tokens}}, {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}.">
+</picture>
+
+Agents using agentsurf **finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP and read about a third of the tokens**. Most of the extra tasks were on sites that turn other browser tools away; where every tool gets in, the finish rates were too close to call. [All the numbers](#the-numbers).
+
+Most browser tools do one thing per call, and your agent rereads the whole conversation after each one. agentsurf does the lot in one go:
+
+\`\`\`js
+open('shop.example'); click('Pricing'); find('per month')
+\`\`\``, 'README lead'),
   demo: fill(`Both runs gave the right answer ({{demo.answer}}). agentsurf read {{demo.agentsurf.tokens}} tokens in {{demo.agentsurf.seconds}} s, Playwright MCP {{demo.playwright-mcp.tokens}} in {{demo.playwright-mcp.seconds}} s. Each is the median of {{demo.repeats}} runs by tokens, with {{demo.model}} on {{demo.date}}; over all {{demo.repeats}} runs the median time was {{demo.agentsurf.median}} s and {{demo.playwright-mcp.median}} s. [Every call and reply is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
     fill('### Harder tasks: {{hard.of}} on {{hard.sites}} sites, three tools', 'README hard'), '',
@@ -184,7 +201,7 @@ const README = {
 - **Fewer tokens and calls** than either (p < 0.001). **Time:** no difference shown.`, 'README hard'), '',
     fill('### Easier tasks: {{tasks.of}} on {{tasks.sites}} sites, six tools', 'README numbers'), '',
     `<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="${DARK}benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts: tasks passed, which is a tie, and tokens read per task, where agentsurf is lowest. The table below has the figures.">
 </picture>`, '',
     mdRow(['', 'Passed', 'Tokens per task', 'Tool calls', 'Seconds', 'Cost per task']), '|:--|--:|--:|--:|--:|--:|',

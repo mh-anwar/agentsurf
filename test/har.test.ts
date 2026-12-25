@@ -291,7 +291,7 @@ describe('agentsurf test --har', { concurrency: false }, () => {
     const tests = join(dir, 'suite');
     mkdirSync(tests, { recursive: true });
     const aw = join(tests, 'shop.aw');
-    writeFileSync(aw, `# har: shop.har\n# base: ${base}\n## cart fills\nopen('/shop'); click('Add'); expect('added hub'); expect('cart: 1')\n## fuller cart\nopen('/shop'); click('Add'); expect('cart: 2'); js('document.title', as='t'); expect(title='\${t}')\n## plain page\nopen('/plain'); expect('Plain'); request('/api/cart', has='"n"')\n`);
+    writeFileSync(aw, `# har: shop.har\n# base: ${base}\n## cart fills\nopen('/shop'); expect('cart: 0'); click('Add'); expect('added hub'); expect('cart: 1')\n## fuller cart\nopen('/shop'); expect('cart: 1'); click('Add'); expect('cart: 2'); js('document.title', as='t'); expect(title='\${t}')\n## plain page\nopen('/plain'); expect('Plain'); request('/api/cart', has='"n"')\n`);
     const run = async (...args: string[]) => {
       let out = '';
       const old = { ...process.env };

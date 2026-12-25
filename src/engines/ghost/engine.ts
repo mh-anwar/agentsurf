@@ -12,7 +12,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { AwError } from '../../types.ts';
+import { AwError, BLANK } from '../../types.ts';
 import { span } from '../../trace.ts';
 import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, MAX_TOTAL, sameEndpoint, type PageData } from '../../pagedata/source.ts';
 import type { Action, Doc, Engine, ErrCode, Loaded, NavRequest, SessionCtx } from '../../types.ts';
@@ -644,7 +644,8 @@ export class GhostEngine implements Engine {
     let site: GhostRequest['site'] = 'same';
     if (initiator === 'page' && live.docUrl && !sameSite(live.docUrl, nav.url)) site = method === 'GET' ? 'lax' : 'none';
     let doc: GhostResponse;
-    if (nav.have && method === 'GET' && !ctx.net) doc = { url: nav.have.url, status: nav.have.status, headers: { ...nav.have.headers }, bytes: nav.have.bytes }; // already fetched for this open
+    if (nav.url === BLANK && initiator === 'agent') doc = { url: BLANK, status: 200, headers: { 'content-type': 'text/html' }, bytes: new Uint8Array() };
+    else if (nav.have && method === 'GET' && !ctx.net) doc = { url: nav.have.url, status: nav.have.status, headers: { ...nav.have.headers }, bytes: nav.have.bytes }; // already fetched for this open
     else if (entry && entry.html) doc = { url: entry.url, status: entry.status ?? 200, headers: { 'content-type': entry.contentType || 'text/html' }, bytes: entry.html };
     else {
       const headers = { ...(nav.headers || {}) };

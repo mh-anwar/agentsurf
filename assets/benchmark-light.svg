@@ -8,13 +8,13 @@
 <text x="150" y="177.5" text-anchor="end" font-size="13" fill="#666666">Chrome DevTools MCP</text><path d="M160 164h148.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-148.0z" fill="#b4b4b4"/><text x="320.0" y="177.5" font-size="13" fill="#666666">48</text>
 <text x="150" y="211.5" text-anchor="end" font-size="13" fill="#666666">agent-browser</text><path d="M160 198h138.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-138.5z" fill="#b4b4b4"/><text x="310.5" y="211.5" font-size="13" fill="#666666">45</text>
 <text x="150" y="245.5" text-anchor="end" font-size="13" fill="#666666">Lightpanda MCP</text><path d="M160 232h151.2a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-151.2z" fill="#b4b4b4"/><text x="323.2" y="245.5" font-size="13" fill="#666666">49</text>
-<text x="500" y="22" font-size="15" font-weight="600" fill="#191919">Tokens read per task</text>
-<text x="500" y="41" font-size="12" fill="#666666">median, lower is better</text>
-<path d="M500.5 56V272" stroke="#d9d9d9"/>
-<text x="490.5" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#191919">agentsurf</text><path d="M500.5 62h29.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-29.0z" fill="#257de0"/><text x="541.5" y="75.5" font-size="13" font-weight="600" fill="#191919">30k</text>
-<text x="490.5" y="109.5" text-anchor="end" font-size="13" fill="#666666">browser-use</text><path d="M500.5 96h58.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-58.1z" fill="#b4b4b4"/><text x="570.6" y="109.5" font-size="13" fill="#666666">57k</text>
-<text x="490.5" y="143.5" text-anchor="end" font-size="13" fill="#666666">Playwright MCP</text><path d="M500.5 130h99.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-99.1z" fill="#b4b4b4"/><text x="611.6" y="143.5" font-size="13" fill="#666666">95k</text>
-<text x="490.5" y="177.5" text-anchor="end" font-size="13" fill="#666666">Chrome DevTools MCP</text><path d="M500.5 164h156.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-156.3z" fill="#b4b4b4"/><text x="668.8" y="177.5" font-size="13" fill="#666666">148k</text>
-<text x="490.5" y="211.5" text-anchor="end" font-size="13" fill="#666666">agent-browser</text><path d="M500.5 198h186.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-186.0z" fill="#b4b4b4"/><text x="698.5" y="211.5" font-size="13" fill="#666666">175k</text>
-<text x="490.5" y="245.5" text-anchor="end" font-size="13" fill="#666666">Lightpanda MCP</text><path d="M500.5 232h173.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-173.8z" fill="#b4b4b4"/><text x="686.3" y="245.5" font-size="13" fill="#666666">164k</text>
+<text x="570" y="22" font-size="15" font-weight="600" fill="#191919">Tokens read per task</text>
+<text x="570" y="41" font-size="12" fill="#666666">median, lower is better</text>
+<path d="M570.5 56V272" stroke="#d9d9d9"/>
+<text x="560.5" y="75.5" text-anchor="end" font-size="13" font-weight="600" fill="#191919">agentsurf</text><path d="M570.5 62h29.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-29.0z" fill="#257de0"/><text x="611.5" y="75.5" font-size="13" font-weight="600" fill="#191919">30k</text>
+<text x="560.5" y="109.5" text-anchor="end" font-size="13" fill="#666666">browser-use</text><path d="M570.5 96h58.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-58.1z" fill="#b4b4b4"/><text x="640.6" y="109.5" font-size="13" fill="#666666">57k</text>
+<text x="560.5" y="143.5" text-anchor="end" font-size="13" fill="#666666">Playwright MCP</text><path d="M570.5 130h99.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-99.1z" fill="#b4b4b4"/><text x="681.6" y="143.5" font-size="13" fill="#666666">95k</text>
+<text x="560.5" y="177.5" text-anchor="end" font-size="13" fill="#666666">Chrome DevTools MCP</text><path d="M570.5 164h156.3a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-156.3z" fill="#b4b4b4"/><text x="738.8" y="177.5" font-size="13" fill="#666666">148k</text>
+<text x="560.5" y="211.5" text-anchor="end" font-size="13" fill="#666666">agent-browser</text><path d="M570.5 198h186.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-186.0z" fill="#b4b4b4"/><text x="768.5" y="211.5" font-size="13" fill="#666666">175k</text>
+<text x="560.5" y="245.5" text-anchor="end" font-size="13" fill="#666666">Lightpanda MCP</text><path d="M570.5 232h173.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-173.8z" fill="#b4b4b4"/><text x="756.3" y="245.5" font-size="13" fill="#666666">164k</text>
 </svg>

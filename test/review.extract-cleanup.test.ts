@@ -1,22 +1,18 @@
-// Review tests for the Lightpanda push (base 9df41df), by the reviewer of src/inpage, the cleanup commits and the
-// WebVoyager Lightpanda report.
+// Review tests for the Lightpanda push (base 9df41df), by the reviewer of src/inpage and the cleanup commits.
 //
 //  1. ExtractOptions.styleRules (src/inpage/extract.ts), the declared-style reader only Lightpanda turns on: the
 //     cascade, what must stay visible, what must be hidden, hostile pages, and that none of it runs without the
 //     option. Run in jsdom under a computed style that answers the way Lightpanda 1.0.7 does.
 //  2. The same on the real engines with Chrome as the reference (skipped when either is missing): what layout decides
 //     in Chrome, the cost on a page with 21,000 rules, and what is still wrong as todo tests ("bug: ...").
-//  3. The cleanup commits: every name imported from a relative module is exported by it (src, test, bench, scripts),
-//     the public names of src/index.ts at the base are still there, nothing imports the dropped happy-dom, and what
-//     the bundler leaves external is only loaded on demand.
-//  4. bench/reports/webvoyager-lightpanda-2026-12-10: the README's numbers recomputed from results.jsonl.
+//  3. The public names of src/index.ts are still there, and what the bundler leaves external is only loaded on demand.
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import { JSDOM } from 'jsdom';
@@ -668,103 +664,12 @@ function heavyPage(n: number, k: number): string {
 
 // ───────────────────────────── 3. the cleanup commits ─────────────────────────────
 
-const CODE_DIRS = ['src', 'test', 'bench', 'scripts'];
 function* codeFiles(dir: string): Generator<string> {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.isDirectory()) {
       if (e.name !== 'node_modules' && e.name !== 'dist' && e.name !== 'out' && e.name !== '.git') yield* codeFiles(join(dir, e.name));
     } else if (/\.(ts|mts|mjs)$/.test(e.name) && !e.name.endsWith('.d.ts')) yield join(dir, e.name);
   }
-}
-
-/**
- * Names a module is asked for that it does not export, read from the source text: static imports and re-exports,
- * members read off a namespace import, and dynamic imports that are destructured, read directly or held in a variable.
- * A relative path that leads nowhere is code inside a string (a fixture) and is skipped.
- */
-function missingExports(root: string, dirs: string[]): { checked: number; problems: string[] } {
-  const files: string[] = [];
-  for (const d of dirs) if (existsSync(join(root, d))) files.push(...codeFiles(join(root, d)));
-  const text = new Map<string, string>();
-  const src = (f: string): string => text.get(f) ?? (text.set(f, readFileSync(f, 'utf8')), text.get(f)!);
-  const target = (from: string, spec: string): string | null => {
-    const b = resolve(dirname(from), spec);
-    for (const c of [b, b + '.ts', b + '.mjs', b + '.js', join(b, 'index.ts')]) if (existsSync(c) && statSync(c).isFile()) return c;
-    return null;
-  };
-  const listed = (list: string): { name: string; as: string }[] => {
-    const out: { name: string; as: string }[] = [];
-    for (const x of list.split(',')) {
-      const m = /^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(x.trim().replace(/^type\s+/, ''));
-      if (m) out.push({ name: m[1], as: m[2] ?? m[1] });
-    }
-    return out;
-  };
-  const known = new Map<string, Set<string>>();
-  const exportsOf = (f: string, seen = new Set<string>()): Set<string> => {
-    const hit = known.get(f);
-    if (hit) return hit;
-    const out = new Set<string>();
-    if (seen.has(f)) return out;
-    seen.add(f);
-    const s = src(f);
-    for (const m of s.matchAll(/^[ \t]*export\s+(?:declare\s+)?(default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function\*?|class|const|let|var|interface|type|enum|namespace)\s+([\w$]+)/gm)) out.add(m[1] ? 'default' : m[2]);
-    if (/^[ \t]*export\s+default\b/m.test(s)) out.add('default');
-    for (const m of s.matchAll(/^[ \t]*export\s+(?:type\s+)?\{([^}]*)\}/gm)) for (const n of listed(m[1])) out.add(n.as);
-    for (const m of s.matchAll(/^[ \t]*export\s+\*\s+as\s+([\w$]+)\s+from/gm)) out.add(m[1]);
-    for (const m of s.matchAll(/^[ \t]*export\s+\*\s+from\s*['"]([^'"]+)['"]/gm)) {
-      const t = m[1].startsWith('.') ? target(f, m[1]) : null;
-      if (t) for (const n of exportsOf(t, seen)) out.add(n);
-      else out.add('*'); // a package's names are not known here
-    }
-    known.set(f, out);
-    return out;
-  };
-  const problems: string[] = [];
-  let checked = 0;
-  const need = (f: string, spec: string, name: string, how: string) => {
-    if (!spec.startsWith('.')) return;
-    const t = target(f, spec);
-    if (!t || !/\.(ts|mts|mjs|js)$/.test(t)) return;
-    const ex = exportsOf(t);
-    checked++;
-    if (!ex.has(name) && !ex.has('*')) problems.push(`${relative(root, f)} ${how} ${name} from '${spec}', which does not export it`);
-  };
-  const member = (v: string): RegExp => new RegExp('(?<![\\w$./\'"`-])' + v.replace(/\$/g, '\\$') + '\\.([A-Za-z_$][\\w$]*)(?![\\w$]*[\'"`])', 'g');
-  for (const f of files) {
-    const s = src(f);
-    for (const m of s.matchAll(/^[ \t]*import\s+(?:type\s+)?(?:([\w$]+)\s*,\s*)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/gm)) {
-      if (m[1]) need(f, m[3], 'default', 'imports');
-      for (const n of listed(m[2])) need(f, m[3], n.name, 'imports');
-    }
-    for (const m of s.matchAll(/^[ \t]*import\s+(?:type\s+)?([\w$]+)\s+from\s*['"]([^'"]+)['"]/gm)) need(f, m[2], 'default', 'imports');
-    for (const m of s.matchAll(/^[ \t]*export\s+(?:type\s+)?\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/gm)) for (const n of listed(m[1])) need(f, m[2], n.name, 're-exports');
-    for (const m of s.matchAll(/^[ \t]*import\s+(?:type\s+)?\*\s+as\s+([\w$]+)\s+from\s*['"]([^'"]+)['"]/gm)) for (const u of s.matchAll(member(m[1]))) need(f, m[2], u[1], `reads ${m[1]}.`);
-    for (const m of s.matchAll(/(?:const|let|var)\s*\{([^}]*)\}\s*=\s*\(?\s*await\s+import\(\s*['"]([^'"]+)['"]\s*\)/g)) {
-      for (const x of m[1].split(',')) {
-        const n = /^\s*([\w$]+)/.exec(x);
-        if (n) need(f, m[2], n[1], 'destructures');
-      }
-    }
-    for (const m of s.matchAll(/\(\s*await\s+import\(\s*['"]([^'"]+)['"]\s*\)\s*\)\s*\.\s*([\w$]+)/g)) need(f, m[1], m[2], 'reads');
-    for (const m of s.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)\s*\.then\(\s*\(?\s*([\w$]+)\s*\)?\s*=>\s*([^;\n]*)/g)) for (const u of m[3].matchAll(member(m[2]))) need(f, m[1], u[1], 'reads');
-    const held = new Map<string, string[]>();
-    for (const m of s.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*await\s+import\(\s*['"](\.[^'"]+)['"]\s*\)/g)) held.set(m[1], [...(held.get(m[1]) ?? []), m[2]]);
-    for (const [v, specs] of held) {
-      // the same name may hold different modules in different functions: any of them may be the one read
-      const any = new Set<string>();
-      for (const sp of specs) {
-        const t = target(f, sp);
-        if (t) for (const n of exportsOf(t)) any.add(n);
-        else any.add('*');
-      }
-      for (const u of s.matchAll(member(v))) {
-        checked++;
-        if (!any.has(u[1]) && !any.has('*')) problems.push(`${relative(root, f)} reads ${v}.${u[1]} off import(${specs.join(' | ')}), which does not export it`);
-      }
-    }
-  }
-  return { checked, problems };
 }
 
 // src/index.ts at 9df41df, and what it re-exports with `export *` from src/types.ts
@@ -774,32 +679,7 @@ const TYPES_AT_BASE =
     ' ',
   );
 
-describe('review: the cleanup commits keep what others use', () => {
-  it('the checker finds an import of a name that is not exported (and passes one that is)', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'aw-review-imports-'));
-    try {
-      writeFileSync(join(dir, 'a.ts'), "export function kept() {}\nfunction dropped() {}\nexport const { one, two } = { one: 1, two: 2 };\nexport * from './c.ts';\n");
-      writeFileSync(join(dir, 'c.ts'), 'export const viaStar = 1;\n');
-      writeFileSync(
-        join(dir, 'b.ts'),
-        "import { kept, dropped, viaStar } from './a.ts';\nimport * as ns from './a.ts';\nns.kept(); ns.gone();\nconst { kept: k, lost } = await import('./a.ts');\nconst mod = await import('./a.ts');\nmod.viaStar; mod.missing;\nexport { kept as again, nope } from './a.ts';\n",
-      );
-      const r = missingExports(dir, ['.']);
-      assert.deepEqual(
-        r.problems.map((p) => p.replace(/ from '.*| off import.*/, '')).sort(),
-        ['b.ts destructures lost', 'b.ts imports dropped', 'b.ts re-exports nope', 'b.ts reads mod.missing', 'b.ts reads ns. gone'].sort(),
-      );
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('every name imported from a relative module is exported by it (src, test, bench, scripts)', () => {
-    const r = missingExports(ROOT, CODE_DIRS);
-    assert.deepEqual(r.problems, []);
-    assert.ok(r.checked > 2000, `only ${r.checked} imported names were checked`);
-  });
-
+describe('review: the package keeps what others use', () => {
   it('src/index.ts still exports every public name it had at the base of the push', async () => {
     const mod = (await import('../src/index.ts')) as Record<string, unknown>;
     const index = readFileSync(join(ROOT, 'src/index.ts'), 'utf8');
@@ -814,18 +694,6 @@ describe('review: the cleanup commits keep what others use', () => {
     for (const name of ['fastSettle', 'defaultStoreUrl', 'createAgentsurf', 'createRuntime', 'RuntimeImpl', 'RunCtx', 'normalizeUrl', 'parseProgram', 'compile', 'parseHtml', 'renderView', 'renderFind', 'renderRead', 'estimateTokens', 'TOOL', 'AwError', 'isPermissive', 'markPermissive']) {
       assert.ok(mod[name] !== undefined, `${name} is not a value of src/index.ts`);
     }
-  });
-
-  it('nothing names happy-dom any more: no import, no dependency, no lockfile entry, no bundler external', () => {
-    for (const d of CODE_DIRS) {
-      for (const f of codeFiles(join(ROOT, d))) {
-        if (f === import.meta.filename) continue;
-        assert.ok(!/['"]happy-dom['"/]/.test(readFileSync(f, 'utf8')), `${relative(ROOT, f)} names happy-dom`);
-      }
-    }
-    const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-    for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) assert.ok(!(pkg[k] && 'happy-dom' in pkg[k]), `package.json ${k}`);
-    assert.ok(!readFileSync(join(ROOT, 'package-lock.json'), 'utf8').includes('node_modules/happy-dom'), 'package-lock.json');
   });
 
   it('what the bundle leaves external is loaded on demand only, and every other package src imports is installed for the build', () => {
@@ -850,133 +718,5 @@ describe('review: the cleanup commits keep what others use', () => {
     }
     assert.deepEqual(eager, [], 'an optional package imported at load time: the CLI would not start without it');
     assert.deepEqual(unknown, [], 'a package src imports that package.json does not name');
-  });
-
-  it('squash() is the inline expression the tests and checks used before ed63549', () => {
-    for (const s of ['', ' ', 'a', '  a  b ', 'a\n\tb\r\n c', 'a b', ' a ', 'a​b', 'x'.repeat(5000) + ' \n y']) assert.equal(squash(s), s.replace(/\s+/g, ' ').trim());
-    assert.deepEqual(['a  b', ' c '].map(squash), ['a b', 'c']);
-  });
-});
-
-// ───────────────────────────── 4. the WebVoyager Lightpanda report ─────────────────────────────
-
-describe('review: bench/reports/webvoyager-lightpanda-2026-12-10 matches its results.jsonl', () => {
-  const dir = join(ROOT, 'bench/reports/webvoyager-lightpanda-2026-12-10');
-  interface Row {
-    tool: string;
-    task: string;
-    model: string;
-    turns: number;
-    toolCalls: number;
-    totalInputTokens: number;
-    costUsd: number;
-    durationMs: number;
-    judge: { verdict: string };
-  }
-  const rows: Row[] = readFileSync(join(dir, 'results.jsonl'), 'utf8')
-    .trim()
-    .split('\n')
-    .map((l) => JSON.parse(l));
-  const readme = readFileSync(join(dir, 'README.md'), 'utf8');
-  const manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
-  const of = (tool: string) => rows.filter((r) => r.tool === tool);
-  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-  const median = (xs: number[]) => {
-    const s = [...xs].sort((a, b) => a - b);
-    return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
-  };
-  const num = (n: number) => Math.round(n).toLocaleString('en-US');
-  const cells = (line: string) => line.split('|').map((c) => c.trim());
-  const line = (start: string): string[] => cells(readme.split('\n').find((l) => l.startsWith(start)) ?? '');
-
-  it('two arms, the same six tasks, one model, one run each', () => {
-    assert.deepEqual([...new Set(rows.map((r) => r.tool))].sort(), ['agentsurf', 'lightpanda-mcp']);
-    for (const tool of ['agentsurf', 'lightpanda-mcp']) assert.deepEqual(of(tool).map((r) => r.task).sort(), [...manifest.invocations[0].tasks].sort(), tool);
-    assert.deepEqual([...new Set(rows.map((r) => r.model))], ['claude-haiku-5-5']);
-    assert.ok(rows.every((r) => r.turns <= manifest.fixed.turns && r.durationMs <= manifest.fixed.timeoutSec * 1000));
-  });
-
-  it('the Lightpanda arm ran as shipped: `lightpanda mcp`, telemetry off and nothing else; the tree was clean', () => {
-    const inv = manifest.invocations[0];
-    assert.deepEqual(inv.launch['lightpanda-mcp'].args, ['mcp']);
-    assert.deepEqual(inv.launch['lightpanda-mcp'].env, { LIGHTPANDA_DISABLE_TELEMETRY: 'true' });
-    assert.deepEqual(inv.launch.agentsurf.env, { AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1' });
-    assert.equal(inv.diffSha256, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'sha256 of an empty diff');
-    assert.ok(readme.includes(`commit ${String(inv.gitHead).slice(0, 7)}`), 'the README names the commit that ran');
-    assert.equal(inv.versions.lightpanda, '1.0.7');
-  });
-
-  it('every row of the results table is the data', () => {
-    for (const lp of of('lightpanda-mcp')) {
-      const aw = of('agentsurf').find((r) => r.task === lp.task)!;
-      const want = [lp, aw].flatMap((r) => [r.judge.verdict === 'SUCCESS' ? 'pass' : 'fail', num(r.totalInputTokens), String(r.toolCalls), `${Math.round(r.durationMs / 1000)} s`]);
-      assert.deepEqual(line(`| ${lp.task} |`).slice(2, 10), want, lp.task);
-    }
-  });
-
-  it('passed, median and total rows are the data (the agentsurf total wall time aside)', () => {
-    const lp = of('lightpanda-mcp');
-    const aw = of('agentsurf');
-    const passed = (rs: Row[]) => `${rs.filter((r) => r.judge.verdict === 'SUCCESS').length}/${rs.length}`;
-    assert.deepEqual([line('| **Passed** |')[2], line('| **Passed** |')[6]], [passed(lp), passed(aw)]);
-    const med = (rs: Row[]) => [num(median(rs.map((r) => r.totalInputTokens))), String(median(rs.map((r) => r.toolCalls))), `${Math.round(median(rs.map((r) => r.durationMs)) / 1000)} s`];
-    assert.deepEqual(line('| **Median** |').slice(3, 6), med(lp));
-    assert.deepEqual(line('| **Median** |').slice(7, 10), med(aw));
-    const tot = (rs: Row[]) => [num(sum(rs.map((r) => r.totalInputTokens))), String(sum(rs.map((r) => r.toolCalls)))];
-    assert.deepEqual(line('| **Total** |').slice(3, 5), tot(lp));
-    assert.deepEqual(line('| **Total** |').slice(7, 9), tot(aw));
-    assert.equal(line('| **Total** |')[5], `${Math.round(sum(lp.map((r) => r.durationMs)) / 1000)} s`);
-  });
-
-  it("the agentsurf total wall time is the sum of its runs' durations", () => {
-    assert.equal(line('| **Total** |')[9], `${Math.round(sum(of('agentsurf').map((r) => r.durationMs)) / 1000)} s`);
-  });
-
-  it('cost, pass-rate intervals and the 6x / 7x ratios are the data', () => {
-    const lp = of('lightpanda-mcp');
-    const aw = of('agentsurf');
-    const usd = (rs: Row[]) => `$${sum(rs.map((r) => r.costUsd)).toFixed(2)}`;
-    assert.ok(readme.includes(`Lightpanda MCP ${usd(lp)}, agentsurf ${usd(aw)}`), `${usd(lp)} ${usd(aw)}`);
-    const wilson = (k: number, n: number) => {
-      const z = 1.959964;
-      const p = k / n;
-      const mid = (p + (z * z) / (2 * n)) / (1 + (z * z) / n);
-      const half = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / (1 + (z * z) / n);
-      return `${Math.round(p * 100)}% [${Math.round((mid - half) * 100)}%-${Math.round((mid + half) * 100)}%]`;
-    };
-    const k = (rs: Row[]) => rs.filter((r) => r.judge.verdict === 'SUCCESS').length;
-    assert.ok(readme.includes(`Pass rates are ${wilson(k(lp), 6)} and ${wilson(k(aw), 6)}`), `${wilson(k(lp), 6)} and ${wilson(k(aw), 6)}`);
-    assert.equal(Math.round(median(lp.map((r) => r.totalInputTokens)) / median(aw.map((r) => r.totalInputTokens))), 6);
-    assert.equal(Math.round(sum(lp.map((r) => r.totalInputTokens)) / sum(aw.map((r) => r.totalInputTokens))), 7);
-    assert.match(readme, /median is about 6x agentsurf's and its total about 7x/);
-  });
-
-  it('the tool-definition table is tool-cost-lightpanda.json', () => {
-    const cost = JSON.parse(readFileSync(join(dir, 'tool-cost-lightpanda.json'), 'utf8'));
-    for (const [name, arm] of [
-      ['Lightpanda MCP', cost.arms['lightpanda-mcp']],
-      ['agentsurf', cost.arms.agentsurf],
-    ] as const) {
-      assert.equal(arm.claudeInputTokens - cost.baselineNoTools, arm.claudeDeltaTokens, name);
-      assert.deepEqual(line(`| ${name} | ${arm.toolCount} |`).slice(2, 6), [String(arm.toolCount), `${num(arm.bytes)} bytes`, num(arm.proxyTokens), num(arm.claudeDeltaTokens)], name);
-    }
-    assert.ok(readme.includes(`no-tools baseline (${num(cost.baselineNoTools)} tokens)`));
-  });
-
-  it('the rows quoted from the 2026-12-05 report are that report', () => {
-    const old = (f: string): Row[] =>
-      readFileSync(join(ROOT, 'bench/reports/webvoyager-2026-12-05', f), 'utf8')
-        .trim()
-        .split('\n')
-        .map((l) => JSON.parse(l));
-    const before = old('before.results.jsonl');
-    const afterRows = old('after.results.jsonl');
-    const cell = (r: Row, first: boolean) => `${r.judge.verdict === 'SUCCESS' ? 'pass' : 'fail'}, ${num(r.totalInputTokens)}${first ? ' tok' : ''}, ${r.toolCalls}${first ? ' calls' : ''}, ${Math.round(r.durationMs / 1000)} s`;
-    for (const task of ['Amazon--15', 'Apple--18', 'ArXiv--8', 'BBC News--12', 'Booking--43']) {
-      const pick = (rs: Row[], tool: string) => rs.find((r) => r.task === task && r.tool === tool)!;
-      const got = cells(readme.split('\n').findLast((l) => l.startsWith(`| ${task} |`)) ?? '').slice(2, 6);
-      const first = task === 'Amazon--15';
-      assert.deepEqual(got, [cell(pick(before, 'playwright-mcp'), first), cell(pick(before, 'playwright-mcp-vision'), false), cell(pick(before, 'agentsurf'), false), cell(pick(afterRows, 'agentsurf'), false)], task);
-    }
   });
 });

@@ -79,7 +79,12 @@ test('setup started from the npx cache copies itself somewhere permanent', () =>
   writeFileSync(join(cache, 'agentsurf', 'dist', 'agentsurf.mjs'), '// bundle');
   writeFileSync(join(cache, 'jsdom', 'index.js'), '');
   mkdirSync(join(h, '.gemini'));
+  const dry = setup({ ...base(h), entry: join(cache, 'agentsurf', 'dist', 'agentsurf.mjs'), dryRun: true });
+  assert.ok(!existsSync(join(h, '.agentsurf')) && !existsSync(join(h, '.gemini', 'settings.json')));
+  assert.match(dry.text, /^Dry run: nothing was changed\.\nagentsurf would be installed: .*\n  would be copied to /);
+  assert.doesNotMatch(dry.text, /is installed|^  copied/m, 'a dry run does not claim it did something');
   const r = setup({ ...base(h), entry: join(cache, 'agentsurf', 'dist', 'agentsurf.mjs') });
+  assert.match(r.text, /^agentsurf is installed: .*\n  copied to /);
   const app = join(h, '.agentsurf', 'app', 'node_modules');
   assert.equal(r.entry, join(app, 'agentsurf', 'dist', 'agentsurf.mjs'));
   assert.ok(existsSync(r.entry) && existsSync(join(app, 'jsdom', 'index.js')));

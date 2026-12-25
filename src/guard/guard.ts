@@ -1,7 +1,7 @@
 // The Guard: composes URL policy + SSRF, secret handles, the data-flow check and the step gate
 // behind the `Guard` interface every engine and the runtime use.
 
-import { markPermissive, type Guard, type StepInfo, type Verdict } from '../types.ts';
+import { BLANK, markPermissive, type Guard, type StepInfo, type Verdict } from '../types.ts';
 import { StepGate, type GateState } from './actions.ts';
 import { REFUSED, siteName, type AskPerson, type AskVerdict, type Question } from './ask.ts';
 import { FlowTracker, type FlowHit, type FlowState } from './flow.ts';
@@ -79,7 +79,8 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
       return gate.session;
     },
 
-    async checkUrl(url: string, _why: 'open' | 'redirect' | 'sub' | 'submit'): Promise<Verdict> {
+    async checkUrl(url: string, why: 'open' | 'redirect' | 'sub' | 'submit'): Promise<Verdict> {
+      if (why === 'open' && url === BLANK) return { ok: true }; // nothing is fetched
       let host: string;
       try {
         host = normHost(new URL(url).hostname);
