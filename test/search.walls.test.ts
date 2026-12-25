@@ -11,7 +11,7 @@ import { readBody, mineEmbedded } from '../src/readers/index.ts';
 import { parseHtml } from '../src/parse.ts';
 import { defaultProviders, googleCse, search, SearchState, toBlocks, type Provider } from '../src/search/index.ts';
 import { ddg } from '../src/search/providers/web.ts';
-import { searchEngineQuery } from '../src/runtime.ts';
+import { searchEngineQuery, webSearchHost } from '../src/runtime.ts';
 import { AwError, type Engine, type Fetcher, type Loaded, type NavRequest, type SearchResult, type SessionCtx } from '../src/types.ts';
 import { toLoaded } from './search.helpers.ts';
 
@@ -89,6 +89,11 @@ describe('open() on a walled search engine', () => {
     assert.deepEqual(searchEngineQuery(new URL('https://duckduckgo.com/?q=x&ia=web')), { engine: 'duckduckgo', q: 'x' });
     assert.equal(searchEngineQuery(new URL('https://example.com/search?q=x')), undefined);
     assert.equal(searchEngineQuery(new URL('https://www.google.com/maps?q=x')), undefined);
+  });
+
+  it('a search engine host is a web search, not a site to scope with site:', () => {
+    for (const h of ['www.google.com', 'google.co.uk', 'html.duckduckgo.com', 'bing.com', 'search.brave.com', 'search.yahoo.com']) assert.equal(webSearchHost(h), true, h);
+    for (const h of ['example.com', 'news.google.com', 'yahoo.com', 'brave.com']) assert.equal(webSearchHost(h), false, h);
   });
 
   const wire = (): Engine => ({

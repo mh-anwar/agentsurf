@@ -20,15 +20,30 @@ const server = createServer((req, res) => {
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
-const run = async program => (await promisify(execFile)(process.execPath, [bundle, 'run', program], {
-  env: { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CHROME_ENGINE: '0', AGENTSURF_USAGE_LOG: '' },
+// a proxy that counts, to see that both engines go through it (the bundle carries only parts of undici)
+let proxied = 0;
+const proxy = createServer((_, res) => {
+  proxied++;
+  res.setHeader('content-type', 'text/html');
+  res.end('<h1>Answered by the proxy</h1>');
+});
+await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
+const run = async (program, env = {}) => (await promisify(execFile)(process.execPath, [bundle, 'run', program], {
+  env: { ...process.env, AGENTSURF_STORE: 'memory:', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CHROME_ENGINE: '0', AGENTSURF_USAGE_LOG: '', ...env },
   timeout: 20_000,
 })).stdout;
 try {
   assert.match(await run(`engine('ghost'); open('${base}/')`), /Bundle JavaScript smoke passed/);
   assert.match(await run(`open('${base}/report.pdf'); find('Headcount')`), /412 people/);
-  console.log('Built CLI: JavaScript-only engine and PDF reader passed.');
+  for (const engine of ['wire', 'ghost']) {
+    proxied = 0;
+    assert.match(await run(`engine('${engine}'); open('${base}/${engine}')`, { AGENTSURF_PROXY: `http://127.0.0.1:${proxy.address().port}` }), /Answered by the proxy/);
+    assert.ok(proxied > 0, `${engine} did not use the proxy`);
+  }
+  console.log('Built CLI: JavaScript-only engine, PDF reader and proxy passed.');
 } finally {
   server.closeAllConnections();
+  proxy.closeAllConnections();
+  proxy.close();
   await new Promise(resolve => server.close(resolve));
 }

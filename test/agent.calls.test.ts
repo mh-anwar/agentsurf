@@ -110,6 +110,11 @@ describe('search() on the site', () => {
     // asked for: no note
     const w = await agent('s' + ++n, "open('$U/about'); search('widgets', site='web')");
     assert.doesNotMatch(w.text, /no search box/);
+    // a search engine is the web, not a site to scope: site:google.com would drop every other result
+    const g = await agent('s' + ++n, "open('$U/about'); search('widgets', site='https://www.google.com')");
+    assert.equal(g.ok, true, g.text);
+    assert.match(g.text, /Widgets elsewhere/);
+    assert.doesNotMatch(g.text, /site:google/);
   });
 });
 
@@ -284,18 +289,18 @@ describe('waiting for text in a real browser', () => {
   });
   const go = (s: string, p: string) => chrome.run(s, p.replaceAll('$U', url), { interactive: true });
 
-  it('text that is not coming: stops once the page has been idle 3 s, not at the timeout', async () => {
+  it('text that is not coming: stops early even where "Loading" stays for ever, not at the timeout', async () => {
     await go('c1', "open('$U/'); engine('chrome')");
     let t0 = Date.now();
     const r = await go('c1', "wait('results')");
     assert.equal(r.ok, false);
-    assert.match(r.text, /"results" did not appear; the page has been idle for 3 s/);
+    assert.match(r.text, /"results" did not appear, and nothing more is on its way/);
     assert.match(r.text, /wait\('results', timeout=30\) waits the full time/);
     assert.ok(Date.now() - t0 < 9000, `took ${Date.now() - t0} ms`);
     t0 = Date.now();
     const g = await go('c1', "wait(gone='Loading')");
     assert.equal(g.ok, false);
-    assert.match(g.text, /idle for 3 s/);
+    assert.match(g.text, /nothing more is on its way/);
     assert.ok(Date.now() - t0 < 9000, `took ${Date.now() - t0} ms`);
   });
 

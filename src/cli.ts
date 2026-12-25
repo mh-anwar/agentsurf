@@ -309,6 +309,7 @@ async function main() {
     const rt = await createAgentsurf(config(f));
     const lines: string[] = [`agentsurf ${BUILD} on node ${process.version}`];
     for (const t of ['wire', 'ghost', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
+    if (rt.ladder[2] === 'chrome' && !(await rt.available('chrome'))) lines.push('        most pages work without it; for the rest install Chrome from https://www.google.com/chrome, or set AGENTSURF_CHROME to a Chromium');
     const { lightpandaDoctorLine, lightpandaLicenceLine } = await import('./engines/lightpanda/binary.ts');
     lines.push(`${await lightpandaDoctorLine()}${rt.ladder[1] === 'lightpanda' ? ' (light slot)' : ''}`);
     const licence = lightpandaLicenceLine();

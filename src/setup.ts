@@ -9,9 +9,10 @@
 // a backup is written before the first change, and running setup twice changes nothing.
 
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, sep } from 'node:path';
+import { basename, delimiter, dirname, join, sep } from 'node:path';
+import { findBrowser } from './engines/chrome/launch.ts';
 import { lightpandaAsset } from './engines/lightpanda/binary.ts';
 
 export interface SetupOptions {
@@ -36,6 +37,8 @@ export interface SetupOptions {
   arch?: string;
   /** runs `agentsurf lightpanda install` (tests replace it); returns whether it worked and what to tell the user */
   lightpandaInstall?: (command: string[], env: Record<string, string | undefined>) => { ok: boolean; line: string };
+  /** where Chrome is, or undefined (tests replace it) */
+  findChrome?: () => string | undefined;
 }
 
 export interface SetupChange {
@@ -74,13 +77,14 @@ const SERVER = 'agentsurf';
 function targets(home: string, platform: NodeJS.Platform, env: Record<string, string | undefined>): Target[] {
   const appData = platform === 'darwin' ? join(home, 'Library', 'Application Support') : platform === 'win32' ? env.APPDATA ?? join(home, 'AppData', 'Roaming') : env.XDG_CONFIG_HOME ?? join(home, '.config');
   const xdg = platform === 'win32' ? join(home, '.config') : env.XDG_CONFIG_HOME ?? join(home, '.config');
+  const claudeDir = env.CLAUDE_CONFIG_DIR || undefined;
   const std = (cmd: string[], e?: Record<string, string>) => ({ command: cmd[0], args: cmd.slice(1), ...(e && Object.keys(e).length ? { env: e } : {}) });
   return [
     {
       id: 'claude-code',
       name: 'Claude Code',
-      detect: [join(home, '.claude'), join(home, '.claude.json')],
-      file: join(home, '.claude.json'),
+      detect: [claudeDir ?? join(home, '.claude'), join(claudeDir ?? home, '.claude.json')],
+      file: join(claudeDir ?? home, '.claude.json'),
       kind: 'json',
       key: ['mcpServers'],
       entry: (c, e) => ({ type: 'stdio', ...std(c, e) }),
@@ -174,9 +178,27 @@ export function agentIds(): string[] {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** `claude mcp add` writes an empty env; that is the same entry */
+const plain = (e: any) => (e && typeof e === 'object' && e.env && !Object.keys(e.env).length ? { ...e, env: undefined } : e);
+
 function backup(file: string): void {
   const bak = file + '.agentsurf-backup';
   if (existsSync(file) && !existsSync(bak)) copyFileSync(file, bak);
+}
+
+/** The entry as the user would paste it into this agent's own file. */
+function byHand(t: Target, cmd: string[], o: SetupOptions): string {
+  if (t.kind === 'toml') return `add this to the end of the file:\n      ${tomlBlock(cmd, o).join('\n      ')}`;
+  return `add this inside "${t.key!.join('.')}" in the file:\n      "${SERVER}": ${JSON.stringify(t.entry!(cmd, o.serverEnv))}`;
+}
+
+/** A file system error as the one thing to do about it. */
+function writeProblem(e: unknown, path: string, platform: NodeJS.Platform): string {
+  const code = (e as NodeJS.ErrnoException).code;
+  if (code === 'EACCES' || code === 'EPERM') return `no permission to write it. Run: ${platform === 'win32' ? `attrib -r "${path}"` : `chmod u+w "${path}"`}   then run setup again`;
+  if (code === 'EBUSY') return 'another program has it open. Close that agent, then run setup again';
+  if (code === 'ENOSPC') return 'the disk is full. Free some space, then run setup again';
+  return (e as Error).message;
 }
 
 function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
@@ -184,13 +206,13 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   let root: Record<string, any> = {};
   let had = false;
   if (existsSync(t.file)) {
-    const raw = readFileSync(t.file, 'utf8');
+    const raw = readFileSync(t.file, 'utf8').replace(/^\ufeff/, '');
     had = raw.trim().length > 0;
     if (had) {
       try {
         root = JSON.parse(raw);
       } catch {
-        return { ...base, action: 'skipped', note: 'the file has comments or is not valid JSON, so it was left alone; add the entry by hand (see below)' };
+        return { ...base, action: 'skipped', note: `the file has comments or is not valid JSON, so it was left alone; ${o.remove ? `delete the "${SERVER}" entry by hand` : byHand(t, cmd, o)}` };
       }
       if (!root || typeof root !== 'object' || Array.isArray(root)) return { ...base, action: 'skipped', note: 'unexpected file contents' };
     }
@@ -212,7 +234,7 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
     if (have === undefined) return { ...base, action: 'absent' };
     delete holder[SERVER];
     action = 'removed';
-  } else if (have !== undefined && same(have, want)) return { ...base, action: 'unchanged' };
+  } else if (have !== undefined && same(plain(have), plain(want))) return { ...base, action: 'unchanged' };
   else {
     action = have === undefined ? 'added' : 'updated';
     holder[SERVER] = want;
@@ -227,44 +249,61 @@ function editJson(t: Target, cmd: string[], o: SetupOptions): SetupChange {
 
 const tomlStr = (s: string) => JSON.stringify(s);
 
+/** `[mcp_servers.agentsurf]` in any spelling TOML allows; group 1 is '' for the table itself and '.' for its sub-tables */
+const TOML_OWN = new RegExp(`^\\[\\s*["']?mcp_servers["']?\\s*\\.\\s*["']?${SERVER}["']?\\s*(\\.|(?=\\]))`);
+
+function tomlBlock(cmd: string[], o: SetupOptions): string[] {
+  const block = [`[mcp_servers.${SERVER}]`, `command = ${tomlStr(cmd[0])}`, `args = [${cmd.slice(1).map(tomlStr).join(', ')}]`];
+  const envPairs = Object.entries(o.serverEnv ?? {});
+  if (envPairs.length) block.push(`env = { ${envPairs.map(([k, v]) => `${k} = ${tomlStr(v)}`).join(', ')} }`);
+  return block;
+}
+
 /** Codex keeps servers as [mcp_servers.<name>] tables. Only our own table is written or replaced. */
 function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
   const base = { agent: t.id, name: t.name, file: t.file };
   const raw = existsSync(t.file) ? readFileSync(t.file, 'utf8') : '';
-  const lines = raw.split('\n');
-  const head = `[mcp_servers.${SERVER}]`;
-  const start = lines.findIndex((l) => l.trim() === head);
+  const lines = raw.replace(/^\ufeff/, '').split('\n');
+  // the same table can be written [mcp_servers."agentsurf"] or with spaces; a second copy would make Codex refuse the whole file
+  const own = (l: string) => TOML_OWN.exec(l.trim());
+  const start = lines.findIndex((l) => own(l)?.[1] === '');
   let end = start;
   if (start >= 0) {
     end = start + 1;
     // the table runs to the next table that is not one of its own sub-tables
-    while (end < lines.length && !(/^\s*\[/.test(lines[end]) && !lines[end].trim().startsWith(`[mcp_servers.${SERVER}.`))) end++;
+    while (end < lines.length && !(/^\s*\[/.test(lines[end]) && !own(lines[end])?.[1])) end++;
   }
-  const block = [head, `command = ${tomlStr(cmd[0])}`, `args = [${cmd.slice(1).map(tomlStr).join(', ')}]`];
-  const envPairs = Object.entries(o.serverEnv ?? {});
-  if (envPairs.length) block.push(`env = { ${envPairs.map(([k, v]) => `${k} = ${tomlStr(v)}`).join(', ')} }`);
+  const block = tomlBlock(cmd, o);
   let action: SetupChange['action'];
   let next: string[];
   if (o.remove) {
     if (start < 0) return { ...base, action: 'absent' };
-    next = [...lines.slice(0, start), ...lines.slice(end)];
+    next = joinToml(lines.slice(0, start), [], lines.slice(end));
     action = 'removed';
   } else if (start >= 0) {
     const cur = lines.slice(start, end).map((l) => l.trim()).filter(Boolean);
     if (same(cur, block)) return { ...base, action: 'unchanged' };
-    next = [...lines.slice(0, start), ...block, '', ...lines.slice(end)];
+    next = joinToml(lines.slice(0, start), block, lines.slice(end));
     action = 'updated';
   } else {
-    const body = raw.replace(/\s+$/, '');
-    next = [...(body ? [body, ''] : []), ...block, ''];
+    next = joinToml(lines, block, []);
     action = 'added';
   }
   if (!o.dryRun) {
     mkdirSync(dirname(t.file), { recursive: true });
     if (raw) backup(t.file);
-    writeFileSync(t.file, next.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\s*$/, '\n'));
+    writeFileSync(t.file, next.join('\n').replace(/\s*$/, '\n'));
   }
   return { ...base, action };
+}
+
+/** Our table between what is before and after it, one blank line apart; nothing else in the user's file moves. */
+function joinToml(before: string[], block: string[], after: string[]): string[] {
+  const a = [...before];
+  const b = [...after];
+  while (a.length && !a[a.length - 1].trim()) a.pop();
+  while (b.length && !b[0].trim()) b.shift();
+  return [a, block, b].filter((x) => x.length).flatMap((x, i) => (i ? ['', ...x] : x));
 }
 
 function packageRoot(entry: string): string | undefined {
@@ -301,15 +340,42 @@ function settle(entry: string, appDir: string, dryRun: boolean): string {
   const parent = dirname(root);
   const dest = join(appDir, 'node_modules', basename(root));
   if (dryRun) return join(dest, rel);
-  rmSync(appDir, { recursive: true, force: true });
-  mkdirSync(join(appDir, 'node_modules'), { recursive: true });
-  if (basename(parent) === 'node_modules') {
-    // our dependencies were installed next to us: take the whole directory
-    cpSync(parent, join(appDir, 'node_modules'), { recursive: true, dereference: true });
-  } else {
-    cpSync(root, dest, { recursive: true, dereference: true, filter: (src) => !/[\\/](\.git|bench|test)([\\/]|$)/.test(src.slice(root.length)) });
+  // copied beside it first, then swapped in: an agent that is running agentsurf right now never sees half an install
+  const next = `${appDir}.new-${process.pid}`;
+  const old = `${appDir}.old-${process.pid}`;
+  const modules = join(next, 'node_modules');
+  mkdirSync(modules, { recursive: true });
+  try {
+    if (basename(parent) === 'node_modules') {
+      // our dependencies were installed next to us: take the whole directory
+      cpSync(parent, modules, { recursive: true, dereference: true });
+    } else {
+      cpSync(root, join(modules, basename(root)), { recursive: true, dereference: true, filter: (src) => !/[\\/](\.git|bench|test)([\\/]|$)/.test(src.slice(root.length)) });
+    }
+    if (existsSync(appDir)) renameSync(appDir, old);
+    renameSync(next, appDir);
+  } finally {
+    rmSync(next, { recursive: true, force: true });
+    try {
+      rmSync(old, { recursive: true, force: true });
+    } catch {} // Windows keeps files of a running copy; harmless
   }
   return join(dest, rel);
+}
+
+/**
+ * The node to register. A package manager's versioned path (/opt/homebrew/Cellar/node/24.1.0/bin/node, /nix/store/…)
+ * is gone after its next upgrade, so take the name on PATH that leads to the same program.
+ */
+export function lastingNode(node: string, env: Record<string, string | undefined>): string {
+  const versioned = /\/Cellar\/|^\/nix\/store\//;
+  if (!versioned.test(node)) return node;
+  const real = realSafe(node);
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    const p = join(dir, 'node');
+    if (dir.startsWith('/') && !versioned.test(p) && !/\/node_modules\//.test(p) && existsSync(p) && realSafe(p) === real) return p;
+  }
+  return node;
 }
 
 function writeLauncher(home: string, platform: NodeJS.Platform, cmd: string[], dryRun: boolean): string {
@@ -369,20 +435,37 @@ function lightpandaStep(o: SetupOptions, home: string, platform: NodeJS.Platform
   return [`Lightpanda: not installed (${r.line}). Setup is otherwise done; try again later with: agentsurf lightpanda install`];
 }
 
+/** Does the agent's file already have exactly this entry (or, for a removal, none)? */
+function settled(t: Target, cmd: string[], o: SetupOptions): boolean {
+  try {
+    const action = editJson(t, cmd, { ...o, dryRun: true }).action;
+    return action === 'unchanged' || action === 'absent';
+  } catch {
+    return false;
+  }
+}
+
 export function setup(o: SetupOptions = {}): SetupResult {
   const home = o.home ?? homedir();
   const platform = o.platform ?? process.platform;
   const env = o.env ?? process.env;
-  const node = o.node ?? process.execPath;
+  const node = o.node ?? lastingNode(process.execPath, env);
   let entry = realSafe(o.entry ?? process.argv[1] ?? '');
   const notes: string[] = [];
-  if (!o.remove && entry && ephemeral(entry)) {
-    entry = settle(entry, join(home, '.agentsurf', 'app'), !!o.dryRun);
-    notes.push(`copied to ${dirname(dirname(entry))} so it stays installed`);
-  }
   // a TypeScript entry (a source checkout that was not built) runs as is on current Node
-  const command = [node, entry, 'mcp'];
-  const launcher = o.remove ? '' : writeLauncher(home, platform, command, !!o.dryRun);
+  let command = [node, entry, 'mcp'];
+  let launcher = '';
+  try {
+    if (!o.remove && entry && ephemeral(entry)) {
+      entry = settle(entry, join(home, '.agentsurf', 'app'), !!o.dryRun);
+      notes.push(`copied to ${dirname(dirname(entry))} so it stays installed`);
+      command = [node, entry, 'mcp'];
+    }
+    if (!o.remove) launcher = writeLauncher(home, platform, command, !!o.dryRun);
+  } catch (e) {
+    const dir = join(home, '.agentsurf');
+    throw new Error(`agentsurf setup: cannot install to ${dir}: ${writeProblem(e, existsSync(dir) ? dir : home, platform)}`);
+  }
 
   const all = targets(home, platform, env);
   const asked = (o.agents ?? []).map((a) => a.toLowerCase()).filter(Boolean);
@@ -392,8 +475,9 @@ export function setup(o: SetupOptions = {}): SetupResult {
   const changes: SetupChange[] = [];
   for (const t of chosen) {
     let change: SetupChange | undefined;
+    // starting an agent's own command takes a second or two: not when its file already says what we want
     const viaCli = o.useCli !== false && !o.dryRun && t.cli?.(command, !!o.remove);
-    if (viaCli) {
+    if (viaCli && !settled(t, command, o)) {
       // the agent's own command knows where its config lives and does not race with a running copy
       if (!o.remove) spawnSync(viaCli[0], ['mcp', 'remove', '--scope', 'user', SERVER], { stdio: 'ignore', timeout: 20_000 });
       const r = spawnSync(viaCli[0], viaCli.slice(1), { stdio: 'ignore', timeout: 20_000 });
@@ -402,7 +486,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
     try {
       change ??= t.kind === 'toml' ? editToml(t, command, o) : editJson(t, command, o);
     } catch (e) {
-      change = { agent: t.id, name: t.name, file: t.file, action: 'skipped', note: (e as Error).message };
+      change = { agent: t.id, name: t.name, file: t.file, action: 'skipped', note: writeProblem(e, t.file, platform) };
     }
     changes.push(change);
   }
@@ -414,7 +498,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
     out.push(`agentsurf is installed: ${entry}`);
     for (const n of notes) out.push(`  ${n}`);
   }
-  if (!changes.length) out.push('No coding agent was found on this machine' + (asked.length ? ` matching: ${asked.join(', ')}` : '') + '.');
+  if (!changes.length) out.push('No coding agent was found on this machine' + (asked.length ? ` matching: ${asked.join(', ')}` : '') + `.${o.remove ? '' : ` Name yours with --agent (${all.map((t) => t.id).join(', ')}), or add the server below to its MCP settings.`}`);
   for (const c of changes) {
     const what = c.action === 'unchanged' ? 'already registered' : c.action === 'absent' ? 'was not registered' : c.action === 'skipped' ? 'NOT changed' : `${verb}${c.action}`;
     out.push(`  ${c.name.padEnd(20)} ${what}  (${c.file})${c.note ? `\n      ${c.note}` : ''}`);
@@ -438,9 +522,12 @@ export function setup(o: SetupOptions = {}): SetupResult {
       "Put several steps in one call, for example  open('example.com'); click('Pricing'); find('per month')",
       `Something did not work? Finish the task another way, then:  ${launcher} report "<site> | <what you were doing> | <what went wrong>"`,
     );
+    const chrome = o.findChrome ? o.findChrome() : findBrowser(env as NodeJS.ProcessEnv, platform, home);
+    if (!chrome) out.push('', 'Chrome was not found. Most pages work without it; for the rest install it from https://www.google.com/chrome (or set AGENTSURF_CHROME to a Chromium).');
     const extDir = extensionDir(entry);
     if (extDir) out.push('', EXTENSION_HELP(extDir));
     out.push('', ...(o.withLightpanda ? lightpandaStep(o, home, platform, env, command) : [LIGHTPANDA_HINT]));
   }
+  if (o.remove) out.push(`To delete the program and its saved sessions too, remove ${join(home, '.agentsurf')}`);
   return { entry, command, launcher, changes, text: out.join('\n') };
 }

@@ -1,0 +1,43 @@
+{
+  "fixed": {
+    "sampleSha256": "371590933755982a632b61b6ac0c28bee0b374a3a0bebb9b49096a3f4eb697a5",
+    "model": "haiku",
+    "turns": 25,
+    "timeoutSec": 300,
+    "judgeModel": "opus"
+  },
+  "run": {
+    "at": "2026-12-24T11:21:49.683Z",
+    "gitHead": "f0c60a79f33d5c3af4c50b0a8bbc7ed43fb32d65",
+    "diffSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "node": "v24.24.0",
+    "cpus": 24,
+    "claude": "2.1.356 (Claude Code)",
+    "versions": {
+      "@playwright/mcp": "0.0.88",
+      "chrome-devtools-mcp": "1.17.0",
+      "agent-browser": "0.45.1",
+      "@playwright/cli": "0.1.27",
+      "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.67.0-alpha-2026-12-17",
+      "@mozilla/readability": "0.6.0",
+      "turndown": "7.2.5",
+      "jsdom": "31.0.0",
+      "gpt-tokenizer": "4.1.0",
+      "lightpanda": "1.0.10",
+      "browser-use": "1.0.12"
+    },
+    "tools": [
+      "agentsurf",
+      "playwright-mcp",
+      "chrome-devtools-mcp",
+      "agent-browser",
+      "browser-use",
+      "lightpanda-mcp"
+    ],
+    "split": "sealed-v2",
+    "repeats": 1,
+    "today": "2026-12-24",
+    "shards": 4,
+    "note": "agentsurf at 23e83ff; the commits after it changed no code of the tool"
+  }
+}

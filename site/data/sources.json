@@ -1,0 +1,6 @@
+{
+  "tasks": "bench/reports/webvoyager-sealed-v2-2026-12-24",
+  "agentsurfCommit": "23e83ff",
+  "pages": "bench/reports/page-view-2026-12-24",
+  "demo": "bench/reports/demo-2026-12-24-2"
+}

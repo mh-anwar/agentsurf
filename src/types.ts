@@ -155,7 +155,8 @@ export interface Page {
   stats: { bytes: number; ms: number; hidden: number; scripts: number; words: number; acts: number; js?: number };
   /** the document looks like an empty JS shell */
   shell?: boolean;
-  meta?: Pick<DocMeta, 'description' | 'lang' | 'links'>;
+  /** search: where the page says the site's search is (schema.org SearchAction), {q} for the words */
+  meta?: Pick<DocMeta, 'description' | 'lang' | 'links'> & { search?: string };
 }
 
 // ───────────────────────────── engines ─────────────────────────────
@@ -169,6 +170,25 @@ export interface NavRequest {
   /** read intent: the engine may negotiate text/markdown and may serve from the shared cache */
   read?: boolean;
   headers?: Record<string, string>;
+  /**
+   * The document as a cheaper engine just fetched it for this same navigation: a script engine starts from these bytes
+   * instead of asking the site for the page a second time (engines that cannot do that ignore it).
+   */
+  have?: FetchedDoc;
+  /**
+   * wire: would the caller go on to a script engine with this document (read without its linked stylesheets)? Then
+   * the stylesheets are not fetched.
+   */
+  hollow?: (doc: Doc, status: number) => boolean;
+}
+
+/** An HTML document as the site sent it (decoded from its content-encoding). Its cookies are in the session's jar. */
+export interface FetchedDoc {
+  /** the address it came from, after redirects */
+  url: string;
+  status: number;
+  headers: Record<string, string>;
+  bytes: Uint8Array;
 }
 
 export interface Loaded {
@@ -195,6 +215,8 @@ export interface Loaded {
   headers?: Record<string, string>;
   /** text answer of an action that reads rather than changes (js, console, network) */
   value?: string;
+  /** plain HTTP: the HTML as fetched, when it arrived whole (what NavRequest.have hands on) */
+  fetched?: FetchedDoc;
   /** plain HTTP: the pictures the HTML names, worked out when images() or download() asks */
   pictures?: () => import('./pictures/find.ts').RawPictures;
   /** act(…, { lazy: true }): the action was dispatched and the page was not read (no doc, no body) */
@@ -332,13 +354,14 @@ export type Action =
   | { do: 'press'; key: string; n?: number }
   | { do: 'hover'; n: number }
   | { do: 'scroll'; to: 'bottom' | 'top' | number }
-  /** idleMs: give up on text that has not appeared (or gone) once the page's network and DOM have been quiet this long */
+  /** idleMs: give up on text that has not appeared (or gone), or end a plain pause, once the page's network and DOM have been quiet this long */
   | { do: 'wait'; ms?: number; text?: string; any?: string[]; gone?: string; url?: string; n?: number; state?: 'visible' | 'hidden' | 'enabled'; idleMs?: number }
   | { do: 'back' }
   | { do: 'forward' }
   | { do: 'drag'; n: number; to: number }
   /** ro: the code only reads (peek()): no settling, no page read afterwards */
-  | { do: 'js'; code: string; ro?: boolean }
+  /** reads: the script changes nothing (src/jsvalue.ts onlyReads), so there is no effect of it to wait for */
+  | { do: 'js'; code: string; ro?: boolean; reads?: boolean }
   | { do: 'log'; kind: 'console' | 'network'; match?: string; failed?: boolean; body?: boolean; n?: number }
   | { do: 'dialog'; accept: boolean; text?: string }
   /** ask the person at the browser to do something in this tab, and wait until the page changes (or waitMs passes) */
@@ -407,6 +430,8 @@ export interface SessionCtx {
   own?: boolean;
   /** route(), headers(), auth(), init(): the session's request control */
   net?: NetControl;
+  /** an agent's call, not a test step: a page whose text is there is read while its ads and trackers go on loading */
+  agent?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
 }
@@ -437,6 +462,8 @@ export interface Engine {
    * more by the page, with another query (same origin and path), its own headers and cookies, under the same guard.
    */
   pageData?(ctx: SessionCtx, again?: { id: string; url: string }): Promise<import('./pagedata/source.ts').PageData[]>;
+  /** close to its limit of live pages: one more may soon cost an idle session its own */
+  crowded?(): boolean;
   /** drop live resources for the session; the session record is unaffected */
   release(sessionId: string): Promise<void>;
   close(): Promise<void>;
@@ -445,8 +472,9 @@ export interface Engine {
    * Pay the one-time start-up cost now, in the background (a test run calls it before its first test): start the
    * browser and get up to `pages` blank pages (browser contexts, page processes) ready for the next sessions.
    * Never loads a site; safe to call when the engine is never used afterwards (close() takes it all down).
+   * `keepMs`: a page nobody has taken by then is given up again (default: as long as any idle page).
    */
-  prewarm?(pages: number): Promise<void>;
+  prewarm?(pages: number, keepMs?: number): Promise<void>;
 }
 
 export type ErrCode =
@@ -593,6 +621,8 @@ export interface SiteInfo {
   tierConf?: number;
   /** site search URL template containing {q} */
   search?: string;
+  /** one that has given results, and the fingerprint of the page it was reached from */
+  found?: { t: string; from: string };
   /** honours Accept: text/markdown */
   md?: boolean;
   feeds?: string[];
@@ -602,7 +632,9 @@ export interface SiteInfo {
 export type AtlasEvent =
   | { type: 'load'; origin: string; url: string; tier: Tier; ok: boolean; shell: boolean; ms: number }
   | { type: 'forms'; origin: string; url: string; forms: FormDef[] }
-  | { type: 'meta'; origin: string; url: string; links: DocMeta['links']; markdown: boolean };
+  | { type: 'meta'; origin: string; url: string; links: DocMeta['links']; markdown: boolean }
+  /** a search of the site led to results by this template from this page; without a template, the known one no longer does */
+  | { type: 'search'; origin: string; from: string; template?: string };
 
 export interface Atlas {
   /** what is known of the origin; with `url`, `tier` is where a page of that URL's route should start */

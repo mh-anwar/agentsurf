@@ -1,6 +1,7 @@
 // How much context each tool costs before the agent has done anything.
 //
-//   node bench/baselines/schemas.ts [--claude] [--model haiku]
+//   node bench/baselines/schemas.ts [--claude] [--model haiku] [--tools agentsurf,playwright-mcp]
+//   (--tools measures only those MCP servers, and leaves mcp-configs/ and the CLI tools alone)
 //
 // MCP servers: tools/list is fetched over stdio and saved; each tool definition is measured as
 // the model receives it ({name, description, input_schema}). Server `instructions` (which Claude
@@ -155,17 +156,18 @@ export function schemaTable(entries: SchemaEntry[]): string {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const { values } = parseArgs({ options: { claude: { type: 'boolean', default: false }, model: { type: 'string', default: 'haiku' } } });
-  writeMcpConfigs();
+  const { values } = parseArgs({ options: { claude: { type: 'boolean', default: false }, model: { type: 'string', default: 'haiku' }, tools: { type: 'string' } } });
+  const only = values.tools?.split(',');
+  if (!only) writeMcpConfigs();
   const saveDir = join(OUT, 'tool-schemas');
   mkdirSync(saveDir, { recursive: true });
   const entries: SchemaEntry[] = [];
   for (const v of MCP_VARIANTS) {
-    if (v.configOnly) continue;
+    if (v.configOnly || (only && !only.includes(v.id))) continue;
     console.error(`tools/list ${v.id} …`);
     entries.push(await mcpEntry(v, saveDir));
   }
-  entries.push(...cliEntries(saveDir));
+  if (!only) entries.push(...cliEntries(saveDir));
 
   let claude: Record<string, unknown> | undefined;
   if (values.claude) {

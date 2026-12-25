@@ -362,7 +362,7 @@ export class GhostEngine implements Engine {
     this.counters.opens++;
     const op = this.op(ctx);
     const live = await this.lease(ctx);
-    const run = this.serial(live, () => this.navigate(live, ctx, op, { url: req.url, method: req.method ?? 'GET', body: req.body, contentType: req.contentType, referer: req.referer, headers: req.headers }, 'agent', true));
+    const run = this.serial(live, () => this.navigate(live, ctx, op, { url: req.url, method: req.method ?? 'GET', body: req.body, contentType: req.contentType, referer: req.referer, headers: req.headers, have: req.have }, 'agent', true));
     live.busy--; // the reservation taken by lease(); serial() holds its own
     return run;
   }
@@ -501,7 +501,7 @@ export class GhostEngine implements Engine {
       await p.ready;
     } catch {
       this.counters.crashes++;
-      throw new AwError('internal', 'could not start a page process', 'is jsdom installed? Node >= 22.6 with --experimental-vm-modules support is needed');
+      throw new AwError('internal', 'could not start a page process', 'is jsdom installed? Node >= 22.15 with --experimental-vm-modules support is needed');
     }
     return p;
   }
@@ -640,7 +640,8 @@ export class GhostEngine implements Engine {
     let site: GhostRequest['site'] = 'same';
     if (initiator === 'page' && live.docUrl && !sameSite(live.docUrl, nav.url)) site = method === 'GET' ? 'lax' : 'none';
     let doc: GhostResponse;
-    if (entry && entry.html) doc = { url: entry.url, status: entry.status ?? 200, headers: { 'content-type': entry.contentType || 'text/html' }, bytes: entry.html };
+    if (nav.have && method === 'GET' && !ctx.net) doc = { url: nav.have.url, status: nav.have.status, headers: { ...nav.have.headers }, bytes: nav.have.bytes }; // already fetched for this open
+    else if (entry && entry.html) doc = { url: entry.url, status: entry.status ?? 200, headers: { 'content-type': entry.contentType || 'text/html' }, bytes: entry.html };
     else {
       const headers = { ...(nav.headers || {}) };
       doc = await span('fetch', () => this.fetchFn(ctx, { ...nav, method, kind: 'document', site, maxBytes: this.opts.maxDocBytes ?? 10 << 20, headers }));

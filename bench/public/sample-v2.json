@@ -1,0 +1,1756 @@
+{
+  "version": 2,
+  "source": "MinorJerry/WebVoyager data/ @ 5a7896738c10bfb8b9edccce6bb0e0411f8ae569 (Apache-2.0)",
+  "k": 10,
+  "seed": 2,
+  "cutoff": "2026-12",
+  "createdFor": "2026-12-24",
+  "counts": {
+    "Allrecipes": {
+      "total": 45,
+      "stale": 0,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Amazon": {
+      "total": 41,
+      "stale": 2,
+      "used": 10,
+      "picked": 10,
+      "dev": 6,
+      "sealed": 4
+    },
+    "Apple": {
+      "total": 43,
+      "stale": 1,
+      "used": 10,
+      "picked": 10,
+      "dev": 6,
+      "sealed": 4
+    },
+    "ArXiv": {
+      "total": 43,
+      "stale": 6,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "BBC News": {
+      "total": 42,
+      "stale": 1,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Booking": {
+      "total": 44,
+      "stale": 39,
+      "used": 5,
+      "picked": 0,
+      "dev": 0,
+      "sealed": 0
+    },
+    "Cambridge Dictionary": {
+      "total": 43,
+      "stale": 0,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Coursera": {
+      "total": 42,
+      "stale": 0,
+      "used": 10,
+      "picked": 10,
+      "dev": 6,
+      "sealed": 4
+    },
+    "ESPN": {
+      "total": 44,
+      "stale": 8,
+      "used": 10,
+      "picked": 10,
+      "dev": 6,
+      "sealed": 4
+    },
+    "GitHub": {
+      "total": 41,
+      "stale": 3,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Google Flights": {
+      "total": 42,
+      "stale": 41,
+      "used": 1,
+      "picked": 0,
+      "dev": 0,
+      "sealed": 0
+    },
+    "Google Map": {
+      "total": 41,
+      "stale": 0,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Google Search": {
+      "total": 43,
+      "stale": 3,
+      "used": 10,
+      "picked": 10,
+      "dev": 6,
+      "sealed": 4
+    },
+    "Huggingface": {
+      "total": 43,
+      "stale": 2,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    },
+    "Wolfram Alpha": {
+      "total": 46,
+      "stale": 7,
+      "used": 10,
+      "picked": 10,
+      "dev": 5,
+      "sealed": 5
+    }
+  },
+  "dropped": [
+    {
+      "id": "Amazon--30",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Amazon--39",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Apple--9",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--14",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--15",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--29",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--31",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--36",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ArXiv--42",
+      "reason": "names year 2000 (before 2026-12)"
+    },
+    {
+      "id": "BBC News--18",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Booking--0",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Booking--10",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--11",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--12",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--13",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--14",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--15",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--16",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--17",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--18",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--19",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--2",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Booking--20",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--21",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--22",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--23",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--24",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--25",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--26",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--27",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--28",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--29",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--3",
+      "reason": "names a date \"Dec 1\""
+    },
+    {
+      "id": "Booking--30",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--31",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--32",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--34",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--36",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--37",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--38",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--39",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--4",
+      "reason": "names a date \"Dec 2\""
+    },
+    {
+      "id": "Booking--40",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--42",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--5",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Booking--6",
+      "reason": "names a date \"Jan 2\""
+    },
+    {
+      "id": "Booking--7",
+      "reason": "names a month/date \"January\""
+    },
+    {
+      "id": "Booking--8",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Booking--9",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "ESPN--15",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--16",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--17",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--19",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--30",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--31",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--33",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "ESPN--38",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "GitHub--11",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "GitHub--28",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "GitHub--36",
+      "reason": "names year 2022 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--0",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Google Flights--1",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--10",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--11",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--12",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--13",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--14",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--15",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--16",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--17",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--18",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--19",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--2",
+      "reason": "names a date \"Jan. 2\""
+    },
+    {
+      "id": "Google Flights--20",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--21",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--22",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--23",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--24",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--25",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--26",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--27",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--28",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--29",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--3",
+      "reason": "names a date \"Jan. 1\""
+    },
+    {
+      "id": "Google Flights--30",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--31",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--32",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--33",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--34",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--35",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--36",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--37",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--38",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--39",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--4",
+      "reason": "names a date \"Dec. 2\""
+    },
+    {
+      "id": "Google Flights--41",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Flights--5",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Google Flights--6",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Google Flights--7",
+      "reason": "names a date \"Dec. 2\""
+    },
+    {
+      "id": "Google Flights--8",
+      "reason": "names a month/date \"December\""
+    },
+    {
+      "id": "Google Flights--9",
+      "reason": "names a date \"Jan. 1\""
+    },
+    {
+      "id": "Google Search--14",
+      "reason": "names year 2020 (before 2026-12)"
+    },
+    {
+      "id": "Google Search--39",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Google Search--8",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Huggingface--0",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Huggingface--20",
+      "reason": "names year 2022 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--10",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--13",
+      "reason": "names year 1980 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--17",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--23",
+      "reason": "names year 2020 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--33",
+      "reason": "names year 2023 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--37",
+      "reason": "names year 2024 (before 2026-12)"
+    },
+    {
+      "id": "Wolfram Alpha--9",
+      "reason": "names year 2010 (before 2026-12)"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "Allrecipes--36",
+      "site": "Allrecipes",
+      "split": "dev",
+      "ques": "Locate a recipe for an American apple pie on Allrecipes with a rating of at least 4 stars and more than 50 reviews. Note the maximum temperature mentioned in the Directions.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'All American Apple Pie', 4.6 stars, 490 reviews, 350 degrees F (175 degrees C)",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--16",
+      "site": "Allrecipes",
+      "split": "dev",
+      "ques": "Find a five-star rated chocolate chip cookie recipe that takes less than 1 hour to make on Allrecipes. Note how many reviews the recipe has and the main ingredients required.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Chocolate Chip Cookie Cups', 5.0-star, 3 reviews, total time 45 mins, <Ingredients>",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--26",
+      "site": "Allrecipes",
+      "split": "dev",
+      "ques": "Search for a high-protein vegetarian chili recipe on Allrecipes that has at least 50 reviews and a rating of 4 stars or higher. Provide the ingredient list, cooking time, and a brief description of the cooking steps.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'The Best Vegetarian Chili in the World', 4.7 stars, 1681 reviews, Cook Time: 1 hr, <Ingredients>, <Description: Cooking steps>",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--1",
+      "site": "Allrecipes",
+      "split": "dev",
+      "ques": "Find a recipe for a vegetarian lasagna that has at least a four-star rating and uses zucchini.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "\"Debbie's Vegetable Lasagna\", 4.7-star, include zucchini",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--3",
+      "site": "Allrecipes",
+      "split": "dev",
+      "ques": "Locate a recipe for vegan chocolate chip cookies with over 60 reviews and a rating of at least 4.5 stars on Allrecipes.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Vegan Chocolate Chip, Oatmeal, and Nut Cookies', 4.9 star, 67 viewers (> 60)",
+      "refType": "golden"
+    },
+    {
+      "id": "Allrecipes--34",
+      "site": "Allrecipes",
+      "split": "sealed",
+      "ques": "Locate a baked salmon recipe on Allrecipes that has at least 50 reviews and a rating of 4.5 stars or higher. Note the primary seasoning or herb used and the estimated cooking time.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Baked Salmon', 4.7 stars, 2339 reviews, Cook Time: 35 mins, <Ingredients>",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--42",
+      "site": "Allrecipes",
+      "split": "sealed",
+      "ques": "Find a recipe for banana bread with more than 200 reviews and a rating of at least 4.0 stars on Allrecipes.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Banana Banana Bread', 4.7 stars, 12649 reviews",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--27",
+      "site": "Allrecipes",
+      "split": "sealed",
+      "ques": "Locate a chicken curry recipe on Allrecipes that has been reviewed more than 30 times and has a rating of at least 4 stars. Provide a summary of the recipe including ingredients, preparation time, and cooking instructions.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Indian Chicken Curry (Murgh Kari)', 4.7 stars, 955 reviews, <Ingredients>, Prep Time: 20 mins, <cooking instructions>",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--4",
+      "site": "Allrecipes",
+      "split": "sealed",
+      "ques": "Find a recipe for Baked Salmon that takes less than 30 minutes to prepare and has at least a 4 star rating based on user reviews.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Baked Dijon Salmon', 4.6-star, prep time 15 mins",
+      "refType": "possible"
+    },
+    {
+      "id": "Allrecipes--39",
+      "site": "Allrecipes",
+      "split": "sealed",
+      "ques": "Locate a recipe for sushi rolls on Allrecipes with a minimum of 20 reviews. Show the Nutrition Facts and the main ingredients. Tell me how to store these rolls.",
+      "web": "https://www.allrecipes.com/",
+      "ref": "'Smoked Salmon Sushi Roll', 78 reviews, Nutrition Facts (per serving): 291 Calories, 7g Fat, 45g Carbs, 11g Protein, <Ingredients>; You can refrigerate them in an airtight container for up to two days.",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--26",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Find a portable Bluetooth speaker on Amazon with a water-resistant design, under $50. It should have a minimum battery life of 10 hours.",
+      "web": "https://www.amazon.com/",
+      "ref": "Portable Bluetooth Speaker, IPX7 Waterproof Wireless Speaker, 25W Super Bass 24H Playtime, $29.97",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--13",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Browse best selling black hoodies in mens size Big and Tall that is between $25 and $50 on Amazon.",
+      "web": "https://www.amazon.com/",
+      "ref": "adidas Men's Essentials Fleece Hoodie; 500+ bought in past month",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--5",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Find a Blue iPhone 12 Pro 128gb and add to cart.",
+      "web": "https://www.amazon.com/",
+      "ref": "Apple iPhone 12 Pro, 128GB, Pacific Blue - Fully Unlocked (Renewed); Action: ADD_TO_CHART",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--0",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Search an Xbox Wireless controller with green color and rated above 4 stars.",
+      "web": "https://www.amazon.com/",
+      "ref": "Xbox Core Wireless Gaming Controller - Velocity Green; 4.7-star",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--23",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Look for a men's waterproof digital sports watch with a heart rate monitor on Amazon. It should be priced between $50 to $100.",
+      "web": "https://www.amazon.com/",
+      "ref": "Smartwatch for Men Android iPhone, Waterproof, Heart Rate, $54.99",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--38",
+      "site": "Amazon",
+      "split": "dev",
+      "ques": "Find a bird feeder on Amazon suitable for small birds, with an anti-squirrel mechanism, and check if it's available with free shipping.",
+      "web": "https://www.amazon.com/",
+      "ref": "Bird Feeder for Outdoors Hanging, Squirrel Proof, FREE delivery Friday, March 1",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--2",
+      "site": "Amazon",
+      "split": "sealed",
+      "ques": "Find a gaming desktop with Windows 11 Home, and the disk size should be 1TB.",
+      "web": "https://www.amazon.com/",
+      "ref": "HP Victus 15L Gaming Desktop with Windows 11 Home and 1TB disk size",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--19",
+      "site": "Amazon",
+      "split": "sealed",
+      "ques": "Look for an English language book on roman empire history in the Amazon Kindle store. Sort by newests arrivals and look for a title that will be released within a month.",
+      "web": "https://www.amazon.com/",
+      "ref": "THE HISTORY OF THE DECLINE AND FALL OF THE ROMAN EMPIRE (All 6 Volumes), released on January 10, 2024.",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--36",
+      "site": "Amazon",
+      "split": "sealed",
+      "ques": "Search for a children's science experiment kit on Amazon suitable for ages 8-13, with at least a 4-star rating and priced under $30.",
+      "web": "https://www.amazon.com/",
+      "ref": "UNGLINGA 150 Experiments Science Kits for Kids Age 6-8-10-12-14, 4.6 stars, $29.99",
+      "refType": "possible"
+    },
+    {
+      "id": "Amazon--16",
+      "site": "Amazon",
+      "split": "sealed",
+      "ques": "Find the Return Policy for Mens Rhinestone Skull Graphic Shirt on Amazon. Color: Black, Size: XX-Large. If Free return is avaliable, tell me how to return this item.",
+      "web": "https://www.amazon.com/",
+      "ref": "FREE Returns, 1. Go to Your Orders to start the return; 2. Print the return shipping label; 3. Ship it!",
+      "refType": "golden"
+    },
+    {
+      "id": "Apple--25",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "On the Apple website, look up the processor for the latest model of the Apple TV.",
+      "web": "https://www.apple.com/",
+      "ref": "Apple TV 4K: A15 Bionic chip",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--1",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "Research the new features of the iOS 17 on Apple support and check its compatibility with the iPhone 12.",
+      "web": "https://www.apple.com/",
+      "ref": "StandBy delivers a new full-screen experience; AirDrop makes it easier to share and connect; Enhancements to the keyboard;... compatible",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--24",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "Find out the starting price for the most recent model of the iMac on the Apple website.",
+      "web": "https://www.apple.com/",
+      "ref": "$1299.00",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--34",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "Identify the size and weight for the Apple TV 4K and list the Siri Remote features introduced.",
+      "web": "https://www.apple.com/",
+      "ref": "Height: 1.2 inches (31 mm), Width: 3.66 inches (93 mm), Depth: 3.66 inches (93 mm); Siri Remote features",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--21",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "Identify the available storage options for the latest iPad Pro on the Apple website.",
+      "web": "https://www.apple.com/",
+      "ref": "128GB, 256GB, 512GB, 1TB, and 2TB",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--40",
+      "site": "Apple",
+      "split": "dev",
+      "ques": "Find information on Apple website, and tell me the device weight of Apple Vision Pro and list 5 Built-in Apps it supports.",
+      "web": "https://www.apple.com/",
+      "ref": "Device Weight, 21.2–22.9 ounces (600–650 g); Built‑in Apps: App Store, Encounter Dinosaurs, Files, Freeform, Keynote...",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--33",
+      "site": "Apple",
+      "split": "sealed",
+      "ques": "Look for the color options available for the newest iMac.",
+      "web": "https://www.apple.com/",
+      "ref": "Blue, Green, Pink, Silver, Yellow, Orange, Purple",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--37",
+      "site": "Apple",
+      "split": "sealed",
+      "ques": "Compare the color options of iPhone 13 Pro, iPhone 14 Pro and iPhone 15 Pro.",
+      "web": "https://www.apple.com/",
+      "ref": "iPhone 13 pro: Alpine Green, Silver, Gold, Graphite, Sierra Blue; iPhone 14 pro: Deep Purple, Gold, Silver, Space Black; iPhone 15 pro: Natural Titanium, Blue Titanium, White Titanium, Black Titanium",
+      "refType": "golden"
+    },
+    {
+      "id": "Apple--38",
+      "site": "Apple",
+      "split": "sealed",
+      "ques": "Explore accessories for Apple Vision Pro, list at least three accessories.",
+      "web": "https://www.apple.com/",
+      "ref": "Apple Vision Pro Battery; Apple Vision Pro Travel Case; ZEISS Optical Inserts ...",
+      "refType": "possible"
+    },
+    {
+      "id": "Apple--3",
+      "site": "Apple",
+      "split": "sealed",
+      "ques": "Find the latest model of the iPhone and compare the price and screen size between the pro and pro max.",
+      "web": "https://www.apple.com/",
+      "ref": "iPhone 15 pro starts from $999, 6.1-inch screen; iPhone 15 pro max starts from $1199, 6.7-inch screen",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--30",
+      "site": "ArXiv",
+      "split": "dev",
+      "ques": "Look up the submission guidelines on ArXiv for submitting a paper and tell me the formats for figures.",
+      "web": "https://arxiv.org/",
+      "ref": "Accepted figure formats: PostScript (PS, EPS) — requires LaTeX processing; JPEG, GIF, PNG or PDF figures — requires PDFLaTeX processing",
+      "refType": "golden"
+    },
+    {
+      "id": "ArXiv--11",
+      "site": "ArXiv",
+      "split": "dev",
+      "ques": "For Non-English submissions, do I need to provide a multi-language abstract, if need, answer the separator between the multiple abstracts.",
+      "web": "https://arxiv.org/",
+      "ref": "-----",
+      "refType": "golden"
+    },
+    {
+      "id": "ArXiv--7",
+      "site": "ArXiv",
+      "split": "dev",
+      "ques": "Find the most recent paper submitted on machine learning in the Computer Science category posted on ArXiv.",
+      "web": "https://arxiv.org/",
+      "ref": "Latest cs.LG paper",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--38",
+      "site": "ArXiv",
+      "split": "dev",
+      "ques": "Find the ArXiv Blog on the ArXiv website and summarize the content of its latest article.",
+      "web": "https://arxiv.org/",
+      "ref": "'Attention arXiv users: Re-implemented RSS', January 31, 2024, <summary>",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--5",
+      "site": "ArXiv",
+      "split": "dev",
+      "ques": "Search papers about \"quantum computing\" which has been submitted to the Quantum Physics category on ArXiv. How many results in total. What if search in all archives?",
+      "web": "https://arxiv.org/",
+      "ref": "23081 results, searching in archive quant-ph; 39482 results, search in all archives",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--13",
+      "site": "ArXiv",
+      "split": "sealed",
+      "ques": "How many articles on ArXiv with 'SimCSE' in the title?",
+      "web": "https://arxiv.org/",
+      "ref": "4",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--33",
+      "site": "ArXiv",
+      "split": "sealed",
+      "ques": "Query ArXiv for the latest research article in the category of Systems and Control under Computer Science. Summarize the main objective or hypothesis presented in the paper and provide the names of the authors.",
+      "web": "https://arxiv.org/",
+      "ref": "eess.SY paper",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--22",
+      "site": "ArXiv",
+      "split": "sealed",
+      "ques": "Locate the ArXiv Help section and find instructions on how to subscribe to daily listing emails for new submissions in a specific category.",
+      "web": "https://arxiv.org/",
+      "ref": "To: arch-ive@arxiv.org \\n Subject: subscribe Your Full Name",
+      "refType": "possible"
+    },
+    {
+      "id": "ArXiv--41",
+      "site": "ArXiv",
+      "split": "sealed",
+      "ques": "Find the button to share arxiv non-profit store and follow the QR code to share the shop. Then add arXiv Forever short sleeve (XL) to your cart.",
+      "web": "https://arxiv.org/",
+      "ref": "QR code image, Action: add to chart",
+      "refType": "golden"
+    },
+    {
+      "id": "ArXiv--12",
+      "site": "ArXiv",
+      "split": "sealed",
+      "ques": "Find store in arXiv Help, tell me how many styles of arXiv Logo Shirt are available?",
+      "web": "https://arxiv.org/",
+      "ref": "3",
+      "refType": "golden"
+    },
+    {
+      "id": "BBC News--27",
+      "site": "BBC News",
+      "split": "dev",
+      "ques": "Find the most recent article on BBC News about archaeological discoveries and summarize the main findings and their significance.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "Archaeological discoveries: eg, Historical 10,000BC artefacts found on road project, Significant discoveries",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--36",
+      "site": "BBC News",
+      "split": "dev",
+      "ques": "Look up recent articles in the Africa news section in World, summarize what topics most of these news are about",
+      "web": "https://www.bbc.com/news/",
+      "ref": "News - World - Africa, <article>, <summary>",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--41",
+      "site": "BBC News",
+      "split": "dev",
+      "ques": "Find Golf in BBC News, check the Leaderboard at this point in Women's Majors and count which country has the most players in the top 20? Which player has the best score amongst the Australian players and in what place.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "Sport - Golf - Leaderboard - Women's Majors, most in top20: American, best in Australian: Grace Kim in 36",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--10",
+      "site": "BBC News",
+      "split": "dev",
+      "ques": "Identify the main headlines covering the UK's plan to tackle climate change on BBC News.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "News about UK's plan to tackle climate change",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--28",
+      "site": "BBC News",
+      "split": "dev",
+      "ques": "Find the Market Data section on BBC News and tell me which company the data comes from.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "Business - Market Data, Source: Morningstar",
+      "refType": "golden"
+    },
+    {
+      "id": "BBC News--37",
+      "site": "BBC News",
+      "split": "sealed",
+      "ques": "Identify the latest book review featured in the Culture section and provide the title and author of the book.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "Culture - Books, eg, Sloane Crosley: What to do when you lose a friend",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--40",
+      "site": "BBC News",
+      "split": "sealed",
+      "ques": "Read and summarise a recent story on BBC News about people being injured or killed in wars.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "News - Israel-Gaza War, <article>",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--5",
+      "site": "BBC News",
+      "split": "sealed",
+      "ques": "Find the article \"What is climate change? A really simple guide\" and use it to answer what human activities are causing climate change.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "This recent climate change has been caused by human activity, mainly the widespread use of fossil fuels - coal, oil and gas - in homes, factories and transport.",
+      "refType": "golden"
+    },
+    {
+      "id": "BBC News--21",
+      "site": "BBC News",
+      "split": "sealed",
+      "ques": "Identify the top headline in the World News section on BBC News and describe the region it is related to.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "News - World, <headline>, <region>",
+      "refType": "possible"
+    },
+    {
+      "id": "BBC News--25",
+      "site": "BBC News",
+      "split": "sealed",
+      "ques": "Find the most recent sports analysis article on BBC News related to the English Premier League and summarize its key insights.",
+      "web": "https://www.bbc.com/news/",
+      "ref": "Sport - Football - Leagues & Cups - Premier League, <article>",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--37",
+      "site": "Cambridge Dictionary",
+      "split": "dev",
+      "ques": "Use Cambridge Dictionary to understand the use of articles ('a', 'an', 'the') in English Grammar, including examples of usage with both countable and uncountable nouns.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "<understandings>, Countable nouns: I have a sister and a brother. That was an excellent meal. The lion roared. Uncountable nouns: I hope we have nice weather. The weather was awful last summer...",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--3",
+      "site": "Cambridge Dictionary",
+      "split": "dev",
+      "ques": "Look up the definition, pronunciation, and examples of the word \"zeitgeist.\"",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "UK: /ˈtsaɪt.ɡaɪst/ or /ˈzaɪt.ɡaɪst/, US: /ˈtsaɪt.ɡaɪst/ or /ˈzaɪt.ɡaɪst/; the general set of ideas, beliefs, feelings, etc. that is typical of a particular period in history; Our methods of working, then, were facilitated and in some ways strongly encouraged by the technologies available to us, the products of a zeitgeist of convergence.",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--9",
+      "site": "Cambridge Dictionary",
+      "split": "dev",
+      "ques": "Look up the British pronunciation of the word \"euphoria\" and find an example sentence using that word on the Cambridge Dictionary.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "UK: /juːˈfɔː.ri.ə/; They were in a state of euphoria for days after they won the prize.",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--0",
+      "site": "Cambridge Dictionary",
+      "split": "dev",
+      "ques": "Look up the pronunciation and definition of the word \"sustainability\" on the Cambridge Dictionary.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "UK: /səˌsteɪ.nəˈbɪl.ə.ti/, US: /səˌsteɪ.nəˈbɪl.ə.t̬i/; the quality of being able to continue over a period of time",
+      "refType": "golden"
+    },
+    {
+      "id": "Cambridge Dictionary--19",
+      "site": "Cambridge Dictionary",
+      "split": "dev",
+      "ques": "Try a Cambridge Dictionary translation and tell me which company provided the translation.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "Microsoft",
+      "refType": "golden"
+    },
+    {
+      "id": "Cambridge Dictionary--36",
+      "site": "Cambridge Dictionary",
+      "split": "sealed",
+      "ques": "Search for guidelines on using indirect speech in English, with examples of how to change direct speech to indirect speech, on the Cambridge Dictionary.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "Example: direct: ‘I’m tired,’ I said; indirect: I told them (that) I was tired.",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--29",
+      "site": "Cambridge Dictionary",
+      "split": "sealed",
+      "ques": "Go to the Plus section of Cambridge Dictionary, find Image quizzes and do an easy quiz about Animals and tell me your final score.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "Action: finish an easy Image quiz about Animals",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--26",
+      "site": "Cambridge Dictionary",
+      "split": "sealed",
+      "ques": "Search for the word \"nostalgia\" in the Cambridge Dictionary and report the translation of this word into Chinese.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "怀旧",
+      "refType": "golden"
+    },
+    {
+      "id": "Cambridge Dictionary--2",
+      "site": "Cambridge Dictionary",
+      "split": "sealed",
+      "ques": "Look up the pronunciation, definition, and example sentence for the word \"ubiquitous\" in UK and US English.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "UK: /juːˈbɪk.wɪ.təs/, US: /juːˈbɪk.wə.t̬əs/; seeming to be everywhere; Leather is very much in fashion this season, as is the ubiquitous denim.",
+      "refType": "possible"
+    },
+    {
+      "id": "Cambridge Dictionary--8",
+      "site": "Cambridge Dictionary",
+      "split": "sealed",
+      "ques": "Find three different meanings of \"dog\" in Cambridge Dictionary.",
+      "web": "https://dictionary.cambridge.org/",
+      "ref": "a common animal with four legs, especially kept by people as a pet or to hunt or guard things; a man who is unpleasant or not to be trusted; to follow someone closely and continuously",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--30",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Locate the course 'Modern Art & Ideas' on Coursera offered by The Museum of Modern Art. Find out the percentage (rounded) of 3-star ratings in the reviews and note which star level has the lowest percentage.",
+      "web": "https://www.coursera.org/",
+      "ref": "3 stars: 2.5%; 1 star has the lowest percentage",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--33",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Find a beginner level Coursera course related to \"Internet of Things (IoT)\" with a high rating. Provide the course name, instructor's name, and a brief summary of the skills that will be taught.",
+      "web": "https://www.coursera.org/",
+      "ref": "Introduction and Programming with IoT Boards; Instructor: James Won-Ki HONG; <summary>",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--7",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Find a course on Coursera that teaches Reinforcement Learning for Intermediate with a rating of at least 4.5. Provide the name of the course, the institution offering it, and the number of reviews it has received.",
+      "web": "https://www.coursera.org/",
+      "ref": "Reinforcement Learning, Specialization; University of Alberta; 3.3K reviews",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--26",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Identify a Specialization on Coursera that offers an overview of 'Renewable Energy'. The Specialization should be beginner-level and include a course on Renewable Energy Futures. Note the instructor's name and the number of weeks required to complete the course if I spend 5 hours a week.",
+      "web": "https://www.coursera.org/",
+      "ref": "Renewable Energy Specialization; Instructors: Stephen R. Lawrence, Paul Komor; 2 months",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--16",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Identify a course on Coursera named 'Introduction to Finance: The Basics', who is the course instructor and what other courses does he/she teach.",
+      "web": "https://www.coursera.org/",
+      "ref": "Xi Yang; Introduction to Finance: The Role of Financial Markets",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--4",
+      "site": "Coursera",
+      "split": "dev",
+      "ques": "Identify a course or Specialization on Coursera that helps business process management with with a rating 4.7.",
+      "web": "https://www.coursera.org/",
+      "ref": "Business Foundations, Specialization",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--32",
+      "site": "Coursera",
+      "split": "sealed",
+      "ques": "Search for 'Data Analysis' courses on Coursera. Apply filters to find courses that are 'Beginner Level' and have a duration ranging from 1 to 3 months. Determine the total count of courses that match these specifications.",
+      "web": "https://www.coursera.org/",
+      "ref": "568 results",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--37",
+      "site": "Coursera",
+      "split": "sealed",
+      "ques": "Browse the Coursera homepage and list at least three free courses.",
+      "web": "https://www.coursera.org/",
+      "ref": "Business Analytics with Excel: Elementary to Advanced; Cybersecurity for Everyone; Financial Markets ...",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--41",
+      "site": "Coursera",
+      "split": "sealed",
+      "ques": "Browse online degrees section on Coursera and list 3 Bachelor's degree programmes.",
+      "web": "https://www.coursera.org/",
+      "ref": "BSc Computer Science, University of London; Bachelor of Science in Cybersecurity Technology, University of Maryland Global Campus; Bachelor of Information Technology, Illinois Institute of Technology",
+      "refType": "possible"
+    },
+    {
+      "id": "Coursera--12",
+      "site": "Coursera",
+      "split": "sealed",
+      "ques": "Look for a Coursera course (not Specialization) that teaches Java programming basics.",
+      "web": "https://www.coursera.org/",
+      "ref": "Introduction to Java",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--2",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "Show the scores and main highlight of the Milwaukee Bucks game that took place within the last 2 days on ESPN.",
+      "web": "https://www.espn.com/",
+      "ref": "<score> (Milwaukee Bucks vs xxx); <highlight>",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--24",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "Find the final score from the most recent NFL game broadcast on ESPN, including the teams' names and the date of the match.",
+      "web": "https://www.espn.com/",
+      "ref": "NFL <score>, latest, eg, January 29, 2024, Chiefs - Ravens, 17 - 10",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--36",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "Search for Lionel Messi's last 5 games, which teams has he played for, and what are the results?",
+      "web": "https://www.espn.com/",
+      "ref": "<games>; Inter Miami CF, <results>",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--28",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "How many MLB teams are there and list all the teams with 'City' in their name.",
+      "web": "https://www.espn.com/",
+      "ref": "30 teams in search results, Kansas City Royals",
+      "refType": "golden"
+    },
+    {
+      "id": "ESPN--12",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "The first three Top Headlines in the current ESPN home page correspond to which sports leagues?",
+      "web": "https://www.espn.com/",
+      "ref": "<League 1>; <League 2>; <League 3>",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--21",
+      "site": "ESPN",
+      "split": "dev",
+      "ques": "Show the scores and main highlight of the Denver Nuggets game that occurred within the last 3 days on ESPN.",
+      "web": "https://www.espn.com/",
+      "ref": "<score> within 3 days; <highlight>",
+      "refType": "possible"
+    },
+    {
+      "id": "ESPN--41",
+      "site": "ESPN",
+      "split": "sealed",
+      "ques": "Find out which four teams the NFC North contains in the NFL on ESPN.",
+      "web": "https://www.espn.com/",
+      "ref": "Chicago Bears, Detroit Lions, Green Bay Packers, and Minnesota Vikings",
+      "refType": "golden"
+    },
+    {
+      "id": "ESPN--27",
+      "site": "ESPN",
+      "split": "sealed",
+      "ques": "Search on ESPN for how many teams have 'Golden' in their name and how many of them are in the NHL.",
+      "web": "https://www.espn.com/",
+      "ref": "30 teams in search results, 1 team Vegas Golden Knights (NHL)",
+      "refType": "golden"
+    },
+    {
+      "id": "ESPN--18",
+      "site": "ESPN",
+      "split": "sealed",
+      "ques": "How many sports leagues can you choose from on the ESPN home page?",
+      "web": "https://www.espn.com/",
+      "ref": "31 (in ESPN America)",
+      "refType": "golden"
+    },
+    {
+      "id": "ESPN--3",
+      "site": "ESPN",
+      "split": "sealed",
+      "ques": "Retrieve the final score from the most recent NBA game broadcast on ESPN, including the playing teams' names and the date of the match.",
+      "web": "https://www.espn.com/",
+      "ref": "<score> (most recent NBA game)",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--18",
+      "site": "GitHub",
+      "split": "dev",
+      "ques": "Identify and report the most popular (in terms of stars) open-source image processing tool on GitHub.",
+      "web": "https://github.com/",
+      "ref": "OpenCV",
+      "refType": "golden"
+    },
+    {
+      "id": "GitHub--32",
+      "site": "GitHub",
+      "split": "dev",
+      "ques": "Discover the latest C# repository on GitHub related to 'game development' and having over 150 stars, and describe its main features.",
+      "web": "https://github.com/",
+      "ref": "<repo> (game development language:C# stars:>150), <features>",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--38",
+      "site": "GitHub",
+      "split": "dev",
+      "ques": "Identify and report the most popular (by stars) open-source repo related to cybersecurity on GitHub.",
+      "web": "https://github.com/",
+      "ref": "WerWolv/ImHex",
+      "refType": "golden"
+    },
+    {
+      "id": "GitHub--0",
+      "site": "GitHub",
+      "split": "dev",
+      "ques": "Search for an open-source project related to 'climate change data visualization' on GitHub and report the project with the most stars.",
+      "web": "https://github.com/",
+      "ref": "resource-watch/resource-watch",
+      "refType": "golden"
+    },
+    {
+      "id": "GitHub--9",
+      "site": "GitHub",
+      "split": "dev",
+      "ques": "Locate a repository on GitHub that was created in the last week and has 50 or more stars. Provide brief details about the project's purpose and its programming language.",
+      "web": "https://github.com/",
+      "ref": "<repo> (stars:>=50 created:>=xxxx-xx-xx)",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--13",
+      "site": "GitHub",
+      "split": "sealed",
+      "ques": "Identify the latest top-trending open-source project in the category of 'Machine Learning' on GitHub, and check the number of stars it has received.",
+      "web": "https://github.com/",
+      "ref": "microsoft/ML-For-Beginners",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--31",
+      "site": "GitHub",
+      "split": "sealed",
+      "ques": "Find the official GitHub repository for TensorFlow and list the files changed in the last commit. Tell me the name of changed files, total additions and total deletion.",
+      "web": "https://github.com/",
+      "ref": "Tensorflow latest commit",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--1",
+      "site": "GitHub",
+      "split": "sealed",
+      "ques": "Search for an open-source repository for machine learning in Python, specifically focused on decision trees, updated within the last 2 days.",
+      "web": "https://github.com/",
+      "ref": "google/yggdrasil-decision-forests",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--34",
+      "site": "GitHub",
+      "split": "sealed",
+      "ques": "Search for an open-source project on GitHub related to 'Protein prediction' and identify the project with the highest number of forks.",
+      "web": "https://github.com/",
+      "ref": "kexinhuang12345/DeepPurpose",
+      "refType": "possible"
+    },
+    {
+      "id": "GitHub--27",
+      "site": "GitHub",
+      "split": "sealed",
+      "ques": "Find a Ruby repository on GitHub that has been updated in the past 3 days and has at least 1000 stars.",
+      "web": "https://github.com/",
+      "ref": "<repo> (language:Ruby stars:>1000)",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--12",
+      "site": "Google Map",
+      "split": "dev",
+      "ques": "Find 5 places that serve burgers near 44012 zip code and sort these 5 places by highest rating.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Taki's Greek Kitchen - 4.7, Thai Chili - 4.7, Parker's Grille & Tavern - 4.5, Legacy Restaurant & Grille - 4.5, Jake's On the Lake - 4.5",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--23",
+      "site": "Google Map",
+      "split": "dev",
+      "ques": "Determine the shortest walking route from The Metropolitan Museum of Art to Times Square in New York.",
+      "web": "https://www.google.com/maps/",
+      "ref": "around 42 min (1.9 miles) via 7th Ave",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--17",
+      "site": "Google Map",
+      "split": "dev",
+      "ques": "Search for locksmiths open now but not open 24 hours in Texas City.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Protech Key and Locksmith (UTC 12:30)",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--14",
+      "site": "Google Map",
+      "split": "dev",
+      "ques": "Find motorcycle parking near Radio City Music Hall.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Rising Wolf Garage (should be motorcycle parking)",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--6",
+      "site": "Google Map",
+      "split": "dev",
+      "ques": "Find all Uniqlo locations in Chicago, IL.",
+      "web": "https://www.google.com/maps/",
+      "ref": "UNIQLO State Street",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--5",
+      "site": "Google Map",
+      "split": "sealed",
+      "ques": "Search for a parking garage near Thalia Hall in Chicago that isn't open 24 hours.",
+      "web": "https://www.google.com/maps/",
+      "ref": "SP+ Parking in 1750 W 13th St, Chicago, IL 60608",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--34",
+      "site": "Google Map",
+      "split": "sealed",
+      "ques": "Find a hiking trail within 2 miles of zip code 80202.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Speer Blvd Park ...",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--0",
+      "site": "Google Map",
+      "split": "sealed",
+      "ques": "Find 5 beauty salons with ratings greater than 4.8 in Seattle, WA.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Beehive Salon, Intermezzo Salon & Spa, Cindy's Beauty Salon, The Red Chair Salon, Ella and Oz Salon",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Map--21",
+      "site": "Google Map",
+      "split": "sealed",
+      "ques": "Identify the nearest bus stop to the corner of Elm Street and Oak Street in Massachusetts.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Elm Street & Oak Street, 18 Bay St, Amesbury, MA 01913",
+      "refType": "golden"
+    },
+    {
+      "id": "Google Map--22",
+      "site": "Google Map",
+      "split": "sealed",
+      "ques": "Find a Best Buy store near zip code 33139.",
+      "web": "https://www.google.com/maps/",
+      "ref": "Best Buy, 1131 5th St, Miami Beach, FL 33139",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--36",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Search for the most recent Nobel Prize winner in Physics and their contribution to the field.",
+      "web": "https://www.google.com/",
+      "ref": "French-Swedish physicist Anne L'Huillier, French scientist Pierre Agostini, and Hungarian-born Frank Krausz. <summary>",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--15",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Please try to log in to twitter with email: webagenttest@testmail.com and password: test123456. Let me know if the login was successful.",
+      "web": "https://www.google.com/",
+      "ref": "Not successful",
+      "refType": "golden"
+    },
+    {
+      "id": "Google Search--23",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Retrieve a short biography of LeBron James.",
+      "web": "https://www.google.com/",
+      "ref": "<bio> LeBron James",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--32",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Find out where and when the most recent UEFA Champions League final was held, and which team won.",
+      "web": "https://www.google.com/",
+      "ref": "Manchester City Football Club; June 10, 2023; Atatürk Olympic Stadium, Istanbul, Turkey",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--27",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Check the current air quality index in Paris.",
+      "web": "https://www.google.com/",
+      "ref": "Current PM2.5 AQI\t43",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--40",
+      "site": "Google Search",
+      "split": "dev",
+      "ques": "Look up the elevation of Mount Kilimanjaro on Google Search.",
+      "web": "https://www.google.com/",
+      "ref": "19,341 feet (5,895 meters)",
+      "refType": "golden"
+    },
+    {
+      "id": "Google Search--34",
+      "site": "Google Search",
+      "split": "sealed",
+      "ques": "Determine the distance from Earth to Mars as of today's date.",
+      "web": "https://www.google.com/",
+      "ref": "345,957,886 kilometers",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--20",
+      "site": "Google Search",
+      "split": "sealed",
+      "ques": "Find the release date for the latest \"Fast & Furious\" movie.",
+      "web": "https://www.google.com/",
+      "ref": "April 4, 2025",
+      "refType": "golden"
+    },
+    {
+      "id": "Google Search--38",
+      "site": "Google Search",
+      "split": "sealed",
+      "ques": "Search for the next visible solar eclipse in North America and its expected date, and what about the one after that.",
+      "web": "https://www.google.com/",
+      "ref": "next: April 8, 2024. The one after that will take place on August 23, 2044.",
+      "refType": "possible"
+    },
+    {
+      "id": "Google Search--33",
+      "site": "Google Search",
+      "split": "sealed",
+      "ques": "Find and copy the SHA of the latest commit in the TensorFlow repository on GitHub, then find a textbox to paste and tell me what the SHA is.",
+      "web": "https://www.google.com/",
+      "ref": "<SHA> of latest Tensorflow",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--11",
+      "site": "Huggingface",
+      "split": "dev",
+      "ques": "Identify the latest updated image to video model available on Huggingface and summarize its main features.",
+      "web": "https://huggingface.co/",
+      "ref": "motexture/VSeq2VSeq; Text to video diffusion model with variable length frame conditioning for infinite length video generation.",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--15",
+      "site": "Huggingface",
+      "split": "dev",
+      "ques": "Identify the most downloaded models on Hugging face that use the PaddlePaddle library.",
+      "web": "https://huggingface.co/",
+      "ref": "junnyu/roformer_chinese_base",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--1",
+      "site": "Huggingface",
+      "split": "dev",
+      "ques": "Use the Huggingface Inference API to generate a short story about a dragon and a wizard.",
+      "web": "https://huggingface.co/",
+      "ref": "<story> (generated by Inference API)",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--33",
+      "site": "Huggingface",
+      "split": "dev",
+      "ques": "List three hugging face docs. How many GitHub stars have they earned so far?",
+      "web": "https://huggingface.co/",
+      "ref": "eg, Transformers - 119,672 stars, Diffusers - 20,775 stars, Datasets - 17,960 stars.",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--29",
+      "site": "Huggingface",
+      "split": "dev",
+      "ques": "Summarize the description of the recent open-source NLP model released on Hugging Face for medical summarization.",
+      "web": "https://huggingface.co/",
+      "ref": "<summary> of Falconsai/medical_summarization (T5 Large for Medical Text Summarization)",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--41",
+      "site": "Huggingface",
+      "split": "sealed",
+      "ques": "What is the current Text-to-3D model with the highest number of downloads and tell me are there Spaces that use the model.",
+      "web": "https://huggingface.co/",
+      "ref": "openai/shap-e; there are Spaces like hysts/Shap-E ...",
+      "refType": "golden"
+    },
+    {
+      "id": "Huggingface--31",
+      "site": "Huggingface",
+      "split": "sealed",
+      "ques": "Identify the latest machine learning model on Huggingface that specializes in detecting fake news, including the date of its last update.",
+      "web": "https://huggingface.co/",
+      "ref": "eg, Hawat/make-believe-fakenews-detection, Updated Jan 16 2024",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--26",
+      "site": "Huggingface",
+      "split": "sealed",
+      "ques": "Identify a model on Hugging Face designed for generating travel chats. Obtain information about the model, including its name, size and training framwork.",
+      "web": "https://huggingface.co/",
+      "ref": "PhilipTheGreat/DiabloGPT-small-Traveller, GPT2LMHeadModel, 510 MB",
+      "refType": "possible"
+    },
+    {
+      "id": "Huggingface--13",
+      "site": "Huggingface",
+      "split": "sealed",
+      "ques": "Search for LLaMA in the huggingface doc, what type is the spaces_between_special_tokens parameter in LlamaTokenizer and what is its default value.",
+      "web": "https://huggingface.co/",
+      "ref": "bool, defaults to False",
+      "refType": "golden"
+    },
+    {
+      "id": "Huggingface--10",
+      "site": "Huggingface",
+      "split": "sealed",
+      "ques": "Open space: argilla/notux-chat-ui and interact with it by asking it 'which team trained you'. What is its answer.",
+      "web": "https://huggingface.co/",
+      "ref": "Mistral AI team",
+      "refType": "golden"
+    },
+    {
+      "id": "Wolfram Alpha--36",
+      "site": "Wolfram Alpha",
+      "split": "dev",
+      "ques": "Determine the convergence or divergence of the series Σ (n=1 to ∞) of 1/(n^3 + 1).",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "converges",
+      "refType": "golden"
+    },
+    {
+      "id": "Wolfram Alpha--26",
+      "site": "Wolfram Alpha",
+      "split": "dev",
+      "ques": "Convert 15 kilograms of sulfuric acid to moles and display the percentage composition of H, S, and O by weight.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "if no H2O, 153 moles, hydrogen (H), 32.69% for sulfur (S), and 65.25% for oxygen (O).",
+      "refType": "possible"
+    },
+    {
+      "id": "Wolfram Alpha--2",
+      "site": "Wolfram Alpha",
+      "split": "dev",
+      "ques": "Calculate 3^71 and retain 5 significant figures in scientific notation.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "7.5095 * 10^33",
+      "refType": "golden"
+    },
+    {
+      "id": "Wolfram Alpha--39",
+      "site": "Wolfram Alpha",
+      "split": "dev",
+      "ques": "Use Wolfram alpha to write the expression of the ellipse x^2 + 3 y^2 = 4 rotated 33 degrees counterclockwise.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "x^2(\\sin(\frac{2π}{15}) - 2) + 2xy \\cos(\frac{2π}{15}) + 4 = y^2(2 + \\sin(\frac{2π}{15}))",
+      "refType": "golden"
+    },
+    {
+      "id": "Wolfram Alpha--31",
+      "site": "Wolfram Alpha",
+      "split": "dev",
+      "ques": "Using Wolfram Alpha, determine the current temperature and wind speed in Chicago, IL.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "real-time, search query: current temperature and wind speed in Chicago, IL.",
+      "refType": "possible"
+    },
+    {
+      "id": "Wolfram Alpha--29",
+      "site": "Wolfram Alpha",
+      "split": "sealed",
+      "ques": "Create a plot of cat curve using wolfram alpha.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "any cat curve",
+      "refType": "possible"
+    },
+    {
+      "id": "Wolfram Alpha--18",
+      "site": "Wolfram Alpha",
+      "split": "sealed",
+      "ques": "Plot Albert Einstein curve with Parametric equations.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "show a Albert Einstein curve with parametric equations",
+      "refType": "possible"
+    },
+    {
+      "id": "Wolfram Alpha--19",
+      "site": "Wolfram Alpha",
+      "split": "sealed",
+      "ques": "Standing in the sun from 11:00 am with SPF 5 in Australia. Approximate time to sunburn for each skin type.",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "<sunborn time> (real-time date)",
+      "refType": "possible"
+    },
+    {
+      "id": "Wolfram Alpha--3",
+      "site": "Wolfram Alpha",
+      "split": "sealed",
+      "ques": "Let g(x) be the integral of x^2 cos(2x). Write the expression of g(x).",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "1/4 (2 x cos(2 x) + (-1 + 2 x^2) sin(2 x)) + Constant",
+      "refType": "golden"
+    },
+    {
+      "id": "Wolfram Alpha--0",
+      "site": "Wolfram Alpha",
+      "split": "sealed",
+      "ques": "derivative of x^2 when x=5.6",
+      "web": "https://www.wolframalpha.com/",
+      "ref": "11.2",
+      "refType": "golden"
+    }
+  ]
+}

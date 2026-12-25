@@ -1,0 +1,22 @@
+{
+  "wiki": "https://en.wikipedia.org/wiki/Lighthouse",
+  "mdn": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+  "pydocs": "https://docs.python.org/3/library/pathlib.html",
+  "books": "https://books.toscrape.com/",
+  "pypi": "https://pypi.org/project/requests/",
+  "crates": "https://doc.rust-lang.org/book/",
+  "govuk": "https://www.gov.uk/browse/driving",
+  "hn": "https://news.ycombinator.com/",
+  "openlib": "https://openlibrary.org/search?q=lighthouse",
+  "gutenberg": "https://www.gutenberg.org/ebooks/search/?query=lighthouse",
+  "debian": "https://www.debian.org/",
+  "nasa": "https://www.nasa.gov/",
+  "w3forms": "https://httpbin.org/forms/post",
+  "discogs": "https://musicbrainz.org/search?query=lighthouse&type=artist&method=indexed",
+  "archive": "https://archive.org/advancedsearch.php",
+  "stack": "https://meta.discourse.org/latest",
+  "ikea": "https://www.ikea.com/ca/en/search/?q=desk%20lamp",
+  "webshop": "https://webscraper.io/test-sites/e-commerce/allinone/computers/laptops",
+  "nps": "https://www.nps.gov/yell/index.htm",
+  "eu": "https://european-union.europa.eu/index_en"
+}

@@ -1,0 +1,1578 @@
+{
+  "started": "2026-12-24T07:56:08.066Z",
+  "finished": "2026-12-24T08:00:09.766Z",
+  "tokenizer": "o200k_base via gpt-tokenizer (proxy for Claude tokenizer)",
+  "imageTokens": "estimate: width*height/750 (Anthropic published approximation); \"after resize\" applies the documented 1568px long-edge / ~1.15MP downscale first",
+  "chrome": "~/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome",
+  "settleMs": 3000,
+  "versions": {
+    "@playwright/mcp": "0.0.88",
+    "chrome-devtools-mcp": "1.17.0",
+    "agent-browser": "0.45.1",
+    "@playwright/cli": "0.1.27",
+    "playwright-core (bundled with @playwright/mcp and @playwright/cli)": "1.67.0-alpha-2026-12-17",
+    "@mozilla/readability": "0.6.0",
+    "turndown": "7.2.5",
+    "jsdom": "31.0.0",
+    "gpt-tokenizer": "4.1.0",
+    "lightpanda": "not installed"
+  },
+  "modes": [
+    {
+      "id": "playwright-mcp",
+      "label": "Playwright MCP: browser_navigate + browser_snapshot",
+      "note": "navigate returns page info and a link to a snapshot file; browser_snapshot returns the tree inline"
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "label": "Chrome DevTools MCP: navigate_page + take_snapshot"
+    },
+    {
+      "id": "agent-browser",
+      "label": "agent-browser: open + snapshot"
+    },
+    {
+      "id": "agent-browser-i",
+      "label": "agent-browser: open + snapshot -i",
+      "note": "documented interactive-only variant"
+    },
+    {
+      "id": "agentsurf",
+      "label": "agentsurf: web({run: \"open('URL')\"})",
+      "note": "one call, default budget (2000 tokens); escalates to a browser only when needed"
+    }
+  ],
+  "launches": {
+    "playwright-mcp": {
+      "ms": 5976
+    },
+    "chrome-devtools-mcp": {
+      "ms": 7473
+    },
+    "agent-browser": {
+      "ms": 3370
+    },
+    "agentsurf": {
+      "ms": 2038
+    }
+  },
+  "notes": [
+    "bytes/tokens are of the text a tool call returns (MCP text content, or CLI stdout+stderr as a Bash tool shows it), summed over the listed steps.",
+    "Raw tool output, before any client-side limit: Claude Code truncates long Bash output and warns on/limits large MCP results, so in agent runs the model may see less.",
+    "agent-browser prints an outdated-Chrome warning on stderr after launching the local Chromium 156; it is counted (the model would see it) and flagged per step as machineNoise.",
+    "Live pages change between runs and between tools; captures for one URL are taken back to back.",
+    "Every two-call mode waits settleMs (3000 ms) between navigation and snapshot/screenshot; the wait is not included in ms."
+  ],
+  "captures": [
+    {
+      "mode": "playwright-mcp",
+      "url": "https://news.ycombinator.com/",
+      "slug": "news-ycombinator-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://news.ycombinator.com/\"}",
+          "ms": 1540,
+          "bytes": 240,
+          "tokens": 80,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 156,
+          "bytes": 42935,
+          "tokens": 11139,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 43175,
+      "tokens": 11219,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1696,
+      "ok": true,
+      "at": "2026-12-24T07:56:26.929Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://news.ycombinator.com/",
+      "slug": "news-ycombinator-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://news.ycombinator.com/\"}",
+          "ms": 686,
+          "bytes": 123,
+          "tokens": 33,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 224,
+          "bytes": 23700,
+          "tokens": 8716,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 23823,
+      "tokens": 8749,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 910,
+      "ok": true,
+      "at": "2026-12-24T07:56:31.668Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://news.ycombinator.com/",
+      "slug": "news-ycombinator-com",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://news.ycombinator.com/')\",\"session\":\"agentsurf-news-ycombinator-com\"}",
+          "ms": 1174,
+          "bytes": 4980,
+          "tokens": 1725,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 4980,
+      "tokens": 1725,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1174,
+      "ok": true,
+      "at": "2026-12-24T07:56:35.593Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://news.ycombinator.com/",
+      "slug": "news-ycombinator-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://news.ycombinator.com/",
+          "ms": 758,
+          "bytes": 48,
+          "tokens": 14,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 245,
+          "bytes": 27209,
+          "tokens": 7613,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 27257,
+      "tokens": 7627,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1003,
+      "ok": true,
+      "at": "2026-12-24T07:56:36.784Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://news.ycombinator.com/",
+      "slug": "news-ycombinator-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://news.ycombinator.com/",
+          "ms": 173,
+          "bytes": 48,
+          "tokens": 14,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 187,
+          "bytes": 16614,
+          "tokens": 5749,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 16662,
+      "tokens": 5763,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 360,
+      "ok": true,
+      "at": "2026-12-24T07:56:36.784Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "slug": "en-wikipedia-org-wiki-web-browser",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://en.wikipedia.org/wiki/Web_browser\"}",
+          "ms": 2062,
+          "bytes": 276,
+          "tokens": 82,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 431,
+          "bytes": 133191,
+          "tokens": 37075,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 133467,
+      "tokens": 37157,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 2493,
+      "ok": true,
+      "at": "2026-12-24T07:56:44.169Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "slug": "en-wikipedia-org-wiki-web-browser",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://en.wikipedia.org/wiki/Web_browser\"}",
+          "ms": 2457,
+          "bytes": 159,
+          "tokens": 35,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 1478,
+          "bytes": 110335,
+          "tokens": 34694,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 110494,
+      "tokens": 34729,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 3935,
+      "ok": true,
+      "at": "2026-12-24T07:56:49.774Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "slug": "en-wikipedia-org-wiki-web-browser",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://en.wikipedia.org/wiki/Web_browser')\",\"session\":\"agentsurf-en-wikipedia-org-wiki-web-browser\"}",
+          "ms": 1411,
+          "bytes": 7363,
+          "tokens": 1794,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 7363,
+      "tokens": 1794,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1411,
+      "ok": true,
+      "at": "2026-12-24T07:56:56.806Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "slug": "en-wikipedia-org-wiki-web-browser",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://en.wikipedia.org/wiki/Web_browser",
+          "ms": 1111,
+          "bytes": 72,
+          "tokens": 16,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 553,
+          "bytes": 98157,
+          "tokens": 23817,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 98229,
+      "tokens": 23833,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1664,
+      "ok": true,
+      "at": "2026-12-24T07:56:58.225Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "slug": "en-wikipedia-org-wiki-web-browser",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://en.wikipedia.org/wiki/Web_browser",
+          "ms": 836,
+          "bytes": 72,
+          "tokens": 16,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 684,
+          "bytes": 31626,
+          "tokens": 11314,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 31698,
+      "tokens": 11330,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1520,
+      "ok": true,
+      "at": "2026-12-24T07:56:58.225Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "slug": "github-com-microsoft-playwright-mcp",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://github.com/microsoft/playwright-mcp\"}",
+          "ms": 4331,
+          "bytes": 323,
+          "tokens": 98,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 713,
+          "bytes": 88065,
+          "tokens": 22979,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 88388,
+      "tokens": 23077,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 5044,
+      "ok": true,
+      "at": "2026-12-24T07:57:07.515Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "slug": "github-com-microsoft-playwright-mcp",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://github.com/microsoft/playwright-mcp\"}",
+          "ms": 3840,
+          "bytes": 190,
+          "tokens": 48,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 722,
+          "bytes": 114722,
+          "tokens": 33982,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 114912,
+      "tokens": 34030,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 4562,
+      "ok": true,
+      "at": "2026-12-24T07:57:15.599Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "slug": "github-com-microsoft-playwright-mcp",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://github.com/microsoft/playwright-mcp')\",\"session\":\"agentsurf-github-com-microsoft-playwright-mcp\"}",
+          "ms": 1954,
+          "bytes": 6742,
+          "tokens": 1799,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 6742,
+      "tokens": 1799,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1954,
+      "ok": true,
+      "at": "2026-12-24T07:57:23.225Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "slug": "github-com-microsoft-playwright-mcp",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://github.com/microsoft/playwright-mcp",
+          "ms": 3333,
+          "bytes": 117,
+          "tokens": 30,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 486,
+          "bytes": 75222,
+          "tokens": 18996,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 75339,
+      "tokens": 19026,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 3819,
+      "ok": true,
+      "at": "2026-12-24T07:57:25.183Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "slug": "github-com-microsoft-playwright-mcp",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://github.com/microsoft/playwright-mcp",
+          "ms": 2161,
+          "bytes": 117,
+          "tokens": 30,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 437,
+          "bytes": 36869,
+          "tokens": 11414,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 36986,
+      "tokens": 11444,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 2598,
+      "ok": true,
+      "at": "2026-12-24T07:57:25.183Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "slug": "developer-mozilla-org-en-us-docs-web-api-fetch-api",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API\"}",
+          "ms": 1093,
+          "bytes": 406,
+          "tokens": 133,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 811,
+          "bytes": 124746,
+          "tokens": 32831,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 125152,
+      "tokens": 32964,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1904,
+      "ok": true,
+      "at": "2026-12-24T07:57:37.661Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "slug": "developer-mozilla-org-en-us-docs-web-api-fetch-api",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API\"}",
+          "ms": 1400,
+          "bytes": 196,
+          "tokens": 49,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 334,
+          "bytes": 47950,
+          "tokens": 13289,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 48146,
+      "tokens": 13338,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1734,
+      "ok": true,
+      "at": "2026-12-24T07:57:42.639Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "slug": "developer-mozilla-org-en-us-docs-web-api-fetch-api",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API')\",\"session\":\"agentsurf-developer-mozilla-org-en-us-docs-web-api-fetch-api\"}",
+          "ms": 797,
+          "bytes": 4098,
+          "tokens": 1071,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 4098,
+      "tokens": 1071,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 797,
+      "ok": true,
+      "at": "2026-12-24T07:57:47.414Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "slug": "developer-mozilla-org-en-us-docs-web-api-fetch-api",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+          "ms": 1042,
+          "bytes": 92,
+          "tokens": 25,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 395,
+          "bytes": 95027,
+          "tokens": 24412,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 95119,
+      "tokens": 24437,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1437,
+      "ok": true,
+      "at": "2026-12-24T07:57:48.214Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+      "slug": "developer-mozilla-org-en-us-docs-web-api-fetch-api",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API",
+          "ms": 944,
+          "bytes": 92,
+          "tokens": 25,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 571,
+          "bytes": 47370,
+          "tokens": 15443,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 47462,
+      "tokens": 15468,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1515,
+      "ok": true,
+      "at": "2026-12-24T07:57:48.214Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://books.toscrape.com/",
+      "slug": "books-toscrape-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://books.toscrape.com/\"}",
+          "ms": 1121,
+          "bytes": 387,
+          "tokens": 133,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 179,
+          "bytes": 32978,
+          "tokens": 8662,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 33365,
+      "tokens": 8795,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1300,
+      "ok": true,
+      "at": "2026-12-24T07:57:57.213Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://books.toscrape.com/",
+      "slug": "books-toscrape-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://books.toscrape.com/\"}",
+          "ms": 770,
+          "bytes": 459,
+          "tokens": 117,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 155,
+          "bytes": 18913,
+          "tokens": 6418,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 19372,
+      "tokens": 6535,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 925,
+      "ok": true,
+      "at": "2026-12-24T07:58:01.536Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://books.toscrape.com/",
+      "slug": "books-toscrape-com",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://books.toscrape.com/')\",\"session\":\"agentsurf-books-toscrape-com\"}",
+          "ms": 1017,
+          "bytes": 2826,
+          "tokens": 949,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 2826,
+      "tokens": 949,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1017,
+      "ok": true,
+      "at": "2026-12-24T07:58:05.472Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://books.toscrape.com/",
+      "slug": "books-toscrape-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://books.toscrape.com/",
+          "ms": 903,
+          "bytes": 75,
+          "tokens": 21,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 257,
+          "bytes": 23763,
+          "tokens": 6241,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 23838,
+      "tokens": 6262,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1160,
+      "ok": true,
+      "at": "2026-12-24T07:58:06.499Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://books.toscrape.com/",
+      "slug": "books-toscrape-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://books.toscrape.com/",
+          "ms": 215,
+          "bytes": 75,
+          "tokens": 21,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 135,
+          "bytes": 7903,
+          "tokens": 2795,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 7978,
+      "tokens": 2816,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 350,
+      "ok": true,
+      "at": "2026-12-24T07:58:06.499Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://quotes.toscrape.com/js/",
+      "slug": "quotes-toscrape-com-js",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://quotes.toscrape.com/js/\"}",
+          "ms": 785,
+          "bytes": 371,
+          "tokens": 130,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 121,
+          "bytes": 3645,
+          "tokens": 1080,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 4016,
+      "tokens": 1210,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 906,
+      "ok": true,
+      "at": "2026-12-24T07:58:14.033Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://quotes.toscrape.com/js/",
+      "slug": "quotes-toscrape-com-js",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://quotes.toscrape.com/js/\"}",
+          "ms": 774,
+          "bytes": 263,
+          "tokens": 70,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 76,
+          "bytes": 3259,
+          "tokens": 1251,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 3522,
+      "tokens": 1321,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 850,
+      "ok": true,
+      "at": "2026-12-24T07:58:17.946Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://quotes.toscrape.com/js/",
+      "slug": "quotes-toscrape-com-js",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://quotes.toscrape.com/js/')\",\"session\":\"agentsurf-quotes-toscrape-com-js\"}",
+          "ms": 9368,
+          "bytes": 1850,
+          "tokens": 511,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 1850,
+      "tokens": 511,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 9368,
+      "ok": true,
+      "at": "2026-12-24T07:58:21.816Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://quotes.toscrape.com/js/",
+      "slug": "quotes-toscrape-com-js",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://quotes.toscrape.com/js/",
+          "ms": 523,
+          "bytes": 55,
+          "tokens": 17,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 65,
+          "bytes": 2582,
+          "tokens": 689,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 2637,
+      "tokens": 706,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 588,
+      "ok": true,
+      "at": "2026-12-24T07:58:31.188Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://quotes.toscrape.com/js/",
+      "slug": "quotes-toscrape-com-js",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://quotes.toscrape.com/js/",
+          "ms": 455,
+          "bytes": 55,
+          "tokens": 17,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 80,
+          "bytes": 205,
+          "tokens": 81,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 260,
+      "tokens": 98,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 535,
+      "ok": true,
+      "at": "2026-12-24T07:58:31.188Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://www.saucedemo.com/",
+      "slug": "saucedemo-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://www.saucedemo.com/\"}",
+          "ms": 700,
+          "bytes": 358,
+          "tokens": 129,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 42,
+          "bytes": 810,
+          "tokens": 272,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 1168,
+      "tokens": 401,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 742,
+      "ok": true,
+      "at": "2026-12-24T07:58:38.323Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://www.saucedemo.com/",
+      "slug": "saucedemo-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://www.saucedemo.com/\"}",
+          "ms": 447,
+          "bytes": 246,
+          "tokens": 64,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 20,
+          "bytes": 727,
+          "tokens": 255,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 973,
+      "tokens": 319,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 467,
+      "ok": true,
+      "at": "2026-12-24T07:58:42.069Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://www.saucedemo.com/",
+      "slug": "saucedemo-com",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://www.saucedemo.com/')\",\"session\":\"agentsurf-saucedemo-com\"}",
+          "ms": 2472,
+          "bytes": 265,
+          "tokens": 66,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 265,
+      "tokens": 66,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 2472,
+      "ok": true,
+      "at": "2026-12-24T07:58:45.549Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://www.saucedemo.com/",
+      "slug": "saucedemo-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://www.saucedemo.com/",
+          "ms": 498,
+          "bytes": 43,
+          "tokens": 15,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 54,
+          "bytes": 734,
+          "tokens": 210,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 777,
+      "tokens": 225,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 552,
+      "ok": true,
+      "at": "2026-12-24T07:58:48.022Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://www.saucedemo.com/",
+      "slug": "saucedemo-com",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://www.saucedemo.com/",
+          "ms": 137,
+          "bytes": 43,
+          "tokens": 15,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 63,
+          "bytes": 364,
+          "tokens": 106,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 407,
+      "tokens": 121,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 200,
+      "ok": true,
+      "at": "2026-12-24T07:58:48.022Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "slug": "docs-python-org-3-library-asyncio-html",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://docs.python.org/3/library/asyncio.html\"}",
+          "ms": 682,
+          "bytes": 324,
+          "tokens": 101,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 108,
+          "bytes": 21095,
+          "tokens": 5974,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 21419,
+      "tokens": 6075,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 790,
+      "ok": true,
+      "at": "2026-12-24T07:58:54.783Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "slug": "docs-python-org-3-library-asyncio-html",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://docs.python.org/3/library/asyncio.html\"}",
+          "ms": 995,
+          "bytes": 200,
+          "tokens": 56,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 127,
+          "bytes": 17206,
+          "tokens": 5561,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 17406,
+      "tokens": 5617,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1122,
+      "ok": true,
+      "at": "2026-12-24T07:58:58.589Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "slug": "docs-python-org-3-library-asyncio-html",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://docs.python.org/3/library/asyncio.html')\",\"session\":\"agentsurf-docs-python-org-3-library-asyncio-html\"}",
+          "ms": 295,
+          "bytes": 3621,
+          "tokens": 935,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 3621,
+      "tokens": 935,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 295,
+      "ok": true,
+      "at": "2026-12-24T07:59:02.746Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "slug": "docs-python-org-3-library-asyncio-html",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://docs.python.org/3/library/asyncio.html",
+          "ms": 760,
+          "bytes": 114,
+          "tokens": 31,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 328,
+          "bytes": 22493,
+          "tokens": 6121,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 22607,
+      "tokens": 6152,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1088,
+      "ok": true,
+      "at": "2026-12-24T07:59:03.043Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://docs.python.org/3/library/asyncio.html",
+      "slug": "docs-python-org-3-library-asyncio-html",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://docs.python.org/3/library/asyncio.html",
+          "ms": 368,
+          "bytes": 114,
+          "tokens": 31,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 98,
+          "bytes": 12189,
+          "tokens": 3740,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 12303,
+      "tokens": 3771,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 466,
+      "ok": true,
+      "at": "2026-12-24T07:59:03.043Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://arxiv.org/abs/2410.16464",
+      "slug": "arxiv-org-abs-2410-16464",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://arxiv.org/abs/2410.16464\"}",
+          "ms": 787,
+          "bytes": 286,
+          "tokens": 103,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 161,
+          "bytes": 15497,
+          "tokens": 4471,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 15783,
+      "tokens": 4574,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 948,
+      "ok": true,
+      "at": "2026-12-24T07:59:10.630Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://arxiv.org/abs/2410.16464",
+      "slug": "arxiv-org-abs-2410-16464",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://arxiv.org/abs/2410.16464\"}",
+          "ms": 1014,
+          "bytes": 168,
+          "tokens": 56,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 25,
+          "bytes": 10710,
+          "tokens": 3398,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 10878,
+      "tokens": 3454,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1039,
+      "ok": true,
+      "at": "2026-12-24T07:59:14.598Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://arxiv.org/abs/2410.16464",
+      "slug": "arxiv-org-abs-2410-16464",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://arxiv.org/abs/2410.16464')\",\"session\":\"agentsurf-arxiv-org-abs-2410-16464\"}",
+          "ms": 457,
+          "bytes": 3202,
+          "tokens": 886,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 3202,
+      "tokens": 886,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 457,
+      "ok": true,
+      "at": "2026-12-24T07:59:18.643Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://arxiv.org/abs/2410.16464",
+      "slug": "arxiv-org-abs-2410-16464",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://arxiv.org/abs/2410.16464",
+          "ms": 645,
+          "bytes": 90,
+          "tokens": 32,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 84,
+          "bytes": 9093,
+          "tokens": 2575,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 9183,
+      "tokens": 2607,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 729,
+      "ok": true,
+      "at": "2026-12-24T07:59:19.102Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://arxiv.org/abs/2410.16464",
+      "slug": "arxiv-org-abs-2410-16464",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://arxiv.org/abs/2410.16464",
+          "ms": 456,
+          "bytes": 90,
+          "tokens": 32,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 57,
+          "bytes": 3910,
+          "tokens": 1378,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 4000,
+      "tokens": 1410,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 513,
+      "ok": true,
+      "at": "2026-12-24T07:59:19.102Z"
+    },
+    {
+      "mode": "playwright-mcp",
+      "url": "https://www.bbc.com/news",
+      "slug": "bbc-com-news",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "browser_navigate {\"url\":\"https://www.bbc.com/news\"}",
+          "ms": 2127,
+          "bytes": 313,
+          "tokens": 97,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "browser_snapshot {}",
+          "ms": 2480,
+          "bytes": 51597,
+          "tokens": 13971,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 51910,
+      "tokens": 14068,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 4607,
+      "ok": true,
+      "at": "2026-12-24T07:59:26.365Z"
+    },
+    {
+      "mode": "chrome-devtools-mcp",
+      "url": "https://www.bbc.com/news",
+      "slug": "bbc-com-news",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "navigate_page {\"pageId\":1,\"type\":\"url\",\"url\":\"https://www.bbc.com/news\"}",
+          "ms": 9420,
+          "bytes": 293,
+          "tokens": 74,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "take_snapshot {\"pageId\":1}",
+          "ms": 1918,
+          "bytes": 38217,
+          "tokens": 11057,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 38510,
+      "tokens": 11131,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 11338,
+      "ok": true,
+      "at": "2026-12-24T07:59:34.131Z"
+    },
+    {
+      "mode": "agentsurf",
+      "url": "https://www.bbc.com/news",
+      "slug": "bbc-com-news",
+      "steps": [
+        {
+          "step": "open",
+          "call": "web {\"run\":\"open('https://www.bbc.com/news')\",\"session\":\"agentsurf-bbc-com-news\"}",
+          "ms": 393,
+          "bytes": 7390,
+          "tokens": 1827,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 7390,
+      "tokens": 1827,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 393,
+      "ok": true,
+      "at": "2026-12-24T07:59:48.520Z"
+    },
+    {
+      "mode": "agent-browser",
+      "url": "https://www.bbc.com/news",
+      "slug": "bbc-com-news",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://www.bbc.com/news",
+          "ms": 9664,
+          "bytes": 125,
+          "tokens": 32,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot",
+          "ms": 285,
+          "bytes": 38944,
+          "tokens": 9241,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 39069,
+      "tokens": 9273,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 9949,
+      "ok": true,
+      "at": "2026-12-24T07:59:48.916Z"
+    },
+    {
+      "mode": "agent-browser-i",
+      "url": "https://www.bbc.com/news",
+      "slug": "bbc-com-news",
+      "steps": [
+        {
+          "step": "nav",
+          "call": "agent-browser open https://www.bbc.com/news",
+          "ms": 881,
+          "bytes": 125,
+          "tokens": 32,
+          "images": [],
+          "isError": false
+        },
+        {
+          "step": "snapshot",
+          "call": "agent-browser snapshot -i",
+          "ms": 808,
+          "bytes": 26239,
+          "tokens": 6776,
+          "images": [],
+          "isError": false
+        }
+      ],
+      "bytes": 26364,
+      "tokens": 6808,
+      "imageTokensEst": 0,
+      "imageTokensEstAfterResize": 0,
+      "ms": 1689,
+      "ok": true,
+      "at": "2026-12-24T07:59:48.916Z"
+    }
+  ]
+}

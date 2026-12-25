@@ -4,3 +4,5 @@ dist/
 bench/out/
 bench/baselines/node_modules
 *.log
+site/_site/
+dist-mcpb/

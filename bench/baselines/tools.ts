@@ -49,8 +49,14 @@ function lightpandaVersion(): string {
   }
 }
 
-const pkgVersion = (name: string): string =>
-  JSON.parse(readFileSync(join(NM, name, 'package.json'), 'utf8')).version as string;
+// the other tools are optional: comparing builds of agentsurf needs none of them
+const pkgVersion = (name: string): string => {
+  try {
+    return JSON.parse(readFileSync(join(NM, name, 'package.json'), 'utf8')).version as string;
+  } catch {
+    return 'not installed';
+  }
+};
 
 export const VERSIONS = {
   '@playwright/mcp': pkgVersion('@playwright/mcp'),

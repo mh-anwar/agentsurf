@@ -181,7 +181,12 @@ describe('chrome shared profile (AGENTSURF_CDP_SHARED)', () => {
       const during = await tabs();
       assert.equal(during.length, before.length + 1, 'one tab opened by agentsurf');
       await shared.close();
-      const after = await tabs();
+      // (Chrome agrees to close a tab a moment before it is gone from the list; one that stays is a failure)
+      let after = await tabs();
+      for (let i = 0; i < 100 && after.length > before.length; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+        after = await tabs();
+      }
       assert.deepEqual(after.sort(), before.sort(), 'only the tab agentsurf opened was closed');
       assert.ok(alive(child.pid!), 'the browser is still running');
       user.close('done');

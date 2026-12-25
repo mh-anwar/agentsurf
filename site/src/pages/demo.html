@@ -1,0 +1,27 @@
+title: The agentsurf demonstration, recorded in full
+description: Every call and every reply of the two recordings on the front page: one question about a book shop, answered with agentsurf and with Playwright MCP.
+---
+<section>
+<div class="wrap">
+<div class="stack prose">
+<h1>Both recordings in full</h1>
+<p><q>{{demo.task}}</q></p>
+<p>{{demo.model}}, {{demo.date}}, five runs per tool, alternating. The task was chosen before the first recording. These are the two runs with the median number of tokens.</p>
+<ul>
+<li>agentsurf read {{demo.agentsurf.tokens}} tokens in the run shown, and between {{demo.agentsurf.low}} and {{demo.agentsurf.high}} over all runs. Median time {{demo.agentsurf.median}} s.</li>
+<li>Playwright MCP read {{demo.playwright-mcp.tokens}}, and between {{demo.playwright-mcp.low}} and {{demo.playwright-mcp.high}}. Median time {{demo.playwright-mcp.median}} s.</li>
+<li>The two runs cost {{demo.agentsurf.cost}} and {{demo.playwright-mcp.cost}}.</li>
+</ul>
+<p>All ten runs named the right book, price and stock. In the run shown, agentsurf also named a second cheapest book, which was not asked, and got that one wrong.</p>
+<p>One easy task says little about speed. The shop, books.toscrape.com, exists for scraping practice. <a href="{{demo.raw}}">Raw data of all runs</a>.</p>
+</div>
+<div class="stack prose" style="margin-top:3rem">
+<h2>agentsurf</h2>
+{{log.agentsurf}}
+</div>
+<div class="stack prose" style="margin-top:3rem">
+<h2>Playwright MCP</h2>
+{{log.playwright}}
+</div>
+</div>
+</section>

@@ -5,7 +5,7 @@ agents, configuration and how it works. For the quick start, see the [README](..
 
 ## Install
 
-Needs Node 22.6 or later. Chromium is optional: without it, pages that need JavaScript are shown
+Needs Node 22.15 or later. Chromium is optional: without it, pages that need JavaScript are shown
 from the data embedded in the HTML where possible, and the tool says what it could not do.
 
 ```bash
@@ -117,6 +117,17 @@ what changed.
   Chrome engine.
 * **Either outcome.** `wait('Saved', or='Error')` (same as `wait('Saved', 'Error')`) returns at whichever shows first; a note says which.
 
+When a name is not quite the page's. In an agent's call a target is the control it can only mean; anything else is refused
+with what is there:
+
+- Accents, quotes, dashes, `&`, a plural or an article do not matter. `[Sign in]12` copied from the page view, `'Sign in button'`
+  and `'Search box'` work. A long link name that was cut short is matched by its start, and a note says which link was taken;
+  that is for links only, never a button.
+- Words inside another word do not count (`Men` is not `Women`), nor do words that only stand in a link's address.
+- Several matches are listed with what tells them apart: the words before each, its heading, or where it leads.
+- `read('Section')` falls back to the closest heading or the line with those words, and says so. After a `wait`, `read` or
+  `find` that failed, the steps that only look still run, up to the first one that acts.
+
 What an action did not do. In an agent's call (never in `agentsurf test`), a step that passed but had no effect says so,
 because the rest of the program, and then the answer, would go on as if it had worked:
 
@@ -149,6 +160,11 @@ What saves calls, without being asked:
 * `search()` on a site uses its search form, sending a dropdown beside the box at its current value; with no form to
   build a URL from it types into the search box and presses Enter; it follows a "Search" link to the site's search page.
   Web results that stand in for a site with no search box say so (`note: no search box found on …`).
+* In an agent's call, `open(url); search('…')` does not draw a page it only passes through: when its HTML says where the
+  search is, it goes to the results from there. A search address that gave results is remembered for that page, and the next
+  such call goes straight to it (`note: went straight to this site's search, without loading … first`; `back()` opens the
+  page). When it no longer gives results, the page is opened as usual. A site without a box that publishes its search
+  address (OpenSearch, schema.org `SearchAction`) is searched there.
 * In an agent's call (MCP, `agentsurf run`, REST), `open()` of the page already showing, opened by that address under a
   minute ago with nothing typed into it since, keeps it (`note: already on this page`); `reload()` or
   `open(url, reload=1)` fetches it. `agentsurf test` steps always open fresh.
@@ -756,9 +772,10 @@ route(har='trace.har')                             # answer requests from that f
   all their conditions do: the URL contains the string (or matches it when it has a `*`), any one of several texts appears
   (the note says which), text is gone, a numbered or named target is `visible`, `hidden` (absent counts) or `enabled`.
   `timeout=` (seconds) caps the wait. A timeout names what was awaited and the start of what the page says instead. In an
-  agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text with no `timeout=` stops once the page's
-  network and DOM have been quiet for 3 s, since text that has not come by then is not coming; `wait('x', timeout=30)`
-  waits the full time.
+  agent's call (MCP, `agentsurf run`, REST; never in `agentsurf test`) a wait for text or an address with no `timeout=` stops
+  once nothing more is on its way: the page has been at rest for 2 s, or has written no new word for 6 s although it goes
+  on polling. An unanswered request, a question to a socket and a visible "Loading…" are waited for (up to 12 s, 8 s);
+  `wait('x', timeout=30)` waits the full time.
 * **Emulation** adds `throttle` and `cpu` (see Bad conditions), `motion='reduce'`,
   `contrast='more'`, `forced_colors=1` and `permissions` (granted to the session's pages; skipped when attached to your own
   profile with `AGENTSURF_CDP_SHARED`). They persist like the other `emulate()` options.
@@ -1050,7 +1067,7 @@ a metrics token is set) to callers on the same machine only, also when it is ope
 | `AGENTSURF_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentsurf/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
 | `AGENTSURF_PROXY=http://host:port` (or `socks5://…`), `AGENTSURF_VIEWPORT=1280x800`, `AGENTSURF_DEVICE='iPhone 15'`, `AGENTSURF_IGNORE_HTTPS_ERRORS=1`, `AGENTSURF_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentsurf/downloads`; the path is shown to the agent) |
 | `AGENTSURF_GHOST_TRY_MS=5000`, `AGENTSURF_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTSURF_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
-| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
+| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`, which agents' calls use only when no real browser can take the page; naming one here gives it its place back; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
 | `AGENTSURF_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
 | `AGENTSURF_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTSURF_GHOST_TRY_MS`) |
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |

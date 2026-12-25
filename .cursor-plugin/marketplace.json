@@ -1,0 +1,6 @@
+{
+  "name": "agentsurf",
+  "owner": { "name": "agentsurf" },
+  "metadata": { "description": "agentsurf, a browser for AI agents" },
+  "plugins": [{ "name": "agentsurf", "source": "plugins/agentsurf", "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool." }]
+}

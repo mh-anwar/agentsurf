@@ -1,0 +1,8 @@
+{
+  "name": "agentsurf",
+  "version": "0.1.2",
+  "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
+  "mcpServers": {
+    "agentsurf": { "command": "npx", "args": ["-y", "agentsurf", "mcp"] }
+  }
+}

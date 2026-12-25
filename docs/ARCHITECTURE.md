@@ -79,6 +79,22 @@ one tier up **only if the request was a GET**. A step that needs scripting (an `
 `js: true`) from the wire tier re-opens the current page one tier up, again only if that page was
 reached by GET. A POST result is never replayed; the runtime fails loudly instead.
 
+**An agent's call skips the light rung** (`RunCtx.straightUp()`): its script-built pages go from `wire`
+straight to the browser, which reads them sooner and holds no more memory
+([research/FIRST-OPEN.md](research/FIRST-OPEN.md)). The light engine keeps its place without a browser, when the
+browser's contexts are two thirds taken (`Engine.crowded`), in the user's own browser, in test runs, and
+when `AGENTSURF_LIGHT` names one.
+
+**One request for the page.** `wire` hands the HTML it fetched to the next engine (`NavRequest.have`), which
+answers its first document request with it. Not a bot wall, a challenge, a status other than 200, a page of a session with
+routes, headers or emulation, nor in a test run or a program that measures (`perf()`, budgets). A replayed
+page that comes out blank or as a wall is asked for once more by the browser itself. For a page that will go up,
+`wire` does not wait for stylesheets or frames (`NavRequest.hollow`).
+
+**Head start.** When the atlas, or the short list of measured public sites in `src/atlas/prior.ts`, says a page
+probably needs the browser, it is started while `wire` is still asking. A blank page nobody took within a minute is
+closed again, and the browser with it. Nothing else starts a browser ahead of need.
+
 **Capabilities.** Each engine declares `EngineCaps` (`src/types.ts`): `pixels`, `layout`, `coords`,
 `upload`, `download`, `emulate`, `intercept`, `pdf`. A missing cap is `false`; a browser without
 caps has all of them. A step that needs one (a screenshot needs `pixels`, a click at x,y needs
@@ -159,7 +175,7 @@ Forking a session is copying its record.
 
 ## Conventions for all code
 
-- TypeScript run directly by Node ≥ 22.6 (type stripping). **Erasable syntax only**: no `enum`,
+- TypeScript run directly by Node ≥ 22.15 (type stripping). **Erasable syntax only**: no `enum`,
   no parameter properties, no namespaces, no decorators. ESM. Relative imports carry the `.ts`
   extension. Use `import type` for types.
 - No runtime dependencies unless your brief names one. Node built-ins are fine

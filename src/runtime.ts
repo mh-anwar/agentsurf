@@ -10,10 +10,15 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { createHash } from 'node:crypto';
+import { Script } from 'node:vm';
+import { needsBrowser } from './atlas/prior.ts';
+import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { searchTemplate } from './atlas/index.ts';
+import { fillTemplate, knowsSearch, openSearchLink, openSearchTemplate, speaksOf, templateFrom } from './sitesearch.ts';
 import { actText, blockText } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
@@ -21,7 +26,7 @@ import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
-import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, sectionRange, terms, titleText } from './render.ts';
+import { rank, lineText, renderFind, renderLinks, renderOutline, renderRead, renderView, nearestPart, sectionRange, terms, titleText } from './render.ts';
 import { readFileSync } from 'node:fs';
 import { mergeProblems } from './engines/chrome/problems.ts';
 import { describeProfile, loadProfile, parseProfile, saveProfile } from './profiles.ts';
@@ -32,7 +37,7 @@ import { localPage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { keepPictures } from './pictures/page.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
-import { afterJs, jsString, rawText } from './jsvalue.ts';
+import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { keyedTarget, locateTarget, wantsLocator } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, loadSession, MAX_TABS, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
@@ -53,6 +58,7 @@ import {
   type EngineCaps,
   type Fetcher,
   type Field,
+  type FetchedDoc,
   type FormDef,
   type Guard,
   type Loaded,
@@ -208,6 +214,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** store namespace of the per-session run leases (RuntimeImpl.leased) */
 const LEASE_NS = 'lease';
 
+/** An agent's plain pause in Chrome ends once nothing has been loading or changing for this long. */
+const PAUSE_QUIET_MS = 1000;
+
 /** The length of a plain pause: wait(3) / wait(1500) / wait(timeout=3) / wait(seconds=3) / wait(ms=500); capped at 30 s. */
 export function pauseMs(step: Step): number | undefined {
   const a = step.args[0];
@@ -234,6 +243,12 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener('abort', done, { once: true });
   });
 }
+/** how long an agent's step looks again for a control that is not there yet */
+const LATE_TARGET_MS = 1200;
+/** steps after which a page may still be bringing something in */
+const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
+/** steps that only look: they are still worth running after one of them, or a wait, found nothing */
+const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -274,6 +289,10 @@ export class RunCtx {
   out: string[] = [];
   /** the step now running is the last of the program */
   lastStep = false;
+  /** the step after the one now running */
+  next?: Step;
+  /** this run opened a page only to search from it: its scripts were not run, or it was not loaded at all (went: the words) */
+  passed?: { url: string; went?: string };
   images: { mime: string; data: string }[] = [];
   notes: string[] = [];
   fetches = 0;
@@ -301,6 +320,8 @@ export class RunCtx {
   stepOwn?: string;
   /** the page whose beginning a find() that missed has shown in this run */
   startShown?: Page;
+  /** the step before this one in the call acted on the page or opened it */
+  acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
@@ -369,7 +390,8 @@ export class RunCtx {
     return e;
   }
 
-  async toPage(loaded: Loaded, tier: Tier): Promise<Page> {
+  /** `climbs`: an empty shell is not shown but opened in a script engine, so its frames are not fetched */
+  async toPage(loaded: Loaded, tier: Tier, climbs = false): Promise<Page> {
     let page: Page;
     if (loaded.doc) {
       const doc = loaded.doc;
@@ -384,7 +406,7 @@ export class RunCtx {
     if (loaded.events) for (const e of loaded.events.slice(0, 6)) HAR_MISS.test(e) ? this.note(e) : page.notes.push(e);
     if (loaded.cached) page.notes.push('from shared cache');
     if (loaded.pictures) keepPictures(page, loaded.pictures);
-    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET') await this.inlineFrames(page);
+    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell)) await this.inlineFrames(page);
     return page;
   }
 
@@ -468,19 +490,34 @@ export class RunCtx {
     this.rec.signedIn = true;
   }
 
-  /** The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none. */
+  /**
+   * The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none.
+   * An agent's call has none while a real browser can take the page: measured (docs/research/FIRST-OPEN.md), the
+   * browser reads a script-built page sooner than ghost does, reads more of them, and holds no more memory for it.
+   */
   async lightSlot(): Promise<Tier | undefined> {
     const slot = this.rt.ladder.find(isLight);
-    if (!slot) return undefined;
+    if (!slot || (await this.straightUp())) return undefined;
     if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
     return (await this.rt.available('ghost')) ? 'ghost' : undefined;
+  }
+
+  /**
+   * This session's script-built pages go from plain HTTP straight to the real browser. Not when a light engine was
+   * asked for (AGENTSURF_LIGHT), not in the user's own browser (their windows are not for every page read), not when
+   * the browser is close to its limit of pages (idle sessions would lose theirs), and not in test runs.
+   */
+  private async straightUp(): Promise<boolean> {
+    if (!this.interactive || this.rt.deps.options?.light || this.rt.opts.userBrowser || this.rec.own) return false;
+    const top = this.rt.ladder[this.rt.ladder.length - 1];
+    return isBrowser(top) && (await this.rt.available(top)) && !this.rt.deps.engines[top]?.crowded?.();
   }
 
   /** where what this session, this process or the site atlas learned says a page of this site should start */
   private async learnedTier(url: string): Promise<Tier> {
     // this session already needed scripts on this site: start there
     // "needed a light script engine" means whichever fills the light slot now
-    const slot = async (t: Tier | undefined) => (isLight(t) ? await this.lightSlot() : t);
+    const slot = async (t: Tier | undefined) => (isLight(t) ? (await this.lightSlot()) ?? this.rt.ladder[this.rt.ladder.length - 1] : t);
     const known = await slot(this.rec.tiers?.[originOf(url)]);
     if (known && (await this.rt.available(known))) return known;
     // another session of this process (an earlier test of the same run) learned what this site needs
@@ -491,7 +528,18 @@ export class RunCtx {
     // "needs a real browser" means the configured one, whichever browser learned it
     const rung = hint?.tier && isBrowser(hint.tier) ? this.rt.ladder[this.rt.ladder.length - 1] : await slot(hint?.tier);
     if (rung && (hint!.tierConf ?? 0) >= 0.6 && (await this.rt.available(rung))) return rung;
+    // likely, not sure: plain HTTP is asked first, and the browser gets ready meanwhile
+    if (isBrowser(rung) || (hint?.tier !== 'wire' && needsBrowser(url))) await this.headStart();
     return 'wire';
+  }
+
+  /** Start the browser and a blank page now, for a page that will probably need them in a moment. */
+  private async headStart(): Promise<void> {
+    if (!(await this.straightUp())) return;
+    const eng = this.rt.deps.engines[this.rt.ladder[this.rt.ladder.length - 1]];
+    if (!eng?.prewarm || eng.live?.(this.ctx.id)) return;
+    this.rt.count('head_starts');
+    void eng.prewarm(1, HEAD_START_KEEP_MS).catch(() => {});
   }
 
   /**
@@ -527,7 +575,7 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
@@ -542,6 +590,10 @@ export class RunCtx {
     const tried = new Set<Tier>();
     let hops = 0;
     let blipped = false;
+    let asFile = false;
+    // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
+    let have: FetchedDoc | undefined;
+    const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
     for (;;) {
       tried.add(tier);
       let loaded: Loaded;
@@ -562,7 +614,8 @@ export class RunCtx {
       try {
         needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
-        loaded = await (tier === 'wire' ? span('fetch', () => eng.open(this.ctx, req)) : eng.open(this.ctx, req));
+        if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
+        else loaded = await eng.open(this.ctx, have ? { ...req, url: have.url, have } : req);
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
@@ -572,6 +625,12 @@ export class RunCtx {
         if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {
           blipped = true;
           await sleep(500);
+          continue;
+        }
+        // a file (a PDF, a CSV) is read without the browser, which would only save it
+        if (e instanceof AwError && e.code === 'unsupported' && /is a file download/.test(e.message) && isBrowser(tier) && method === 'GET' && this.interactive && !tried.has('wire') && !outer?.aborted) {
+          tier = 'wire';
+          asFile = true;
           continue;
         }
         const up = fallback && !outer?.aborted && (cut?.signal.aborted || engineFault || (e instanceof AwError && (e.code === 'timeout' || e.code === 'too_large'))) ? fallback : undefined;
@@ -612,15 +671,22 @@ export class RunCtx {
           loaded = await this.engine(tier).snapshot!(this.ctx).catch(() => loaded);
         }
       }
-      page = await this.toPage(loaded, tier);
+      page = await this.toPage(loaded, tier, climbs);
       this.wallSeen = method === 'GET' ? browserWall(loaded) ?? (loaded.escalate?.startsWith('bot wall') ? loaded.escalate.replace(/^bot wall \(?|\)$/g, '') : undefined) : undefined;
+      // started from the HTML plain HTTP got, the page shows a wall or nothing at all: the site may have an answer for
+      // the browser that it did not have for us, so it is asked once
+      if (have && isBrowser(tier) && (browserWall(loaded) || (loaded.doc && !page.stats.words && !page.stats.acts))) {
+        have = undefined;
+        this.rt.count('replays_dropped');
+        continue;
+      }
       const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
       // a real browser that is shown a bot wall: another browser engine may be let through
       // one retry only: a wall that two browser engines both get is not going to open for a third
       const wall = isBrowser(tier) && method === 'GET' && !this.rec.engine && ![...tried].some((t) => t !== tier && isBrowser(t)) ? browserWall(loaded) : undefined;
-      if (wall) {
+      if (wall && wall !== '402 blocked') {
         const alt = await this.otherBrowser(tried);
         this.rt.count('browser_walls');
         if (alt) {
@@ -634,28 +700,36 @@ export class RunCtx {
       // the script engine was shown a wall too: a real browser is the next thing to try, not the place to stop,
       // and the site is a misfit for that engine (it would be shown the wall again)
       const ghostWall = isLight(tier) && method === 'GET' && !loaded.escalate?.startsWith('bot wall') ? browserWall(loaded) ?? renderedWall(loaded) : undefined;
-      if (ghostWall) {
+      // a 402 is the site refusing this visitor: starting a heavier browser to be refused again is not worth it
+      if (ghostWall && ghostWall !== '402 blocked') {
         loaded.escalate = `bot wall (${ghostWall})`;
         this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       }
-      // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
-      if (tier === 'wire' && method === 'GET' && !loaded.escalate && loaded.doc?.meta.shadow) loaded.escalate = "the page's web components are filled in by its scripts";
-      if (tier === 'wire' && method === 'GET' && !loaded.escalate && !page.shell && pendingMain(page)) loaded.escalate = 'the page is still loading its content with scripts';
+      if (tier === 'wire' && method === 'GET') loaded.escalate ??= needsScripts(page, loaded.doc);
       if (isLight(tier) && !loaded.escalate && !page.shell && showsKeys(page)) loaded.escalate = 'its texts did not load in the light script engine';
-      // its menus are in the HTML and next to nothing between them
-      if (tier === 'wire' && method === 'GET' && loaded.status === 200 && !loaded.escalate && !page.shell && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) loaded.escalate = "the page's main content is drawn by its scripts";
       // the light script engine read the page, but slowly: every later step on it would be as slow, and a real browser is there
       const slow = !!fallback && !loaded.escalate && !hollow && !page.shell && loaded.ms > GHOST_SLOW_MS;
       if (slow) loaded.escalate = `the page took ${Math.round(loaded.ms / 1000)} s in the light script engine`;
       // a 429 that is not a wall is the site rate limiting us: another engine would only add to its load and be refused too
-      const failed = !!loaded.escalate || (loaded.status !== 429 && (!!page.shell || hollow));
+      // 402 and 429 are the site's answer, not a page that failed to render: another engine would be refused too
+      const failed = !!loaded.escalate || (loaded.status !== 429 && loaded.status !== 402 && (!!page.shell || hollow));
       // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
       this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
+      // the next step searches the site, and this HTML says where: no browser has to draw the page first
+      if (o?.passing && tier === 'wire' && loaded.status === 200 && !this.wallSeen && knowsSearch(page)) {
+        this.passed = { url: req.url };
+        break;
+      }
       // only slowness (and a wall, above) is learned for the site: a page that needed more than ghost says nothing about its neighbours
       if (slow) this.rt.lightMisfit(tier, originOf(req.url), originOf(loaded.url));
       const why = loaded.escalate ?? (hollow ? "the page's main content did not render without a full browser" : 'the page is an empty shell that needs JavaScript');
-      let up = method === 'GET' && !pinned ? await this.nextTier(tier) : undefined;
+      let up = method === 'GET' && !pinned && !asFile ? await this.nextTier(tier) : undefined;
+      if (tier === 'wire') {
+        have = this.reusable(loaded);
+        // a bot wall: the light script engine comes from the same address with less of a browser, and is refused again
+        if (isLight(up) && loaded.escalate?.startsWith('bot wall')) up = (await this.nextTier(up)) ?? up;
+      }
       // from the page as fetched: skip the light script engine when it is unlikely to read the page in good time
       if (isLight(up)) {
         const skip = await this.skipLight(page, req.url, up);
@@ -684,11 +758,14 @@ export class RunCtx {
       break;
     }
     if (this.wallSeen && method === 'GET' && !page.notes.some((n) => /refus|bot wall|blocked/i.test(n))) {
-      this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
-      page.notes.push(
-        `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
-          "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
-      );
+      if (this.wallSeen === '402 blocked') this.note('blocked (HTTP 402): this site refused the page, and opening it again gives the same answer. search() may find the information elsewhere');
+      else {
+        this.note(`blocked (${this.wallSeen}): what follows is the site's check for humans, not the page you asked for`);
+        page.notes.push(
+          `this site refuses automated visitors from this address (${this.wallSeen}); every engine got the same answer. ` +
+            "It may open through another network (AGENTSURF_PROXY) or in the user's own browser (engine('mine')); search('...') can still find the information elsewhere",
+        );
+      }
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
     // an engine the agent pinned says nothing about what the site needs: after engine('auto') the choice is made afresh
@@ -701,6 +778,19 @@ export class RunCtx {
     }
     this.setPage(page, { push: o?.push });
     await this.outlastLoading();
+  }
+
+  /**
+   * A fetched document the script engines may start from. Not a wall's or a challenge's (its script reloads the page
+   * for the browser it runs in), nor one a real browser of this session would have been sent differently.
+   */
+  private reusable(loaded: Loaded): FetchedDoc | undefined {
+    const f = loaded.fetched;
+    if (!f || f.status !== 200 || !loaded.doc || loaded.escalate?.startsWith('bot wall') || SELF_CHECK.test(loaded.doc.meta.title ?? '')) return undefined;
+    // (a test measures and counts what the site itself does)
+    if (!this.interactive || measures(this.program)) return undefined;
+    if (this.ctx.own || this.rt.opts.userBrowser || this.ctx.net || this.ctx.emulate || f.bytes.length > MAX_HAVE) return undefined;
+    return f;
   }
 
   /** Make sure the script engine really holds this session's page (it may have been evicted). */
@@ -789,6 +879,21 @@ export class RunCtx {
       await waitForChange(this, { intervalMs: 300, attempt: i, end });
       await this.reread();
     }
+  }
+
+  /** A wait for text that did not come: what the page has become meanwhile is what the looks after it, and the agent, see. */
+  async readAfterMiss(e: unknown): Promise<never> {
+    if (this.interactive && e instanceof AwError && e.code === 'timeout' && this.isLive()) {
+      const was = pageSig(this.page);
+      const due = this.stale;
+      try {
+        await this.reread();
+        if (!due && pageSig(this.page) === was) this.stale = false;
+      } catch {
+        // the page as last read stands
+      }
+    }
+    throw e;
   }
 
   /** A click, Enter or choice in a script engine goes to the guard as a wire submit does: a purchase waits for confirm(). */
@@ -947,7 +1052,7 @@ export class RunCtx {
         await this.live(build(r.act.n, r.act));
         return;
       } catch (e) {
-        if (e instanceof AwError && e.code === 'stale' && attempt === 0) {
+        if (e instanceof AwError && e.code === 'stale' && attempt < (this.interactive ? 3 : 1)) {
           await this.reread();
           continue;
         }
@@ -964,7 +1069,7 @@ export class RunCtx {
     if (role && !testid) {
       const name = step.args.length ? step.args[0] : '*';
       const nthOpt = typeof step.opts.nth === 'number' ? step.opts.nth : undefined;
-      return resolveTarget(this.page, this.refs, typeof name === 'number' ? name : String(name), { verb: verb ?? step.verb, role, nth: nthOpt, near: step.opts.near !== undefined ? String(step.opts.near) : undefined });
+      return resolveTarget(this.page, this.refs, typeof name === 'number' ? name : String(name), { verb: verb ?? step.verb, role, nth: nthOpt, near: step.opts.near !== undefined ? String(step.opts.near) : undefined, agent: this.interactive });
     }
     if (!step.args.length && !testid) throw new AwError('bad_request', `${step.verb} needs a target: a number from the page or the visible text`);
     const near = step.opts.near !== undefined ? String(step.opts.near) : step.verb === 'click' && typeof step.args[1] === 'string' ? String(step.args[1]) : undefined;
@@ -975,7 +1080,7 @@ export class RunCtx {
       if (r) return r;
     }
     const filled = this.interactive && step.verb === 'click' && this.rec.lastField ? actByFp(this.page, this.rec.lastField)?.act.form : undefined;
-    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled };
+    const o = { verb: verb ?? step.verb, near, nth, testid: step.args.length ? undefined : testid, form: filled, agent: this.interactive, say: (what: string) => this.note(what) };
     if (step.opts._quoted && typeof step.args[0] === 'number') {
       // quoted digits: a control that reads exactly that ("2" in a row of page links) is what was written
       const label = String(step.args[0]);
@@ -1201,6 +1306,26 @@ async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<v
 /** layout and style reads: Lightpanda has no layout, so these return made-up values there */
 const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
 
+/** Does this parse as js() would run it: as it is, or as a function's body? Compiled only, never run. */
+function parses(code: string): boolean {
+  for (const c of [code, `(async()=>{\n${code}\n})`]) {
+    try {
+      new Script(c);
+      return true;
+    } catch {
+      // the other way, or not at all
+    }
+  }
+  return false;
+}
+
+/** Code escaped once too often on its way here (\\" for ", \\\\d for \\d) does not parse; with one level taken off it does. */
+function mendScript(code: string): string {
+  if (!code.includes('\\') || parses(code)) return code;
+  const less = code.replace(/\\(["'\\])/g, '$1');
+  return parses(less) ? less : code;
+}
+
 /**
  * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
  * there); everything else goes to chrome as before.
@@ -1358,6 +1483,16 @@ function keepOpenPage(rc: RunCtx, step: Step, url: string): boolean {
   return !p.shell && !p.notes.some((n) => /refus|bot wall|blocked|not settled|timed out/i.test(n));
 }
 
+/**
+ * The page rewrote its own address while the agent only waited or looked (a map adds where it is centred): it is still the
+ * page that was opened, and opening that address again finds it here.
+ */
+function stillOpened(rc: RunCtx, was: string): void {
+  const o = rc.rec.opened;
+  const now = rc.rec.page;
+  if (o && now && o.final === was && now.url !== was && now.method === 'GET' && originOf(now.url) === originOf(was)) o.final = now.url;
+}
+
 /** The page's own search box: a text field that says it searches (type=search, or its label, name or form says so). */
 export function searchBox(page: Page): Act | undefined {
   let best: { act: Act; s: number } | undefined;
@@ -1441,6 +1576,200 @@ async function linkedSearchTemplate(rc: RunCtx, origin: string): Promise<string 
   } catch {
     return undefined;
   }
+}
+
+/** The words of the site search() that follows an agent's open(url), when nothing about the session asks for the page itself. */
+function searchNext(rc: RunCtx, url: string): string | undefined {
+  const s = rc.next;
+  if (!rc.interactive || s?.verb !== 'search' || s.opts.site !== undefined || rc.rec.engine || !/^https?:/.test(url)) return undefined;
+  if (rc.keepsIdentity() || rc.ctx.net || rc.rec.profileCheck || (webSearchHost(new URL(url).hostname) && !engineSection(url))) return undefined;
+  return str(s.args[0]) || undefined;
+}
+
+/**
+ * What the atlas keeps a proven search under: the page it was searched from, as it was asked for. Only its fingerprint:
+ * the atlas may be shared between users, and an address can hold what is one visitor's alone (/reset?token=…).
+ */
+const fromKey = (url: string): string => {
+  const u = new URL(url);
+  return createHash('sha256').update(u.pathname + u.search).digest('base64url').slice(0, 22);
+};
+
+/** Are these the results of a search made from `was`? A page that draws them late is given a few seconds before the answer is no. */
+async function landed(rc: RunCtx, was: Page | undefined, q: string, waitMs = 3000): Promise<boolean> {
+  const good = () => !(was && samePageAgain(was, rc.page)) && speaksOf(rc.page, q);
+  if (rc.page.status >= 400 || rc.wallSeen) return false;
+  // the HTML has not a word about it, and its scripts were not run: they may be what draws the results
+  if (waitMs && !good() && !rc.isLive() && rc.interactive && !rc.rec.engine && rc.page.stats.scripts && rc.page.method === 'GET' && (await rc.nextTier('wire'))) {
+    await rc.navigate({ url: rc.page.url }, { from: await rc.nextTier('wire'), push: false });
+  }
+  const end = Date.now() + waitMs;
+  for (let i = 0; !good() && rc.isLive() && rc.interactive && Date.now() < end && !rc.ctx.signal?.aborted; i++) {
+    if ((await waitForChange(rc, { intervalMs: 500, attempt: i, end })).changed) await rc.reread();
+  }
+  return good();
+}
+
+function learnSearch(rc: RunCtx, from: string, template: string | undefined): void {
+  if (rc.interactive && !rc.keepsIdentity()) rc.rt.deps.atlas?.observe({ type: 'search', origin: originOf(from), from: fromKey(from), template });
+}
+
+/**
+ * open(url); search('…') of a site whose search from that very page has worked before: go to the results at once. False,
+ * with nothing shown and what was known forgotten, when that does not give results: the page is then opened as usual.
+ */
+async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boolean> {
+  const known = (await rc.rt.deps.atlas?.site(originOf(url)).catch(() => undefined))?.found;
+  if (!known || known.from !== fromKey(url)) return false;
+  const to = fillTemplate(known.t, q);
+  try {
+    rc.outflow(q, originOf(to));
+    await rc.navigate({ url: to });
+  } catch (e) {
+    if (e instanceof AwError && e.code === 'policy') throw e;
+    learnSearch(rc, url, undefined);
+    return false;
+  }
+  if (!(await landed(rc, undefined, q))) {
+    learnSearch(rc, url, undefined);
+    if (rc.rec.history[rc.rec.history.length - 1] === to) rc.rec.history.pop();
+    return false;
+  }
+  rc.passed = { url, went: q };
+  rc.rec.opened = { url: rc.page.url, final: rc.page.url, at: Date.now() };
+  // back() from the results leads to the page the agent asked for
+  rc.rec.history.push(url);
+  return true;
+}
+
+/** The search address this page publishes for browsers and search engines. */
+async function published(rc: RunCtx, page: Page): Promise<string | undefined> {
+  const link = openSearchLink(page);
+  if (link) {
+    try {
+      if ((await rc.guard.checkUrl(link, 'sub')).ok) {
+        const got = await rc.engine('wire').open(rc.ctx, { url: link, referer: page.url });
+        rc.fetches++;
+        const t = got.status === 200 && got.body?.text ? openSearchTemplate(got.body.text, page.url) : undefined;
+        if (t) return t;
+      }
+    } catch {
+      // not there: the page may say it itself
+    }
+  }
+  return page.meta?.search;
+}
+
+const webNote = (rc: RunCtx, how: string, q: string) => rc.note(`${how}; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+
+/** Search the site the page is on: by its search address, else by typing into its box. False: it has no search we can use. */
+async function searchHere(rc: RunCtx, q: string): Promise<boolean> {
+  const from = rc.page;
+  const here = originOf(from.url);
+  // the page as the agent asked for it (it may have redirected): where the next search of this kind starts
+  const asked = rc.rec.opened?.final === from.url ? rc.rec.opened.url : from.url;
+  const info = await rc.rt.deps.atlas?.site(here).catch(() => undefined);
+  const own = searchTemplate(from.forms, here);
+  let form = own ?? info?.search;
+  // a page that was only read in passing may have lacked what the site wants to see (a cookie its scripts set)
+  const again = async (): Promise<boolean> => {
+    if (rc.passed?.url === undefined || (!rc.wallSeen && rc.page.status < 400)) return false;
+    rc.passed = undefined;
+    await rc.navigate({ url: asked });
+    return true;
+  };
+  // what typing into this very page led to last time, when its form does not lead there itself
+  const known = rc.interactive && info?.found?.from === fromKey(from.url) && info.found.t !== form ? info.found.t : undefined;
+  if (known) {
+    await rc.navigate({ url: fillTemplate(known, q) });
+    if (await landed(rc, from, q)) return webNote(rc, 'searched this site', q), true;
+    learnSearch(rc, from.url, undefined);
+    await rc.navigate({ url: from.url });
+  }
+  if (form) {
+    await rc.navigate({ url: fillTemplate(form, q) });
+    if (await again()) return searchHere(rc, q);
+    // a form that only looks like one (its script does the search) brings the same page back: type into the box then
+    // (what a form leads to is the site's answer, whatever it looks like: not waited for only to remember it)
+    const good = await landed(rc, from, q, rc.passed || !own ? undefined : 0);
+    if (good || ((own || !rc.interactive) && !rc.passed && !samePageAgain(from, rc.page))) {
+      if (good) learnSearch(rc, asked, form);
+      webNote(rc, 'searched this site', q);
+      return true;
+    }
+    if (!own) {
+      // remembered from another page of the site, and no search after all
+      form = undefined;
+      await rc.navigate({ url: from.url });
+    }
+  }
+  const said = rc.interactive ? await published(rc, from) : undefined;
+  if (said && said !== form) {
+    const back = rc.page.url;
+    rc.outflow(q, originOf(said));
+    await rc.navigate({ url: fillTemplate(said, q) }).catch((e) => {
+      if (e instanceof AwError && e.code === 'policy') throw e;
+    });
+    if (await again()) return searchHere(rc, q);
+    if (await landed(rc, from, q)) {
+      learnSearch(rc, asked, said);
+      webNote(rc, 'searched this site', q);
+      return true;
+    }
+    await rc.navigate({ url: back });
+  }
+  if (rc.passed) {
+    // left before its scripts had drawn it, and its address led nowhere: open it as usual
+    rc.passed = undefined;
+    await rc.navigate({ url: asked });
+    return searchHere(rc, q);
+  }
+  // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
+  if (form) await rc.escalate("this site's search needs its scripts");
+  const shown = pageSig(rc.page);
+  if ((await typeSearch(rc, q)) && (!form || pageSig(rc.page) !== shown)) {
+    const led = templateFrom(rc.page.url, q);
+    if (led && rc.page.url !== from.url && (await landed(rc, from, q, 0))) for (const f of new Set([asked, from.url])) learnSearch(rc, f, led);
+    webNote(rc, "typed into this site's search box", q);
+    return true;
+  }
+  // no box here, but a "Search" link to the site's search page: its form gives the template
+  const linked = await linkedSearchTemplate(rc, here);
+  if (!linked) return false;
+  await rc.navigate({ url: fillTemplate(linked, q) });
+  if (await landed(rc, from, q, 0)) learnSearch(rc, asked, linked);
+  webNote(rc, 'searched this site', q);
+  return true;
+}
+
+/** A part of a web search engine's site that is not web search (its maps, its shop) and may have a search of its own. */
+function engineSection(url: string): boolean {
+  const first = new URL(url).pathname.split('/')[1] ?? '';
+  return !!first && !/^(?:search|webhp|advanced_search|html|lite|sorry|index\.html?|url|imgres)$/i.test(first);
+}
+
+/** search() on such a part: by its own address or not at all (typing there is guesswork, and the web is one search away). */
+async function sectionSearch(rc: RunCtx, q: string): Promise<boolean> {
+  const from = rc.page;
+  if (!engineSection(from.url)) return false;
+  const asked = rc.rec.opened?.final === from.url ? rc.rec.opened.url : from.url;
+  for (const t of new Set([searchTemplate(from.forms, originOf(from.url)), await published(rc, from)])) {
+    if (!t) continue;
+    await rc.navigate({ url: fillTemplate(t, q) });
+    if (await landed(rc, from, q)) {
+      learnSearch(rc, asked, t);
+      rc.passed = undefined;
+      webNote(rc, 'searched this part of the site', q);
+      return true;
+    }
+  }
+  return false;
+}
+
+/** A major web search engine. search() on one of these is a web search, not "search this site" (which would add site:google.com and type into the box). */
+export function webSearchHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/\.$/, '').replace(/^(www|html|lite)\./, '');
+  return /^google\.[a-z.]+$/.test(h) || h === 'bing.com' || h === 'duckduckgo.com' || h === 'search.brave.com' || h === 'search.yahoo.com';
 }
 
 /** The query of a web-search results URL on a major engine (google, bing, duckduckgo), if this is one. */
@@ -1625,6 +1954,7 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
+    rc.passed = undefined;
     let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     const u = new URL(url);
@@ -1638,7 +1968,9 @@ const VERBS: Record<string, VerbHandler> = {
     }
     // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
-    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : undefined);
+    const words = searchNext(rc, url);
+    if (words && (await straightToSearch(rc, url, words))) return;
+    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -1700,35 +2032,32 @@ const VERBS: Record<string, VerbHandler> = {
     let noBox = '';
     // on a site with a search box, search() means that box unless site='web' says otherwise
     const siteArg = step.opts.site !== undefined ? str(step.opts.site) : undefined;
-    if (siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
-      const here = originOf(rc.rec.page.url);
-      const tpl = searchTemplate(rc.rec.page.forms, here) ?? (await rc.rt.deps.atlas?.site(here).catch(() => undefined))?.search;
-      const from = rc.rec.page;
-      if (tpl) await rc.navigate({ url: tpl.replace('{q}', encodeURIComponent(q)) });
-      // a form that only looks like one (its script does the search) brings the same page back: type into the box then
-      if (tpl && !samePageAgain(from, rc.page)) {
-        rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
+    const hostName = (s: string): string => {
+      try {
+        return new URL(normalizeUrl(s, rc.rec.page?.url)).hostname;
+      } catch {
+        return '';
       }
-      // a search box no URL can be made from (a script-driven form, a POST): type into it as a person would
-      if (tpl) await rc.escalate("this site's search needs its scripts");
-      const shown = pageSig(rc.page);
-      if ((await typeSearch(rc, q)) && (!tpl || pageSig(rc.page) !== shown)) {
-        rc.note(`typed into this site's search box; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
-      }
-      // no box here, but a "Search" link to the site's search page: its form gives the template
-      const linked = await linkedSearchTemplate(rc, here);
-      if (linked) {
-        await rc.navigate({ url: linked.replace('{q}', encodeURIComponent(q)) });
-        rc.note(`searched this site; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
-        return;
-      }
+    };
+    if (rc.passed?.went === q && siteArg === undefined && rc.rec.page) {
+      rc.note(`went straight to this site's search, without loading ${clipUrl(rc.passed.url)} first; search('${q.replace(/'/g, "\\'")}', site='web') searches the web`);
+      rc.passed = undefined;
+      return;
+    }
+    // google.com's own box is a web search. Typing into it is slow, and falling through adds site:google.com, which drops the web.
+    const enginePage = siteArg === undefined && !!rc.rec.page && webSearchHost(hostName(rc.rec.page.url));
+    if (enginePage && rc.interactive && (await sectionSearch(rc, q))) return;
+    const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
+    if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
+      const found = await searchHere(rc, q);
+      rc.passed = undefined;
+      if (found) return;
+      const here = originOf(rc.page.url);
       noBox = new URL(here).host.replace(/^www\./, '');
       // the agent is on this site and asked for something here: a shop's name lost, it would go on on another one
       if (/\.[a-z]{2,}$/i.test(noBox)) query = `${q} site:${noBox}`;
     }
-    if (siteArg !== undefined && lc(siteArg) !== 'web') {
+    if (!enginePage && !engineAsk && siteArg !== undefined && lc(siteArg) !== 'web') {
       // the site's own search: from the atlas, else from the search form on its home page
       const origin = originOf(normalizeUrl(str(step.opts.site)));
       let tpl = (await rc.rt.deps.atlas?.site(origin).catch(() => undefined))?.search;
@@ -1774,7 +2103,8 @@ const VERBS: Record<string, VerbHandler> = {
       return;
     }
     if (arg) {
-      const range = sectionRange(rc.page, arg);
+      const range = sectionRange(rc.page, arg) ?? (rc.interactive ? nearestPart(rc.page, arg) : undefined);
+      if (range && 'as' in range) rc.note(`no section is called '${arg}'; this is ${range.as}`);
       if (!range) throw new AwError('bad_request', `no section called '${arg}'`, renderOutline(rc.page).text);
       rc.emit(renderRead(rc.page, rc.rec.view, rc.refs, { budget: rc.remaining, from: range.from, to: range.to, links }).text);
       return;
@@ -2209,6 +2539,24 @@ const VERBS: Record<string, VerbHandler> = {
     }
     if (ms !== undefined && rc.isLive()) {
       await rc.ensureLive();
+      // an agent's wait(3) is a guess at how long the page needs: in Chrome it ends once the page has gone quiet.
+      // wait(timeout=3), a long pause and a test step are waited out.
+      if (rc.interactive && typeof a === 'number' && ms > PAUSE_QUIET_MS && ms <= 10_000 && rc.page.tier === 'chrome') {
+        const was = rc.page.url;
+        await rc.live({ do: 'wait', ms, idleMs: PAUSE_QUIET_MS });
+        return stillOpened(rc, was);
+      }
+      // the built-in script engine's page runs on its own clock and only while it is asked something: it lives through the
+      // pause at once, waiting in real time for the requests it makes (up to 4 s; past that the pause is waited out)
+      if (rc.interactive && typeof a === 'number' && ms > 0 && ms <= 10_000 && rc.page.tier === 'ghost') {
+        const t0 = Date.now();
+        await rc.live({ do: 'wait', ms });
+        const took = Date.now() - t0;
+        if (took < 3500 || took >= ms) return;
+        await pause(ms - took, rc.ctx.signal);
+        await rc.live({ do: 'wait', ms: 0 });
+        return;
+      }
       await pause(ms, rc.ctx.signal);
       await rc.live({ do: 'wait', ms: 0 }); // read the page as it is now
       return;
@@ -2220,7 +2568,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.isLive()) {
       await rc.ensureLive();
       // an agent's wait for text gives up once the page has been quiet a while (wait('x', timeout=30) waits it out)
-      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined });
+      await rc.live({ do: 'wait', ms, text, idleMs: rc.interactive && text ? IDLE_MS : undefined }).catch((e) => rc.readAfterMiss(e));
       return;
     }
     // without scripts a page only changes when it is fetched again
@@ -2228,12 +2576,16 @@ const VERBS: Record<string, VerbHandler> = {
     if (p.method !== 'GET' || !/^https?:/.test(p.url)) return rc.note('wait: nothing changes on this page without reloading it');
     if (text) {
       const needle = lc(text);
-      for (let i = 0; i < 6; i++) {
+      const first = pageSig(p);
+      let i = 0;
+      for (; i < 6; i++) {
         if (rc.page.blocks.some((b) => lc(blockText(b)).includes(needle))) return;
+        // the same page twice over, and nothing on it that says work is under way: the words are not coming (an agent guessed)
+        if (rc.interactive && i === 2 && pageSig(rc.page) === first && !p.blocks.some((b) => UNDER_WAY.test(blockText(b)))) break;
         await sleep(900);
         await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
       }
-      throw new AwError('timeout', `'${text}' did not appear after reloading the page 6 times`);
+      throw new AwError('timeout', `'${text}' did not appear after reloading the page ${i} times`);
     }
     await pause(ms ?? 1000, rc.ctx.signal);
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
@@ -2285,7 +2637,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async js(rc, step) {
-    const code = str(step.args[0]);
+    const code = mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -2293,7 +2645,9 @@ const VERBS: Record<string, VerbHandler> = {
     await scriptHere(rc, code, 'js() runs in a real browser page');
     const before = rc.page;
     const due = rc.stale;
-    const res = await rc.live({ do: 'js', code });
+    const reads = rc.interactive && onlyReads(code);
+    const res = await rc.live({ do: 'js', code, ...(reads ? { reads } : {}) });
+    if (reads) stillOpened(rc, before.url);
     const text = jsString(res.value);
     rc.value = rc.guard.redact(text);
     rc.emit(rawText(clipTokens(text, rc.remaining)));
@@ -2302,7 +2656,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
   async peek(rc, step) {
-    const code = str(step.args[0]);
+    const code = mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3094,7 +3448,8 @@ export class RuntimeImpl implements Runtime {
         }
       };
       // in a test run a step waits for its target to appear, as an assertion does (AGENTSURF_SETTLE=test)
-      const waitMs = rc.isLive() ? rc.rt.opts.targetWaitMs : 0;
+      // an agent's step right after another one that acted or opened the page: a menu or a list may still be on its way in
+      const waitMs = !rc.isLive() ? 0 : rc.interactive && rc.page.tier === 'chrome' && rc.acted ? Math.max(rc.rt.opts.targetWaitMs, LATE_TARGET_MS) : rc.rt.opts.targetWaitMs;
       let waits = 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
         tag('poll:target');
@@ -3114,6 +3469,21 @@ export class RuntimeImpl implements Runtime {
       if (n === undefined) throw e;
       await aimedStep(rc, step, handler, n);
     }
+  }
+
+  /** Run the steps that only look, up to the first that does more; how many were run. */
+  private async lookOn(rc: RunCtx, steps: Step[]): Promise<number> {
+    let n = 0;
+    for (const step of steps) {
+      if (!LOOKS.has(step.verb) || !rc.rec.page || rc.ctx.signal?.aborted) break;
+      n++;
+      try {
+        await this.execStep(rc, step);
+      } catch (e) {
+        rc.emit(`✗ ${step.src} — ${e instanceof AwError ? e.message : shortError(e)}`);
+      }
+    }
+    return n;
   }
 
   private async runLocked(session: string, program: string, opts: RunOptions): Promise<RunResult> {
@@ -3139,10 +3509,12 @@ export class RuntimeImpl implements Runtime {
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
     rc.interactive = !!opts.interactive;
+    rc.ctx.agent = rc.interactive;
     rc.tenant = opts.tenant;
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
+    let looked = 0;
     for (const step of steps) {
       if (signal.aborted) {
         failed = { step, err: new AwError('timeout', 'the run was cancelled or timed out') };
@@ -3150,14 +3522,18 @@ export class RuntimeImpl implements Runtime {
       }
       try {
         rc.lastStep = step === steps[steps.length - 1];
+        rc.next = steps[done + 1];
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
+        rc.acted = ACTS.has(step.verb);
         done++;
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);
       } catch (e) {
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
         failed = { step, err };
+        // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
+        if (rc.interactive && (err.code === 'bad_request' || err.code === 'timeout') && (step.verb === 'wait' || LOOKS.has(step.verb))) looked = await this.lookOn(rc, steps.slice(done + 1));
         break;
       }
     }
@@ -3195,7 +3571,7 @@ export class RuntimeImpl implements Runtime {
     if (failed) {
       head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
-      const notRun = steps.slice(done + 1);
+      const notRun = steps.slice(done + 1 + looked);
       if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
     } else if (steps.length > 1) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
@@ -3280,6 +3656,31 @@ const pathOf = (url: string): string => {
   }
 };
 
+/** a browser page made ahead for an open that turned out not to need it is given up after this long */
+const HEAD_START_KEEP_MS = 60_000;
+/** the largest fetched document handed on to a script engine */
+const MAX_HAVE = 8 << 20;
+
+/** Why a page fetched without scripts (and not an empty shell, Page.shell) should be opened in a script engine. */
+function needsScripts(page: Page, doc: Doc | undefined): string | undefined {
+  // web components the page's own scripts fill in: wire sees them empty (prices, buttons in shadow roots)
+  if (doc?.meta.shadow) return "the page's web components are filled in by its scripts";
+  if (page.shell) return undefined;
+  if (pendingMain(page)) return 'the page is still loading its content with scripts';
+  // its menus are in the HTML and next to nothing between them
+  if (page.status === 200 && page.kind === 'html' && page.stats.acts >= 15 && hollowMain(page)) return "the page's main content is drawn by its scripts";
+  return undefined;
+}
+
+/** NavRequest.hollow: this document, before its stylesheets and frames are read, already goes on to a script engine. */
+function goesUp(doc: Doc, status: number): boolean {
+  if (status !== 200 || !doc.meta.scripts) return false;
+  const page = compile(doc, 'http://localhost/', { tier: 'wire', status });
+  // (a frame read in under its line may be the content the page seems to lack)
+  const frames = page.blocks.some((b) => b.i.some((x) => typeof x !== 'string' && x.l.startsWith('frame: ')));
+  return !!page.shell || !!doc.meta.shadow || (!frames && !!needsScripts(page, doc));
+}
+
 const SELF_CHECK = /^\s*(?:just a moment|making sure you(?:'|’)re not a bot|checking your browser)/i;
 
 const NET_BLIP = /ERR_(?:NETWORK_CHANGED|NETWORK_IO_SUSPENDED|INTERNET_DISCONNECTED)\b/;
@@ -3307,6 +3708,9 @@ export function pendingMain(page: Page): boolean {
   }
   return waiting && words < 60;
 }
+
+/** a page fetched without scripts that is waiting for something itself (a build, an order) */
+const UNDER_WAY = /\b(?:pending|processing|in progress|queued|running|waiting|loading|refresh(?:es|ing)?|please wait|not (?:yet )?(?:ready|finished|complete)|shortly|in a moment)\b|…$|\.\.\.$/i;
 
 const EXPECT_TIMEOUT_MS = 5000;
 
@@ -3431,6 +3835,12 @@ export function browserWall(l: Loaded): string | undefined {
   if (!doc) return undefined;
   const title = (doc.meta.title ?? '').toLowerCase();
   if (/^(just a moment|making sure you(?:'|’)re not a bot|attention required|access denied|verify(ing)? you are human|are you a (human|robot)|security check|captcha)/.test(title.trim())) return doc.meta.title;
+  if (l.status === 402) {
+    // a long page that came with a 402 is a paywall with the article on it: read as a page
+    let chars = 0;
+    for (const x of walkText(doc.root)) if ((chars += x.trim().length) >= 1200) break;
+    if (chars < 1200) return '402 blocked';
+  }
   if (l.status === 403 || l.status === 429 || l.status === 503) {
     let words = 0;
     let hit = '';

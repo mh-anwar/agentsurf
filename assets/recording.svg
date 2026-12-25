@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="866" height="586" viewBox="0 0 866 586" role="img" aria-label="Terminal recording: one agentsurf call opens a book shop, picks the Poetry category, lists the books, opens the cheapest and finds its stock.">
+<style>
+text{font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;white-space:pre;fill:#e7ecf5}
+.c{fill:#fff}.p{fill:#f2d9a8}.d{fill:#9fb0cf}
+@media (prefers-reduced-motion:no-preference){text{opacity:0;animation:s .01s linear forwards}}
+@keyframes s{to{opacity:1}}
+</style>
+<rect width="866" height="586" rx="10" fill="#1b1a38"/>
+<text class="c" x="20" y="35" style="animation-delay:0.00s">$ agentsurf run "</text>
+<text class="p" x="20" y="56" style="animation-delay:0.45s">    open('https://books.toscrape.com');</text>
+<text class="p" x="20" y="77" style="animation-delay:0.90s">    click('Poetry');</text>
+<text class="p" x="20" y="98" style="animation-delay:1.35s">    find('£');</text>
+<text class="p" x="20" y="119" style="animation-delay:1.80s">    click('Poems That Make Grown Women Cry');</text>
+<text class="p" x="20" y="140" style="animation-delay:2.25s">    find('available')"</text>
+<text class="d" x="20" y="182" style="animation-delay:3.10s">ok: open → click → find → click → find</text>
+<text class="o" x="20" y="203" style="animation-delay:3.15s">19 matches for '£':</text>
+<text class="o" x="20" y="224" style="animation-delay:3.20s"># Poetry</text>
+<text class="o" x="20" y="245" style="animation-delay:3.25s">1. [A Light in the Attic]1 | £51.77 | In stock | [Add to basket]2</text>
+<text class="o" x="20" y="266" style="animation-delay:3.30s">2. [The Black Maria]3 | £52.15 | In stock | [Add to basket]4</text>
+<text class="o" x="20" y="287" style="animation-delay:3.35s">3. [Shakespeare's Sonnets]5 | £20.66 | In stock | [Add to basket]6</text>
+<text class="o" x="20" y="308" style="animation-delay:3.40s">4. [Olio]7 | £23.88 | In stock | [Add to basket]8</text>
+<text class="o" x="20" y="329" style="animation-delay:3.45s">5. [You can't bury them all: Poems]9 | £33.63 | In stock | [Add to basket]10</text>
+<text class="o" x="20" y="350" style="animation-delay:3.50s">6. [Slow States of Collapse: Poems]11 | £57.31 | In stock | [Add to basket]12</text>
+<text class="o" x="20" y="371" style="animation-delay:3.55s">… 12 lines left out here</text>
+<text class="o" x="20" y="392" style="animation-delay:3.60s">19. [Twenty Love Poems and a Song of Despair]37 | £30.95 | In stock | [Add to basket]38</text>
+<text class="o" x="20" y="413" style="animation-delay:3.65s">2 matches for 'available':</text>
+<text class="o" x="20" y="434" style="animation-delay:3.70s"># Poems That Make Grown Women Cry</text>
+<text class="o" x="20" y="455" style="animation-delay:3.75s">In stock (15 available)</text>
+<text class="o" x="20" y="476" style="animation-delay:3.80s">…</text>
+<text class="o" x="20" y="497" style="animation-delay:3.85s">## Product Information</text>
+<text class="o" x="20" y="518" style="animation-delay:3.90s">Availability | In stock (15 available)</text>
+<text class="d" x="20" y="560" style="animation-delay:4.15s">finished in 0.6 s (waiting time shortened here)</text>
+</svg>

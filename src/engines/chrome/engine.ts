@@ -68,12 +68,23 @@ export interface ChromeEngine extends Engine {
   snapshot(ctx: SessionCtx, o?: SnapshotOptions): Promise<Loaded>;
   live(sessionId: string): boolean;
   stats(): Record<string, number>;
-  prewarm(pages: number): Promise<void>;
+  prewarm(pages: number, keepMs?: number): Promise<void>;
   /** the running browser, if any (tests and diagnostics) */
   browser(): Browser | undefined;
 }
 
 export const SHARED_NOTE = "this tab is in the user's own browser profile (AGENTSURF_CDP_SHARED): their logins are live here, so act only on what was asked";
+/** an agent's page is read once its visible text has not changed for this long, whatever third parties still load (SettleOptions.textMs) */
+const TEXT_STILL_MS = 800;
+/** a missed wait(): the network and the DOM quiet this long is the end of it, whatever hangs unanswered */
+const QUIET_MS = 3000;
+/** …and so is a page that never rests (polling, tickers) but has written no new word for this long */
+const CHATTER_MS = 6000;
+/** how long a page that asked its site or a socket something is given to come up with the answer… */
+const ANSWER_MS = 12_000;
+/** …and one that shows "Loading…" with nothing under way (none of 47 live pages at rest did) */
+const WORKING_MS = 8000;
+
 export const RESTORED = 'browser state restored from cookies; in-page state was reset';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -170,6 +181,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       try {
         return await Promise.race([body(slot, fresh, deadline), aborted]);
       } catch (e) {
+        d.read = undefined; // what was read in this call never reached the session
         // A page in an unknown state is worth less than a fresh one: cookies and storage are safe in the session.
         if (ctx.signal?.aborted || d.crashed || (e instanceof AwError && e.code === 'gone')) pool.kill(slot, d.crashed || 'call abandoned');
         throw e;
@@ -204,7 +216,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   /** leave room after settling to read the page and sync state */
   const settleBy = (deadline: number) => deadline - Math.min(1500, Math.max(200, (deadline - Date.now()) * 0.15));
 
-  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string): Promise<Loaded> {
+  async function finish(d: PageDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], value?: string, passive = false): Promise<Loaded> {
     await d.finishDownloads(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
@@ -216,6 +228,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       bytes: 0,
       ms: 0,
     };
+    // after a wait or a script that only looked: the page as the session has it is not read once more
+    if (passive && !image && (await d.asRead(ctx.url))) {
+      await span('sync', () => Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]));
+      return { ...out, value, ms: Math.round(performance.now() - t0) };
+    }
     let isDoc = true;
     if (!HTML_MIME.test(mime) && /^https?:/i.test(d.url)) {
       // JSON, XML, plain text, an image: hand the bytes to a reader instead of Chromium's viewer DOM
@@ -419,9 +436,23 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (v.now !== to) d.note(`it now stands at ${clip(v.text, 60) || 'no value'}`);
   }
 
-  async function fill(d: PageDriver, id: number, value: string, keys = false): Promise<void> {
+  async function fill(d: PageDriver, id: number, value: string, keys = false, hops = 0): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
+    // the target only stands for a field: a wrapper or label around it, or a button that opens it
+    if (p.to && hops < 2) return fill(d, p.to, value, keys, hops + 1);
+    if (p.opens || p.to) {
+      if (hops) throw new AwError('bad_request', 'that cannot be filled', 'click it and read the page to see what it opens');
+      await click(d, id);
+      let to = 0;
+      for (const end = Date.now() + 1500; !to && Date.now() < end; ) {
+        await sleep(80);
+        to = (await d.call<any>('openedField', id).catch(() => ({ to: 0 }))).to;
+      }
+      if (!to) throw new AwError('bad_request', 'that is a button, and clicking it opened no field to type in', 'read the page to see what it did');
+      d.note('clicked it and typed into the field it opened');
+      return fill(d, to, value, keys, 2);
+    }
     if (p.kind === 'select') {
       await d.call('select', id, text);
       return;
@@ -463,6 +494,16 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   async function check(d: PageDriver, id: number, on: boolean): Promise<void> {
     const st = await d.call<any>('checkState', id);
+    if (st.kind === 'none') {
+      const b = await d.call<any>('boxIn', id);
+      if (b.to && (await d.call<any>('checkState', b.to)).kind !== 'none') return check(d, b.to, on);
+      // a filter drawn as a box that is really a link to the filtered page
+      if (b.link && on) {
+        await click(d, id, true);
+        d.note('that is a link, not a check box: followed it');
+        return;
+      }
+    }
     if (st.kind === 'none') throw new AwError('bad_request', 'that element cannot be checked', 'check works on checkboxes, radio buttons and switches');
     if (st.disabled) throw new AwError('bad_request', `that ${st.kind === 'aria' ? 'control' : st.kind} is disabled`);
     if (st.on === on) return;
@@ -508,11 +549,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     await sleep(60); // let the page act on it (smooth scrolling, a zoom animation)
   }
 
-  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number): Promise<void> {
+  async function scroll(d: PageDriver, to: 'bottom' | 'top' | number, deadline: number, textMs?: number): Promise<void> {
     const before = await d.call<any>('scroll', to);
     if (to !== 'bottom') return;
     // lazy lists load when their end comes into view: let that happen, then see whether the page grew
-    await d.settle({ deadline: settleBy(deadline), since: Date.now() });
+    await d.settle({ deadline: settleBy(deadline), since: Date.now(), textMs });
     const after = await d.call<any>('scrollInfo').catch(() => undefined);
     if (after && after.h <= before.h + 2) d.note('reached the end of the page; nothing more loaded');
     else if (after) d.note(`more content loaded (page height ${Math.round(before.h)} → ${Math.round(after.h)} px)`);
@@ -543,16 +584,33 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     };
   }
 
+  /**
+   * For waits on text: true once what was waited for is not coming. The page is at rest, or has gone on for a while without
+   * writing a new word, and nothing is under way that could: no answer due, no question to a socket open, no "Loading…".
+   */
+  function missWatch(d: PageDriver, ms: number | undefined): () => Promise<boolean> {
+    if (!ms) return async () => false;
+    const started = Date.now();
+    const quiet = idleWatch(d, QUIET_MS);
+    return async () => {
+      const still = await d.wordsStill();
+      const rest = await d.rested(ms);
+      if (!(rest || (await quiet()) || (still >= CHATTER_MS && Date.now() - Math.max(started, d.actedAt) >= CHATTER_MS && !d.answerDue(1000, ANSWER_MS)))) return false;
+      // something says it is still working on it: that is believed for a while
+      const waited = Date.now() - Math.max(started, d.actedAt);
+      return !(waited < ANSWER_MS && d.asksSocket()) && !(waited < WORKING_MS && (await d.saysWorking()));
+    };
+  }
+
   async function wait(d: PageDriver, a: Extract<Action, { do: 'wait' }>, deadline: number, out: Out): Promise<void> {
     const started = Date.now();
     const end = Math.min(settleBy(deadline), a.ms !== undefined ? started + Math.max(0, a.ms) : Infinity);
     const seconds = () => Math.max(1, Math.round((Date.now() - started) / 1000));
-    const idleSecs = Math.round((a.idleMs ?? 0) / 1000);
     if (a.any || a.gone || a.url || a.state) {
       // several conditions at once: look every 100 ms until all hold
       const urlOk = a.url ? urlMatcher(a.url) : () => true;
       const wantsPage = !!(a.any || a.gone || a.state);
-      const idle = idleWatch(d, a.any || a.gone ? a.idleMs : undefined);
+      const idle = missWatch(d, a.idleMs);
       let st = '';
       for (let i = 0; ; i++) {
         let ok = urlOk(d.url);
@@ -580,17 +638,22 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         a.url ? `the URL to match ${clip(a.url, 60)}` : '',
         a.state ? `[${a.n}] to be ${a.state}${st ? ` (it is ${st})` : ''}` : '',
       ].filter(Boolean).join(' and ');
-      const quiet = idleSecs && end - Date.now() > 0 ? `; the page has been idle for ${idleSecs} s` : '';
+      const quiet = a.idleMs && end - Date.now() > 0 ? '; nothing more is on its way' : '';
       const again = a.any?.length === 1 ? `wait(${quote(clip(a.any[0], 40))}, timeout=30)` : a.gone ? `wait(gone=${quote(clip(a.gone, 40))}, timeout=30)` : 'the same wait with timeout=30';
       throw new AwError('timeout', `waited ${seconds()} s for ${asked}${quiet}. ${await glance(d)}`, `read() shows the page; ${again} waits ${quiet ? 'the full time' : 'longer'}`);
     }
     if (!a.text) {
-      if (a.ms) await sleep(Math.max(0, end - Date.now()));
+      if (!a.ms) return;
+      for (let left = end - Date.now(); left > 0; left = end - Date.now()) {
+        if (d.crashed) throw new AwError('gone', d.crashed);
+        if (a.idleMs && (await d.rested(a.idleMs))) return;
+        await sleep(Math.min(a.idleMs ? 100 : left, left));
+      }
       return;
     }
-    const idle = idleWatch(d, a.idleMs);
+    const idle = missWatch(d, a.idleMs);
     // with an idle limit, look in short slices so a page that has gone quiet is noticed
-    const slice = a.idleMs ? 1000 : 5000;
+    const slice = a.idleMs ? 300 : 5000;
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) break;
@@ -601,7 +664,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await sleep(50); // the page navigated or was busy; keep looking until time is up
       }
       if (await idle()) {
-        throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear; the page has been idle for ${idleSecs} s. ${await glance(d)}`, `read() shows what is there instead; wait(${quote(clip(a.text, 40))}, timeout=30) waits the full time`);
+        throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear, and nothing more is on its way. ${await glance(d)}`, `read() shows what is there instead; wait(${quote(clip(a.text, 40))}, timeout=30) waits the full time`);
       }
     }
     throw new AwError('timeout', `"${clip(a.text, 60)}" did not appear within ${seconds()} s. ${await glance(d)}`, 'read the page to see what is there instead');
@@ -803,7 +866,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await hover(d, action.n);
         return;
       case 'scroll':
-        await scroll(d, action.to, deadline);
+        await scroll(d, action.to, deadline, d.ctx?.agent ? TEXT_STILL_MS : undefined);
         return;
       case 'wait':
         await wait(d, action, deadline, out);
@@ -895,9 +958,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (v.warn) d.note(clip(v.warn, 200));
         const reshape = method === 'POST' || req.headers ? { method, body: req.body, contentType: req.contentType, headers: req.headers } as const : undefined;
         if (method === 'POST') slot.committed = true;
-        d.expect(req.url, reshape);
+        // the page as plain HTTP just fetched it: not asked for again (the user's own profile has cookies that fetch did not)
+        const have = !reshape && !driverOpts.shared && !driverOpts.lightpanda && !ctx.net ? req.have : undefined;
+        d.expect(req.url, reshape, have);
         await span('nav', () => d.navigate(req.url, req.referer, deadline));
-        await d.settle({ deadline: settleBy(deadline) });
+        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
         return finish(d, ctx, t0, bytes0, deadline);
       });
     },
@@ -939,6 +1004,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const mark = d.mark();
           await d.markDom(mark);
           await span('act', () => perform(slot, action, deadline, out));
+          d.actedAt = Date.now();
           await span('land', () => d.land(settleBy(deadline), mark));
           d.pending = mark;
           if (d.policy) {
@@ -948,22 +1014,26 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: d.doc.mime || 'text/html', bytes: Math.max(0, Math.round(d.bytes - bytes0)), ms: Math.round(performance.now() - t0), lazy: true };
         }
         d.pending = undefined;
+        // a wait, or a script that only looks something up, changes nothing: a page that is quiet need not be quiet once more
+        const passive = !!ctx.agent && !fresh && (action.do === 'wait' || (action.do === 'js' && !!action.reads));
         const before = d.mark();
         const watched = !!o?.outcome && (action.do === 'click' || (action.do === 'press' && action.key === 'Enter'));
         if (watched) outcome.add(d);
         const image = await span(action.do === 'probe' ? (action.what === 'locate' ? 'locate' : 'checks') : action.do === 'wait' ? 'wait' : 'act', () => perform(slot, action, deadline, out)).finally(() => outcome.delete(d));
+        if (!passive) d.actedAt = Date.now();
         const light = LIGHT[action.do];
         await d.settle({
           deadline: settleBy(deadline),
-          since,
+          since: passive ? undefined : since,
           mark: { req: before.req, nav: before.nav },
+          textMs: ctx.agent ? TEXT_STILL_MS : undefined,
           netQuietMs: light ? Math.min(100, driverOpts.netQuietMs) : undefined,
           domQuietMs: light ? Math.min(100, driverOpts.domQuietMs) : undefined,
         });
         d.setActing(false);
         const p = watched ? await readPulse(d, d.eventCount()) : {};
         if (p.refused) d.note(`the form was not sent, the browser asks for: ${p.refused}`);
-        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value);
+        const done = await finish(d, ctx, t0, bytes0, deadline, image, out.value, passive);
         return p.idle ? { ...done, idle: true } : done;
       });
     },
@@ -1003,7 +1073,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             const lazy = !!d.pending;
             d.pending = undefined;
             if (lazy) d.setActing(true);
-            await d.settle({ deadline: settleBy(deadline), since: o?.since });
+            await d.settle({ deadline: settleBy(deadline), since: o?.since, textMs: ctx.agent ? TEXT_STILL_MS : undefined });
             d.setActing(false);
           }
         }
@@ -1070,8 +1140,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
       await pool.close();
     },
 
-    async prewarm(pages: number): Promise<void> {
-      await pool.prewarm(pages, opts.prewarmVariant ?? '');
+    crowded: () => pool.crowded(),
+
+    async prewarm(pages: number, keepMs?: number): Promise<void> {
+      await pool.prewarm(pages, opts.prewarmVariant ?? '', keepMs);
     },
 
     stats(): Record<string, number> {

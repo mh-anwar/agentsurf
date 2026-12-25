@@ -45,6 +45,7 @@ export interface SiteRecord {
   tiers: Partial<Record<Tier, TierStat>>;
   routes?: Record<string, RouteRecord>;
   search?: string;
+  found?: { t: string; from: string };
   md?: boolean;
   feeds?: string[];
   updated: number;
@@ -54,6 +55,8 @@ interface Pending {
   tiers: Partial<Record<Tier, TierStat>>;
   routes?: Record<string, { tiers: Partial<Record<Tier, TierStat>>; fail: boolean }>;
   search?: string;
+  /** null: what was known no longer holds */
+  found?: { t: string; from: string } | null;
   md?: boolean;
   feeds?: string[];
 }
@@ -151,7 +154,12 @@ export class AtlasImpl implements Atlas {
         }
         case 'forms': {
           const t = searchTemplate(ev.forms, key);
-          if (t) p.search = t;
+          if (t && !oneVisitors(t)) p.search = t;
+          break;
+        }
+        case 'search': {
+          if (ev.template && oneVisitors(ev.template)) break;
+          p.found = ev.template ? { t: ev.template, from: ev.from } : null;
           break;
         }
         case 'meta': {
@@ -275,6 +283,8 @@ export function merge(cur: SiteRecord | undefined, origin: string, p: Pending, n
   if (routes.length) out.routes = Object.fromEntries(routes.sort((x, y) => y[1].at - x[1].at).slice(0, MAX_ROUTES));
   const search = p.search ?? cur?.search;
   if (search) out.search = search;
+  const found = p.found === undefined ? cur?.found : p.found;
+  if (found) out.found = found;
   if (p.md || cur?.md) out.md = true;
   const feeds = [...new Set([...(p.feeds ?? []), ...(cur?.feeds ?? [])])].slice(0, 5);
   if (feeds.length) out.feeds = feeds;
@@ -338,9 +348,25 @@ export function toInfo(rec: SiteRecord, url?: string, now = Date.now(), relearnM
     info.tierConf = b.conf;
   }
   if (rec.search) info.search = rec.search;
+  if (typeof rec.found?.t === 'string' && typeof rec.found.from === 'string') info.found = rec.found;
   if (rec.md) info.md = true;
   if (rec.feeds?.length) info.feeds = rec.feeds;
   return info;
+}
+
+/**
+ * Does this search address carry something that belongs to one visit or visitor (a form's hidden security token, a session
+ * id)? What the atlas keeps may be used for everybody.
+ */
+export function oneVisitors(template: string): boolean {
+  const q = template.indexOf('?');
+  if (/;\w*sess\w*=/i.test(template)) return true;
+  for (const [name, v] of new URLSearchParams(q < 0 ? '' : template.slice(q + 1))) {
+    if (!v || v.includes('{q}')) continue;
+    if (/csrf|xsrf|token|nonce|sess|(?:^|[_-])(?:sid|auth|key|user|uid|email)(?:$|[_-])/i.test(name)) return true;
+    if (v.length >= 24 || v.includes('@') || (v.length >= 10 && /[a-z]/i.test(v) && /\d.*\d.*\d/.test(v))) return true;
+  }
+  return false;
 }
 
 /**

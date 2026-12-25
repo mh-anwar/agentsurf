@@ -1,0 +1,30 @@
+# agentsurf
+
+> A browser for AI agents: one MCP tool, `web`, that runs several browser steps per call and returns short text. MIT licence, Node 22.15 or newer. Install: `npx -y agentsurf setup`
+
+In a test of {{tasks.of}} live-web tasks on {{tasks.date}} with {{model}}, agentsurf passed {{agentsurf.passed}} and read a median of {{agentsurf.tokens}} tokens per task. Playwright MCP passed {{playwright-mcp.passed}} and read {{playwright-mcp.tokens}}. The accuracy of all six tools tested is a tie. agentsurf ({{agentsurf.seconds}} s in the median) was about as fast as Playwright MCP ({{playwright-mcp.seconds}} s); no tool was shown to be faster. One run per task, run by the authors.
+
+## Install
+
+- [Instructions for an agent]({{site}}install.md): the steps to install it for your user
+- [Instructions for people]({{site}}install/): each client, options, checking and undoing
+- [Checked install commands]({{repo}}/blob/main/docs/INSTALL.md)
+
+## Reference
+
+- [Guide]({{repo}}/blob/main/docs/GUIDE.md): every step of the language, testing, configuration
+- [Architecture]({{repo}}/blob/main/docs/ARCHITECTURE.md): how it works
+
+## Evidence
+
+- [Numbers and limits]({{site}}numbers/)
+- [Recorded demonstration]({{site}}demo/)
+- [Raw benchmark results]({{tasks.raw}})
+
+## Comparisons, each with the cases where the other tool is better
+
+- [Playwright MCP]({{site}}compare/playwright-mcp/)
+- [Chrome DevTools MCP]({{site}}compare/chrome-devtools-mcp/)
+- [agent-browser]({{site}}compare/agent-browser/)
+- [browser-use]({{site}}compare/browser-use/)
+- [Lightpanda]({{site}}compare/lightpanda/)

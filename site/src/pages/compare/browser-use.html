@@ -1,0 +1,26 @@
+title: agentsurf or browser-use: which one for your AI agent?
+description: browser-use is a Python agent with a paid cloud; agentsurf is a tool for the agent you already have. Equal accuracy in our test; agentsurf read fewer tokens and took less time.
+---
+<section>
+<div class="wrap stack prose">
+<h1>agentsurf or browser-use?</h1>
+<p>browser-use is an agent: give it a task and a model, and it writes Python to drive Chrome. It can also serve as a tool for another agent, and that is how we tested it. Of the five tools here it came closest to agentsurf in tokens.</p>
+{{versus.browser-use}}
+<p class="soft">One run per task with {{model}}. The passes are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/browser-use/browser-use">browser-use</a> {{browser-use.version}}.</p>
+<h2>Choose browser-use when</h2>
+<ul>
+<li>You are writing a Python program and want the whole agent, not only the browser.</li>
+<li>The sites you need block robots. Its paid cloud offers stealth browsers, CAPTCHA solving and residential proxies. agentsurf solves no CAPTCHAs; it tells the agent that the site refused.</li>
+<li>You want someone else to host the browsers.</li>
+</ul>
+<h2>Choose agentsurf when</h2>
+<ul>
+<li>You already have an agent, such as Claude Code or Cursor, and want to give it the web.</li>
+<li>You want short, readable steps instead of Python that the model writes and your machine runs.</li>
+<li>Tokens matter: {{agentsurf.tokens}} per task against {{browser-use.tokens}}. browser-use read less on {{browser-use.beaten}} of the {{tasks.of}} tasks.</li>
+<li>Time matters: {{agentsurf.seconds}} s per task in the median against {{browser-use.seconds}} s, and the difference held task by task ({{browser-use.seconds.p}}).</li>
+</ul>
+
+<p><a href="../../install/">Install agentsurf</a> or see the <a href="../">other comparisons</a>.</p>
+</div>
+</section>

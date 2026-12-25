@@ -30,6 +30,7 @@ import {
 } from './tools.ts';
 import type { CliTool, McpVariant } from './tools.ts';
 import { tokens } from './measure.ts';
+import { timeSplit, type TimeSplit } from './timing.ts';
 
 export type ToolId =
   | 'none'
@@ -68,6 +69,8 @@ export interface AgentTaskInput {
   label?: string;
   /** Optional spend cap passed to claude (--max-budget-usd). */
   maxBudgetUsd?: number;
+  /** Use this MCP server instead of the one `tool` names (a build of agentsurf). `root` is the run's private temp dir. */
+  mcp?: (root: string) => McpVariant;
 }
 
 export interface ToolCallRecord {
@@ -114,6 +117,8 @@ export interface AgentTaskResult {
   stopReason?: string;
   error?: string;
   transcriptPath: string;
+  /** Where the time went (timing.ts). Unset when the transcript has no timestamps. */
+  time?: TimeSplit;
 }
 
 const CLAUDE = process.env.AW_BASELINE_CLAUDE ?? 'claude';
@@ -229,13 +234,13 @@ async function prepare(input: AgentTaskInput, cwd: string, root: string): Promis
   const env: Record<string, string> = {};
   let cleanup = async () => {};
 
-  if (input.tool === 'none') {
+  if (input.tool === 'none' && !input.mcp) {
     return { args: [...common, '--tools', ''], env, cleanup };
   }
 
-  if (input.tool === 'browser-use') return prepareBrowserUse(common, root);
+  if (input.tool === 'browser-use' && !input.mcp) return prepareBrowserUse(common, root);
 
-  const v: McpVariant | undefined = MCP_VARIANTS.find((x) => x.id === input.tool);
+  const v: McpVariant | undefined = input.mcp?.(root) ?? MCP_VARIANTS.find((x) => x.id === input.tool);
   if (v) {
     const cfgPath = join(root, 'mcp.json');
     writeFileSync(cfgPath, JSON.stringify(mcpConfigJson(v), null, 2));
@@ -343,6 +348,8 @@ export function parseStream(lines: string[]): Omit<AgentTaskResult, 'transcriptP
   let init: any;
   let result: any;
   const assistantText: string[] = [];
+  // usage of each API call, for a run that ends without a result message (a timeout)
+  const perCall = new Map<string, any>();
   for (const line of lines) {
     if (!line.trim()) continue;
     let d: any;
@@ -353,6 +360,7 @@ export function parseStream(lines: string[]): Omit<AgentTaskResult, 'transcriptP
     }
     if (d.type === 'system' && d.subtype === 'init') init = d;
     else if (d.type === 'assistant' && Array.isArray(d.message?.content)) {
+      if (d.message.id && d.message.usage) perCall.set(d.message.id, d.message.usage);
       for (const b of d.message.content) {
         if (b.type === 'tool_use' && !calls.has(b.id)) {
           calls.set(b.id, { id: b.id, name: b.name, input: b.input, resultChars: 0, resultTokens: 0, images: 0, isError: false });
@@ -382,7 +390,10 @@ export function parseStream(lines: string[]): Omit<AgentTaskResult, 'transcriptP
       }
     } else if (d.type === 'result') result = d;
   }
-  const u = result?.usage ?? {};
+  const u: Record<string, number> = result?.usage ?? {};
+  if (!result)
+    for (const m of perCall.values())
+      for (const k of ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens']) u[k] = (u[k] ?? 0) + (m[k] ?? 0);
   const list = [...calls.values()];
   const inputTokens = u.input_tokens ?? 0;
   const cacheReadTokens = u.cache_read_input_tokens ?? 0;
@@ -487,7 +498,8 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
       resolve({ code, signal });
     });
   });
-  const wall = Date.now() - t0;
+  const ended = Date.now();
+  const wall = ended - t0;
   await prep.cleanup().catch(() => {});
   // root holds the default cwd (if we made it), the MCP config and the PATH shims.
   rmSync(root, { recursive: true, force: true });
@@ -503,7 +515,7 @@ export async function runAgentTask(input: AgentTaskInput): Promise<AgentTaskResu
       if (tail) error += `: ${tail.slice(0, 300)}`;
     } catch {}
   }
-  return { ...parsed, durationMs: wall, error, transcriptPath };
+  return { ...parsed, durationMs: wall, error, transcriptPath, time: timeSplit(lines, wall, ended) };
 }
 
 function killGroup(pid: number | undefined, sig: NodeJS.Signals): void {

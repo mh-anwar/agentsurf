@@ -118,10 +118,10 @@ test('a number that would not print back as written stays text: leading zeros, t
 
 test('a quote that does not close, or closes early, is an error that points at the place', () => {
   const quote = (at: RegExp) => (e: any) => e.name === 'AwError' && e.code === 'bad_request' && /quote problem/.test(e.message) && at.test(e.message) && /double quotes/.test(e.hint);
-  assert.throws(() => parseProgram("fill('Name','O'Brien')"), quote(/character 15 .* followed by "B"/));
+  // an apostrophe with letters on both sides can be nothing else: no closing quote is followed by a letter
+  assert.deepEqual(p("open('a.test'); fill('Name','O'Brien'); click('Buy')"), [['open', 'a.test'], ['fill', 'Name', "O'Brien"], ['click', 'Buy']]);
   assert.throws(() => parseProgram("click('Buy"), quote(/quote ' at character 7 is never closed/));
   assert.throws(() => parseProgram('fill("Name", "say "hi" now")'), quote(/character 19/));
-  assert.throws(() => parseProgram("open('a.test'); fill('Name','O'Brien'); click('Buy')"), quote(/followed by "B"/));
   // the fixes it names work, and an apostrophe inside a word of a bare (shell) step is just an apostrophe
   assert.deepEqual(p(`fill('Name', "O'Brien"); fill('Name', 'O\\'Brien'); click(Don't); fill 5 it's fine`), [
     ['fill', 'Name', "O'Brien"], ['fill', 'Name', "O'Brien"], ['click', "Don't"], ['fill', 5, "it's fine"],

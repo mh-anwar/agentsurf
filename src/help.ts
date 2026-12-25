@@ -17,7 +17,7 @@ select(t, 'option') also works on custom dropdowns (role=combobox / listbox: Rad
   },
   wait: {
     about: 'waiting for a URL, one of several texts, text to go away, an element state',
-    text: `wait('text') · wait(2) pauses 2 s (also timeout=2) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
+    text: `wait('text') · wait(2) pauses up to 2 s, less once the page is quiet (timeout=2: the full 2 s; open and click already wait) · wait('Saved', 'Failed') or wait('Saved', or='Failed'): whichever comes first (says which)
 wait(url='/dashboard') ('*' globs) · wait(gone='Loading') · wait(12, state='hidden'|'visible'|'enabled') · any of them with timeout=20
 expect('text') also waits (up to 5 s; timeout=10) and stops the program if it fails: expect(not='Error'), expect(url='/cart'), expect(title='Cart'), expect('Item', n=3)
 A negative assertion is expect(not='text'), or expect(css='#total', hidden=1) for an element. Playwright's expect(page.getByText('x')).not.toBeVisible() is read as that; a matcher with no form here is refused. Steps are separated by ';', a new line, or a comma between two calls; one step takes one call (quote a text with spaces, brackets or an apostrophe: fill('Name', "O'Brien")).`,
@@ -120,7 +120,7 @@ These run in the real browser and move the page there.`,
   },
   engines: {
     about: 'which engine loads the page: plain HTTP, scripts without a browser, Chrome, Firefox, WebKit',
-    text: `Pages load on the cheapest engine that works: wire (HTTP, no scripts) → a light script engine (ghost or lightpanda: the page's scripts, no real browser) → chrome. It moves up on its own when a page needs it.
+    text: `Pages load on the cheapest engine that works: wire (HTTP, no scripts) → chrome (a light script engine, ghost or lightpanda, where there is no browser or when one is chosen). It moves up on its own when a page needs it.
 engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engine('wire') pins one; engine('auto') unpins. The page header shows the engine in brackets.`,
   },
   testing: {
