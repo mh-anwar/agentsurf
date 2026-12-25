@@ -8,6 +8,7 @@ import { createGuard, defaultPolicy, scoreInjection } from '../src/guard/index.t
 import { MemoryStore } from '../src/store/index.ts';
 import { readBody } from '../src/readers/index.ts';
 import { register } from '../src/extract/index.ts';
+import { createAgentsurf } from '../src/index.ts';
 
 // 25 products, 10 per page, each with a detail page carrying a weight and a review
 const P = Array.from({ length: 25 }, (_, i) => ({
@@ -156,4 +157,24 @@ test('unmatched specific queries do not turn into unrelated records', async () =
   assert.match(r.text, /0 records matching 'unobtainium'/);
   assert.match(r.text, /search\('exact item name'\)/);
   assert.doesNotMatch(r.text, /Oak Desk|Pine Chair/);
+});
+
+test('a pager of buttons: a page without items is walked past, and stopping early is said', async () => {
+  const ad = (pages: number, bare: number[]) => `<!doctype html><title>Ad</title><main><h1>Weekly ad</h1><ul id=l></ul><p id=s></p><button id=n aria-label="Next page">›</button></main>
+    <script>let p=1;const bare=${JSON.stringify(bare)};const draw=()=>{l.innerHTML=bare.includes(p)?'':[1,2,3,4].map((i)=>'<li><a href="/o/'+p+'-'+i+'">'+(p===5&&i===2?'Copper kettle':'Offer '+p+'-'+i)+'</a> $'+p+'.0'+i+'</li>').join('');s.textContent='page '+p+' of ${pages}';n.disabled=p===${pages}};n.onclick=()=>{p++;draw()};draw()</script>`;
+  const srv = createServer((req, res) => res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(req.url === '/short' ? ad(6, [3]) : req.url === '/long' ? ad(24, []) : ad(9, [3, 4])));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  const full = await createAgentsurf({ store: 'memory:', cache: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
+  try {
+    const ask = async (path: string, asked: number) => (await full.run(fresh(), `engine('chrome'); open('${at}${path}'); records('kettle', pages=${asked})`, { interactive: true })).text;
+    const all = await ask('/short', 10);
+    assert.match(all, /1 record matching 'kettle' over 6 pages:/);
+    assert.doesNotMatch(all, /stopped after/);
+    assert.match(await ask('/long', 24), /over 20 pages[\s\S]*stopped after page 20 of this walk: 20 pages per call; there may be more/);
+    assert.match(await ask('/gap', 9), /stopped after page 3 of this walk: two pages in a row brought no new rows[\s\S]*0 records matching 'kettle' over 3 pages/);
+  } finally {
+    await full.close();
+    srv.close();
+  }
 });

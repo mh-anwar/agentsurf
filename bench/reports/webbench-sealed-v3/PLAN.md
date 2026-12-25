@@ -48,7 +48,7 @@ points on all sites; on open sites it was a tie (+3 and -5).
 - **No runs are added** after seeing results, no task is left out, and no task is run again because of how it ended.
 - **The result is published whatever it is**, with every row, in this folder.
 - Tasks, judge instructions, statistics and the list of open sites are not changed after the first run.
-- Timeouts and running out of turns are results. An attempt is repeated only when it says nothing about the tool: a usage limit, an API error, a crash of the harness, or a tool that was not connected when the agent
+- Timeouts and running out of turns are results. So is an answer that the model's own content filter blocks (song lyrics): it would block it again, and it is counted for whichever tool it happens to. An attempt is repeated only when it says nothing about the tool: a usage limit, an API error, a crash of the harness, or a tool that was not connected when the agent
   started. The rule is the same for every tool and is applied by the runner, which has not seen a verdict at that point. Such attempts are listed in `failures.jsonl`, and their number is reported for each tool.
 - **Pause for a bad machine:** if more than 3% of the finished runs are timeouts (21 of 696, looked at after every 100 runs) and the load is above the number of cores, the run is paused until the machine is quiet. The rows stay.
 - Interim counts of finished runs, errors and load may be looked at. Verdicts are not looked at before the last run is judged.

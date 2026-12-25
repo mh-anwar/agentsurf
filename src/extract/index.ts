@@ -115,6 +115,11 @@ function nextButton(page: Page): Act | undefined {
   return best;
 }
 
+/** pages of a "Next" walk in one call */
+const MAX_PAGES = 20;
+/** …and no further one is begun after this long */
+const WALK_MS = 30_000;
+
 async function records(rc: RunCtx, step: Step): Promise<void> {
   let q = [...new Set(terms(str(step.args[0])))];
   let dropped = '';
@@ -128,7 +133,13 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
       q = kept;
     }
   }
-  const pages = Math.max(1, Math.min(10, num(step.opts.pages, 1)));
+  const asked = Math.max(1, num(step.opts.pages, 1));
+  const pages = Math.min(MAX_PAGES, asked);
+  const t0 = Date.now();
+  /** why it stopped before the pages asked for, when there may be more */
+  let stopped = '';
+  /** pages in a row that brought no new rows */
+  let barren = 0;
   const seen = new Set<string>();
   const lines: string[] = [];
   let total = 0;
@@ -170,8 +181,11 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
       gap = 0;
       lines.push(line);
     }
-    if (visited >= pages) break;
     const next = nextLink(page);
+    if (visited >= pages || (visited > 1 && Date.now() - t0 > WALK_MS)) {
+      if (visited < asked && (next || nextButton(page))) stopped = visited >= pages ? `${pages} pages per call` : 'time is up for this call';
+      break;
+    }
     if (left < 80) {
       unread = !!next?.href && next.href !== page.url && !read.has(next.href);
       break;
@@ -187,12 +201,20 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     // a pager made of buttons (a single-page app): press its Next
     const button = nextButton(page);
     if (button) {
+      const was = signature(page);
       try {
         await rc.verb('click', [rc.refs.of(button)]);
       } catch {
+        stopped = `[${button.l}] did not work`;
         break;
       }
-      if (!recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) break;
+      if (recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) barren = 0;
+      // a page of the list may have nothing on it (an advert); one that did not change is the last
+      else if (signature(rc.page) === was) break;
+      else if (++barren > 1) {
+        stopped = 'two pages in a row brought no new rows';
+        break;
+      }
       continue;
     }
     // no pager: an infinite feed loads more as it scrolls
@@ -206,14 +228,17 @@ async function records(rc: RunCtx, step: Step): Promise<void> {
     if (!recordBlocks(rc.page, 1).some((b) => !before.has(b.hx))) break;
   }
   const head = `${dropped}${total} record${total === 1 ? '' : 's'}${q.length ? ` matching '${str(step.args[0])}'` : ''}${visited > 1 ? ` over ${visited} pages` : ''}`;
+  const goOn = stopped ? `stopped after page ${visited} of this walk: ${stopped}; there may be more. The same records() again goes on from here` : '';
   if (!total) {
-    rc.emit(`${head}. ${seen.size || q.length ? `No records matched across ${visited} page${visited === 1 ? '' : 's'}${others ? ` (${others} without it: records() shows them)` : ''}; search('exact item name') uses this site's search when available.` : `No repeated items found here; try find('words') or view().`}`);
+    rc.emit(`${goOn ? `${goOn}.\n` : ''}${head}. ${seen.size || q.length ? `No records matched across ${visited} page${visited === 1 ? '' : 's'}${others ? ` (${others} without it: records() shows them)` : ''}; search('exact item name') uses this site's search when available.` : `No repeated items found here; try find('words') or view().`}`);
     return;
   }
   const tail = [more ? `+${more} more` : '', unread ? `page ${visited + 1} not read` : ''].filter(Boolean).join(', ');
   if (others) lines.push(`(${others} without '${str(step.args[0])}' left out, the first: ${first.join(' · ')}; records() shows them all)`);
-  rc.emit([head + ':', ...lines, ...(tail ? [`… ${tail} (raise budget, or narrow with words)`] : [])].join('\n'));
+  rc.emit([head + ':', ...lines, ...(tail ? [`… ${tail} (raise budget, or narrow with words)`] : []), ...(goOn ? [goOn] : [])].join('\n'));
 }
+
+const signature = (p: Page): string => p.url + p.blocks.map((b) => b.hx).join();
 
 /** A row by its name alone: its first link, or its first words. */
 function rowTitle(b: Block, rc: RunCtx): string {
