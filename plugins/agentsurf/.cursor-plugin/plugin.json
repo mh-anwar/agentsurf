@@ -1,6 +1,6 @@
 {
   "name": "agentsurf",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
   "author": { "name": "agentsurf" },
   "homepage": "https://github.com/mh-anwar/agentsurf",
