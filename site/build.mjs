@@ -84,6 +84,7 @@ Object.assign(CLAIMS, {
   'harder tasks: most of the lead over both is on the sites that are not open': rivals.every((t) => H.closed.tools.agentsurf.passed - H.closed.tools[t].passed > (H.all.tools.agentsurf.passed - H.all.tools[t].passed) / 2),
   'harder tasks: on open sites its lead is not shown': rivals.every((t) => H.open.tools[t].against.passed.verdict === 'no difference shown' && H.open.tools[t].passed < H.open.tools.agentsurf.passed),
   'harder tasks: both others needed more tokens and calls, p < 0.001': rivals.every((t) => ['tokens', 'calls'].every((m) => H.all.tools[t].against[m].verdict === 'worse' && H.all.tools[t].against[m].p < 0.001)),
+  'harder tasks: agentsurf costs less per task than both, on the sites that block basic tools it finishes several times as many, and on open sites it reads the least': rivals.every((t) => H.all.tools[t].cost > H.all.tools.agentsurf.cost && H.closed.tools.agentsurf.passed > 3 * H.closed.tools[t].passed && H.open.tools[t].against.tokens.verdict === 'worse'),
   'harder tasks: no difference in time shown': rivals.every((t) => H.all.tools[t].against.seconds.verdict === 'no difference shown'),
 });
 const share = (t, set) => `${H[set].tools[t].passed}/${H[set].of} (${Math.round((100 * H[set].tools[t].passed) / H[set].of)}%)`;
@@ -134,7 +135,7 @@ const V = {
   'table.tasks': table(taskHead, byTokens.map(taskRow), { cls: 'wide', caption: taskCaption }),
   'table.time': table(['', 'Median', 'Mean', 'In the tool', 'Against agentsurf'], [...byTokens].sort((a, b) => T[a].secondsMean - T[b].secondsMean).map((t) => [t === 'agentsurf', NAMES[t], s1(T[t].seconds), s1(T[t].secondsMean), s1(T[t].toolSeconds), t === 'agentsurf' ? '' : `${T[t].against.seconds.verdict === 'worse' ? 'slower' : T[t].against.seconds.verdict === 'better' ? 'faster' : 'no difference shown'}, ${pv(T[t].against.seconds.p)}`]), { cls: 'wide', caption: 'Seconds per task. “In the tool” is the median time spent waiting for the tool; the rest is the model. The last column compares the means task by task.' }),
   'hard.of': H.all.of, 'hard.sites': H.all.sites, 'hard.date': day(H.date), 'hard.raw': raw(H.source), 'hard.open.sites': H.open.sites, 'hard.open.of': H.open.of, 'hard.closed.sites': H.closed.sites, 'hard.closed.of': H.closed.of, 'hard.commit': H.all.tools.agentsurf.version,
-  ...Object.fromEntries(HT.flatMap((t) => [[`hard.${t}.passed`, H.all.tools[t].passed], [`hard.${t}.share`, `${Math.round((100 * H.all.tools[t].passed) / H.all.of)}%`], [`hard.${t}.open`, H.open.tools[t].passed], [`hard.${t}.closed`, H.closed.tools[t].passed], [`hard.${t}.tokens`, k(H.all.tools[t].tokens)], ...(t === 'agentsurf' ? [] : [[`hard.${t}.more`, `${Math.round(100 * (H.all.tools.agentsurf.passed / H.all.tools[t].passed - 1))}%`], [`hard.${t}.p`, pv(H.all.tools[t].against.passed.p)], [`hard.${t}.open.p`, pv(H.open.tools[t].against.passed.p)]])])),
+  ...Object.fromEntries(HT.flatMap((t) => [[`hard.${t}.passed`, H.all.tools[t].passed], [`hard.${t}.share`, `${Math.round((100 * H.all.tools[t].passed) / H.all.of)}%`], [`hard.${t}.open`, H.open.tools[t].passed], [`hard.${t}.closed`, H.closed.tools[t].passed], [`hard.${t}.cost`, usd(H.all.tools[t].cost)], [`hard.${t}.tokens`, k(H.all.tools[t].tokens)], ...(t === 'agentsurf' ? [] : [[`hard.${t}.more`, `${Math.round(100 * (H.all.tools.agentsurf.passed / H.all.tools[t].passed - 1))}%`], [`hard.${t}.p`, pv(H.all.tools[t].against.passed.p)], [`hard.${t}.open.p`, pv(H.open.tools[t].against.passed.p)]])])),
   'table.hard': table(hardHead, HT.map(hardRow), { cls: 'wide', caption: `${H.all.of} tasks on ${H.all.sites} live sites, ${day(H.date)}. Tokens, calls, seconds and cost are medians per task over all sites.` }),
   'agentsurf.commit': T.agentsurf.version, 'allrecipes.of': allrecipes.of,
   'table.pages': table(['', 'Tokens, one page view', 'Tool definitions, sent every turn'], pageIds.map(pageRow), { caption: `Median of ${F.pages.of} live pages, ${day(F.pages.date)}, one tokenizer for all.` }),
@@ -182,38 +183,29 @@ const README = {
   <img src="assets/headline-light.svg" width="860" alt="Two bar charts, {{hard.of}} tasks on {{hard.sites}} live websites. Tasks passed: agentsurf {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}}, Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}. Tokens read per task: {{hard.agentsurf.tokens}}, {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}.">
 </picture>
 
-Agents using agentsurf **finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP and read about a third of the tokens**. Most of the extra tasks were on sites that turn other browser tools away; where every tool gets in, the finish rates were too close to call. [All the numbers](#the-numbers).
+Agents using agentsurf **finish {{hard.playwright-mcp.more}} more tasks than with Playwright MCP, on about a third of the tokens**. The biggest gap is on sites that turn other browser tools away.`, 'README lead'),
+  why: fill(`- **One call does the whole job.** Most browser tools do one thing per call, and your agent rereads everything each time. agentsurf opens the page, clicks and finds the answer in one go:
 
-Most browser tools do one thing per call, and your agent rereads the whole conversation after each one. agentsurf does the lot in one go:
+  \`\`\`js
+  open('shop.example'); click('Pricing'); find('per month')
+  \`\`\`
 
-\`\`\`js
-open('shop.example'); click('Pricing'); find('per month')
-\`\`\``, 'README lead'),
-  demo: fill(`Both runs gave the right answer ({{demo.answer}}). agentsurf read {{demo.agentsurf.tokens}} tokens in {{demo.agentsurf.seconds}} s, Playwright MCP {{demo.playwright-mcp.tokens}} in {{demo.playwright-mcp.seconds}} s. Each is the median of {{demo.repeats}} runs by tokens, with {{demo.model}} on {{demo.date}}; over all {{demo.repeats}} runs the median time was {{demo.agentsurf.median}} s and {{demo.playwright-mcp.median}} s. [Every call and reply is recorded](${F.demo.source}).`, 'README demo'),
+- **It gets into more sites.** On the {{hard.closed.sites}} sites in our test that block basic tools, agents finished {{hard.agentsurf.closed}} tasks with agentsurf, {{hard.chrome-devtools-mcp.closed}} with Chrome DevTools MCP and {{hard.playwright-mcp.closed}} with Playwright MCP.
+- **It costs less to run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
+- **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
+- **It's light.** Pages load without a browser when they can, and in real Chrome when they need it.`, 'README why'),
+  demo: fill(`Both got it right. **agentsurf read {{demo.agentsurf.tokens}} tokens, Playwright MCP {{demo.playwright-mcp.tokens}}.** Each is the median of {{demo.repeats}} runs, and [every call is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
-    fill('### Harder tasks: {{hard.of}} on {{hard.sites}} sites, three tools', 'README hard'), '',
-    mdRow(hardHead), '|:--|--:|--:|--:|--:|--:|--:|',
-    ...HT.map(hardRow).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
-    fill(`[WebBench](https://github.com/Halluminate/WebBench) tasks that agentsurf was not tuned on, {{hard.date}}, {{model}}; medians per task over all sites. [Raw results and method](${H.source}/README.md), planned and published before the run.
-
-- **agentsurf passed more** than Playwright MCP ({{hard.playwright-mcp.p}}) and Chrome DevTools MCP ({{hard.chrome-devtools-mcp.p}}).
-- **Most of the lead is getting in.** An open site let both a plain request and stock Chromium in. There the lead is smaller and not shown ({{hard.playwright-mcp.open.p}} and {{hard.chrome-devtools-mcp.open.p}}). On the {{hard.closed.sites}} others agentsurf passed {{hard.agentsurf.closed}} of {{hard.closed.of}}, the two {{hard.playwright-mcp.closed}} and {{hard.chrome-devtools-mcp.closed}}.
-- **Fewer tokens and calls** than either (p < 0.001). **Time:** no difference shown.`, 'README hard'), '',
-    fill('### Easier tasks: {{tasks.of}} on {{tasks.sites}} sites, six tools', 'README numbers'), '',
+    fill('**{{hard.of}} real tasks on {{hard.sites}} live websites:**', 'README hard'), '',
+    mdRow(['', 'Tasks finished', 'Tokens per task', 'Calls per task', 'Cost per task']), '|:--|--:|--:|--:|--:|',
+    ...HT.map((t) => { const h = H.all.tools[t]; return [t === 'agentsurf', NAMES[t], h.passed, k(h.tokens), h.calls, usd(h.cost)]; }).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
+    fill('On sites that let every tool in, finish rates were too close to call, and agentsurf still read the least.', 'README hard'), '',
+    fill('**Six tools on {{tasks.of}} easier tasks:** they all finished about the same number, and agentsurf did it with the fewest tokens, the fewest calls and the lowest cost.', 'README numbers'), '',
     `<picture>
   <source media="(prefers-color-scheme: dark)" srcset="${DARK}benchmark-dark.svg">
-  <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts: tasks passed, which is a tie, and tokens read per task, where agentsurf is lowest. The table below has the figures.">
+  <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts for six tools: tasks passed, which is about the same for all, and tokens read per task, where agentsurf is lowest.">
 </picture>`, '',
-    mdRow(['', 'Passed', 'Tokens per task', 'Tool calls', 'Seconds', 'Cost per task']), '|:--|--:|--:|--:|--:|--:|',
-    ...byTokens.map(taskRow).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
-    fill(`{{tasks.of}} [WebVoyager](https://github.com/MinorJerry/WebVoyager) tasks on {{tasks.sites}} live sites that agentsurf was not tuned on, {{tasks.date}}, {{model}}; medians per task. A second model judged the answers without seeing which tool gave them. [Raw results and method](${F.tasks.source}/README.md).`, 'README numbers'), '',
-    fill(`- **Accuracy is a tie.** All six passed {{tasks.lowest}} to {{tasks.highest}} of {{tasks.of}}, and no tool passed {{tasks.nobody}} of them.
-- **Tokens and calls:** agentsurf needed the fewest, against each of the other tools (p < 0.001, compared task by task).
-- **Time: no tool was shown to be faster than agentsurf.** It was about as fast as Playwright MCP and Chrome DevTools MCP. browser-use, agent-browser and Lightpanda were slower on average. agentsurf spends more of the time in the tool ({{agentsurf.tool}} s, against {{playwright-mcp.tool}} s for Playwright MCP) and less in the model.
-- **The gap in cost is smaller than the gap in tokens.** Most of these tokens are context read again from the provider's cache at a lower price: {{playwright-mcp.ratio}}x the tokens was {{playwright-mcp.costRatio}}x the cost for Playwright MCP.
-- **One site refused agentsurf.** Allrecipes let only Lightpanda through on all {{allrecipes.of}} tasks; agentsurf passed none of them.
-- One run per task, one small model, one day, one machine, and we ran it ourselves, with agentsurf at commit \`{{agentsurf.commit}}\`, newer than release 0.1.2. Live sites change.`, 'README limits'), '',
-    fill(`One page view is a median of {{agentsurf.page}} tokens in agentsurf, {{agent-browser.page}} in agent-browser ({{pages.compact}} with its interactive-only view), {{chrome-devtools-mcp.page}} in Chrome DevTools MCP and {{playwright-mcp.page}} in Playwright MCP, over {{pages.of}} live pages. agentsurf shows an overview of a long page and the agent asks for more; the others print the whole tree. [Raw page views](${F.pages.source}).`, 'README pages'),
+    fill(`We ran both tests in December 2026 with {{model}}; tokens, calls and cost are medians. [All figures and how we tested]({{site}}numbers/) · [raw results](${H.source}/README.md)`, 'README numbers'),
   ].join('\n'),
 };
 const wanted = new Map();
