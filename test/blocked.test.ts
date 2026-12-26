@@ -150,7 +150,7 @@ it('a second browser that does not work here does not cost the answer the first 
   });
   const r = await rt.run('s', "open('https://shop.example/mugs')", { interactive: true });
   assert.equal(r.ok, false);
-  assert.match(r.text, /^blocked: this site refused the page \(HTTP 403\)\nnext: search\('shop\.example mugs', site='web'\)/);
+  assert.match(r.text, /^blocked: this site refused the page \(HTTP 403\)\nnext: archived\(\) opens [^\n]+; search\('shop\.example mugs', site='web'\)/);
   assert.match(r.text, /note: webkit did not open it: the webkit page went away/);
   await rt.close();
 });
