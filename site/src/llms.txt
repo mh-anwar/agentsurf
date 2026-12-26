@@ -23,7 +23,7 @@ In an easier test of {{tasks.of}} live-web tasks on {{tasks.date}} with {{model}
 - [Recorded demonstration]({{site}}demo/)
 - [Raw benchmark results]({{tasks.raw}})
 
-## Comparisons, each with the cases where the other tool is better
+## Comparisons
 
 - [Playwright MCP]({{site}}compare/playwright-mcp/)
 - [Chrome DevTools MCP]({{site}}compare/chrome-devtools-mcp/)

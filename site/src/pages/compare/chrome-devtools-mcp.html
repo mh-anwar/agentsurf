@@ -4,22 +4,15 @@ description: Chrome DevTools MCP profiles and debugs a site; agentsurf is for us
 <section>
 <div class="wrap stack prose">
 <h1>agentsurf or Chrome DevTools MCP?</h1>
-<p>These two overlap less than it seems. Chrome DevTools MCP gives an agent the developer tools of Chrome. agentsurf gives it a way to read and use websites.</p>
+<p>Chrome DevTools MCP gives an agent the developer tools of Chrome. agentsurf gives it the web: it reads pages, fills in forms and collects data, several steps per call.</p>
 {{versus.chrome-devtools-mcp}}
 <p class="soft">One run per task with {{model}}. The passes are a tie. On <a href="../../numbers/">{{hard.of}} harder tasks</a> agentsurf passed {{hard.agentsurf.passed}} and Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}, most of that lead from sites that refuse others. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/ChromeDevTools/chrome-devtools-mcp">Chrome DevTools MCP</a> {{chrome-devtools-mcp.version}}.</p>
-<h2>Choose Chrome DevTools MCP when</h2>
-<ul>
-<li>You are finding out why a page is slow. It records performance traces, explains them and runs Lighthouse. agentsurf only prints the main timings.</li>
-<li>You are chasing a memory leak or a script error: it takes heap snapshots and shows stack traces mapped to your source.</li>
-<li>You want the tool that the Chrome team makes.</li>
-</ul>
-<h2>Choose agentsurf when</h2>
+<h2>Why choose agentsurf</h2>
 <ul>
 <li>The agent should do something on a website: look things up, fill in forms, collect data.</li>
 <li>Context is short. A page view was {{agentsurf.page}} tokens against {{chrome-devtools-mcp.page}}, and the tool definitions {{agentsurf.defs}} against {{chrome-devtools-mcp.defs}}.</li>
 <li>You do not want usage statistics sent. Chrome DevTools MCP sends them to Google unless you turn that off; agentsurf sends none.</li>
 </ul>
-<p>You can have both installed. Chrome DevTools MCP also has a <code>--slim</code> mode with three tools, which we have not run on these tasks.</p>
 <p><a href="../../install/">Install agentsurf</a> or see the <a href="../">other comparisons</a>.</p>
 </div>
 </section>

@@ -1,18 +1,18 @@
 title: agentsurf compared with other browser tools for AI agents
-description: Playwright MCP, Chrome DevTools MCP, agent-browser, browser-use and Lightpanda against agentsurf: measured numbers, and when to choose the other tool.
+description: Playwright MCP, Chrome DevTools MCP, agent-browser, browser-use and Lightpanda against agentsurf, with measured numbers.
 ---
 <section>
 <div class="wrap">
 <div class="stack prose">
 <h1>Which browser tool should your agent use?</h1>
-<p>In our test all six passed about the same number of tasks. They differ in how much the model reads, how long a task takes, and what else they can do.</p>
+<p>In our test all six passed about the same number of tasks. agentsurf did it with the fewest tokens, the fewest calls and the lowest cost.</p>
 </div>
 <ul class="others" style="margin-top:2rem">
-<li><a href="playwright-mcp/">agentsurf or Playwright MCP</a><span>Playwright MCP is more established and about as fast. It read {{playwright-mcp.ratio}} times as many tokens.</span></li>
-<li><a href="chrome-devtools-mcp/">agentsurf or Chrome DevTools MCP</a><span>Chrome DevTools MCP is for debugging and profiling a site. It read {{chrome-devtools-mcp.ratio}} times as many tokens.</span></li>
-<li><a href="agent-browser/">agentsurf or agent-browser</a><span>agent-browser is a command-line program with many back ends. It read {{agent-browser.ratio}} times as many tokens.</span></li>
+<li><a href="playwright-mcp/">agentsurf or Playwright MCP</a><span>Playwright MCP has a separate tool for each action. It read {{playwright-mcp.ratio}} times as many tokens.</span></li>
+<li><a href="chrome-devtools-mcp/">agentsurf or Chrome DevTools MCP</a><span>Chrome DevTools MCP gives an agent Chrome's developer tools. It read {{chrome-devtools-mcp.ratio}} times as many tokens.</span></li>
+<li><a href="agent-browser/">agentsurf or agent-browser</a><span>agent-browser is a command-line program. It read {{agent-browser.ratio}} times as many tokens.</span></li>
 <li><a href="browser-use/">agentsurf or browser-use</a><span>browser-use is an agent as well as a tool, with a paid cloud. It read {{browser-use.ratio}} times as many tokens and took longer.</span></li>
-<li><a href="lightpanda/">agentsurf or Lightpanda</a><span>Lightpanda is a new browser engine that needs little memory. It read {{lightpanda-mcp.ratio}} times as many tokens.</span></li>
+<li><a href="lightpanda/">agentsurf or Lightpanda</a><span>Lightpanda is a new browser engine. It read {{lightpanda-mcp.ratio}} times as many tokens.</span></li>
 </ul>
 <div style="margin-top:2.5rem">
 {{table.tasks}}

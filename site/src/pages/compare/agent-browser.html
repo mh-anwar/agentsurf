@@ -7,13 +7,7 @@ description: agent-browser is a native command-line browser for agents with many
 <p>agent-browser, from Vercel Labs, is a command-line program: open a page, take a snapshot, click a reference, look again. agentsurf puts such steps into one call.</p>
 {{versus.agent-browser}}
 <p class="soft">One run per task with {{model}}. The passes are a tie. <a href="../../numbers/">Limits</a>, <a href="{{tasks.raw}}">raw results</a>. Features checked on December 24, 2026 against <a href="https://github.com/vercel-labs/agent-browser">agent-browser</a> {{agent-browser.version}}.</p>
-<h2>Choose agent-browser when</h2>
-<ul>
-<li>Your agent works in a shell and you want a native program that needs no Node to run.</li>
-<li>You need Safari in the iOS Simulator or a hosted browser from a cloud provider. agentsurf has neither.</li>
-<li>You want a live dashboard, a profiler or a look into React components.</li>
-</ul>
-<h2>Choose agentsurf when</h2>
+<h2>Why choose agentsurf</h2>
 <ul>
 <li>You want fewer calls: {{agentsurf.calls}} per task in the median, against {{agent-browser.calls}}.</li>
 <li>Time matters: {{agentsurf.seconds}} s per task in the median against {{agent-browser.seconds}} s, and the difference held task by task ({{agent-browser.seconds.p}}).</li>
