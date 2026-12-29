@@ -957,6 +957,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return;
     }
     flush();
+    // Once the view is full, plain data cells cannot add actions, fields or hidden text.
+    // Keep walking structured rows for those side effects even after the block cap.
+    if (blocks.length >= maxBlocks && !live && !n.p && tableG.data && !tableG.head && !tableG.carry.size && !tableG.tops.length &&
+        n.c?.every((c) => c.t === 'td' && !c.a && !c.h && !c.p && c.c?.length === 1 && c.c[0].t === '#text')) return;
     if ((hasTag(n, TR) && !namePlate(n)) || (!tableG.data && wc(n) > 160)) {
       flushHead();
       return walkChildren(n); // layout row
