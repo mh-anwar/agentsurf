@@ -9,7 +9,7 @@ heavy -- node bench/wpt/run.ts --dom jsdom --out /tmp/jsdom.json
 node bench/wpt/run.ts --diff /tmp/own.json /tmp/jsdom.json
 ```
 
-Use path substrings to focus a run, e.g. `dom/events/ xhr/formdata/`. Defaults are
+Use `--list` to print the selected paths without running pages. Use path substrings to focus a run, e.g. `dom/events/ xhr/formdata/`. Defaults are
 `--jobs 6 --timeout 15000` (wall milliseconds per file). The diff prints shared
 subtests that pass only on the left (<) or right (>). JSON records the file,
 harness status and [name, status, optional diagnostic] per subtest. Zero means

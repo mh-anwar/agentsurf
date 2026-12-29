@@ -14,6 +14,7 @@ const { values: args, positionals } = parseArgs({
     timeout: { type: 'string', default: '15000' },
     out: { type: 'string' },
     diff: { type: 'boolean' },
+    list: { type: 'boolean' },
   },
 });
 type Result = { file: string; tests: [string, number, string?][]; status: string };
@@ -68,6 +69,8 @@ function eligible(file: string) {
   if (file.endsWith('.html') || file.endsWith('.htm')) {
     if (!src.includes('/resources/testharness.js') || src.includes('resources/test.js" data-run-type=')) return false;
   } else if (/META:\s*global=/.test(src) && !/META:\s*global=.*\bwindow\b/.test(src)) return false;
+  // Some WPT helpers create frames for the caller.
+  if (/\b(?:testInIFrame|newIFrame|newRenderedHTMLDocument|RemoteContextHelper)\s*\(/.test(src)) return false;
   return !/testdriver|test_driver|\.py\b|\.sub\.js|\b(?:SharedWorker|Worker|WebSocket|EventSource|XMLHttpRequest)\s*\(|window\.open\s*\(|<iframe\b|createElement\(['"]iframe|\b(?:offset|client|scroll)(?:Width|Height|Left|Top)|get(?:BoundingClientRect|ClientRects)\(/i.test(
     src,
   );
@@ -79,6 +82,10 @@ const files = groups
       .filter(eligible),
   )
   .sort();
+if (args.list) {
+  console.log(files.join('\n'));
+  process.exit();
+}
 const callback = `
 ;setup({output:false});
 add_completion_callback((tests, status) => sessionStorage.setItem('__wpt', JSON.stringify({
