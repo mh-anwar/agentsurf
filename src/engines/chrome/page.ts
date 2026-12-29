@@ -4,6 +4,7 @@
 
 import { downloadName } from '../../net/download-name.ts';
 export { downloadName } from '../../net/download-name.ts';
+import { SkippedAssets } from './assets.ts';
 import { blankImage } from './blank.ts';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
@@ -373,12 +374,13 @@ export class PageDriver {
   private navOrigin = '';
 
   /** pictures of this document answered with the blank one: address -> the frame that asked */
-  private blanked = new Map<string, string>();
+  private skipped = new SkippedAssets();
+  private blanked = this.skipped.pictures;
   /** pictures asked for while it is still being looked up whether the site is on this machine */
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
-  private skippedFonts = new Set<string>();
+  private skippedFonts = this.skipped.fonts;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
   /** backgrounds asked for under a marked address (unmarkPicture): request id -> address, address -> did it come */
@@ -542,11 +544,10 @@ export class PageDriver {
       this.ownSockets.clear();
       for (const h of this.held) if (!h.nav) h.dead = true;
       this.consoleLog = [];
-      this.blanked.clear();
+      this.skipped.navigated(f.id, f.loaderId);
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
-      this.skippedFonts.clear();
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -703,6 +704,7 @@ export class PageDriver {
       const now = Date.now();
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
+      if (type === 'Image' || type === 'Font') this.skipped.request(p.requestId, p.loaderId);
       if (type === 'Image' && p.request) {
         const real = unmarkPicture(String(p.request.url ?? ''));
         if (real !== p.request.url) {
@@ -882,13 +884,12 @@ export class PageDriver {
       if (!mainDoc && !routed && !har?.answer) {
         if (type === 'Image' && !this.opts.lightpanda && !(await this.pictureWanted())) {
           this.counters.blocked++;
-          if (this.blanked.size < 3000) this.blanked.set(url, String(p.frameId ?? ''));
+          this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
         if (type === 'Font' && (this.opts.lightpanda || !(await this.pictureWanted()))) {
-          // A different frame (or an excessive list) keeps the warning even if the main page recovers.
-          this.skippedFonts.add(p.frameId === this.mainFrame && this.skippedFonts.size < 64 ? url : '');
+          this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           this.counters.blocked++;
           await fail();
           return;

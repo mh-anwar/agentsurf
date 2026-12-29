@@ -42,7 +42,7 @@
     "mcpb": "node scripts/mcpb.mjs",
     "version": "node scripts/set-version.mjs && node site/data.mjs && git add -A src/version.ts server.json gemini-extension.json plugins site/data/figures.json",
     "prepublishOnly": "npm run typecheck && npm test",
-    "verify": "node scripts/verify/protocols.ts && node scripts/verify/typed.ts"
+    "verify": "node scripts/verify/protocols.ts && node scripts/verify/typed.ts && node scripts/verify/assets.ts"
   },
   "optionalDependencies": {
     "jsdom": "^31.3.0",

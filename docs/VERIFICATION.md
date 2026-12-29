@@ -69,3 +69,16 @@ The check covers each of the 65,536 individual UTF-16 code units (including lone
 30,941 strings of zero to four tokens over a 13-token alphabet of delimiters, escapes, spacing and
 command fragments. The two sets overlap. Longer strings, the semantics of dynamic selectors, browser
 actions, and untrusted raw DSL programs are outside this check.
+
+## Images and fonts during navigation
+
+Chrome can report a paused image or font before the main navigation commits. The checker
+runs all 5,040 orderings of one commit and two events per asset (interception and network
+notification) for a previous image, a new image and a new font. It exercises the production
+asset tracker. Exactly the two new assets must remain available to retry. The next navigation
+must clear them.
+
+This covers main-frame events with distinct loader and request IDs. Subframe navigation,
+absent network notifications and browser cache behavior are outside the finite model.
+A separate Chrome test delays the commit callback until a placeholder is issued and verifies
+the real image is retrieved exactly once when JavaScript requests its dimensions.
