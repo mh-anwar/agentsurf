@@ -15,7 +15,7 @@ heavy -- sh bench/apps/offline.sh bench/apps/run.ts --only react,lit,live-astro,
 Use `--only apps`, `farm`, `live` or comma-separated case names from
 [set.ts](set.ts). Prefix recorded names with `live-`. The default runs every
 case with Chrome, Ghost and any installed Lightpanda. Without Chrome, reading
-scores are absent. `--ghost-dom=jsdom` (default) or `own` sets
+scores are absent. `--ghost-dom=own` (default) or `jsdom` sets
 `AGENTSURF_GHOST_DOM` before creating the pools. The baseline revision
 ignores that variable. The label records what was requested.
 
@@ -80,6 +80,29 @@ wall and CPU over rounds and highest sampled RSS. The table takes medians
 across cases and the maximum RSS in each group. Failures stop early, so
 compare timings only for equivalent successful work. A failure can be in
 the native action or text extraction layer as well as the DOM.
+
+## Built-in DOM, 2026-12-29
+
+Linux x64, Node 24.24.0, Lightpanda 1.0.7, Chrome for Testing 161.0.8219.4. One correctness
+pass and three timed rounds per DOM, one-minute load 3 to 5.4 on 24 cores.
+
+| Engine | Set | Passed | Wall ms | CPU ms | Peak MiB | Line | Word |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chrome | Apps | 22/22 | 1250.5 | 225 | 510 | | |
+| Ghost, own DOM | Apps | 22/22 | 122.5 | 420 | 205 | | |
+| Ghost, jsdom | Apps | 5/22 | 335.5 | 1050 | 282 | | |
+| Lightpanda | Apps | 5/22 | 609 | 50 | 87 | | |
+| Chrome | Farm | 22/22 | 128.5 | 90 | 497 | 1 | 1 |
+| Ghost, own DOM | Farm | 22/22 | 96 | 360 | 200 | 1 | 1 |
+| Ghost, jsdom | Farm | 22/22 | 252.5 | 760 | 271 | .925 | .981 |
+| Lightpanda | Farm | 22/22 | 110 | 30 | 80 | 1 | 1 |
+| Chrome | Recorded | 30/30 | 183.5 | 160 | 701 | 1 | 1 |
+| Ghost, own DOM | Recorded | 30/30 | 161.5 | 550 | 313 | .976 | .978 |
+| Ghost, jsdom | Recorded | 30/30 | 496.5 | 1475 | 444 | .918 | .936 |
+| Lightpanda | Recorded | 30/30 | 146 | 65 | 214 | .976 | .996 |
+
+Ghost starts a process for each session, and every page here is a new session. That start is
+part of its CPU time and its memory, which is why both are above Lightpanda's.
 
 ## Baseline, 2026-12-29
 
