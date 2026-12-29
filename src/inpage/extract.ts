@@ -32,6 +32,11 @@ export interface ExtractOptions {
    * sheets are read, and var() and @import (fetched once per page, at most 16 a read); a sheet whose rules hold an invalid value is read again from its source text, so the last valid declaration wins; @container is not. Off for every other engine.
    */
   styleRules?: boolean;
+  /**
+   * For an engine without layout whose getComputedStyle knows the whole cascade (ghost's own DOM): judge what layout
+   * would have shown (the same list as above) from the computed style. aria-hidden is no hint then, as with layout.
+   */
+  cascade?: boolean;
   /** stop after this many emitted nodes (default 25000) */
   maxNodes?: number;
   /**
@@ -55,6 +60,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
   const doc = win.document;
   const layout = !!(opts && opts.layout);
   const styleRules = !!(opts && opts.styleRules);
+  const cascade = !!(opts && opts.cascade);
   const maxNodes = (opts && opts.maxNodes) || 25000;
   const probe = (opts && opts.probe) || '';
   const ATTRS: Record<string, 1> = {};
@@ -929,9 +935,29 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     return zero;
   };
 
+  /** cascade: the same answers as declared() gives, from the computed style */
+  const PROPS: Record<string, string> = { op: 'opacity', clip: 'clip', cp: 'clipPath', pos: 'position', disp: 'display', l: 'left', t: 'top', ml: 'marginLeft', mt: 'marginTop', w: 'width', h: 'height', mw: 'maxWidth', mh: 'maxHeight', nw: 'minWidth', nh: 'minHeight', ox: 'overflowX', oy: 'overflowY', pt: 'paddingTop', pr: 'paddingRight', pb: 'paddingBottom', pl: 'paddingLeft', fg: 'flexGrow', fb: 'flexBasis', an: 'animationName', tf: 'transform', ti: 'textIndent' };
+  const INITIAL = /^(?:auto|none|normal|visible|static|0px|0)$/;
+  const computed = (cs: any): any => {
+    const val = (k: string): string => {
+      const v = String((PROPS[k] && cs[PROPS[k]]) || '');
+      return INITIAL.test(v) && !/^(?:op|w|h|mw|mh|l|t)$/.test(k) ? '' : v === 'auto' || v === 'none' ? '' : v;
+    };
+    const d: Record<string, string> = {};
+    const ox = val('ox');
+    const pos = val('pos');
+    const tf = val('tf');
+    // the ones that can hide, read only where they could
+    if (ox || val('oy')) for (const k of ['w', 'h', 'mw', 'mh', 'ox', 'oy']) d[k] = val(k);
+    if (pos) for (const k of ['l', 't', 'ml', 'mt']) d[k] = val(k);
+    if (tf) d.tf = tf;
+    d.ti = val('ti');
+    for (const k in d) if (!d[k]) delete d[k];
+    return { mask: hiders(d), val };
+  };
   const ruleHides = (el: any, cs: any, tag: string): 0 | 1 | 2 | 4 => {
     if (tests <= 0) return 0;
-    const { mask, val } = declared(el);
+    const { mask, val } = cascade ? computed(cs) : declared(el);
     const frame = tag === 'iframe' || tag === 'frame';
     const boxed = !!(mask & T_SIZE && mask & T_OVER); // a size alone hides nothing, clipping alone neither
     // font-size is inherited and hides text, not the element: see fsZero
@@ -1741,7 +1767,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
    */
   const hiddenness = (el: any, cs: any, tag: string): 0 | 1 | 2 | 3 | 4 => {
     if (el.hidden && el.getAttribute('hidden') !== 'until-found') return 1;
-    if (!layout && el.getAttribute('aria-hidden') === 'true') return 1;
+    if (!layout && !cascade && el.getAttribute('aria-hidden') === 'true') return 1;
     if (!cs) return 0;
     if (cs.display === 'none') return 1;
     // visibility and font-size are inherited, so a descendant may set them back: then only this element's own text is gone
@@ -1788,7 +1814,7 @@ export function extractPage(win: any, opts?: ExtractOptions): Extracted {
     const clipPath = cs.clipPath || '';
     if (layout && clipPath && clipPath !== 'none' && noShape(clipPath)) return 2;
     if (/rect\(\s*0(px)?[, ]+0(px)?[, ]+0(px)?[, ]+0(px)?\s*\)/.test(clip) || /rect\(\s*1px[, ]+1px[, ]+1px[, ]+1px\s*\)/.test(clip) || /inset\(\s*(50|100)%/.test(clipPath)) return 2;
-    if (styleRules) {
+    if (styleRules || cascade) {
       const k = ruleHides(el, cs, tag);
       if (k) return k;
     }

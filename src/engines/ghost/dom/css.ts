@@ -2,7 +2,7 @@
 export function installCss(win: any, host: any, K: any): void {
   const { S, expose, attrOf, stateOf, err } = K;
   const words = (s: string) => s.trim().split(/\s+/);
-  const clean = (s: string) => s.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?(?:\*\/|$)/g, (m) => (m.startsWith('/*') ? '' : m));
+  const clean = (s: string) => s.replace(/"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\*[\s\S]*?(?:\*\/|$)/g, (m) => (m.startsWith('/*') ? '' : m));
   // Find a delimiter outside strings, functions and attribute selectors.
   function end(s: string, i: number, stops: string): number {
     let depth = 0,
@@ -11,7 +11,7 @@ export function installCss(win: any, host: any, K: any): void {
       const c = s[i];
       if (c === '\\') i++;
       else if (quote) {
-        if (c === quote) quote = '';
+        if (c === quote || c === '\n') quote = ''; // a line break ends a string that was never closed
       } else if (c === '"' || c === "'") quote = c;
       else if (!depth && stops.includes(c)) break;
       else if ('([{'.includes(c)) depth++;
@@ -443,6 +443,8 @@ export function installCss(win: any, host: any, K: any): void {
     const a = split(text, ',');
     return K.live(MediaList, () => a);
   }
+  // There is no layout to measure a container by. Most are as wide as the page, so a size query is asked of the window.
+  const matchesContainer = (s: string) => !/\b(?:style|scroll-state)\(/i.test(s) && matchesMedia(s.replace(/\binline-size\b/g, 'width').replace(/\bblock-size\b/g, 'height'));
   const matchesMedia = (s: string) => !s || s === 'all' || (win.matchMedia ? win.matchMedia(s).matches : !/^print\b/.test(s));
   function supports(condition: string, value?: string): boolean {
     if (value !== undefined) return valid(canonical(String(condition)), String(value).trim());
@@ -982,7 +984,7 @@ export function installCss(win: any, host: any, K: any): void {
           const name = rule.layerName === null ? path : path + '.' + (rule.layerName || '#' + layers.size);
           walk(rule.styleSheet[rules], outer, name, depth + 1);
         } else if (rule instanceof CSSPropertyRule) props.set(rule.name, rule);
-        else if ((rule instanceof CSSMediaRule && matchesMedia(rule.conditionText)) || (rule instanceof CSSSupportsRule && supports(rule.conditionText)))
+        else if ((rule instanceof CSSContainerRule && matchesContainer(rule.containerQuery)) || (rule instanceof CSSMediaRule && matchesMedia(rule.conditionText)) || (rule instanceof CSSSupportsRule && supports(rule.conditionText)))
           walk(rule[rules], outer, path, depth + 1);
       }
     }

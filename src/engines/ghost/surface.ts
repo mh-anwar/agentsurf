@@ -209,8 +209,8 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
 
   // ───────────── media queries and the "everything is visible" observers ─────────────
   const px = (v: string) => {
-    const m = /^(-?[\d.]+)\s*(px|em|rem)?$/.exec(v.trim());
-    return m ? parseFloat(m[1]) * (m[2] === 'em' || m[2] === 'rem' ? 16 : 1) : NaN;
+    const m = /^(?:calc\()?\s*(-?[\d.]+)\s*(px|em|rem)?\s*(?:([+-])\s*([\d.]+)px\s*)?\)?$/.exec(v.trim());
+    return m ? parseFloat(m[1]) * (m[2] === 'em' || m[2] === 'rem' ? 16 : 1) + (m[4] ? +(m[3] + m[4]) : 0) : NaN;
   };
   const FEATURES: Record<string, string> = {
     orientation: VW >= VH ? 'landscape' : 'portrait', 'prefers-color-scheme': 'light', 'prefers-reduced-motion': 'reduce',
@@ -219,17 +219,15 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
   };
   const feature = (f: string): boolean => {
     f = f.trim().toLowerCase();
-    let m = /^(min-|max-)?(width|height)\s*:\s*(.+)$/.exec(f);
-    if (m) {
-      const have = m[2] === 'width' ? VW : VH;
-      const want = px(m[3]);
-      return m[1] === 'min-' ? have >= want : m[1] === 'max-' ? have <= want : have === want;
-    }
-    m = /^(width|height)\s*(<=|>=|<|>|=)\s*(.+)$/.exec(f);
-    if (m) {
-      const have = m[1] === 'width' ? VW : VH;
-      const want = px(m[3]);
-      return m[2] === '<=' ? have <= want : m[2] === '>=' ? have >= want : m[2] === '<' ? have < want : m[2] === '>' ? have > want : have === want;
+    let m: RegExpExecArray | null = /^(min-|max-)(width|height)\s*:\s*(.+)$/.exec(f);
+    if (m) f = m[2] + (m[1] === 'min-' ? '>=' : '<=') + m[3];
+    f = f.replace(/^(width|height)\s*:/, '$1=');
+    // width >= 40em, 40em <= width, 400px <= width < 900px
+    m = /^(?:([^<>=]+?)\s*(<=|>=|<|>|=)\s*)?(width|height)\s*(?:(<=|>=|<|>|=)\s*(.+))?$/.exec(f);
+    if (m && (m[2] || m[4])) {
+      const have = m[3] === 'width' ? VW : VH;
+      const holds = (a: number, op: string, b: number) => (op === '<=' ? a <= b : op === '>=' ? a >= b : op === '<' ? a < b : op === '>' ? a > b : a === b);
+      return (!m[2] || holds(px(m[1]), m[2], have)) && (!m[4] || holds(have, m[4], px(m[5])));
     }
     m = /^([a-z-]+)\s*(?::\s*(.+))?$/.exec(f);
     if (m && m[1] in FEATURES) return m[2] === undefined ? FEATURES[m[1]] !== 'none' : FEATURES[m[1]] === m[2].trim();
@@ -237,26 +235,43 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
     if (m && m[1] === 'color') return true;
     return false;
   };
-  const mediaMatches = (q: string): boolean =>
-    String(q)
-      .split(',')
-      .some((part) => {
-        let s = part.trim().toLowerCase();
-        if (!s) return true;
-        let neg = false;
-        if (s.startsWith('not ')) {
-          neg = true;
-          s = s.slice(4);
+  /** split at a word (and, or) or a comma outside parentheses */
+  const parts = (s: string, at: RegExp): string[] => {
+    const out: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '(') depth++;
+      else if (s[i] === ')') depth--;
+      else if (!depth) {
+        at.lastIndex = i;
+        const m = at.exec(s);
+        if (m) {
+          out.push(s.slice(from, i));
+          i = from = i + m[0].length;
+          i--;
         }
-        if (s.startsWith('only ')) s = s.slice(5);
-        let ok = true;
-        for (const term of s.split(/\s+and\s+/)) {
-          const t = term.trim();
-          if (t.startsWith('(')) ok = ok && feature(t.replace(/^\(|\)$/g, ''));
-          else ok = ok && (t === 'all' || t === 'screen');
-        }
-        return neg ? !ok : ok;
-      });
+      }
+    }
+    out.push(s.slice(from));
+    return out.map((x) => x.trim());
+  };
+  const condition = (s: string): boolean => {
+    s = s.trim();
+    if (!s) return true;
+    if (/^not\b/.test(s)) return !condition(s.slice(3));
+    if (/^only\b/.test(s)) s = s.slice(4).trim();
+    const any = parts(s, /\sor\s/y);
+    if (any.length > 1) return any.some(condition);
+    const all = parts(s, /\sand\s/y);
+    if (all.length > 1) return all.every(condition);
+    if (s[0] === '(' && s.endsWith(')')) {
+      const inner = s.slice(1, -1).trim();
+      return /^\(|^not\b/.test(inner) ? condition(inner) : feature(inner);
+    }
+    return s === 'all' || s === 'screen';
+  };
+  const mediaMatches = (q: string): boolean => parts(String(q).toLowerCase(), /,/y).some(condition);
   win.matchMedia = function matchMedia(q: any) {
     const mql: any = new win.EventTarget();
     mql.media = String(q);

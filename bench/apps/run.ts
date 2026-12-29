@@ -1,5 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadavg, networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createSurf } from '../../src/native.ts';
 import type { Surf } from '../../src/native.mjs';
@@ -12,7 +14,7 @@ import { similarity, wordSimilarity } from './similarity.ts';
 const { values } = parseArgs({ options: {
   engines: { type: 'string', default: 'chrome,ghost,lightpanda' }, only: { type: 'string' },
   rounds: { type: 'string', default: '1' }, json: { type: 'boolean' },
-  'ghost-dom': { type: 'string', default: 'jsdom' },
+  'ghost-dom': { type: 'string', default: 'own' }, texts: { type: 'string' },
 } });
 const rounds = Number(values.rounds);
 if (!Number.isSafeInteger(rounds) || rounds < 1) throw Error('expected positive --rounds');
@@ -27,6 +29,8 @@ const engines = [...new Set(values.engines.split(','))].filter(e => {
   return true;
 }) as ('chrome'|'ghost'|'lightpanda')[];
 if (!engines.length) throw Error('no available engines');
+const texts = values.texts;
+if (texts) mkdirSync(texts, { recursive: true });
 const start = performance.now();
 const meta = { at: new Date(), node: process.version, dom, rounds, load: [loadavg()[0]],
   chrome: engines.includes('chrome') ? execFileSync(CHROME_BIN, ['--version'], { encoding: 'utf8' }).trim() : undefined,
@@ -89,6 +93,7 @@ try {
           const { name, group } = page;
           const { text, ...result } = await attempt(pool, page, engine);
           const row: Row = { name, group, engine, ...result, samples: [] };
+          if (texts) writeFileSync(join(texts, `${name.replace(/\W+/g, '_')}.${engine}.txt`), text);
           if (group !== 'apps') {
             if (engine === 'chrome' && result.ok) refs.set(name, text);
             const ref = refs.get(name);

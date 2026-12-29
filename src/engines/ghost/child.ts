@@ -376,7 +376,7 @@ class Page {
     const { hooks } = this.view;
     const geom0 = hooks.stats.geom;
     guardCtx.f = () => this.view.styles(() => {
-      out = this.extractFn(win, { layout: false, maxNodes: this.limits.maxNodes, probe: this.probe });
+      out = this.extractFn(win, { layout: false, cascade: ownDom, maxNodes: this.limits.maxNodes, probe: this.probe });
     });
     // our own code, but it runs page getters: bounded by what is left of the operation
     const left = this.opEnd - performance.now() + 2000;
