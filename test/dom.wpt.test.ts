@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createGhostEngine } from '../src/engines/ghost/index.ts';
+import { serve, html, makeCtx, textOf, byId } from './ghost.helpers.ts';
+
+// Exercise page-visible behavior in the actual child, without a WPT checkout.
+async function check(script: string, expected: unknown[]) {
+  const srv = await serve({ '/': html(`<output id="result"></output><script>
+    const error = fn => { try { fn(); } catch (e) { return e.name; } };
+    document.querySelector('#result').textContent = JSON.stringify((() => { ${script} })());
+  </script>`) });
+  const engine = createGhostEngine({});
+  try {
+    const page = await engine.open(makeCtx(), { url: srv.url + '/' });
+    assert.equal(textOf(byId(page.doc!.root, 'result')), JSON.stringify(expected));
+  } finally {
+    await engine.close();
+    await srv.close();
+  }
+}
+
+test('FormData keeps textarea newlines, submit order, and file metadata', () =>
+  check(`
+    const f = document.createElement('form');
+    f.innerHTML = '<textarea name="bio" dirname="direction" dir="rtl">a\\nb</textarea><input name="go" type="image"><input name="end">';
+    const data = new FormData(f, f.querySelector('[type=image]'));
+    const entries = [...data];
+    data.set('photo', new File([], 'one', {lastModified: 50}), 'two');
+    return [entries, data.get('photo').lastModified, error(() => new FormData(f, f.lastChild)),
+      error(() => new FormData(f, document.createElement('button'))), error(() => data.append('a', 'b', 'c'))];
+  `, [[['bio', 'a\nb'], ['direction', 'rtl'], ['go.x', '0'], ['go.y', '0'], ['end', '']], 50, 'TypeError', 'NotFoundError', 'TypeError']));

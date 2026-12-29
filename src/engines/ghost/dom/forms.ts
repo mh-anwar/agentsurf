@@ -25,14 +25,14 @@ export function installForms(win: any, host: any, K: any): void {
     return null;
   };
   K.formOf = formOf;
-  const controls = (form: any): any[] => {
+  const controls = (form: any, submitter?: any): any[] => {
     const out: any[] = [];
     const top = form.isConnected ? form.getRootNode() : form;
     // controls outside the form's own subtree: named with form=, or misplaced by the parser
     const id = attrOf(form, 'id');
     const wide = top !== form && ((id && K.select('[form]', top, true).length) || (form[ST] && form[ST].strays));
     const from = wide ? top : form;
-    for (let n = after(from, from); n; n = after(n, from)) if (n.nodeType === 1 && isListed(n) && !(n[TAG] === 'input' && n.type === 'image') && formOf(n) === form) out.push(n);
+    for (let n = after(from, from); n; n = after(n, from)) if (n.nodeType === 1 && isListed(n) && (n === submitter || n[TAG] !== 'input' || n.type !== 'image') && formOf(n) === form) out.push(n);
     return out;
   };
 
@@ -684,10 +684,7 @@ export function installForms(win: any, host: any, K: any): void {
       send(this, null);
     }
     requestSubmit(by?: any) {
-      if (by !== undefined && by !== null) {
-        if (!isSubmit(by)) throw new TypeError('The specified element is not a submit button.');
-        if (formOf(by) !== this) throw err('NotFoundError', 'The specified element is not owned by this form element.');
-      }
+      validateSubmitter(this, by);
       submit(this, by || null);
     }
     reset() {
@@ -721,6 +718,11 @@ export function installForms(win: any, host: any, K: any): void {
   }));
 
   const isSubmit = (el: any) => (el[TAG] === 'button' && el.type === 'submit') || (el[TAG] === 'input' && (el.type === 'submit' || el.type === 'image'));
+  const validateSubmitter = (form: any, by: any) => {
+    if (by == null) return;
+    if (!isSubmit(by)) throw new TypeError('The specified element is not a submit button.');
+    if (formOf(by) !== form) throw err('NotFoundError', 'The specified element is not owned by this form element.');
+  };
   /** a click on a button or an input: what it does besides telling its listeners */
   K.pressed = (el: any): any => {
     const t = el.type;
@@ -785,7 +787,8 @@ export function installForms(win: any, host: any, K: any): void {
     const target = attr('target').trim();
     if (target && !/^_(self|top|parent)$/i.test(target)) host.note('popup', 'form targets a new window; submitted in this one');
     const entries = [...new win.FormData(form, by)];
-    const text = entries.map(([k, v]) => [k, typeof v === 'string' ? v : v.name]);
+    const crlf = (v: string) => v.replace(/\r\n?|\n/g, '\r\n');
+    const text = entries.map(([k, v]) => [crlf(k), crlf(typeof v === 'string' ? v : v.name)]);
     const query = String(new win.URLSearchParams(text));
     if (method !== 'post') return void host.navigate(host.urlSet(url, 'search', query).split('\n')[0], 'GET', 'form', false);
     const enctype = attr('enctype').trim().toLowerCase();
@@ -811,10 +814,11 @@ export function installForms(win: any, host: any, K: any): void {
       Object.defineProperty(this, ST, { value: l });
       if (form === undefined) return;
       if (!form || form[TAG] !== 'form') throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
-      const put = (k: any, v: any) => l.push([k, typeof v === 'string' ? v.replace(/\r\n?|\n/g, '\r\n') : v]);
-      for (const el of controls(form).concat(by && by.type === 'image' ? [by] : [])) {
+      validateSubmitter(form, by);
+      const put = (k: string, v: any) => l.push([k.toWellFormed(), typeof v === 'string' ? v.toWellFormed() : v]);
+      for (const el of controls(form, by)) {
         if (K.isDisabled(el) || (el[P] && el.closest('datalist'))) continue;
-        const name = attrOf(el, 'name') || '';
+        const name = (attrOf(el, 'name') || '').toWellFormed();
         const t = el.type;
         if (el[DEF] && el[DEF].form) {
           const v = el[ST] && el[ST].formValue;
@@ -824,7 +828,8 @@ export function installForms(win: any, host: any, K: any): void {
         }
         if (t === 'image' && el === by) {
           const k = name ? name + '.' : '';
-          l.push([k + 'x', '0'], [k + 'y', '0']);
+          put(k + 'x', '0');
+          put(k + 'y', '0');
           continue;
         }
         if (!name) continue;
@@ -836,34 +841,46 @@ export function installForms(win: any, host: any, K: any): void {
           if (files.length) for (const f of files) l.push([name, f]);
           else l.push([name, new win.File([], '', { type: 'application/octet-stream' })]);
         } else if (/^(fieldset|object|output)$/.test(el[TAG])) continue;
-        else put(name, name === '_charset_' && t === 'hidden' ? 'UTF-8' : String(el.value));
+        else {
+          put(name, name === '_charset_' && t === 'hidden' ? 'UTF-8' : String(el.value));
+          const dir = attrOf(el, 'dirname');
+          if (dir && /^(textarea|text|search|tel|url|email|hidden)$/.test(t)) {
+            let n = el;
+            while (n && n.dir !== 'rtl' && n.dir !== 'ltr') n = n[P];
+            put(dir, n?.dir || 'ltr');
+          }
+        }
       }
       fire(form, 'formdata', { bubbles: true, formData: this }, win.FormDataEvent);
     }
     append(k: any, v: any, file?: any) {
-      (this as any)[ST].push([String(k), entry(v, file)]);
+      (this as any)[ST].push([String(k).toWellFormed(), entry(v, file)]);
     }
     set(k: any, v: any, file?: any) {
       const l = (this as any)[ST];
-      k = String(k);
+      k = String(k).toWellFormed();
       const i = l.findIndex((x: any) => x[0] === k);
       if (i < 0) return this.append(k, v, file);
       l[i] = [k, entry(v, file)];
       for (let j = l.length - 1; j > i; j--) if (l[j][0] === k) l.splice(j, 1);
     }
     get(k: any) {
-      const e = (this as any)[ST].find((x: any) => x[0] === String(k));
+      k = String(k).toWellFormed();
+      const e = (this as any)[ST].find((x: any) => x[0] === k);
       return e ? e[1] : null;
     }
     getAll(k: any) {
-      return (this as any)[ST].filter((x: any) => x[0] === String(k)).map((x: any) => x[1]);
+      k = String(k).toWellFormed();
+      return (this as any)[ST].filter((x: any) => x[0] === k).map((x: any) => x[1]);
     }
     has(k: any) {
-      return (this as any)[ST].some((x: any) => x[0] === String(k));
+      k = String(k).toWellFormed();
+      return (this as any)[ST].some((x: any) => x[0] === k);
     }
     delete(k: any) {
+      k = String(k).toWellFormed();
       const l = (this as any)[ST];
-      for (let j = l.length - 1; j >= 0; j--) if (l[j][0] === String(k)) l.splice(j, 1);
+      for (let j = l.length - 1; j >= 0; j--) if (l[j][0] === k) l.splice(j, 1);
     }
     forEach(fn: any, self?: any) {
       for (const [k, v] of this as any) fn.call(self, v, k, this);
@@ -881,7 +898,14 @@ export function installForms(win: any, host: any, K: any): void {
       return this.entries();
     }
   }
-  const entry = (v: any, file: any) => (v instanceof win.Blob ? (v instanceof win.File && file === undefined ? v : new win.File([v], file === undefined ? 'blob' : String(file), { type: v.type })) : String(v));
+  const entry = (v: any, file: any) => {
+    if (!(v instanceof win.Blob)) {
+      if (file !== undefined) throw new TypeError('A filename requires a Blob.');
+      return String(v).toWellFormed();
+    }
+    if (v instanceof win.File && file === undefined) return v;
+    return new win.File([v], file === undefined ? 'blob' : String(file).toWellFormed(), { type: v.type, lastModified: v instanceof win.File ? v.lastModified : undefined });
+  };
   expose('FormData', FormData);
   void TOKEN;
   void HTML;
