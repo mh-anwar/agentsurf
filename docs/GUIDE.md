@@ -520,6 +520,8 @@ return `ok` or a step summary and any explicitly requested output. Use `view()` 
 Use `pool.newSession({ storageState })` to start with an existing test account. The object
 accepts cookies and per-origin local storage in the same format as a Playwright storage state
 export. It is copied in memory. Treat it as a credential and keep it out of logs and source control.
+Pass the parsed object with a `cookies` or `origins` array. File paths, malformed entries and
+partitioned cookies raise an error before a native session starts. Use `newSession()` for a guest.
 The native API does not expose Playwright page objects or import IndexedDB.
 
 To work in parallel after signing in, use `const second = await member.fork()` and open a

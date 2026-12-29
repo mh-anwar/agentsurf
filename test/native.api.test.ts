@@ -50,6 +50,29 @@ test('direct Chrome sessions isolate sign-ins and keep live script state', async
   await assert.rejects(guest.surf('view()'), /closed/);
 });
 
+test('malformed account imports fail before use and never echo the supplied data', async t => {
+  const pool = await createSurf({ engine: 'wire' });
+  t.after(pool.close);
+  const marker = 'synthetic-private-value';
+  const cookie = { name: 'account', value: marker, domain: 'example.test' };
+  const origin = { origin: 'https://example.test', localStorage: [{ name: 'user', value: marker }] };
+  for (const state of [
+    null, [], {}, marker, { cookies: marker }, { origins: {} }, { cookies: [cookie, null] },
+    { cookies: [cookie, { ...cookie, secure: marker }] },
+    { cookies: [{ ...cookie, partitionKey: 'https://example.test' }] },
+    { cookies: [{ ...cookie, path: marker }] },
+    { origins: [{ ...origin, origin: marker }] },
+    { origins: [{ ...origin, origin: 'https://example.test/' + marker }] },
+    { origins: [{ ...origin, origin: 'https://' + marker + '@example.test' }] },
+    { cookies: [cookie], origins: [{ ...origin, localStorage: [{ name: marker }] }] },
+  ]) {
+    assert.throws(() => pool.newSession({ storageState: state as never }), (error: Error) =>
+      /storageState/.test(error.message) && !String(error.stack).includes(marker));
+  }
+  await pool.newSession({ storageState: { origins: [origin] } }).close();
+  await pool.newSession({ storageState: { cookies: [] } }).close();
+});
+
 test('a native session restores cookies and localStorage together without a driver or profile file', async t => {
   if (!findBrowser()) return t.skip('Chrome unavailable');
   const site = await serve({

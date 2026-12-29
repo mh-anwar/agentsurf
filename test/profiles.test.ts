@@ -40,6 +40,15 @@ after(async () => {
   else process.env.AGENTSURF_PROFILES = prevEnv;
 });
 
+test('profile files preserve literal storage keys and reject cookies whose partition would be lost', () => {
+  const origin = 'https://app.example.test';
+  const state = { origins: [{ origin, localStorage: [{ name: '__proto__', value: 'literal' }] }] };
+  const profile = parseProfile(JSON.stringify(state));
+  assert.deepEqual(JSON.parse(serializeProfile(profile)).origins, state.origins);
+  const cookie = { name: 'sid', value: 'demo', domain: 'app.example.test', partitionKey: origin };
+  assert.throws(() => parseProfile(JSON.stringify({ cookies: [cookie] })), /Partitioned cookies/);
+});
+
 test('sign in once, save it, and a fresh session reuses it without signing in', async () => {
   const a = await rt.run('a', `open('${site.url}/login'); fill('Username', 'bob'); fill('Password', 'hunter2'); submit(); expect('Welcome back'); profile('bob', save=1)`);
   assert.equal(a.ok, true, a.text);

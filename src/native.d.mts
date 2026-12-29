@@ -33,13 +33,16 @@ export interface SurfSession {
   /** Drain pending calls, dispose pages and forget the session. */
   close(): Promise<void>;
 }
-export interface SurfStorageState {
+interface StorageArrays {
   cookies?: {
     name: string; value: string; domain: string; path?: string; expires?: number;
     httpOnly?: boolean; secure?: boolean; sameSite?: 'Strict' | 'Lax' | 'None';
   }[];
   origins?: { origin: string; localStorage: { name: string; value: string }[] }[];
 }
+export type SurfStorageState = StorageArrays & (
+  Required<Pick<StorageArrays, 'cookies'>> | Required<Pick<StorageArrays, 'origins'>>
+);
 export interface Surf {
   /** Create an independent session sharing the lazy browser process. */
   newSession(options?: { storageState?: SurfStorageState }): SurfSession;

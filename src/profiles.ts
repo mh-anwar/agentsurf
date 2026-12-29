@@ -29,6 +29,7 @@ interface PwCookie {
   httpOnly?: boolean;
   secure?: boolean;
   sameSite?: 'Strict' | 'Lax' | 'None';
+  partitionKey?: unknown;
 }
 interface PwState {
   cookies?: PwCookie[];
@@ -59,9 +60,34 @@ export function parseProfile(text: string): Profile {
   } catch {
     throw new AwError('bad_request', 'the profile file is not JSON (expected Playwright storageState: {cookies, origins})');
   }
+  return profileFromState(s, 'file');
+}
+
+// The SDK receives plain data from JavaScript too. Validate before allocating a
+// session, without including values or URL parser errors in diagnostics.
+export function profileFromState(s: PwState, source: 'file' | 'sdk'): Profile {
+  const strict = source === 'sdk';
+  if (!s || typeof s !== 'object' || Array.isArray(s)
+    || (s.cookies !== undefined && !Array.isArray(s.cookies))
+    || (s.origins !== undefined && !Array.isArray(s.origins))
+    || (strict && s.cookies === undefined && s.origins === undefined)) {
+    throw new AwError('bad_request', 'Expected a storageState object with cookies or origins arrays');
+  }
   const cookies: CookieData[] = [];
   for (const c of s.cookies ?? []) {
-    if (!c || typeof c.name !== 'string' || typeof c.value !== 'string' || typeof c.domain !== 'string') continue;
+    if (c?.partitionKey != null) throw new AwError('bad_request', 'Partitioned cookies cannot be restored from storageState');
+    if (!c || typeof c.name !== 'string' || typeof c.value !== 'string' || typeof c.domain !== 'string') {
+      if (strict) throw new AwError('bad_request', 'Invalid storageState cookie');
+      continue;
+    }
+    if (strict && (!c.domain.replace(/^\./, '') || /[\s/?#@]/.test(c.domain)
+      || (c.path !== undefined && (typeof c.path !== 'string' || !c.path.startsWith('/')))
+      || (c.expires !== undefined && !Number.isFinite(c.expires))
+      || (c.httpOnly !== undefined && typeof c.httpOnly !== 'boolean')
+      || (c.secure !== undefined && typeof c.secure !== 'boolean')
+      || (c.sameSite !== undefined && !['Strict', 'Lax', 'None'].includes(c.sameSite)))) {
+      throw new AwError('bad_request', 'Invalid storageState cookie attributes');
+    }
     const hostOnly = !c.domain.startsWith('.');
     const d: CookieData = { name: c.name, value: c.value, domain: c.domain.replace(/^\./, '').toLowerCase(), path: c.path || '/', hostOnly };
     if (typeof c.expires === 'number' && c.expires > 0) d.expires = c.expires;
@@ -72,15 +98,22 @@ export function parseProfile(text: string): Profile {
   }
   const storage: Record<string, Record<string, string>> = {};
   for (const o of s.origins ?? []) {
-    if (!o || typeof o.origin !== 'string') continue;
-    let origin: string;
-    try {
-      origin = new URL(o.origin).origin;
-    } catch {
-      continue;
+    const url = o && typeof o.origin === 'string' ? URL.parse(o.origin) : null;
+    if (strict && (!url || !['http:', 'https:'].includes(url.protocol)
+      || url.href !== url.origin + '/' || !Array.isArray(o.localStorage))) {
+      throw new AwError('bad_request', 'Expected a storageState HTTP(S) origin and localStorage array');
     }
-    const items: Record<string, string> = {};
-    for (const it of o.localStorage ?? []) if (it && typeof it.name === 'string') items[it.name] = String(it.value ?? '');
+    if (!url) continue;
+    const origin = url.origin;
+    if (o.localStorage != null && !Array.isArray(o.localStorage)) throw new AwError('bad_request', 'Invalid storageState localStorage array');
+    const entries: [string, string][] = [];
+    for (const it of o.localStorage ?? []) {
+      if (strict && (!it || typeof it.name !== 'string' || typeof it.value !== 'string')) {
+        throw new AwError('bad_request', 'Invalid storageState localStorage entry');
+      }
+      if (it && typeof it.name === 'string') entries.push([it.name, String(it.value ?? '')]);
+    }
+    const items = Object.fromEntries(entries);
     if (Object.keys(items).length) storage[origin] = items;
   }
   return { cookies, storage };

@@ -1,6 +1,6 @@
 import { createAgentsurf } from './index.ts';
 import { liveAssertion } from './checks/expectloc.ts';
-import { parseProfile, type Profile } from './profiles.ts';
+import { profileFromState, type Profile } from './profiles.ts';
 import { SESSION_NS, type SessionRecord } from './session.ts';
 import type { Surf, SurfOptions, SurfSession } from './native.mjs';
 
@@ -102,7 +102,7 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
   }
   return {
     newSession({ storageState } = {}) {
-      return start(storageState && parseProfile(JSON.stringify(storageState)));
+      return start(storageState === undefined ? undefined : profileFromState(storageState, 'sdk'));
     },
     close() {
       return closing ??= Promise.all([...sessions].map(s => s.close())).then(() => {}).finally(() => rt.close());
