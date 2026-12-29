@@ -455,6 +455,7 @@ export function installNodes(win: any, host: any, K: any): void {
   const refill = (parent: any, node: any) => {
     const incoming = watching ? added(node) : null;
     const old = clear(parent, true);
+    if (old.length && parent[TAG] === 'textarea' && K.childrenChanged) K.childrenChanged(parent);
     if (node) insert(parent, node, null, true);
     else if (K.childrenChanged) K.childrenChanged(parent);
     if (incoming && (old.length || incoming.length)) queueRecord(parent, 'childList', { addedNodes: incoming, removedNodes: K.fixed(old) });
@@ -521,7 +522,7 @@ export function installNodes(win: any, host: any, K: any): void {
       const s = v === null || v === undefined ? '' : String(v);
       const t = this as any;
       // one text child: the usual case of a counter or a label
-      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && !K.ranges && t[TAG] !== 'script' && t[TAG] !== 'style') {
+      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && !K.ranges && t[TAG] !== 'textarea' && t[TAG] !== 'script' && t[TAG] !== 'style') {
         const n = new Text(TOKEN, t[DOC]);
         n[DATA] = s;
         unlink(t[FIRST]);

@@ -134,8 +134,12 @@ export function installForms(win: any, host: any, K: any): void {
         return;
       }
       const st = stateOf(this);
+      const old = this.value;
       st.value = clean(this, t, v);
-      st.from = st.to = st.value.length;
+      if (st.value !== old) {
+        st.from = st.to = st.value.length;
+        st.way = 'none';
+      }
       K.ver++;
     }
     get defaultValue() {
@@ -226,7 +230,26 @@ export function installForms(win: any, host: any, K: any): void {
     const top = f && !el.isConnected ? f : el.getRootNode();
     return top[S.first] ? K.select('input', top, false).filter((o: any) => typeOf(o) === 'radio' && attrOf(o, 'name') === name && formOf(o) === f) : [el];
   };
-  K.onAttr.input = (el: any, name: string, _old: any, now: any) => {
+  const supportsSelection = /^(text|search|url|tel|password)$/;
+  const reflectedValue = /^(checkbox|radio|hidden|submit|image|reset|button)$/;
+  K.onAttr.input = (el: any, name: string, old: any, now: any) => {
+    if (name === 'type') {
+      const before = (old || '').toLowerCase();
+      const from = TYPES.has(before) ? before : 'text';
+      const to = typeOf(el);
+      if (from === to) return;
+      const st = stateOf(el);
+      if (!reflectedValue.test(from) && from !== 'file') {
+        const current = clean(el, from, st.value ?? attrOf(el, 'value') ?? '');
+        if (reflectedValue.test(to) && current) setAttr(el, 'value', current);
+        st.value = reflectedValue.test(to) || to === 'file' || st.value === undefined ? undefined : clean(el, to, current);
+      } else st.value = undefined;
+      if (to === 'file' || from === 'file') st.files = undefined;
+      if (!supportsSelection.test(from) && supportsSelection.test(to)) {
+        st.from = st.to = 0;
+        st.way = 'none';
+      }
+    }
     // a button checked in the markup unchecks the others of its group
     if (name === 'checked' && now !== null && el.isConnected && !(el[ST] && el[ST].checked !== undefined) && typeOf(el) === 'radio') for (const o of group(el)) if (o !== el && o.checked) stateOf(o).checked = false;
   };
@@ -239,22 +262,24 @@ export function installForms(win: any, host: any, K: any): void {
   // text selection inside a field
   const selectable = (C: any, may: (el: any) => boolean) => {
     for (const [k, s] of [['selectionStart', 'from'], ['selectionEnd', 'to']]) accessor(C, k, function (this: any) {
-      return may(this) ? stateOf(this)[s] ?? this.value.length : null;
+      return may(this) ? Math.min(stateOf(this)[s] ?? 0, this.value.length) : null;
     }, function (this: any, v: any) {
-      if (may(this)) stateOf(this)[s] = Math.min(Math.max(0, +v || 0), this.value.length);
+      const at = v >>> 0;
+      if (s === 'from') this.setSelectionRange(at, Math.max(at, this.selectionEnd), this.selectionDirection);
+      else this.setSelectionRange(this.selectionStart, at, this.selectionDirection);
     });
     accessor(C, 'selectionDirection', function (this: any) {
       return may(this) ? stateOf(this).way || 'none' : null;
     }, function (this: any, v: any) {
-      stateOf(this).way = v;
+      this.setSelectionRange(this.selectionStart, this.selectionEnd, v);
     });
     C.prototype.setSelectionRange = function (this: any, a: any, b: any, way?: any) {
       if (!may(this)) throw err('InvalidStateError', `The input element's type ('${this.type}') does not support selection.`);
       const n = this.value.length;
       const st = stateOf(this);
-      st.to = Math.min(+b || 0, n);
-      st.from = Math.min(+a || 0, st.to);
-      st.way = way || 'none';
+      st.to = Math.min(b >>> 0, n);
+      st.from = Math.min(a >>> 0, st.to);
+      st.way = way === 'backward' || way === 'forward' ? way : 'none';
     };
     C.prototype.select = function (this: any) {
       const st = stateOf(this);
@@ -262,14 +287,27 @@ export function installForms(win: any, host: any, K: any): void {
       st.to = this.value.length;
       fire(this, 'select', { bubbles: true });
     };
-    C.prototype.setRangeText = function (this: any, s: any, a?: any, b?: any) {
+    C.prototype.setRangeText = function (this: any, s: any, a?: any, b?: any, mode = 'preserve') {
+      if (!may(this)) throw err('InvalidStateError', 'This field does not support selection.');
+      if (!arguments.length || arguments.length === 2 || !['select', 'start', 'end', 'preserve'].includes(mode)) throw new TypeError('Invalid replacement arguments.');
       const v = this.value;
-      const from = a === undefined ? this.selectionStart ?? v.length : +a;
-      const to = b === undefined ? this.selectionEnd ?? v.length : +b;
-      this.value = v.slice(0, from) + String(s) + v.slice(to);
+      const start = this.selectionStart, end = this.selectionEnd;
+      const from = arguments.length === 1 ? start : a >>> 0;
+      const to = arguments.length === 1 ? end : b >>> 0;
+      if (from > to) throw err('IndexSizeError', 'The start exceeds the end.');
+      const text = String(s);
+      this.value = v.slice(0, from) + text + v.slice(to);
+      const after = Math.min(from, v.length) + text.length;
+      if (mode === 'select') this.setSelectionRange(from, after);
+      else if (mode === 'start') this.setSelectionRange(from, from);
+      else if (mode === 'end') this.setSelectionRange(after, after);
+      else {
+        const delta = after - Math.min(to, v.length);
+        this.setSelectionRange(start > to ? start + delta : Math.min(start, from), end > to ? end + delta : end > from ? after : end);
+      }
     };
   };
-  selectable(HTMLInputElement, (el) => /^(text|search|url|tel|password)$/.test(typeOf(el)));
+  selectable(HTMLInputElement, (el) => supportsSelection.test(typeOf(el)));
 
   class HTMLTextAreaElement extends K.HTMLElement {
     get type() {
@@ -281,8 +319,12 @@ export function installForms(win: any, host: any, K: any): void {
     }
     set value(v: any) {
       const st = stateOf(this);
-      st.value = v === null ? '' : String(v);
-      st.from = st.to = st.value.length;
+      const old = this.value;
+      st.value = v === null ? '' : String(v).replace(/\r\n?/g, '\n');
+      if (st.value !== old) {
+        st.from = st.to = st.value.length;
+        st.way = 'none';
+      }
       K.ver++;
     }
     get defaultValue() {
@@ -298,6 +340,14 @@ export function installForms(win: any, host: any, K: any): void {
   cls('TextArea', 'textarea', HTMLTextAreaElement);
   reflect(HTMLTextAreaElement, { str: 'name placeholder wrap autocomplete dirName', bool: 'required disabled readOnly' });
   selectable(HTMLTextAreaElement, () => true);
+  K.onChildren.textarea = (el: any) => {
+    const st = el[ST];
+    if (st && st.value === undefined && st.from !== undefined) {
+      const length = el.value.length;
+      st.from = Math.min(st.from, length);
+      st.to = Math.min(st.to, length);
+    }
+  };
   for (const [k, d] of [['rows', 2], ['cols', 20]] as const) accessor(HTMLTextAreaElement, k, function (this: any) {
     return parseInt(attrOf(this, k) || '', 10) || d;
   }, function (this: any, v: any) {

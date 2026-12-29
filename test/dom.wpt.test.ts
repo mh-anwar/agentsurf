@@ -110,3 +110,16 @@ test('an observer follows a detached subtree until delivery and merges old-value
     const records = observer.takeRecords();
     return [records.length, records[0].oldValue];
   `, [1, 'initial']));
+
+test('controlled inputs keep the caret on repeat writes and adjust for replacements', () =>
+  check(`
+    const input = document.createElement('input');
+    input.value = 'notes';
+    input.setSelectionRange(2, 4, 'backward');
+    input.value = 'notes';
+    const direction = input.selectionDirection;
+    input.setRangeText('abc', 0, 1);
+    const selected = input.value.slice(input.selectionStart, input.selectionEnd);
+    input.type = 'checkbox';
+    return [direction, selected, input.value, error(() => input.selectionStart = 1)];
+  `, ['backward', 'te', 'abcotes', 'InvalidStateError']));
