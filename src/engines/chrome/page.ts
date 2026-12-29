@@ -1046,7 +1046,14 @@ export class PageDriver {
       return 'hold';
     }
     if (net) {
-      if (this.writeIds.size > 200) this.writeIds.clear();
+      // Keep pending responses across bookkeeping rollover. Retain recent completed IDs
+      // until their click markers have had a chance to arrive, even on a busy page.
+      if (this.writeIds.size >= 200) {
+        for (const old of this.writeIds.keys()) {
+          if (!this.inflight.has(old)) this.writeIds.delete(old);
+          if (this.writeIds.size < 200) break;
+        }
+      }
       this.writeIds.set(net, id);
       const action = this.inflight.get(net)?.action;
       if (action !== undefined) this.ctx.writes.attribute(id, action);
