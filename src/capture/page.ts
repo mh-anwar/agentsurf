@@ -36,6 +36,16 @@ function scriptFailure(details: { lineNumber: number; columnNumber: number; exce
 }
 
 const essential = (type: string) => type === 'Script' || type === 'Stylesheet';
+// A successful HTTP response can still be rejected (for example, HTML returned for an ES
+// module). Observe browser-generated resource errors in an isolated world with no page globals.
+const assetWorld = 'agentsurf.capture.assets';
+const assetBinding = 'captureAssetFailure';
+const observeAssets = `addEventListener('error', event => {
+  if (!event.isTrusted) return;
+  const node = event.target;
+  if (node instanceof HTMLScriptElement && node.src) ${assetBinding}('Script');
+  if (node instanceof HTMLLinkElement && node.relList.contains('stylesheet')) ${assetBinding}('Stylesheet');
+}, true)`;
 
 export function captureUrl(input: string): URL {
   const url = URL.parse(input);
@@ -59,7 +69,11 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
   if (![width, height].every(n => Number.isSafeInteger(n) && n > 0)) {
     throw new Error('Capture width and height must be positive integers');
   }
-  const browser = await launch({ noSandbox: false, launchTimeoutMs: 10_000, args: ['--no-proxy-server'] });
+  // Keep Chrome's own frame pump running for CSS/WAAPI lifecycle events. Native smooth scrolling,
+  // however, would place a click differently depending on how long encoding the previous frames took.
+  const browser = await launch({
+    noSandbox: false, launchTimeoutMs: 10_000, args: ['--no-proxy-server', '--disable-smooth-scrolling'],
+  });
   const { cdp } = browser;
   cdp.defaultTimeoutMs = 10_000;
   let closing: Promise<void> | undefined;
@@ -98,6 +112,8 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
     }
 
     await page.send('Page.enable');
+    await page.send('Animation.enable');
+    await page.send('Animation.setPlaybackRate', { playbackRate: 0 });
     const { frameTree } = await page.send('Page.getFrameTree');
     const main = frameTree.frame.id;
     const sameOrigin = (input: string) => {
@@ -107,12 +123,27 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
     const blocked = 'Capture navigation left the allowed loopback origin';
     const replaced = 'Capture requires a single document. Page navigation or reload would reset the capture clock';
     let documentId: string | undefined;
-    page.on('Runtime.exceptionThrown', ({ exceptionDetails }) => fail(scriptFailure(exceptionDetails)));
+    let mainContext: number | undefined;
+    page.on('Runtime.executionContextCreated', ({ context }) => {
+      if (context.auxData?.isDefault && context.auxData.frameId === main) mainContext = context.id;
+    });
+    page.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
+      if (mainContext && exceptionDetails.executionContextId && exceptionDetails.executionContextId !== mainContext) return;
+      fail(scriptFailure(exceptionDetails));
+    });
+    page.on('Runtime.bindingCalled', ({ name, payload }) => {
+      if (name === assetBinding && essential(payload)) fail(`Capture ${payload.toLowerCase()} failed to load`);
+    });
     page.on('Page.windowOpen', () => fail('Capture requires one page and cannot open a popup'));
     page.on('Page.javascriptDialogOpening', () => fail('A JavaScript dialog interrupted capture'));
     page.on('Inspector.targetCrashed', () => fail('The capture page crashed'));
-    page.on('Page.frameRequestedNavigation', ({ frameId, url }) => {
-      if (frameId === main && !sameOrigin(url)) fail(blocked);
+    page.on('Page.frameRequestedNavigation', ({ frameId, url, reason }) => {
+      if (frameId !== main) return;
+      if (!sameOrigin(url)) fail(blocked);
+      else if (documentId && reason === 'reload') fail(replaced);
+    });
+    page.on('Page.documentOpened', ({ frame }) => {
+      if (documentId && frame.id === main) fail(replaced);
     });
     page.on('Page.frameNavigated', ({ frame }) => {
       if (frame.parentId || frame.loaderId === frameTree.frame.loaderId) return;
@@ -142,6 +173,8 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
     });
     await Promise.all([
       page.send('Runtime.enable'),
+      page.send('Runtime.addBinding', { name: assetBinding, executionContextName: assetWorld }),
+      page.send('Page.addScriptToEvaluateOnNewDocument', { source: observeAssets, worldName: assetWorld }),
       page.send('Network.enable'),
       page.send('Network.setBypassServiceWorker', { bypass: true }),
       page.send('Page.setLifecycleEventsEnabled', { enabled: true }),
@@ -169,6 +202,13 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
     // Trigger layout before asking for fonts. All deadlines use the host clock, even with JS time frozen.
     await evaluate('document.documentElement.offsetHeight; document.fonts.ready.then(() => true)');
     const held = new Set<keyof typeof MOD>();
+    // Chrome can acknowledge input before reporting a rejected handler promise. Run a full
+    // browser task (not just a microtask), independent of the page's frozen timer clock.
+    const flushInput = () => evaluate(`new Promise(resolve => {
+      const {port1, port2} = new MessageChannel();
+      port1.onmessage = () => { port1.close(); port2.close(); resolve() };
+      port2.postMessage(null);
+    })`);
     return {
       evaluate,
       async key(spec, down) {
@@ -178,6 +218,7 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
         const chord = parseChord([...mods, spec].join('+'));
         // The modifier events have already been dispatched. Select just the requested key transition.
         await send('Input.dispatchKeyEvent', chordEvents(chord)[chord.mods.length + (down ? 0 : 1)]);
+        await flushInput();
         if (Object.hasOwn(MOD, name)) {
           if (down) held.add(name);
           else held.delete(name);
@@ -190,6 +231,7 @@ export async function openCapturePage({ url, width, height, preload, signal }: O
         const left = { ...at, button: 'left', clickCount: 1 };
         await send('Input.dispatchMouseEvent', { ...left, type: 'mousePressed', buttons: 1 });
         await send('Input.dispatchMouseEvent', { ...left, type: 'mouseReleased', buttons: 0 });
+        await flushInput();
       },
       async frame() {
         const { data } = await send('Page.captureScreenshot', {

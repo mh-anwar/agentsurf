@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { findBrowser } from '../engines/chrome/launch.ts';
 import { shellPath, writeExample } from '../starter.ts';
@@ -12,7 +12,7 @@ import { prepareSource } from './source.ts';
 import { parseTimeline, settings, stillFrame } from './timeline.ts';
 
 const HELP = `agentsurf capture <page.html | loopback URL> --out video.mp4 [options]
-agentsurf capture --example [directory]    create an editable page and timeline
+agentsurf capture --example [directory]    create a page, timeline and visual studio
 agentsurf capture --schema                 print the JSON Schema for timeline files
 agentsurf capture --check                  check for Chromium and FFmpeg with libx264
 
@@ -27,13 +27,15 @@ agentsurf capture --check                  check for Chromium and FFmpeg with li
   --report FILE     interactive .html contact sheet for reviewing the MP4 offline
   --narration FILE  add a local WAV or MP3 voice track, padded or trimmed to fit
   --still SEC       sample one frame at this time. Use --out file.jpg, no FFmpeg needed
+  --frame N         select the exact zero-based frame shown in a report, with --out file.jpg
   --dry-run         validate inputs and print the plan without opening a browser
   --json            return a single JSON object
 
   agentsurf capture --example
   agentsurf capture agentsurf-capture/index.html --timeline agentsurf-capture/timeline.json --out reef.mp4
 
-For trusted local pages only. Use same-origin assets. The clock advances frame by
+For trusted local pages only. Use same-origin assets. An HTML file outside the
+working directory or AGENTSURF_FILES opens without its sibling assets. The clock advances frame by
 frame for page scripts. Network responses and media playback can still vary.
 Video is silent unless you add narration. Outputs are never replaced.`;
 
@@ -56,7 +58,7 @@ function flags(args: string[]) {
       help: { type: 'boolean', short: 'h' }, example: { type: 'boolean' }, schema: { type: 'boolean' }, check: { type: 'boolean' },
       json: { type: 'boolean' }, 'show-inputs': { type: 'boolean' }, 'dry-run': { type: 'boolean' },
       out: { type: 'string' }, report: { type: 'string' }, narration: { type: 'string' }, timeline: { type: 'string' }, size: { type: 'string' },
-      duration: { type: 'string' }, fps: { type: 'string' }, seed: { type: 'string' }, still: { type: 'string' },
+      duration: { type: 'string' }, fps: { type: 'string' }, seed: { type: 'string' }, still: { type: 'string' }, frame: { type: 'string' },
     },
   });
   const seen = new Set<string>();
@@ -97,9 +99,10 @@ export async function captureCommand(args: string[]): Promise<number> {
       if (!dir.trim() || dir.startsWith('-')) throw new Error('Choose a directory name without a leading dash');
       code = 1;
       const { exampleHtml, exampleTimeline } = await import('./example.ts');
-      writeExample(dir, { 'index.html': exampleHtml, 'timeline.json': exampleTimeline });
+      const { studioHtml } = await import('./studio.ts');
+      writeExample(dir, { 'index.html': exampleHtml, 'timeline.json': exampleTimeline, 'studio.html': studioHtml() });
       const cli = process.env.npm_command === 'exec' ? 'npx --offline -y agentsurf' : 'agentsurf';
-      print({ ok: true, directory: resolve(dir) }, `Created index.html and timeline.json in ${dir}.\n\n  cd ${shellPath(dir)}\n  ${cli} capture index.html --timeline timeline.json --out reef.mp4`);
+      print({ ok: true, directory: resolve(dir) }, `Created index.html, timeline.json and studio.html in ${dir}. Open studio.html to record your own take.\n\n  cd ${shellPath(dir)}\n  ${cli} capture index.html --timeline timeline.json --out reef.mp4`);
       return 0;
     }
     if (v.check) {
@@ -116,21 +119,29 @@ export async function captureCommand(args: string[]): Promise<number> {
     }
     if (count !== 1 || !v.out) throw new Error('Provide one local page and --out video.mp4. See agentsurf capture --help');
     const config = settings(v);
-    const still = v.still === undefined ? undefined : stillFrame(v.still, config);
+    if (v.frame !== undefined && v.still !== undefined) throw new Error('Choose either --frame N or --still SEC');
+    const still = v.still === undefined ? (v.frame === undefined ? undefined : Number(v.frame)) : stillFrame(v.still, config);
+    if (still !== undefined && (!Number.isInteger(still) || still < 0 || still >= config.frames)) {
+      throw new Error(`--frame needs an integer from 0 through ${config.frames - 1}`);
+    }
     if (still === undefined && !/\.mp4$/i.test(v.out)) throw new Error('Use --out video.mp4');
-    if (still !== undefined && !/\.jpe?g$/i.test(v.out)) throw new Error('Use --out frame.jpg with --still');
-    if (still !== undefined && v.narration) throw new Error('--narration needs MP4 output. Remove --still');
-    if (still !== undefined && v.report) throw new Error('--report needs MP4 output. Remove --still');
+    if (still !== undefined && !/\.jpe?g$/i.test(v.out)) throw new Error('Use --out frame.jpg with --still or --frame');
+    if (still !== undefined && v.narration) throw new Error('--narration needs MP4 output. Remove --still or --frame');
+    if (still !== undefined && v.report) throw new Error('--report needs MP4 output. Remove --still or --frame');
     const inputs = parseTimeline(timeline(v.timeline), config);
     code = 1;
-    const getUrl = prepareSource(source);
+    const { getUrl, warning } = prepareSource(source);
+    if (warning && !json) console.error('agentsurf capture: ' + warning);
     if (lstatSync(v.out, { throwIfNoEntry: false })) throw new Error(`Output already exists: ${v.out}. Choose another filename.`);
     const duration = config.frames / config.fps;
     const narration = v.narration ? narrationTrack(v.narration, duration) : undefined;
+    if (v.report && (resolve(v.report).startsWith(resolve(v.out) + sep) || resolve(v.out).startsWith(resolve(v.report) + sep))) {
+      throw new Error('The report and video must be separate files. Neither can be the other file’s directory');
+    }
     const contact = v.report ? createContact({ ...config, inputs, path: v.report, video: v.out }) : undefined;
     const at = still === undefined ? undefined : still / config.fps;
     const plan = {
-      ok: true, ...config, duration, events: inputs.length, at, narration: !!narration,
+      ok: true, ...config, duration, events: inputs.length, at, frame: still, warning, narration: !!narration,
       showInputs: !!v['show-inputs'], report: v.report ? resolve(v.report) : undefined, path: resolve(v.out),
     };
     const description = `${config.width}×${config.height} · ${at === undefined ? `${config.frames} frames at ${config.fps} fps (${+duration.toFixed(4)}s)` : `still at ${+at.toFixed(4)}s`} · ${inputs.length} inputs`;

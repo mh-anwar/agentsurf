@@ -173,7 +173,7 @@ ${videoLink(path, video)}</header>
 <span class="caption"><time>${time}</time><span class="number">${events[i] ? '<span class="dot" title="Timeline input"></span>' : ''}#${frame}</span></span></a>`;
   }
   yield `</section>
-<footer><small>Frame numbers start at zero. The images are embedded in this file. Review them before sharing.</small></footer>
+<footer><small>Frame numbers start at zero. Use --frame N --out preview.jpg to export an exact sample. The images are embedded in this file. Review them before sharing.</small></footer>
 </main><script>${script}</script></body></html>`;
 }
 

@@ -100,7 +100,8 @@ test('direct page resources and redirects are restricted to the exact loopback o
   const other = await serve({ '*': 'unexpected' });
   t.after(other.close);
   const site = await serve({
-    '/': `<!doctype html><link rel="icon" href="/missing.ico"><img src="${other.url}/pixel"><script src="/local.js"></script>`,
+    '/': `<!doctype html><link rel="icon" href="/missing.ico"><img src="${other.url}/pixel"><script src="/local.js"></script>
+      <iframe srcdoc="<script>throw new Error('embedded frame')</script>"></iframe>`,
     '/local.js': 'console.error("private"); console.warn("private"); window.localLoaded = true',
     '/redirect': (_, res) => { res.writeHead(302, { location: other.url + '/end' }); res.end(); },
   });
@@ -169,12 +170,17 @@ test('missing or blocked scripts and stylesheets report the resource type withou
   const site = await serve({
     '/script': '<script src="/private.js?token=abc"></script>',
     '/style': '<link rel="stylesheet" href="/private.css?token=abc">',
+    '/module': '<script type="module" src="/fallback"></script>',
+    '/fallback': '<main>private HTML fallback</main>',
+    '/dropped': '<script src="/broken.js"></script>',
+    '/broken.js': (_, res) => { res.destroy(); },
     '/blocked-script': `<script src="${other.url}/private.js"></script>`,
     '/blocked-style': `<link rel="stylesheet" href="${other.url}/private.css">`,
   });
   t.after(site.close);
   for (const [path, message] of [
     ['/script', /script.*HTTP 404/], ['/style', /stylesheet.*HTTP 404/],
+    ['/module', /script failed to load/], ['/dropped', /script failed to load/],
     ['/blocked-script', /cross-origin script/], ['/blocked-style', /cross-origin stylesheet/],
   ] as const) {
     await assert.rejects(openCapturePage({ ...viewport, url: site.url + path }), sanitized(message));
@@ -187,7 +193,7 @@ test('uncaught load and input errors stop capture without leaking messages or st
     '/private.html': '<script src="/private.js?token=abc"></script>',
     '/private.js': 'throw new TypeError("private token")',
     '/input': `<script>
-      addEventListener('keydown', () => { throw new RangeError('private token') });
+      addEventListener('keydown', async () => { await Promise.resolve(); throw new RangeError('private token') });
       addEventListener('click', () => { throw new Error('private token') });
     </script>`,
   });
@@ -208,10 +214,18 @@ test('hash and history updates keep the clock, replacing the document stops capt
   t.after(site.close);
   const page = await openCapturePage({ ...viewport, url: site.url });
   t.after(page.close);
+  assert.equal(await page.evaluate('typeof window.captureAssetFailure'), 'undefined');
   assert.equal(await page.evaluate(`location.hash = 'step'; history.pushState(null, '', '/part');
     history.replaceState(null, '', '/current'); location.pathname`), '/current');
   assert.ok((await page.frame()).length > 0);
   await assert.rejects(page.evaluate("location.assign('/next'); new Promise(() => {})"), /clock/);
   await assert.rejects(page.frame(), /clock/);
   assert.ok(!site.hits.includes('GET /next'));
+  await page.close();
+  for (const replace of ['location.reload()', 'document.open(); document.write("new"); document.close()']) {
+    const fresh = await openCapturePage({ ...viewport, url: site.url });
+    t.after(fresh.close);
+    await assert.rejects(fresh.evaluate(`${replace}; new Promise(() => {})`), /clock/);
+    await fresh.close();
+  }
 });

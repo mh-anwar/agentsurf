@@ -40,11 +40,15 @@ test('the editable capture demo is portable, validates offline and never overwri
   const dir = 'sample & test';
   const target = run(['--example', dir]);
   assert.equal(target.directory, file(dir));
-  assert.deepEqual(readdirSync(file(dir)).sort(), ['index.html', 'timeline.json']);
+  assert.deepEqual(readdirSync(file(dir)).sort(), ['index.html', 'studio.html', 'timeline.json']);
   const args = [dir + '/index.html', '--timeline', dir + '/timeline.json', '--out', 'out/clip.mp4'];
   const plan = run([...args, '--dry-run', '--report', 'out/contact.html']);
   assert.equal(plan.events, 6);
   assert.equal(plan.frames, 144);
+  const selected = run(['file:./' + dir + '/index.html?scene=2#demo', '--frame', '26', '--out', 'frame.jpg', '--dry-run']);
+  assert.equal(selected.frame, 26);
+  assert.equal(selected.at, 26 / 24);
+  assert.match(run(['file:./' + dir + '/index.html', '--frame', '144', '--out', 'frame.jpg', '--dry-run'], 2).error, /--frame/);
   assert.equal(plan.report, file('out/contact.html'));
   assert.equal(existsSync(file('out')), false);
   assert.match(run(args, 1).error, /disabled/);
@@ -61,6 +65,7 @@ test('preflight rejects malformed, remote and policy-blocked sources without tou
   const options = ['--dry-run', '--out', 'clip.mp4'];
   const args = ['demo.html', ...options];
   assert.match(run(['https://studio.invalid/', ...options], 1).error, /loopback/);
+  assert.match(run([...args, '--report', 'clip.mp4/contact.html'], 1).error, /separate files/);
   assert.match(run([...args, '--out', 'other.mp4'], 2).error, /Repeated/);
   assert.match(run([...args, '--speed', '1'], 2).error, /Unknown option/);
   assert.match(run([...args, '--still', '1'], 2).error, /jpg/);
@@ -133,4 +138,36 @@ test('a capture past 30 seconds has all its frames and a portable review', { ski
   assert.ok(!report.includes(cwd) && !report.includes('Space'));
   assert.match(run(args, 1).error, /already exists/);
   assert.deepEqual(readdirSync(cwd).filter(f => f.startsWith('.agentsurf-')), []);
+});
+
+test('PageDown and a timed click hit the same section in a still and the video', { skip: !mp4 }, t => {
+  const { run, file } = project(t);
+  writeFileSync(file('scroll.html'), `<!doctype html><style>body{margin:0}section{height:100vh}</style>
+    <section>Page one</section><section>Page two</section>
+    <script>onclick = e => {
+      if (e.target.textContent !== 'Page two') throw Error('Unexpected target');
+      e.target.style.background = 'green';
+    }</script>`);
+  writeFileSync(file('scroll.json'), '[{"at":0,"press":"PageDown"},{"at":1,"click":[120,75]}]');
+  const common = ['scroll.html', '--timeline', 'scroll.json', '--size', '380x150', '--fps', '10', '--duration', '1.2'];
+  const saved = run([...common, '--out', 'demo.mp4', '--report', 'demo.html']);
+  const still = run([...common, '--out', 'sample.jpg', '--frame', '11']);
+  const encoded = readFileSync(saved.report, 'utf8').match(/alt="Frame 11 at [^"]+" src="data:image\/jpeg;base64,([^"]+)"/);
+  assert.ok(encoded);
+  assert.deepEqual(readFileSync(still.path), Buffer.from(encoded[1], 'base64'));
+});
+
+test('recording drives native animation completion even when no other frame is pending', { skip: !mp4 }, t => {
+  const { file, run } = project(t);
+  writeFileSync(file('slide.html'), `<!doctype html><div id="slide">One</div><script>
+    const anim = slide.animate([{opacity: 0}, {opacity: 1}], {duration: 250, fill: 'forwards'});
+    anim.finished.then(() => slide.textContent = 'Two');
+    function draw(t) {
+      if (t === 500 && slide.textContent !== 'Two') throw Error('Slide transition did not finish');
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  </script>`);
+  const result = run(['slide.html', '--out', 'slides.mp4', '--duration', '1', '--size', '320x180', '--fps', '10']);
+  assert.equal(result.frames, 10);
 });
