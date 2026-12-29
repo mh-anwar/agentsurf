@@ -18,8 +18,9 @@ import { actsNotReads, ASK_MS, headersAgain, isPageData, MAX_ANSWERS, MAX_BODY, 
 import type { Action, Doc, Engine, ErrCode, Loaded, NavRequest, SessionCtx } from '../../types.ts';
 import type { DocMeta, LNode } from '../../tree.ts';
 import { DEFAULT_LIMITS } from './protocol.ts';
-import type { FromChild, Limits, NavIntent, NetReply, NetReq, PageResult, ToChild } from './protocol.ts';
-import { applyScriptCookie, cleanHeaders, corsAllows, defaultFetch, documentCookie, exposed, isSimple, preflightAllows, sameSite } from './net.ts';
+import { pageUrl, validInbound } from './inbound.ts';
+import type { Limits, NavIntent, NetReply, NetReq, PageResult, ToChild } from './protocol.ts';
+import { applyScriptCookie, cleanHeaders, corsAllows, defaultFetch, documentCookie, exposed, isSimple, preflightAllows, sameSite, unsafeHeaderNames } from './net.ts';
 import type { GhostFetch, GhostRequest, GhostResponse } from './net.ts';
 
 export interface GhostOptions {
@@ -106,6 +107,11 @@ class Proc {
   rssMb = 0;
   private calls = new Map<number, Call>();
   private seq = 0;
+  private stopping = false;
+  private pendingReplyBytes = 0;
+  private messageWindow = 0;
+  private messageCount = 0;
+  private stoppedError?: AwError;
   private stderr = '';
   onNet: ((m: NetReq) => void) | null = null;
   onNetCancel: ((rid: number) => void) | null = null;
@@ -120,10 +126,10 @@ class Proc {
       `--max-old-space-size=${memoryMb}`,
       // a small young generation: ~16 MB less resident memory per page, no measurable cost here
       '--max-semi-space-size=1',
-      ...extra,
+      ...extra.filter((flag) => !/^--allow[-_]net(?:=|$)/.test(flag)),
       '--experimental-vm-modules',
       '--disable-warning=ExperimentalWarning',
-      // Node's permission model: no fs writes, no child processes, no workers, no addons
+      // Node's permission model: no fs writes, no child processes, no workers, no addons, and no network on Node >= 25
       '--permission',
       ...readable(child, nodeModules).map((p) => `--allow-fs-read=${p}`),
     ];
@@ -145,11 +151,11 @@ class Proc {
     });
     this.ready.catch(() => {});
     this.exited = new Promise<void>((res) => this.child.once('exit', () => res()));
-    this.child.on('message', (m: FromChild) => this.message(m, ready));
+    this.child.on('message', (m: unknown) => this.message(m, ready));
     this.child.on('error', () => {});
     this.child.once('exit', (code, signal) => {
       this.dead = true;
-      const err = this.crashError(code, signal);
+      const err = this.stoppedError ?? this.crashError(code, signal);
       failed(err);
       for (const c of this.calls.values()) {
         clearTimeout(c.timer);
@@ -166,11 +172,24 @@ class Proc {
     return new AwError('internal', `the page process exited (${signal || 'code ' + code})`, 'open the page again');
   }
 
-  private message(m: FromChild, ready: () => void): void {
-    if (!m || typeof m !== 'object' || typeof (m as any).t !== 'string') return;
+  stopForLimit(message: string): void {
+    this.stoppedError ??= new AwError('too_large', message);
+    this.kill();
+  }
+
+  private message(m: unknown, ready: () => void): void {
+    if (this.stopping) return;
+    const now = Date.now();
+    if (now - this.messageWindow >= 1000) {
+      this.messageWindow = now;
+      this.messageCount = 0;
+    }
+    if (++this.messageCount > 1024) return this.stopForLimit('the page sent too many messages');
+    if (!validInbound(m)) return this.stopForLimit('the page sent an invalid or oversized message');
     switch (m.t) {
       case 'ready':
-        this.pid = +m.pid || 0;
+        if (this.pid || m.pid !== this.child.pid) return this.stopForLimit('invalid page process identity');
+        this.pid = m.pid;
         ready();
         return;
       case 'pong':
@@ -180,7 +199,7 @@ class Proc {
         this.onNet?.(m);
         return;
       case 'netc':
-        this.onNetCancel?.(+m.rid);
+        this.onNetCancel?.(m.rid);
         return;
       case 'cookie':
         if (typeof m.value === 'string') this.onCookie?.(m.value.slice(0, 8192));
@@ -191,6 +210,13 @@ class Proc {
         this.calls.delete(m.id);
         clearTimeout(c.timer);
         if (m.ok) {
+          try {
+            if (m.doc) m.doc = sanitizeDoc(m.doc);
+          } catch {
+            c.reject(new AwError('too_large', 'the page document exceeded its limits'));
+            this.stopForLimit('the page document exceeded its limits');
+            return;
+          }
           if (m.stats && typeof m.stats.rssMb === 'number') this.rssMb = m.stats.rssMb;
           c.resolve(m);
         } else {
@@ -203,15 +229,24 @@ class Proc {
   }
 
   send(m: ToChild): void {
-    if (this.dead || !this.child.connected) return;
+    if (this.dead || this.stopping || !this.child.connected) return;
     try {
-      this.child.send(m);
+      if (m.t !== 'netr') {
+        this.child.send(m);
+        return;
+      }
+      const size = (m.body?.byteLength ?? 0) + (m.headers?.reduce((n, [k, v]) => n + (k.length + v.length) * 2, 0) ?? 0) +
+        ((m.cookie?.length ?? 0) + (m.error?.length ?? 0) + (m.url?.length ?? 0)) * 2 + 256;
+      if (this.pendingReplyBytes + size > 64 << 20) return this.stopForLimit('the page exceeded its queued network reply limit');
+      this.pendingReplyBytes += size;
+      this.child.send(m, () => { this.pendingReplyBytes -= size; });
     } catch {}
   }
 
   /** one operation; a page that has not answered by `deadlineMs` is killed */
   call(m: Omit<ToChild & { id: number }, 'id'>, deadlineMs: number): Promise<PageResult> {
-    if (this.dead) return Promise.reject(new AwError('gone', 'the page process is gone'));
+    if (this.stopping && this.stoppedError) return Promise.reject(this.stoppedError);
+    if (this.dead || this.stopping) return Promise.reject(new AwError('gone', 'the page process is gone'));
     const id = ++this.seq;
     return new Promise<PageResult>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -225,7 +260,8 @@ class Proc {
   }
 
   kill(): void {
-    if (this.dead) return;
+    if (this.dead || this.stopping) return;
+    this.stopping = true;
     try {
       this.child.kill('SIGKILL');
     } catch {}
@@ -261,6 +297,8 @@ interface Live {
   queue: Promise<unknown>;
   netBytes: number;
   net: Map<number, AbortController>;
+  requestCount: number;
+  pendingUploadBytes: number;
   notes: string[];
   /** JSON the document's scripts got with GET, oldest first, one per path (pageData) */
   data: (PageData & { headers: Record<string, string>; creds: boolean })[];
@@ -524,7 +562,7 @@ export class GhostEngine implements Engine {
     const proc = await span('ghost-spawn', () => this.takeProc());
     const live: Live = {
       id: ctx.id, proc, ctx, docUrl: '', url: '', status: 0, method: 'GET', headers: {}, history: [], index: -1, session: {},
-      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), notes: [], data: [], hasPage: false, busy: 1, docs: 0, acted: -1,
+      lastUsed: Date.now(), queue: Promise.resolve(), netBytes: 0, net: new Map(), requestCount: 0, pendingUploadBytes: 0, notes: [], data: [], hasPage: false, busy: 1, docs: 0, acted: -1,
     };
     this.wire(live);
     const raced = this.sessions.get(ctx.id);
@@ -542,10 +580,18 @@ export class GhostEngine implements Engine {
 
   private wire(live: Live): void {
     const p = live.proc;
-    p.onNet = (m) => void this.subrequest(live, m);
+    p.onNet = (m) => {
+      const uploadBytes = m.body?.byteLength ?? 0;
+      if (live.net.has(m.rid) || ++live.requestCount > this.limits.maxRequests ||
+          live.net.size >= this.limits.maxRequests || live.pendingUploadBytes + uploadBytes > 32 << 20) {
+        p.stopForLimit('the page exceeded its pending request limit');
+        return;
+      }
+      live.pendingUploadBytes += uploadBytes;
+      void this.subrequest(live, m).finally(() => { live.pendingUploadBytes -= uploadBytes; });
+    };
     p.onNetCancel = (rid) => {
       live.net.get(rid)?.abort();
-      live.net.delete(rid);
     };
     p.onCookie = (v) => {
       if (live.docUrl) applyScriptCookie(live.ctx.jar, live.docUrl, v);
@@ -609,6 +655,7 @@ export class GhostEngine implements Engine {
       const signal = live.ctx.signal;
       // checked before the call is sent: a call left unawaited would reject unhandled when the page is dropped below
       if (signal?.aborted) throw new AwError('timeout', 'the step was cancelled');
+      live.requestCount = 0;
       const call = live.proc.call(msg, msg.budgetMs + Math.min(GRACE_MS, Math.max(1000, msg.budgetMs / 2)));
       if (!signal) return await call;
       let onAbort!: () => void;
@@ -648,8 +695,10 @@ export class GhostEngine implements Engine {
     else if (entry && entry.html) doc = { url: entry.url, status: entry.status ?? 200, headers: { 'content-type': entry.contentType || 'text/html' }, bytes: entry.html };
     else {
       const headers = { ...(nav.headers || {}) };
-      doc = await span('fetch', () => this.fetchFn(ctx, { ...nav, method, kind: 'document', site, maxBytes: this.opts.maxDocBytes ?? 10 << 20, headers }));
+      doc = await span('fetch', () => this.fetchFn(ctx, { ...nav, method, kind: 'document', site, initiator: initiator === 'page' ? live.docUrl : undefined, maxBytes: this.opts.maxDocBytes ?? 10 << 20, headers }));
     }
+    if (doc.bytes.byteLength > (this.opts.maxDocBytes ?? 10 << 20))
+      throw new AwError('too_large', 'the document exceeded its response size limit');
     op.bytes += doc.bytes.byteLength;
     const ctype = (doc.headers['content-type'] || '').split(';')[0].trim().toLowerCase() || sniff(doc.bytes);
     // a POST answered with a redirect ends on a GET (303, and 302/301 in practice)
@@ -719,7 +768,7 @@ export class GhostEngine implements Engine {
     live.notes = [];
     op.bytes += live.netBytes;
     live.netBytes = 0;
-    if (typeof res.url === 'string' && res.url.startsWith('http') && originOf(res.url) === origin) live.url = res.url;
+    if (pageUrl(res.url) && originOf(res.url) === origin) live.url = res.url;
     const nav = res.nav;
     if (nav) {
       if (hops >= MAX_HOPS) op.events.push('stopped following navigations after ' + MAX_HOPS + ' hops');
@@ -737,7 +786,7 @@ export class GhostEngine implements Engine {
       status: live.status,
       method: live.method,
       contentType: 'text/html',
-      doc: res.doc ? sanitizeDoc(res.doc) : { root: { t: 'html', c: [] }, meta: emptyMeta() },
+      doc: res.doc ?? { root: { t: 'html', c: [] }, meta: emptyMeta() },
       bytes: op.bytes,
       ms: Math.round(performance.now() - op.t0),
       events: events.length ? events : undefined,
@@ -770,7 +819,9 @@ export class GhostEngine implements Engine {
   private async subrequest(live: Live, m: NetReq): Promise<void> {
     const rid = +m.rid;
     const reply = (r: Omit<NetReply, 't' | 'rid'>) => {
+      const pending = live.net.get(rid);
       live.net.delete(rid);
+      if (pending?.signal.aborted) return;
       live.proc.send({ t: 'netr', rid, cookie: live.docUrl ? documentCookie(live.ctx.jar, live.docUrl) : '', ...r });
     };
     this.counters.requests++;
@@ -782,10 +833,10 @@ export class GhostEngine implements Engine {
     } catch {
       return reply({ error: 'invalid URL' });
     }
-    if (!/^https?:$/.test(url.protocol)) return reply({ error: 'URL scheme is not supported' });
+    if (!pageUrl(m.url)) return reply({ error: 'URL scheme or credentials are not supported' });
     const method = String(m.method || 'GET').toUpperCase();
-    if (!/^[A-Z]{1,16}$/.test(method) || method === 'CONNECT' || method === 'TRACE') return reply({ error: 'method not allowed' });
-    const pageOrigin = originOf(live.docUrl);
+    if (!/^[A-Z]{1,16}$/.test(method) || ['CONNECT', 'TRACE', 'TRACK'].includes(method)) return reply({ error: 'method not allowed' });
+    const pageOrigin = originOf(live.docUrl) || 'null';
     const same = url.origin === pageOrigin;
     const headers = cleanHeaders(Array.isArray(m.headers) ? m.headers.slice(0, 100) : []);
     const ab = new AbortController();
@@ -796,21 +847,42 @@ export class GhostEngine implements Engine {
     const ctype = headers['content-type'];
     const max = kind === 'style' ? 2 << 20 : 16 << 20;
     const referer = stripHash(live.url);
+    const accountResponse = (r: GhostResponse) => {
+      live.netBytes += r.bytes.byteLength;
+      if (r.bytes.byteLength <= max && live.netBytes <= 128 << 20) return true;
+      live.proc.stopForLimit('the page exceeded its network response size limit');
+      return false;
+    };
     try {
-      if (kind !== 'xhr') {
-        const r = await this.fetchFn(ctx, { url: url.href, method: 'GET', kind, site, referer, headers: { accept: headers.accept || '*/*' }, maxBytes: max });
-        live.netBytes += r.bytes.byteLength;
-        return reply({ url: r.url, status: r.status, headers: Object.entries(r.headers), body: r.bytes, redirected: r.redirected });
-      }
-      // fetch() / XMLHttpRequest: the same rules a browser applies
       if (m.mode === 'same-origin' && !same) return reply({ error: 'cross-origin request in same-origin mode' });
+      if (kind !== 'xhr') {
+        const cors = m.mode === 'cors';
+        const creds = m.credentials === 'include' || (m.credentials === 'same-origin' && same);
+        const r = await this.fetchFn(ctx, {
+          url: url.href, method: 'GET', kind, site, initiator: live.docUrl, referer, credentials: creds,
+          headers: { accept: headers.accept || '*/*', ...(cors && !same ? { origin: pageOrigin } : {}) },
+          sameOriginRedirects: cors || m.mode === 'same-origin' || m.credentials === 'same-origin',
+          redirectCors: cors && !same ? { origin: pageOrigin, credentials: creds } : undefined, maxBytes: max,
+        });
+        if ((cors || m.mode === 'same-origin' || m.credentials === 'same-origin') && originOf(r.url) !== url.origin)
+          return reply({ error: 'cross-origin redirect refused' });
+        if (cors && !same && !corsAllows(r.headers, pageOrigin, creds)) return reply({ error: 'blocked by CORS policy' });
+        if (!cors && originOf(r.url) !== pageOrigin) {
+          const type = r.headers['content-type']?.split(';')[0].trim().toLowerCase() ?? '';
+          if (kind === 'style' ? type !== 'text/css' : !/^(?:application|text)\/(?:x-)?(?:java|ecma)script$/.test(type))
+            return reply({ error: 'cross-origin resource has an unsupported content type' });
+        }
+        if (!accountResponse(r)) return;
+        return reply({ url: r.url, status: r.status, headers: responseHeaders(r.headers), body: r.bytes, redirected: r.redirected });
+      }
+      // fetch() / XMLHttpRequest
       const creds = m.credentials === 'include' || (m.credentials !== 'omit' && same);
       if (!same) headers.origin = pageOrigin;
-      if (!same && m.mode === 'no-cors' && !['GET', 'HEAD', 'POST'].includes(method)) return reply({ error: 'no-cors requests are limited to GET, HEAD and POST' });
+      if (m.mode === 'no-cors' && !isSimple(method, withoutOrigin(headers))) return reply({ error: 'no-cors requests require a safelisted method and headers' });
       if (!same && m.mode !== 'no-cors' && !isSimple(method, withoutOrigin(headers))) {
-        const names = Object.keys(withoutOrigin(headers)).sort();
+        const names = unsafeHeaderNames(withoutOrigin(headers));
         const pre = await this.fetchFn(ctx, {
-          url: url.href, method: 'OPTIONS' as any, kind, credentials: false, site, referer, maxBytes: 64 << 10,
+          url: url.href, method: 'OPTIONS' as any, kind, credentials: false, site, referer, maxBytes: 64 << 10, follow: false,
           headers: { origin: pageOrigin, 'access-control-request-method': method, ...(names.length ? { 'access-control-request-headers': names.join(',') } : {}) },
         });
         if (!(pre.status >= 200 && pre.status < 300) || !preflightAllows(pre.headers, pageOrigin, creds, method, names)) {
@@ -818,21 +890,22 @@ export class GhostEngine implements Engine {
           return reply({ error: 'CORS preflight refused' });
         }
       }
-      const r = await this.fetchFn(ctx, { url: url.href, method: method as any, kind, body, contentType: ctype, credentials: creds, site, referer, headers, maxBytes: max, own: live.docs === live.acted });
-      live.netBytes += r.bytes.byteLength;
+      const r = await this.fetchFn(ctx, { url: url.href, method: method as any, kind, body, contentType: ctype, credentials: creds, site, referer, headers, sameOriginRedirects: true, redirectCors: !same && m.mode === 'cors' ? { origin: pageOrigin, credentials: creds } : undefined, maxBytes: max, own: live.docs === live.acted });
+      if (!accountResponse(r)) return;
+      if (originOf(r.url) !== url.origin) return reply({ error: 'cross-origin redirect refused' });
       if (!same && m.mode === 'no-cors') return reply({ url: r.url, status: 0, headers: [], body: new Uint8Array(0) });
       if (!same && !corsAllows(r.headers, pageOrigin, creds)) {
         this.pageNote(live, `blocked by CORS: ${short(url.href)} does not allow ${pageOrigin}`);
         return reply({ error: 'blocked by CORS policy' });
       }
       if (isPageData({ method, status: r.status, mime: r.headers['content-type'], url: r.url, reqHeaders: headers })) keepData(data, { id: `g${rid}`, url: r.url, status: r.status, text: r.bytes.byteLength <= MAX_BODY ? Buffer.from(r.bytes).toString('utf8') : undefined, headers, creds });
-      return reply({ url: r.url, status: r.status, headers: Object.entries(same ? r.headers : exposed(r.headers)), body: r.bytes, redirected: r.redirected });
+      return reply({ url: r.url, status: r.status, headers: responseHeaders(same ? r.headers : exposed(r.headers, creds)), body: r.bytes, redirected: r.redirected });
     } catch (e: any) {
       if (e instanceof AwError && e.code === 'policy') {
         this.counters.blocked++;
         this.pageNote(live, `blocked by policy: ${short(url.href)} (${e.message})`);
       } else if (e instanceof AwError && e.code === 'too_large') this.pageNote(live, `skipped ${short(url.href)}: ${e.message}`);
-      return reply({ error: e instanceof Error ? e.message : String(e) });
+      return reply({ error: (e instanceof Error ? e.message : String(e)).slice(0, 400) });
     }
   }
 
@@ -856,6 +929,10 @@ const stripHash = (u: string) => u.split('#')[0];
 const short = (u: string) => (u.length > 100 ? u.slice(0, 97) + '…' : u);
 const dedupe = (a: string[]) => [...new Set(a)].slice(0, 20);
 
+function responseHeaders(headers: Record<string, string>): [string, string][] {
+  return Object.entries(headers).filter(([name]) => !/^set-cookie2?$/i.test(name));
+}
+
 function withoutOrigin(h: Record<string, string>): Record<string, string> {
   const { origin: _o, ...rest } = h;
   return rest;
@@ -873,7 +950,7 @@ function pickHeaders(h: Record<string, string>): Record<string, string> {
 }
 
 function cleanStore(s: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!s || typeof s !== 'object') return out;
   let size = 0;
   for (const [k, v] of Object.entries(s as Record<string, unknown>)) {
@@ -893,7 +970,7 @@ function cleanIntent(n: NavIntent, base: string): NavIntent | null {
   } catch {
     return null;
   }
-  if (!/^https?:/.test(url)) return null;
+  if (!pageUrl(url)) return null;
   const method = n.method === 'POST' ? 'POST' : 'GET';
   return {
     url, method, why: n.why, replace: !!n.replace,
@@ -904,23 +981,30 @@ function cleanIntent(n: NavIntent, base: string): NavIntent | null {
 
 const emptyMeta = (): DocMeta => ({ title: '', scripts: 0, json: [], links: [], noscript: '' });
 
-const NODE_KEYS = new Set(['t', 'a', 'c', 'x', 'h', 'sr', 'n', 'v', 'k', 'p']);
-
 /** the child is untrusted: rebuild its tree from known fields with bounded sizes */
 export function sanitizeDoc(d: Doc): Doc {
   let budget = 60000;
+  let chars = 0;
+  const charge = (s: string): string => {
+    chars += s.length;
+    if (chars > 20 << 20) throw new RangeError('document text budget exceeded');
+    return s;
+  };
   const node = (x: any, depth: number): LNode | null => {
-    if (!x || typeof x !== 'object' || typeof x.t !== 'string' || budget-- <= 0 || depth > 1024) return null;
-    const out: LNode = { t: x.t.slice(0, 64) };
+    if (budget-- <= 0 || depth > 512) throw new RangeError('document tree budget exceeded');
+    if (!x || typeof x !== 'object' || typeof x.t !== 'string') return null;
+    const out: LNode = { t: charge(x.t.slice(0, 64)) };
     if (out.t === '#text') {
-      out.x = typeof x.x === 'string' ? x.x.slice(0, 100_000) : '';
+      out.x = typeof x.x === 'string' ? charge(x.x.slice(0, 100_000)) : '';
     }
     if (x.a && typeof x.a === 'object') {
       const a: Record<string, string> = {};
       let n = 0;
-      for (const [k, v] of Object.entries(x.a)) {
-        if (typeof v !== 'string' || n++ > 64) continue;
-        a[k.slice(0, 64)] = v.slice(0, 4096);
+      for (const k in x.a) {
+        if (n++ >= 256) throw new RangeError('document attribute budget exceeded');
+        const v = x.a[k];
+        if (typeof v !== 'string' || n > 64) continue;
+        a[charge(k.slice(0, 64))] = charge(v.slice(0, 4096));
       }
       out.a = a;
     }
@@ -928,7 +1012,7 @@ export function sanitizeDoc(d: Doc): Doc {
     if (x.sr === 1) out.sr = 1;
     if (x.p === 1) out.p = 1;
     if (Number.isSafeInteger(x.n) && x.n > 0) out.n = x.n;
-    if (typeof x.v === 'string') out.v = x.v.slice(0, 10_000);
+    if (typeof x.v === 'string') out.v = charge(x.v.slice(0, 10_000));
     if (x.k === 0 || x.k === 1) out.k = x.k;
     if (Array.isArray(x.c)) {
       const c: LNode[] = [];
@@ -938,7 +1022,6 @@ export function sanitizeDoc(d: Doc): Doc {
       }
       out.c = c;
     }
-    void NODE_KEYS;
     return out;
   };
   const root = node(d && d.root, 0) || { t: 'html', c: [] };
@@ -948,7 +1031,7 @@ export function sanitizeDoc(d: Doc): Doc {
     title: str(m.title, 1000) ?? '',
     scripts: Number.isSafeInteger(m.scripts) ? m.scripts : 0,
     json: Array.isArray(m.json)
-      ? m.json.slice(0, 50).filter((j: any) => j && typeof j.text === 'string').map((j: any) => ({ id: str(j.id, 200) ?? '', type: str(j.type, 200) ?? '', text: j.text.slice(0, 2_000_000) }))
+      ? m.json.slice(0, 50).filter((j: any) => j && typeof j.text === 'string').map((j: any) => ({ id: str(j.id, 200) ?? '', type: str(j.type, 200) ?? '', text: charge(j.text.slice(0, 2_000_000)) }))
       : [],
     links: Array.isArray(m.links)
       ? m.links.slice(0, 200).filter((l: any) => l && typeof l.href === 'string').map((l: any) => {
