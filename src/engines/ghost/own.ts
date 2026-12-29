@@ -112,7 +112,7 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
 
   // ───────────── crypto.subtle: the keys stay here ─────────────
   const keys: CryptoKey[] = [];
-  const isKey = (v: any): v is CryptoKey => v instanceof (webcrypto as any).CryptoKey;
+  const isKey = (v: any): v is CryptoKey => v instanceof (globalThis as any).CryptoKey;
   const keyJson = (k: CryptoKey) => {
     keys.push(k);
     const alg: any = { ...k.algorithm };

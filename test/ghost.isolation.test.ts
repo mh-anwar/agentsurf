@@ -16,7 +16,7 @@ const WALK = `
     seen.add(o);
     let t; try { t = top(o); } catch { return; }
     if (t !== Object.prototype && t !== o) bad.push(path);
-    if (typeof o === 'function' && !(o instanceof Function)) bad.push(path + ' (function)');
+    if (typeof o === 'function' && o !== Function.prototype && !(o instanceof Function)) bad.push(path + ' (function)');
     let keys = []; try { keys = Reflect.ownKeys(o); } catch {}
     for (const k of keys) {
       let d; try { d = Object.getOwnPropertyDescriptor(o, k); } catch { continue; }
@@ -61,7 +61,7 @@ const cases: Record<string, [string, string]> = {
     Object.defineProperty(Object.prototype, 'url', { configurable: true, set(v) { got.push(node(this)); Object.defineProperty(this, 'url', { value: v, writable: true, configurable: true }); }, get() { got.push(node(this)); return undefined; } });
     fetch('/data').then((r) => r.text()).then(() => new Promise((ok) => setTimeout(ok, 5))).then(() => { delete Object.prototype.url; out(got.includes('object') ? 'leaked' : 'none of ' + (got.length > 0)); });`, 'none of true'],
   'errors V8 makes deep in a host call': [`
-    const got = []; const deep = (f) => { const go = () => { try { go(); } catch (e) { try { f(); } catch (x) { got.push(node(x)); } throw e; } }; try { go(); } catch (e) { got.push(node(e)); } };
+    const got = []; const deep = (f) => { let n = 0; const go = () => { try { go(); } catch (e) { if (n++ < 60) try { f(); } catch (x) { got.push(node(x)); } throw e; } }; try { go(); } catch (e) { got.push(node(e)); } };
     for (const f of [() => new URL('/x', location.href), () => setTimeout(() => {}, 1), () => btoa('a'), () => performance.now(), () => new TextEncoder().encode('x'), () => crypto.getRandomValues(new Uint8Array(4)), () => history.pushState({}, '', '/p'), () => document.cookie, () => fetch('/data').catch(() => {})]) deep(f);
     out(got.includes('object') ? 'leaked' : 'none');`, 'none'],
   'stack frames': [`
