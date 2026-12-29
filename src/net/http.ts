@@ -18,7 +18,7 @@ import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import { Agent, ProxyAgent, buildConnector } from 'undici';
 import { resolveText } from '../engines/text/document.ts';
-import { parseDom, parseHtml } from '../parse.ts';
+import { parseDom, parseHtml, parsePlainHtml } from '../parse.ts';
 import { domHost, walkPictures } from '../pictures/find.ts';
 import { importsOf, parseSheet, styleSources, type Sheet } from '../style.ts';
 import { hash } from '../tree.ts';
@@ -587,32 +587,38 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     let candidate: Parameters<typeof resolveText>[0] | undefined;
     if (html) {
       text = decodeBody(hop.body, ct.charset, true).text;
-      const dom = parseDom(text);
-      const sources = styleSources(dom, hop.url);
-      const hrefs = sources.sources.flatMap((x) => (x.href ? [x.href] : []));
-      // an empty shell goes on to a script engine: its stylesheets (seconds, on some sites) would be read for nothing
-      const bare = req.hollow && hrefs.length && thinText(dom) ? parseHtml(text, { dom, url: hop.url, sheets: new Map(), sources }) : undefined;
-      if (bare && await req.hollow!(bare, hop.status)) {
-        st.sheetSkips++;
-        out.doc = bare;
-      } else {
-        const sheets = await loadSheets(ctx, hrefs, hop.url, signal);
-        let unread = 0;
-        for (const v of sheets.values()) if (!v) unread++;
-        if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
-        out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
-      }
       if (method === 'GET' && !hop.truncated && !hop.error) out.fetched = { url: hop.url, status: hop.status, headers: out.headers!, bytes: hop.body };
-      out.pictures = () => walkPictures(domHost(dom, hop.url));
-      // An automatic read can consume one inline text script. Explicit engine
-      // choices, partial responses, external styles and policy decisions stay
-      // on the normal route. Never use a redirected page to restore a profile.
-      if (req.resolveText && out.fetched && hop.status === 200 && method === 'GET' && new URL(req.url).href === hop.url &&
-          ct.mime === 'text/html' && text.length <= 128 * 1024 && /^\s*<!doctype\s+html\s*>/i.test(text) &&
-          text.includes('textContent') && !text.includes('\0') && !sources.sources.length && out.doc.meta.scripts === 1 &&
-          (out.doc.meta.jsBytes ?? 0) <= 8192 && !ctx.net && !ctx.own && !ctx.emulate &&
-          !Object.keys(ctx.storage[new URL(hop.url).origin] ?? {}).length &&
-          !['content-security-policy', 'referrer-policy', 'refresh', 'content-disposition'].some(k => k in hop.headers)) candidate = dom;
+      const plain = parsePlainHtml(text);
+      if (plain) {
+        out.doc = plain;
+        out.pictures = () => ({ base: hop.url, items: [] });
+      } else {
+        const dom = parseDom(text);
+        const sources = styleSources(dom, hop.url);
+        const hrefs = sources.sources.flatMap((x) => (x.href ? [x.href] : []));
+        // an empty shell goes on to a script engine: its stylesheets (seconds, on some sites) would be read for nothing
+        const bare = req.hollow && hrefs.length && thinText(dom) ? parseHtml(text, { dom, url: hop.url, sheets: new Map(), sources }) : undefined;
+        if (bare && await req.hollow!(bare, hop.status)) {
+          st.sheetSkips++;
+          out.doc = bare;
+        } else {
+          const sheets = await loadSheets(ctx, hrefs, hop.url, signal);
+          let unread = 0;
+          for (const v of sheets.values()) if (!v) unread++;
+          if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
+          out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
+        }
+        out.pictures = () => walkPictures(domHost(dom, hop.url));
+        // An automatic read can consume one inline text script. Explicit engine
+        // choices, partial responses, external styles and policy decisions stay
+        // on the normal route. Never use a redirected page to restore a profile.
+        if (req.resolveText && out.fetched && hop.status === 200 && method === 'GET' && new URL(req.url).href === hop.url &&
+            ct.mime === 'text/html' && text.length <= 128 * 1024 && /^\s*<!doctype\s+html\s*>/i.test(text) &&
+            text.includes('textContent') && !text.includes('\0') && !sources.sources.length && out.doc.meta.scripts === 1 &&
+            (out.doc.meta.jsBytes ?? 0) <= 8192 && !ctx.net && !ctx.own && !ctx.emulate &&
+            !Object.keys(ctx.storage[new URL(hop.url).origin] ?? {}).length &&
+            !['content-security-policy', 'referrer-policy', 'refresh', 'content-disposition'].some(k => k in hop.headers)) candidate = dom;
+      }
     } else if (isTextual(mime)) {
       text = decodeBody(hop.body, ct.charset, mime.includes('xml')).text;
       out.body = { text };
