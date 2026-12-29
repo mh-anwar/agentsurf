@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { createRuntime, type RuntimeImpl, type RuntimeOptions } from './runtime.ts';
+import { deferredEngine } from './engines/deferred.ts';
 import { findDevice } from './devices.ts';
 import { createJar, createWireEngine, encodeForm } from './net/index.ts';
 import { createGuard, isPublicAddress, loadPolicy, scoreInjection, type Policy } from './guard/index.ts';
@@ -139,23 +140,21 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
 
   const want = (v: boolean | 'auto' | undefined, envName: string) => (v === undefined ? env[envName] !== '0' && env[envName] !== 'off' : v !== false);
   if (want(config.ghost, 'AGENTSURF_GHOST')) {
-    try {
+    engines.ghost = deferredEngine('ghost', async () => {
       const mod = await import('./engines/ghost/index.ts');
       // ghost page requests go through the wire engine's connection pool and its address check
-      engines.ghost = mod.createGhostEngine({ fetch: mod.defaultFetch({ dispatcher: wire.dispatcher }) });
-    } catch {
-      // the ghost engine or its DOM dependency is not installed: the other tiers still work
-    }
+      return mod.createGhostEngine({ fetch: mod.defaultFetch({ dispatcher: wire.dispatcher }) });
+    });
   }
   const noBrowser = /^(1|true|yes|on)$/i.test(env.AGENTSURF_NO_BROWSER ?? '');
   if (!noBrowser && want(config.chrome, 'AGENTSURF_CHROME_ENGINE')) {
-    try {
+    // The user's own browser through the agentsurf extension is a shared DevTools endpoint found through
+    // the bridge. AGENTSURF_EXTENSION=1 sends every session there; otherwise a session asks with engine('mine').
+    const viaExtension = config.extension ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_EXTENSION ?? '');
+    if (viaExtension) void import('./bridge/hub.ts').then((m) => m.bridgeEndpoint(env)).catch(() => {}); // listen now, so the extension is connected by the first call
+    userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTSURF_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')));
+    engines.chrome = deferredEngine('chrome', async (): Promise<Engine> => {
       const mod = await import('./engines/chrome/index.ts');
-      // The user's own browser through the agentsurf extension is a shared DevTools endpoint found through
-      // the bridge. AGENTSURF_EXTENSION=1 sends every session there; otherwise a session asks with engine('mine').
-      const viaExtension = config.extension ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_EXTENSION ?? '');
-      if (viaExtension) void import('./bridge/hub.ts').then((m) => m.bridgeEndpoint(env)).catch(() => {}); // listen now, so the extension is connected by the first call
-      userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTSURF_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')));
       const isolated = mod.createChromeEngine({
         ...common,
         noSandbox: config.requireSandbox ? false : undefined,
@@ -166,7 +165,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
       let own: Engine | undefined;
       const mine = () => (own ??= mod.createChromeEngine({ ...common, proxy: undefined, endpoint: 'extension:', shared: true }));
       const pick = (ctx: { own?: boolean }) => (ctx.own && !viaExtension ? mine() : isolated);
-      engines.chrome = {
+      return {
         tier: 'chrome',
         available: () => isolated.available(),
         open: (ctx, req) => pick(ctx).open(ctx, req),
@@ -196,32 +195,26 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
         // the isolated browser only: the user's own (engine('mine')) is never started ahead of need
         prewarm: (pages, keepMs) => isolated.prewarm(pages, keepMs),
       };
-    } catch {
-      // no chrome engine in this build
-    }
+    });
   }
 
   // Lightpanda: a separate binary (JS + DOM, no layout or pixels) driven over CDP; available() = the binary was found.
   // Interactive text reads can choose it automatically. AGENTSURF_LIGHT selects it for other eligible calls too.
   if (want(config.lightpanda, 'AGENTSURF_LIGHTPANDA')) {
-    try {
+    engines.lightpanda = deferredEngine('lightpanda', async () => {
       const mod = await import('./engines/lightpanda/engine.ts');
       // the proxy as configured: lightpanda cannot answer proxy auth, so it refuses one with credentials (chrome's copy has them stripped)
-      engines.lightpanda = mod.createLightpandaEngine({ ...common, proxy, env, allowPrivate: !!policy.allowPrivate });
-    } catch {
-      // no lightpanda engine in this build: ghost fills the light slot
-    }
+      return mod.createLightpandaEngine({ ...common, proxy, env, allowPrivate: !!policy.allowPrivate });
+    });
   }
 
   // Firefox and WebKit: creating them costs nothing; playwright-core is loaded the first time one is asked for
   for (const b of ['firefox', 'webkit'] as const) {
     if (noBrowser || !want(config[b], b === 'firefox' ? 'AGENTSURF_FIREFOX_ENGINE' : 'AGENTSURF_WEBKIT_ENGINE')) continue;
-    try {
+    engines[b] = deferredEngine(b, async () => {
       const mod = await import('./engines/playwright/index.ts');
-      engines[b] = mod.createPlaywrightEngine({ browser: b, images: common.images, proxied: !!proxy });
-    } catch {
-      // no playwright engine in this build
-    }
+      return mod.createPlaywrightEngine({ browser: b, images: common.images, proxied: !!proxy });
+    });
   }
   if (testEngine) engines[testEngine.tier] = testEngine;
   const asked = String(config.browser ?? env.AGENTSURF_BROWSER ?? '').toLowerCase().trim();
