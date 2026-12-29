@@ -167,7 +167,7 @@ function stubbed(o: { crowded?: boolean; noBrowser?: boolean; options?: RuntimeO
 }
 
 for (const [name, o, interactive, want] of [
-  ["an agent's script-built page goes from plain HTTP straight to the browser", {}, true, ['chrome']],
+  ["an agent's read of a script-built page goes from plain HTTP to our own page engine", {}, true, ['ghost']],
   ['with no browser installed the light engine reads it', { noBrowser: true }, true, ['ghost']],
   ['with the browser near its limit of pages the light engine takes it', { crowded: true }, true, ['ghost']],
   ['a light engine that was asked for keeps its place', { options: { light: 'ghost' } }, true, ['ghost']],
@@ -187,7 +187,7 @@ test('a page that comes out blank from the fetched HTML is asked for by the brow
   const { rt, opened } = stubbed({ blankFromHave: true });
   const r = await rt.run('a', `open('${base}/app')`, { interactive: true });
   assert.match(r.text, /Read by chrome/);
-  assert.deepEqual(opened, [{ tier: 'chrome', have: true }, { tier: 'chrome', have: false }]);
+  assert.deepEqual(opened, [{ tier: 'ghost', have: true }, { tier: 'chrome', have: true }, { tier: 'chrome', have: false }]);
   await rt.close();
 });
 
@@ -199,10 +199,11 @@ test('the browser gets ready while plain HTTP is asked only for a site that prob
   rt.deps.atlas = createAtlas(rt.deps.store, { flushEveryMs: 0 });
   await rt.run('a', `open('${base}/read')`, { interactive: true });
   assert.equal(ahead, 0, 'nothing is known of the site: a reader of static pages never starts a browser');
-  await rt.run('b', `open('${base}/app')`, { interactive: true });
+  // (a program of reads alone would use the light engine, and start no browser at all)
+  await rt.run('b', `open('${base}/app'); expect(not='zzz')`, { interactive: true });
   assert.equal(ahead, 0);
   assert.equal(opened.length, 1);
-  await rt.run('c', `open('${base}/app')`, { interactive: true });
+  await rt.run('c', `open('${base}/app'); expect(not='zzz')`, { interactive: true });
   assert.equal(ahead, 1, 'its last visit needed the browser');
   await rt.run('d', `open('${base}/read')`, { interactive: true });
   assert.equal(ahead, 1, 'another page of the site read without one before');

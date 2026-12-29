@@ -2,7 +2,7 @@
 
 # agentsurf
 
-**Use fewer tokens for web tasks.** agentsurf lets an AI agent open a page, click and find the answer in one MCP call or CLI command.
+**Let your AI agent use the web without burning through tokens.** Open a page, click and find the answer in one MCP call or CLI command.
 
 <!-- figures:lead -->
 <picture>
@@ -31,7 +31,7 @@ For a live page, try `npx -y agentsurf run "open('example.com'); find('documenta
 
 Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot` for screenshots.
 
-## How it works
+## Why it's better
 
 <!-- figures:why -->
 - **Several steps share one call.** The model can ask for the price without reading each intermediate page:
@@ -43,10 +43,10 @@ Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot`
 - **It gets into more sites.** On the 24 sites in our test that block basic tools, agents finished 21 tasks with agentsurf, 5 with Chrome DevTools MCP and 4 with Playwright MCP.
 - **Model cost in this run.** $0.0038 per task, against $0.0086 with Playwright MCP and $0.0102 with Chrome DevTools MCP.
 - **Check the result.** Use `expect()` to check the page after a click or form submission.
-- **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.
+- **It's light.** Static pages use plain HTTP. Pages built by JavaScript run on agentsurf's own page engine, which is part of the package. Chrome starts for screenshots and layout checks.
 <!-- /figures -->
 
-To keep Chrome, Firefox and WebKit off entirely, pass `--no-browser` or set `AGENTSURF_NO_BROWSER=1`. The [built-in text reader](docs/GUIDE.md#built-in-text-updates) handles simple scripted text updates over HTTP, even on a minimal install. For other JavaScript pages, Ghost and Lightpanda are optional. To add Lightpanda, run `npx -y agentsurf lightpanda install`. Screenshots and layout checks need a full browser.
+To keep Chrome, Firefox and WebKit off entirely, pass `--no-browser` or set `AGENTSURF_NO_BROWSER=1`. JavaScript pages still work: their scripts run on the [built-in page engine](docs/GUIDE.md#the-built-in-page-engine), with nothing else to install. Screenshots and layout checks need a full browser.
 
 ## See the difference
 

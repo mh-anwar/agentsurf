@@ -206,7 +206,7 @@ In our WebBench run, agents using agentsurf **finished {{hard.playwright-mcp.mor
 - **It gets into more sites.** On the {{hard.closed.sites}} sites in our test that block basic tools, agents finished {{hard.agentsurf.closed}} tasks with agentsurf, {{hard.chrome-devtools-mcp.closed}} with Chrome DevTools MCP and {{hard.playwright-mcp.closed}} with Playwright MCP.
 - **Model cost in this run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
 - **Check the result.** Use \`expect()\` to check the page after a click or form submission.
-- **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.`, 'README why'),
+- **It's light.** Static pages use plain HTTP. Pages built by JavaScript run on agentsurf's own page engine, which is part of the package. Chrome starts for screenshots and layout checks.`, 'README why'),
   demo: fill(`Both got it right. **agentsurf read {{demo.agentsurf.tokens}} tokens, Playwright MCP {{demo.playwright-mcp.tokens}}.** Each is the median of {{demo.repeats}} runs, and [every call is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
     fill('**{{hard.of}} real tasks on {{hard.sites}} live websites:**', 'README hard'), '',

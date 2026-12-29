@@ -226,7 +226,7 @@ export function installPage(win: any, host: any, K: any): void {
   K.onAttr.link = (el: any, name: string) => {
     if (name === 'href' || name === 'rel' || name === 'disabled') linked(el);
   };
-  K.onAttr.base = () => void K.ver++;
+  K.onAttr.base = K.inserted.base = K.removed.base = () => void K.bases++;
 
   // ───────────── frames ─────────────
   // The markup of a frame from the page's own site is read, its scripts are not run.

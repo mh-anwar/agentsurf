@@ -29,7 +29,7 @@ and deletes the record. Closing the pool drains all sessions and closes its engi
 | Build a typed program | Immutable step builder | Execution submits one bounded DSL program |
 | Static document or form | HTTP and HTML compiler | Automatic sessions can escalate for scripts or interaction |
 | [Simple text updates](GUIDE.md#built-in-text-updates) | Bounded selector and expression parser over the HTTP document | Unsupported documents follow normal engine selection |
-| Lightweight scripts | Ghost or an installed Lightpanda | Layout and pixels require Chrome |
+| Lightweight scripts | Ghost, our own page engine | Layout and pixels require Chrome |
 | Browser interaction | AgentSurf's CDP transport and page driver | An isolated context starts when a page is needed |
 | Existing Playwright handles, Firefox or WebKit | Optional Playwright adapter | Requires separate driver and browser installation |
 
@@ -77,7 +77,7 @@ and [benchmark evidence](../bench/RESULTS.md) before making performance or featu
 
 | Layer | What it does | Where |
 |---|---|---|
-| Engines | Load a page cheapest first: `wire` (HTTP, no JS), then one *light slot* (`ghost`: JS + DOM, no pixels, virtual time; or the optional `lightpanda`, same idea in a separate binary), then a real browser (`chrome` over raw CDP, or firefox/webkit) | `src/net`, `src/engines` |
+| Engines | Load a page cheapest first: `wire` (HTTP, no JS), then one *light slot* (`ghost`: our own JS + DOM engine, no pixels, virtual time; or the optional `lightpanda`, same idea in a separate binary), then a real browser (`chrome` over raw CDP, or firefox/webkit) | `src/net`, `src/engines` |
 | Compiler | Any document → a `Page`: a flat list of `Block`s with inline actionables (`Act`) | `src/parse.ts`, `src/compile.ts`, `src/readers` |
 | Renderer | `Page` → bounded text. Stable numeric refs, "never show the same line twice", `find` | `src/render.ts` |
 | Programs | The mini-language: several steps per call, fan-out, extraction, expectations | `src/dsl.ts`, `src/runtime.ts`, `src/extract` |
@@ -127,16 +127,13 @@ one tier up **only if the request was a GET**. A step that needs scripting (an `
 `js: true`) from the wire tier re-opens the current page one tier up, again only if that page was
 reached by GET. A POST result is never replayed; the runtime fails loudly instead.
 
-**Agent reads.** A program of text reads can use an installed Lightpanda when scripts are needed.
-`RunCtx.lightRead()` checks the program, session identity, engine selection and network configuration.
-An eligible read also skips speculative browser startup. The [routing benchmark](../bench/lightpanda/routing.ts)
-compares this path to the same work with Lightpanda disabled and with full browsers disabled.
+**Agent reads.** A program of text reads uses `ghost` when scripts are needed. `RunCtx.lightRead()` checks the
+program, session identity, engine selection and network configuration. An eligible read also skips speculative
+browser startup. Lightpanda is only used when it is asked for.
 
-Other interactive calls generally go from HTTP straight to a full browser. In the
-[first-open study](research/FIRST-OPEN.md), trying ghost before Chrome delayed many reads.
-Ghost keeps its place without a browser, when the browser's contexts are two thirds taken
-(`Engine.crowded`), in the user's own browser and in test runs. Setting `AGENTSURF_LIGHT` explicitly
-selects the light engine for eligible sessions.
+Other interactive calls generally go from HTTP straight to a full browser. Ghost keeps its place without a browser,
+when the browser's contexts are two thirds taken (`Engine.crowded`), in the user's own browser and in test runs.
+Setting `AGENTSURF_LIGHT` explicitly selects the light engine for eligible sessions.
 
 **One request for the page.** `wire` hands the HTML it fetched to the next engine (`NavRequest.have`), which
 answers its first document request with it. Not a bot wall, a challenge, a status other than 200, a page of a session with
@@ -178,8 +175,7 @@ identity may be dropped when another presents it. These sessions use `ghost` or 
 its try time, out of memory, a bot wall, a script challenge). Escalation skips that engine on those
 origins and goes to the browser. An origin that is a misfit for `ghost` is not one for
 `lightpanda`: `ghost` is judged on page weight (`ghostUnfit`: script count and bytes), `lightpanda`
-only on a script challenge (HTTP 202 with scripts) up front, because it is not slow on large
-bundles the way jsdom is. `AGENTSURF_GHOST_TRY_MS` / `AGENTSURF_LIGHTPANDA_TRY_MS` set how long each
+only on a script challenge (HTTP 202 with scripts) up front. `AGENTSURF_GHOST_TRY_MS` / `AGENTSURF_LIGHTPANDA_TRY_MS` set how long each
 gets.
 
 The top rung is a *real browser*: `chrome` (raw CDP, the default), or `firefox` / `webkit` (driven
@@ -191,6 +187,27 @@ so their output is identical. If a real browser is shown a bot wall (`browserWal
 installed browser. Playwright does not route redirect hops, so the firefox/webkit engines check a
 hop as the browser follows it and retire the page if the guard refuses it (chrome refuses the hop
 before it is sent).
+
+### The ghost engine and its DOM
+
+Each live page is a child process under Node's permission model (`child.ts`), with a heap limit, a CPU budget per task
+and no network of its own: every request goes to the parent (`engine.ts`), which applies the guard, cookies and CORS.
+Inside it the page gets a V8 context of its own, and `own.ts` evaluates our DOM **in that context**: `dom/events`,
+`nodes`, `select`, `parse`, `css`, `html`, `forms`, `window`, `xpath`, `page`, then `surface.ts` (fetch, observers, timers).
+
+- The page's global is a plain V8 global (`vm.constants.DONT_CONTEXTIFY`), not an object behind interceptors. In a loop
+  over a global variable that is about 250 times faster.
+- DOM objects are the page's own objects. There are no wrappers to cross on each call, and nothing of the page process's
+  realm for a page to hold: only primitives and copied bytes pass through `host` (`test/ghost.isolation.test.ts`).
+- A waiting process has the next page's context built already, so a page does not wait for it.
+- State on nodes sits under symbols, live collections are computed when read and kept until the tree changes (`K.ver`),
+  selectors are compiled once, and the cascade is indexed by id, class and tag.
+- There is no layout. The extractor judges off-screen and clipped text from the computed style (`cascade` in
+  `src/inpage/extract.ts`), container size queries are asked of the window, and observers report everything visible.
+
+`AGENTSURF_GHOST_DOM=jsdom` runs the same engine on jsdom, from a source checkout only, to compare the two
+([bench/apps](../bench/apps/README.md)). How the parts of the DOM fit
+together is in [its contract](../src/engines/ghost/dom/CONTRACT.md).
 
 ### The lightpanda engine
 

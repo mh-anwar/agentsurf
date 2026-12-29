@@ -807,7 +807,7 @@ export class RunCtx {
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
-        // So does the built-in one when its page process will not start (jsdom not readable where it was installed).
+        // So does the built-in one when its page process will not start (its files not readable where it was installed).
         const engineFault = e instanceof AwError && e.code === 'internal' && isLight(tier) || tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
         // the machine's own network came or went (Wi-Fi, a VPN): nothing to do with the site, and over in a moment
         if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {

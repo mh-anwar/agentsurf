@@ -27,6 +27,7 @@ export function installNodes(win: any, host: any, K: any): void {
   const { defineProperty } = Object;
   /** bumped by every change to a tree or an attribute: what is cached against it is still right while it stands */
   K.ver = 1;
+  K.bases = 1;
 
   // ───────────── live lists ─────────────
   const isIndex = (k: any): boolean => typeof k === 'string' && k.length < 10 && /^(0|[1-9]\d*)$/.test(k);
@@ -1513,11 +1514,13 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     get baseURI() {
       const st = (this as any)[ST];
-      if (st.baseAt !== K.ver) {
+      // looked up again only after a <base> came, went or changed (or the document's address did)
+      if (st.baseAt !== K.bases || st.baseFor !== st.url) {
         const b = K.select('base[href]', this, true)[0];
         const url = st.url === 'about:blank' && this !== win.document ? win.document[ST].url : st.url;
         st.base = (b && host.url(attrOf(b, 'href') || '', url)?.split('\n')[0]) || url;
-        st.baseAt = K.ver;
+        st.baseAt = K.bases;
+        st.baseFor = st.url;
       }
       return st.base;
     }

@@ -144,19 +144,19 @@ test('a script outside the grammar falls back with the original document, and pi
   if (!findBrowser()) return t.skip('Chrome unavailable');
   const site = await serve({
     '/supported': app,
-    '/extra': app.replace('</script>', `;document.title = "Browser ran";</script>`),
+    '/extra': app.replace('</script>', `;document.title = "Engine ran";</script>`),
     '/items': (_, res) => { res.writeHead(200, { 'content-type': 'application/json' }).end(body('Peach')); },
   });
   t.after(site.close);
   const rt = await createAgentsurf({ ...config, requireSandbox: true, lightpanda: false, env: { ...config.env, PATH: process.env.PATH, AGENTSURF_CHROME: process.env.AGENTSURF_CHROME } });
   t.after(() => rt.close());
-  for (const [id, path, tier] of [['auto', 'supported', 'wire'], ['extra', 'extra', 'chrome'], ['pinned', 'supported', 'chrome']]) {
+  for (const [id, path, tier] of [['auto', 'supported', 'wire'], ['extra', 'extra', 'ghost'], ['pinned', 'supported', 'chrome']]) {
     if (id === 'pinned') await rt.run(id, "engine('chrome')", interactive);
     const r = await rt.run(id, `open('${site.url}/${path}'); expect('Stock Peach')`, interactive);
     assert.ok(r.ok, r.text);
     assert.equal(r.stats.tier, tier);
     assert.match(r.text, /3 items/);
-    if (id === 'extra') assert.match(r.text, /Browser ran/);
+    if (id === 'extra') assert.match(r.text, /Engine ran/);
   }
   assert.deepEqual(site.hits.filter(h => !h.includes('favicon')), ['GET /supported', 'GET /items', 'GET /extra', 'GET /items', 'GET /supported', 'GET /items']);
 });
