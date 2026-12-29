@@ -57,3 +57,15 @@ The command must also reject three intentionally unsafe variants. One ignores ve
 one ignores destination permission, and one returns a consumed approval to the queue. The variants
 exist only in the verification script. These checks establish that the stated properties distinguish
 those faults. They do not prove the rest of agentsurf correct.
+
+## Typed input boundaries
+
+The same command runs a bounded exhaustive check of the typed builder through the production parser.
+Each input goes into a positional field value, an assertion option and a search term in a single
+three-step program. The parsed verbs, argument counts, option keys, targets and values must match
+the expected program exactly.
+
+The check covers each of the 65,536 individual UTF-16 code units (including lone surrogates) and
+30,941 strings of zero to four tokens over a 13-token alphabet of delimiters, escapes, spacing and
+command fragments. The two sets overlap. Longer strings, the semantics of dynamic selectors, browser
+actions, and untrusted raw DSL programs are outside this check.
