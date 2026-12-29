@@ -6,7 +6,7 @@ title: ''
 
 <!-- Public, including your GitHub username. Use invented examples only.
 Remove private URLs, names, paths, page text and secrets. Omit raw logs and attachments.
-For security vulnerabilities use private reporting. -->
+Report security vulnerabilities privately at https://github.com/mh-anwar/agentsurf/security/advisories/new. -->
 
 ### Expected behavior
 
