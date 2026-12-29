@@ -93,3 +93,21 @@ The largest win came from HTTP sign-in. The activity step, which creates a new i
 context for agentsurf while the other tools reuse pages, still took longer. With
 `AGENTSURF_LIGHT=ghost` a separate nine-round check passed all 45 agentsurf tasks using only
 HTTP and Ghost. That result covers this synthetic fixture and its exact request trace.
+
+## Navigation planning and readiness checks
+
+With navigation planning enabled, an 18-round run on Linux x64, Node 24.24.0, Chromium
+159, playwright-core 1.66.1 and agent-browser 0.45.1 produced the results below. The
+tasks contain no visual checks, so they should retain the HTTP path through login.
+
+| Tool | Passed | Total ms | Activity median ms | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| agentsurf | 90/90 | 1,966 | 58.4 | 3,510 |
+| playwright | 90/90 | 5,656 | 47.1 | 3,978 |
+| agent-browser | 90/90 | 5,866 | 26.5 | 6,408 |
+
+Every scripted activity read made one API request. This sample favors HTTP sign-in.
+All three tied on correctness, and the scripted page still took longer in agentsurf.
+The first positive text probe now runs after 17 ms of network quiet, subject to DOM
+stability and pending requests. Activity medians varied between runs, so the comparison
+does not establish a speedup from that timing change.

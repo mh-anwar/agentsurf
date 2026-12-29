@@ -3,7 +3,7 @@ export * from './steps.mjs';
 
 export type SurfEngine = 'wire' | 'ghost' | 'lightpanda' | 'chrome';
 export interface SurfOptions {
-  /** Auto starts with HTTP. A named engine disables the other script engines. */
+  /** Auto can start directly in Chrome for browser checks in the same program. A named engine disables the other script engines. */
   engine?: 'auto' | SurfEngine;
   /** Enable access to private addresses for trusted local fixtures. */
   allowPrivate?: boolean;

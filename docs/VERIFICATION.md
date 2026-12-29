@@ -82,3 +82,15 @@ This covers main-frame events with distinct loader and request IDs. Subframe nav
 absent network notifications and browser cache behavior are outside the finite model.
 A separate Chrome test delays the commit callback until a placeholder is issued and verifies
 the real image is retrieved exactly once when JavaScript requests its dimensions.
+
+## Navigation planning
+
+The [navigation checker](../scripts/verify/navigation.ts) enumerates every suffix of zero
+through four steps over 16 parsed instructions after an open. An independent monitor
+remembers the first browser requirement before a boundary. In all **69,905 programs** the
+production planner must return that requirement, or none when the scan stopped first.
+The alphabet covers switching tabs, accounts and engines, navigating, clicking a link,
+heading and text assertions, a field value that resembles a command, and all six reasons
+to select a browser. The model covers these instruction forms only. It cannot predict
+a site's event handlers or a future call. [Integration tests](../test/firstopen.test.ts)
+exercise engine pins, denied navigation, delayed scripts and a one-use page.

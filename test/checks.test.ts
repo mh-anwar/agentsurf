@@ -178,7 +178,8 @@ describe('overflow()', { concurrency: false }, () => {
   });
 
   it('moves a page fetched without scripts to chrome, with a note', async () => {
-    const r = await run('ov7', `open('${base}/fits'); overflow()`);
+    await run('ov7', `open('${base}/fits')`);
+    const r = await run('ov7', 'overflow()');
     assert.match(r.text, /note: overflow\(\) needs a real browser: this page was reopened in chrome/, r.text);
     assert.equal(r.stats.tier, 'chrome');
   });

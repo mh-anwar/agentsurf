@@ -102,7 +102,7 @@ export interface LazyMark {
 export interface SettleOptions {
   /** On a read-only navigation the caller provided its own positive readiness condition. */
   readyText?: string;
-  /** Allow a fully loaded static document to satisfy a text-only read. */
+  /** Allow a fully loaded inert document to satisfy a read or inspection. */
   staticRead?: boolean;
   /** absolute time (ms) by which we must return whatever is there */
   deadline: number;
@@ -2591,7 +2591,11 @@ export class PageDriver {
     const gateMs = fast?.gateMs ?? 0;
     // since when the DOM has kept changing with the network idle (0: it has not, or the network was busy since)
     let domBusyFrom = 0;
-    let goalAt = o.readyText ? 24 : o.staticRead ? 1 : Infinity;
+    // readySample independently requires 16 ms without DOM mutations. Probe
+    // after one frame of network quiet, keeping the later checks for slow renders.
+    const probes = [17, 24, 45, 85];
+    let probe = 0;
+    let goalAt = o.readyText ? probes[0] : o.staticRead ? 1 : Infinity;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     const textStill = async (): Promise<boolean> => {
@@ -2655,6 +2659,8 @@ export class PageDriver {
         const plain = await this.look<boolean>(`document.readyState === 'complete' && document.body && !__awq.active &&
           !document.querySelector('script,iframe,frame,embed,object,svg,meta[http-equiv],[aria-busy="true"]') &&
           document.getElementsByTagName('*').length < 2500 &&
+          !document.querySelector('video,audio,[loading="lazy"],[autofocus]') &&
+          !document.getAnimations().length && document.fonts.status === 'loaded' &&
           !/\\son[a-z]+\\s*=/i.test(document.documentElement.outerHTML) && !__awh.working()`);
         if (plain && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) > 0) {
           ended('static');
@@ -2668,19 +2674,20 @@ export class PageDriver {
       const gated = gateMs > 0 && now - since >= gateMs && untouched();
       // Count time spent reading the text towards network quiet.
       const idle = this.netIdle(o.readyText || o.staticRead ? Date.now() : now, since);
-      if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
+      if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl && !this.awaitsAnswer()) {
         const seq = this.navSeq;
         const sample = await this.look<string>('__awh.readySample()');
         // An empty sample can mean a busy region or a pending render. Give it one more
         // chance after a short client-side delay, without rescanning a settled text page.
-        if (goalAt === 85 && sample === '') goalAt = 165;
-        else goalAt = goalAt === 24 ? 45 : goalAt === 45 ? 85 : Infinity;
+        goalAt = probes[++probe] ?? (probe === probes.length && sample === '' ? 165 : Infinity);
         const ready = typeof sample === 'string' && sample.includes(o.readyText.toLowerCase().replace(/\s+/g, ' '));
-        if (ready && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) >= 24) {
+        if (ready && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) >= probes[0] && !this.awaitsAnswer()) {
           ended('goal');
           return;
         }
       }
+      // The text probe can cover the last millisecond needed for the static check.
+      if (o.staticRead && idle >= goalAt && staticIdle < goalAt && this.loadAt && !this.popupUrl) continue;
       if (idle < netQuiet && !gated) {
         domBusyFrom = 0;
         await sleep(Math.max(5, Math.min(netQuiet - idle, goalAt > idle ? goalAt - idle : 50, 50, end - now)));

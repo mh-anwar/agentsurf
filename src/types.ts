@@ -189,7 +189,7 @@ export interface NavRequest {
   enough?: (doc: Doc) => boolean;
   /** An interactive open followed only by a positive text expectation can settle on that text. */
   readyText?: string;
-  /** Allow a fully loaded static document to satisfy a text-only read. */
+  /** Allow a fully loaded inert document to satisfy a read or inspection. */
   staticRead?: boolean;
   /** gives this one request up (the call goes on) */
   signal?: AbortSignal;

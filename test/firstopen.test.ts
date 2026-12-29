@@ -35,6 +35,7 @@ before(async () => {
     hits.push(path);
     const html = (body: string, status = 200, headers: Record<string, string> = {}) => void res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }).end(body);
     if (path === '/slow.css') return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/css' }).end('b{color:red}'), 1200);
+    if (path === '/ticket') return html(`<!doctype html><main><h1>${count(path) === 1 ? 'Ticket available' : 'Ticket expired'}</h1><p>Keep this page open for inspection.</p></main>`);
     if (path === '/ephemeral') return html(`<main>Old balance</main><script>setTimeout(() => document.querySelector('main').textContent = 'Current balance', 150); document.currentScript.remove()</script>`);
     if (path === '/app') return html(SHELL(DRAW), 200, { 'set-cookie': `sid=${count('/app')}; HttpOnly` });
     if (path === '/moved') return void res.writeHead(302, { location: '/app2' }).end();
@@ -131,7 +132,7 @@ test('load times are the site\'s own: a program that measures loads from the sit
   try {
     hits.length = 0;
     const a = await rt.run('a', `open('${base}/app'); perf()`, { interactive: true });
-    assert.equal(count('/app'), 2, a.text);
+    assert.equal(count('/app'), 1, a.text);
     assert.match(a.text, /TTFB \d/);
     await rt.run('b', `open('${base}/app')`, { interactive: true });
     const later = (await rt.run('b', 'perf()', { interactive: true })).text;
@@ -311,4 +312,50 @@ test('a script that removes itself can still update a subsequent read on the sam
   assert.equal(r.stats.tier, 'chrome');
   assert.match(r.text, /Current balance/);
   assert.doesNotMatch(r.text, /Old balance/);
+});
+
+test('a screenshot uses the first document and teaches no browser requirement to text reads', { skip: !browser }, async (t) => {
+  const rt = await boot({ ghost: false, cache: false, atlas: true });
+  t.after(() => rt.close());
+  hits.length = 0;
+  const run = (src: string) => rt.run('ticket', src, { interactive: true });
+  const shot = await run(`open('${base}/ticket'); expect('Ticket available'); shot(); expect('Ticket available', timeout=0)`);
+  assert.ok(shot.ok, shot.text);
+  assert.ok(shot.images?.[0]?.data);
+  assert.equal(count('/ticket'), 1);
+  assert.equal(rt.metrics().planned_pixels, 1);
+  const read = await run(`open('${base}/ticket', fresh=1); expect('Ticket expired')`);
+  assert.ok(read.ok, read.text);
+  assert.equal(read.stats.tier, 'wire');
+  assert.equal(count('/ticket'), 2);
+});
+
+test('only the open whose page needs layout goes to Chrome, including delayed script results', { skip: !browser }, async (t) => {
+  const rt = await boot({ ghost: false, cache: false });
+  t.after(() => rt.close());
+  hits.length = 0;
+  const r = await rt.run('two', `open('${base}/read'); expect('Short'); open('${base}/ephemeral'); overflow(); expect('Current balance', timeout=0)`, { interactive: true });
+  assert.ok(r.ok, r.text);
+  assert.equal(rt.metrics().chrome_opens, 1);
+  assert.equal(rt.metrics().planned_layout, 1);
+  assert.equal(count('/ephemeral'), 1);
+  assert.equal(count('/read'), 1);
+});
+
+test('a browser plan respects engine pins and still checks the destination before dispatch', async (t) => {
+  const { rt, opened } = stubbed({});
+  t.after(() => rt.close());
+  const pinned = await rt.run('pin', `engine('wire'); open('${base}/read'); expect('Missing', timeout=0); shot()`);
+  assert.equal(pinned.ok, false);
+  assert.equal(pinned.stats.tier, 'wire');
+  assert.deepEqual(opened, []);
+  const make = rt.deps.createGuard;
+  rt.deps.createGuard = (...args) => ({
+    ...make(...args),
+    checkStep: async () => ({ ok: false, reason: 'blocked by fixture policy' }),
+  });
+  const denied = await rt.run('deny', `open('${base}/ticket'); shot()`);
+  assert.match(denied.text, /blocked by fixture policy/);
+  assert.equal(denied.ok, false);
+  assert.deepEqual(opened, []);
 });

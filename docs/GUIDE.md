@@ -499,7 +499,10 @@ try {
 }
 ```
 
-Omit `engine` for automatic selection starting with HTTP. Only set `allowPrivate` for trusted
+Omit `engine` for automatic selection. Text reads normally start with HTTP. Put a screenshot,
+layout check or role assertion in the same program as `open()` so automatic mode can use
+Chrome from the first request. If the URL works only once and you need to inspect it across
+calls, choose `engine: 'chrome'` before opening it. Only set `allowPrivate` for trusted
 local fixtures. Pass `viewport: { width: 360, height: 740 }` for a sized Chrome page. A named
 engine disables the other script engines for the whole pool, including explicit switches.
 HTTP remains available for networking. Missing engines fail at creation.

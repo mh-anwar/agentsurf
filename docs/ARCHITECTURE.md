@@ -138,6 +138,15 @@ page that comes out blank or as a wall is asked for once more by the browser its
 probably needs the browser, it is started while `wire` is still asking. A blank page nobody took within a minute is
 closed again, and the browser with it. Nothing else starts a browser ahead of need.
 
+**Planning a browser read.** For a web URL in automatic mode, the [planner](../src/navigation.ts)
+scans from the open through known same-page steps. An upcoming screenshot, layout check,
+live locator, coordinate action, performance measurement or diagnostic assertion can start the
+navigation directly in Chromium. Engine pins, explicit light-engine choices, other configured
+browsers and attached profiles keep their normal routing. An unknown instruction, another
+navigation, a tab switch or a profile change ends the scan. The runtime counts the reason
+(for example, `planned_pixels`) and leaves these loads out of the site's engine history.
+Every step still checks its own capabilities. A separate call can still require reopening a page.
+
 **Capabilities.** Each engine declares `EngineCaps` (`src/types.ts`): `pixels`, `layout`, `coords`,
 `upload`, `download`, `emulate`, `intercept`, `pdf`. A missing cap is `false`; a browser without
 caps has all of them. A step that needs one (a screenshot needs `pixels`, a click at x,y needs

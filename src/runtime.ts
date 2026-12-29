@@ -13,6 +13,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
+import { browserNeed, type BrowserNeed, LAYOUT_JS } from './navigation.ts';
 import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
@@ -26,7 +27,7 @@ import { arranged } from './arranged.ts';
 import { actText, blockText, words } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
-import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
+import { BUDGET_KEYS, CHECK_KEYS, wantsLocator } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, withoutFields, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
@@ -54,7 +55,7 @@ import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
 import { isToolsEvent } from './webmcpline.ts';
-import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, pressText, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, checkoutSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -343,6 +344,8 @@ export class RunCtx {
   lastStep = false;
   /** the step after the one now running */
   next?: Step;
+  /** The first browser requirement following this open, if known. */
+  need?: BrowserNeed;
   /** this run opened a page only to search from it: its scripts were not run, or it was not loaded at all (went: the words) */
   passed?: { url: string; went?: string };
   images: { mime: string; data: string }[] = [];
@@ -734,7 +737,7 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean; searchProbe?: Loaded }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; planned?: BrowserNeed; push?: boolean; checked?: boolean; passing?: boolean; searchProbe?: Loaded }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
@@ -746,6 +749,8 @@ export class RunCtx {
     if (method === 'GET' && this.baseline && (this.rec.signedIn || this.rec.own || this.rt.opts.userBrowser || this.jar.has(req.url))) this.baseline = undefined;
     // `tier` pins the engine; `from` only says where to start (escalation may still go further up)
     let tier = o?.tier ?? o?.from ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
+    // A screenshot or layout request says nothing about what a future text read needs.
+    if (o?.planned) this.rt.count('planned_' + o.planned);
     const pinned = !!o?.tier || !!this.rec.engine;
     // A same-call site search has already fetched this GET. Never substitute it for a selected
     // script engine, a redirect target, or any subsequent navigation.
@@ -878,7 +883,7 @@ export class RunCtx {
         const alt = await this.otherBrowser(tried);
         this.rt.count('browser_walls');
         if (alt) {
-          this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
+          if (!o?.planned) this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
           this.note(`${tier} was shown a bot wall (${wall}); retried in ${alt}`);
           await this.engine(tier).release(this.ctx.id).catch(() => {});
           walled = { page, tier, wall };
@@ -916,7 +921,7 @@ export class RunCtx {
       // 402 and 429 are the site's answer, not a page that failed to render: another engine would be refused too
       const failed = !!loaded.escalate || (loaded.status !== 429 && loaded.status !== 402 && (!!page.shell || hollow));
       // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
-      this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
+      if (!o?.planned) this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
       // the next step searches the site, and this HTML says where: no browser has to draw the page first
       if (o?.passing && tier === 'wire' && loaded.status === 200 && !this.wallSeen && knowsSearch(page)) {
@@ -973,9 +978,9 @@ export class RunCtx {
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
     // an engine the agent pinned says nothing about what the site needs: after engine('auto') the choice is made afresh
-    if (tier !== 'wire' && method === 'GET' && !this.rec.engine && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
+    if (!o?.planned && tier !== 'wire' && method === 'GET' && !this.rec.engine && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
     // nor does it teach the run's shared per-page memory (rt.tierHints) where the page starts for the tests after this one
-    if (tier !== 'wire' && method === 'GET' && !this.rec.engine && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
+    if (!o?.planned && tier !== 'wire' && method === 'GET' && !this.rec.engine && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
     if (loaded_meta(page) && this.rt.deps.atlas) {
       this.rt.deps.atlas.observe({ type: 'forms', origin: originOf(page.url), url: page.url, forms: page.forms });
       this.rt.deps.atlas.observe({ type: 'meta', origin: originOf(page.url), url: page.url, links: page.meta?.links ?? [], markdown: page.kind === 'markdown' });
@@ -1551,10 +1556,6 @@ async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<v
     await rc.live(action).catch(() => {});
   }
 }
-
-/** Load the current page in the chrome engine when it is not already there (verbs that only a browser can do). */
-/** layout and style reads: Lightpanda has no layout, so these return made-up values there */
-const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
 
 /** Does this parse as js() would run it: as it is, or as a function's body? Compiled only, never run. */
 function parses(code: string): boolean {
@@ -2381,10 +2382,18 @@ const VERBS: Record<string, VerbHandler> = {
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
     const words = searchNext(rc, url);
     if (words && (await straightToSearch(rc, url, words))) return;
+    // Start in the browser when this document itself will need it. Leave explicit
+    // choices, attached browsers and non-web addresses on their existing routes.
+    const planned = rc.need && !rc.rec.engine && !rc.rt.opts.defaultEngine && !rc.rt.deps.options?.light && !rc.rec.own && !rc.rt.opts.userBrowser &&
+      rc.rt.opts.browser === 'chrome' && /^https?:$/.test(u.protocol) && await rc.rt.available('chrome') ? rc.need : undefined;
     // The positive text hint only shortens settling. It must never change the selected engine.
     const quickRead = rc.textReads && !rc.rec.own && !rc.rt.opts.userBrowser && !rc.ctx.emulate && !rc.rec.engine &&
       !rc.ctx.net && !rc.hasProfileStorage(url);
-    await rc.navigate({ url, ...(quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText } : {}) }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
+    // A fully loaded inert document also needs no script quiet window before inspection.
+    const inspect = planned === 'pixels' || planned === 'layout' || planned === 'locator';
+    const hints = quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText }
+      : inspect && !rc.ctx.net && !rc.ctx.emulate ? { staticRead: true } : {};
+    await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -4127,6 +4136,7 @@ export class RuntimeImpl implements Runtime {
         if (!done && this.deps.beforeProgram) await this.deps.beforeProgram(rc, steps);
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
+        rc.need = step.verb === 'open' ? browserNeed(steps, done + 1) : undefined;
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
         rc.acted = ACTS.has(step.verb);

@@ -45,9 +45,27 @@ Test on a fixed set of interrupted tasks. Include a result beyond the first page
 
 The runtime now identifies interactive text programs eligible for installed Lightpanda. [Routing checks](../bench/lightpanda/routing.ts) cover scripted pages, static controls and disabling full browsers. A local run passed 63 checks. Median scripted calls took 382 ms with Chrome fallback, 344 ms automatically and 338 ms with full browsers disabled. The automatic route started no Chrome processes on these fixtures. Estimated script-read tokens rose from 3,270 to 3,279. These are local measurements with a small selection of pages.
 
-Next, extend the [existing scan](../src/pictures/wanted.ts) into a pure function over the next navigation and its following steps. Return required capabilities such as layout and coordinates. End the plan at tab, profile, engine or navigation boundaries. Let the runtime apply session identity, explicit choices and policy. Reuse an existing browser when state is live. For simple text keep the HTTP path. Record the reason for each promotion.
+The [navigation planner](../src/navigation.ts) now looks ahead from each explicit open in a program. When the same document needs a screenshot, geometry, a live locator, a coordinate action, diagnostics or timing measurements, automatic mode can start in Chromium. A second GET can invalidate a one-use page even when the URL stays the same. The [one-use benchmark](../bench/discovery/navigation.ts) checks the original heading again after inspection and counts requests. The [bounded check](VERIFICATION.md#navigation-planning) covers where planning stops.
 
-Replay matched local fixtures with cold and warm sessions. Compare duplicate document requests, time to the first asserted result, and p95 elapsed time. Reject changes that silently reset a form, lose a sign-in or weaken URL checks. Wait for the requested element or effect when available. The [first-open study](research/FIRST-OPEN.md) shows why blanket reductions to settle time need a correctness check.
+Run `node bench/discovery/navigation.ts 10` with a sandboxed Chromium. Each program
+opens a fresh local URL, verifies the first response, inspects it and verifies the original
+heading again. A second request always returns an expired ticket. The text control must
+stay on HTTP. Every browser case must use Chrome and the screenshot must return image data.
+Timing includes the entire program, excluding one warmup per case and session teardown.
+
+On Linux x64, Node 24.24.0 and Chromium 159, the same benchmark on `adc0c44` and with planning
+enabled produced these results. Times are nearest-rank medians over ten runs. Before planning,
+the browser cases measured the time to a failed final check. Small local fixtures cannot
+predict the benefit on a remote site.
+
+| Inspection | Verified before | Verified after | Document requests before → after | Median ms before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Text | 10/10 | 10/10 | 10 → 10 | 2.2 → 1.4 |
+| Screenshot | 0/10 | 10/10 | 20 → 10 | 515.7 → 171.6 |
+| Layout | 0/10 | 10/10 | 20 → 10 | 409.7 → 74.8 |
+| Button by role | 0/10 | 10/10 | 20 → 10 | 365.8 → 72.0 |
+
+Remaining work includes separate calls, tests dispatched one line at a time and navigations caused by a click. A first call cannot know the next call will ask for a screenshot. If keeping the exact document matters, select the browser before opening it or include the inspection in the same program.
 
 ### 3. Make saved state safe under contention
 

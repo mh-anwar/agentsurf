@@ -21,7 +21,7 @@ import { waitForChange } from '../eventwait.ts';
 import { isBrowser, needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
 import { squash } from '../tree.ts';
-import { CHECK_KEYS, STATE_KEYS } from './keys.ts';
+import { CHECK_KEYS, STATE_KEYS, wantsLocator } from './keys.ts';
 import { span, tag } from '../trace.ts';
 import type { LocMatch, LocResult, LocSpec } from './locate.ts';
 
@@ -40,18 +40,6 @@ export function register(rt: RuntimeImpl): void {
 export function liveAssertion({ verb, opts }: Step): boolean {
   if (verb !== 'expect' || opts.url !== undefined || opts.url_regex !== undefined || opts.title !== undefined) return false;
   return !CHECK_KEYS.some((k) => opts[k] !== undefined) && wantsLocator(opts, {});
-}
-
-/** Does this expect() need the locator (rather than the page-text check)? */
-export function wantsLocator(o: Record<string, unknown>, rec: { within?: string }): boolean {
-  if (o.overflow_px !== undefined) return true;
-  if (o.role !== undefined && String(o.role).toLowerCase() !== 'heading') return true;
-  // expect(not='QR codes', role='heading'): no heading with that name (not: the text nowhere on the page)
-  if (o.role !== undefined && o.not !== undefined) return true;
-  if (o.label !== undefined || o.testid !== undefined || o.test_id !== undefined || o.css !== undefined || o.in !== undefined || o.name !== undefined) return true;
-  if (STATE_KEYS.some((k) => o[k] !== undefined) || o.value !== undefined || o.attr !== undefined || o.text !== undefined || o.exact !== undefined) return true;
-  // inside within(...), text and headings are looked for in the scope
-  return !!rec.within;
 }
 
 /**
