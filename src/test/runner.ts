@@ -515,7 +515,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   const tiers: string[] = [];
   // the condition the test runs under (`# emulate:`, --throttle, --matrix …): set before its first step; a lost network after its first page
   const cond = planConditions(tc.emulate);
-  const emulated = !!cond.start || cond.offline;
+  const emulated = !!tc.viewport || !!cond.start || cond.offline;
   const pin0 = o.engine ?? tc.engine;
   // only Chrome is emulated: a test pinned to a light engine moves there and says so (firefox, webkit: refused below)
   const engine = emulated && pin0 && pin0 !== 'auto' && !isBrowser(pin0 as Tier) ? 'chrome' : pin0;
@@ -551,7 +551,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   }
   if (engine && engine !== 'auto') steps.push({ line: tc.line, src: `engine(${JSON.stringify(engine)})` });
   if (tc.profile) steps.push({ line: tc.line, src: `profile(${JSON.stringify(tc.profile)})` });
-  if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
+  if (tc.viewport) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
   const emulateSrc = cond.start && stepToSource({ verb: 'emulate', args: [], opts: cond.start, src: '' });
   if (emulateSrc) steps.push({ line: tc.line, src: emulateSrc });
   if (harSrc) steps.push({ line: tc.line, src: harSrc });
@@ -1209,7 +1209,7 @@ const choosesEngine = (tc: TestCase) => tc.steps.some((st) => /\bengine\s*\(/.te
 function needsBrowser(tc: TestCase, engine: string | undefined): boolean {
   if (engine) return isBrowser(engine as Tier);
   const c = planConditions(tc.emulate);
-  return !!tc.console || !!c.start || c.offline || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
+  return !!tc.console || !!tc.viewport || !!c.start || c.offline || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
 }
 
 export interface RunPlan {

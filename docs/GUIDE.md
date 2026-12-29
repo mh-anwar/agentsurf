@@ -402,6 +402,9 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
   lets `open()` and `reload()` use the remaining test budget up to the runtime call limit, including
   a cold server's initial compilation. Without `# expect-timeout:`, `# timeout:` is the assertion wait. On a throttled test the
   limits nobody set are longer (see Bad conditions).
+* **Viewport.** Put `# viewport: 360x740` at the top of a test or file to set the browser's width and
+  height in CSS pixels before opening a page. Both dimensions must be between 100 and 4000. This uses
+  Chrome. To emulate a mobile device as well, use `# emulate: device='iPhone 15'` instead.
 * **Slow networks, slow CPUs, offline.** `--throttle`, `--cpu`, `--device`, `--matrix`, `# emulate:` and `# conditions:`:
   see [Bad conditions](#bad-conditions-slow-networks-slow-cpus-failing-requests-budgets).
 * **A fresh sign-in per run.** A `# setup:` command that makes a session writes a Playwright storageState file and

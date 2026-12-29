@@ -220,6 +220,15 @@ export function parseTestFile(text: string, file: string): TestCase[] {
     }
   }
   close();
+  // Validate after expanding # each. The viewport verb is an alias of emulate.
+  for (const tc of cases) {
+    if (tc.viewport === undefined) continue;
+    const size = /^(\d+)\s*[x×,]\s*(\d+)$/i.exec(tc.viewport);
+    if (!size || size.slice(1).some(n => Number(n) < 100 || Number(n) > 4000)) {
+      throw new Error(`Invalid # viewport: ${tc.viewport}. Use 360x740 with each dimension between 100 and 4000 pixels.`);
+    }
+    tc.viewport = Number(size[1]) + 'x' + Number(size[2]);
+  }
   return cases;
 }
 

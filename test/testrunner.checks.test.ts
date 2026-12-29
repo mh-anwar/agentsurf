@@ -25,7 +25,8 @@ before(async () => {
   server = createServer((req, res) => {
     const url = req.url ?? '/';
     const send = (body: string) => res.writeHead(200, { 'content-type': 'text/html' }).end(body);
-    if (url === '/clean') send(html('Clean', '<main><h1>Clean</h1><p>All good.</p></main><script>console.log("fine")</script>'));
+    if (url === '/size') send(html('Size', '<main></main><script>document.querySelector("main").textContent = innerWidth + "x" + innerHeight</script>'));
+    else if (url === '/clean') send(html('Clean', '<main><h1>Clean</h1><p>All good.</p></main><script>console.log("fine")</script>'));
     else if (url === '/noisy') send(html('Noisy', '<main><h1>Noisy</h1></main><script>console.error("checkout exploded");fetch("/api/missing")</script>'));
     else if (url === '/wide') send(html('Wide', '<main><h1>Wide</h1><table class="grid" style="width:900px"><tr><td>x</td></tr></table></main>'));
     else if (url === '/bad') res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><html><head><title>Bad</title></head><body><img src="/x.png"><h1>Bad</h1></body></html>');
@@ -54,6 +55,20 @@ async function run(file: string, text: string, args: string[] = []): Promise<{ c
 }
 
 describe('headers', () => {
+  it('applies the requested viewport before the first script, including each variant', async () => {
+    const result = await run('size.aw', [
+      '## width ${w}',
+      '# each: w in 360, 920',
+      '# viewport: ${w}, 740',
+      "open('/size'); expect('${w}x740', timeout=0)",
+    ].join('\n'), ['--json']);
+    assert.equal(result.code, 0, result.out + result.err);
+    assert.equal(JSON.parse(result.out).tests.length, 2);
+    for (const value of ['360', 'wide', '99x900', '4001x700', '320x740junk']) {
+      assert.throws(() => parseTestFile('# viewport: ' + value + '\nopen("/")', 'size.aw'), /Invalid # viewport/);
+    }
+  });
+
   it('# console: parses clean, warn and allow', () => {
     assert.deepEqual(parseConsoleRule('clean'), {});
     assert.deepEqual(parseConsoleRule('clean, allow=favicon'), { allow: 'favicon' });
