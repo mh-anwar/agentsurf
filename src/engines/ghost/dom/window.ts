@@ -266,11 +266,16 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     encodeInto(s: any, to: any) {
       s = String(s);
-      let read = s.length;
-      let bytes = this.encode(s);
-      while (bytes.length > to.length) bytes = this.encode((s = s.slice(0, (read = Math.min(read - 1, to.length)))));
-      to.set(bytes);
-      return { read, written: bytes.length };
+      if (!(to instanceof U8)) throw new TypeError('Expected a Uint8Array destination.');
+      // The native encoder stops before a partial scalar. Count consumed UTF-16
+      // units from the bytes written, without repeatedly encoding shorter prefixes.
+      const written = to.byteLength ? host.utf8(s, to) : 0;
+      let read = 0;
+      for (let i = 0; i < written; i++) {
+        const c = to[i];
+        if ((c & 0xc0) !== 0x80) read += c >= 0xf0 ? 2 : 1;
+      }
+      return { read, written };
     }
   }
   expose('TextEncoder', TextEncoder);
@@ -279,6 +284,7 @@ export function installWindow(win: any, host: any, K: any): void {
     fatal: boolean;
     ignoreBOM: boolean;
     #rest: any = null;
+    #started = false;
     constructor(label: any = 'utf-8', o?: any) {
       const name = host.encoding(String(label).trim());
       if (name === undefined) throw new RangeError(`Failed to construct 'TextDecoder': The encoding label provided ('${label}') is invalid.`);
@@ -287,6 +293,7 @@ export function installWindow(win: any, host: any, K: any): void {
       this.ignoreBOM = !!(o && o.ignoreBOM);
     }
     decode(b?: any, o?: any) {
+      const stream = !!o?.stream;
       let v = view(b);
       if (this.#rest) {
         const all = new U8(this.#rest.length + v.length);
@@ -295,19 +302,36 @@ export function installWindow(win: any, host: any, K: any): void {
         v = all;
         this.#rest = null;
       }
-      if (o && o.stream && this.encoding === 'utf-8') {
+      if (stream && this.encoding === 'utf-8') {
         // hold back a character that is not complete yet
         let i = v.length - 1;
         let n = 0;
         while (i >= 0 && n < 3 && (v[i] & 0xc0) === 0x80) i--, n++;
-        const need = i < 0 ? 0 : v[i] >= 0xf0 ? 3 : v[i] >= 0xe0 ? 2 : v[i] >= 0xc0 ? 1 : 0;
-        if (need > n) {
+        const lead = v[i];
+        const need = lead >= 0xc2 && lead <= 0xf4 ? lead >= 0xf0 ? 3 : lead >= 0xe0 ? 2 : 1 : 0;
+        const second = v[i + 1];
+        const invalid = (lead === 0xe0 && second < 0xa0) || (lead === 0xed && second > 0x9f) ||
+          (lead === 0xf0 && second < 0x90) || (lead === 0xf4 && second > 0x8f);
+        if (need > n && !invalid) {
           this.#rest = v.slice(i);
           v = v.subarray(0, i);
         }
+      } else if (stream && (this.encoding === 'utf-16le' || this.encoding === 'utf-16be')) {
+        let end = v.length - v.length % 2;
+        const high = v[end - (this.encoding === 'utf-16le' ? 1 : 2)];
+        if (high >= 0xd8 && high <= 0xdb) end -= 2;
+        if (end < v.length) {
+          this.#rest = v.slice(end);
+          v = v.subarray(0, end);
+        }
       }
-      const s = host.decode(this.encoding, v, this.fatal, this.ignoreBOM);
-      if (s === undefined) throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+      const s = host.decode(this.encoding, v, this.fatal, this.ignoreBOM || this.#started);
+      if (s === undefined) {
+        this.#rest = null;
+        this.#started = false;
+        throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+      }
+      this.#started = stream && (this.#started || !!v.length);
       return s;
     }
   }
@@ -466,7 +490,7 @@ export function installWindow(win: any, host: any, K: any): void {
           pull(st);
         },
         close: () => {
-          if (st.state !== 'open') return;
+          if (st.state !== 'open' || st.closing) throw new TypeError('The stream is already closing or closed.');
           st.closing = true;
           if (!st.q.length) finish(st);
         },
@@ -504,6 +528,7 @@ export function installWindow(win: any, host: any, K: any): void {
       return (st.reader = new ReadableStreamDefaultReader(TOKEN, st));
     }
     cancel(why?: any) {
+      if (this.locked) return Promise.reject(new TypeError('Cannot cancel a locked stream.'));
       return cancel((this as any)[ST], why);
     }
     tee() {
@@ -553,7 +578,7 @@ export function installWindow(win: any, host: any, K: any): void {
       this.pipeTo(t.writable, o).catch(() => {});
       return t.readable;
     }
-    async *values(): AsyncGenerator<any> {
+    async *values(options?: any): AsyncGenerator<any> {
       const r = this.getReader();
       try {
         for (;;) {
@@ -562,7 +587,9 @@ export function installWindow(win: any, host: any, K: any): void {
           yield value;
         }
       } finally {
+        const pending = options?.preventCancel ? undefined : r.cancel();
         r.releaseLock();
+        await pending;
       }
     }
     [Symbol.asyncIterator]() {
@@ -570,8 +597,15 @@ export function installWindow(win: any, host: any, K: any): void {
     }
   }
   const pull = (st: any) => {
-    if (!st.started || st.pulling || st.closing || st.state !== 'open' || !st.src.pull || (!st.reads.length && st.q.length >= st.high)) return;
+    if (!st.started || st.closing || st.state !== 'open' || !st.src.pull || (!st.reads.length && st.q.length >= st.high)) return;
+    // A source can return without enqueuing and supply data from a later
+    // event. Re-polling it in a microtask would starve that event forever.
+    if (st.pulling) {
+      st.pullAgain = true;
+      return;
+    }
     st.pulling = true;
+    st.pullAgain = false;
     let r: any;
     try {
       r = st.src.pull(st.c);
@@ -580,7 +614,7 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     Promise.resolve(r).then(() => {
       st.pulling = false;
-      if (st.reads.length || st.q.length < st.high) pull(st);
+      if (st.pullAgain) pull(st);
     }, (e) => fail(st, e));
   };
   const finish = (st: any) => {
@@ -636,11 +670,14 @@ export function installWindow(win: any, host: any, K: any): void {
       return d.promise;
     }
     cancel(why?: any) {
-      return cancel((this as any)[ST].st, why);
+      const st = (this as any)[ST].st;
+      return st ? cancel(st, why) : Promise.reject(new TypeError('The reader has been released.'));
     }
     releaseLock() {
       const s = (this as any)[ST];
       if (!s.st) return;
+      if (s.st.state !== 'open') s.closed = later();
+      s.closed.reject(new TypeError('The reader was released.'));
       s.st.reader = null;
       for (const r of s.st.reads.splice(0)) r.reject(new TypeError('The reader was released.'));
       s.st = null;
@@ -1175,23 +1212,42 @@ export function installWindow(win: any, host: any, K: any): void {
   def(win, 'WebKitCSSMatrix', DOMMatrix);
 
   // ───────────── walking the tree ─────────────
-  const SHOW: Record<string, number> = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
+  const SHOW: Record<string, number> = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_NOTATION: 2048, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
   def(win, 'NodeFilter', Object.assign(function NodeFilter() {}, SHOW));
+  const filtering = new WeakSet();
   const accepts = (w: any, n: any): number => {
+    if (filtering.has(w)) throw err('InvalidStateError', 'A filter cannot traverse its own tree recursively.');
     if (!((w.whatToShow >>> (n.nodeType - 1)) & 1)) return 3;
     const f = w.filter;
-    return f ? +(typeof f === 'function' ? f(n) : f.acceptNode(n)) : 1;
+    if (!f) return 1;
+    filtering.add(w);
+    try {
+      return +(typeof f === 'function' ? f(n) : f.acceptNode(n)) & 65535;
+    } finally {
+      filtering.delete(w);
+    }
   };
-  class TreeWalker {
-    root: any;
-    whatToShow: number;
-    filter: any;
-    currentNode: any;
+  class Traversal {
+    #root: any;
+    #show: number;
+    #filter: any;
     constructor(tok: any, root: any, show: any, filter: any) {
       if (tok !== TOKEN) throw new TypeError('Illegal constructor');
-      this.root = this.currentNode = root;
-      this.whatToShow = show >>> 0;
-      this.filter = filter || null;
+      if (!(root instanceof win.Node)) throw new TypeError('Expected a Node.');
+      this.#root = root;
+      this.#show = show >>> 0;
+      this.#filter = filter ?? null;
+    }
+    get root() { return this.#root; }
+    get whatToShow() { return this.#show; }
+    get filter() { return this.#filter; }
+  }
+  class TreeWalker extends Traversal {
+    #current = this.root;
+    get currentNode() { return this.#current; }
+    set currentNode(n: any) {
+      if (!(n instanceof win.Node)) throw new TypeError('Expected a Node.');
+      this.#current = n;
     }
     nextNode() {
       let n = this.currentNode;
@@ -1280,38 +1336,67 @@ export function installWindow(win: any, host: any, K: any): void {
     }
   }
   expose('TreeWalker', TreeWalker);
-  class NodeIterator {
-    root: any;
-    whatToShow: number;
-    filter: any;
-    referenceNode: any;
-    pointerBeforeReferenceNode = true;
+  const iterators = new Set<WeakRef<NodeIterator>>();
+  const previous = (n: any, root: any) => {
+    if (n === root) return null;
+    if (!n[PREV]) return n[P];
+    for (n = n[PREV]; n[LAST]; ) n = n[LAST];
+    return n;
+  };
+  class NodeIterator extends Traversal {
+    #cursor = { node: this.root, before: true };
+    #active: { node: any; before: boolean } | null = null;
     constructor(tok: any, root: any, show: any, filter: any) {
-      if (tok !== TOKEN) throw new TypeError('Illegal constructor');
-      this.root = this.referenceNode = root;
-      this.whatToShow = show >>> 0;
-      this.filter = filter || null;
+      super(tok, root, show, filter);
+      iterators.add(new WeakRef(this));
+      K.iteratorRemoval = NodeIterator.#removing;
     }
-    nextNode() {
-      let n = this.referenceNode;
-      for (;;) {
-        if (this.pointerBeforeReferenceNode) this.pointerBeforeReferenceNode = false;
-        else n = after(n, this.root);
-        if (!n) return null;
-        if (accepts(this, n) === 1) return (this.referenceNode = n);
+    get referenceNode() { return this.#cursor.node; }
+    get pointerBeforeReferenceNode() { return this.#cursor.before; }
+    static #removing(n: any) {
+      for (const ref of iterators) {
+        const it = ref.deref();
+        if (!it) {
+          iterators.delete(ref);
+          continue;
+        }
+        if (K.contains(n, it.root)) continue;
+        for (const c of [it.#cursor, it.#active]) {
+          if (!c || !K.contains(n, c.node)) continue;
+          if (c.before) {
+            let p = n;
+            while (p && p !== it.root && !p[NEXT]) p = p[P];
+            if (p && p !== it.root) {
+              c.node = p[NEXT];
+              continue;
+            }
+          }
+          c.before = false;
+          c.node = previous(n, it.root);
+        }
+      }
+      if (!iterators.size) K.iteratorRemoval = null;
+    }
+    #walk(forward: boolean) {
+      if (filtering.has(this)) throw err('InvalidStateError', 'Recursive traversal.');
+      const c = this.#active = { ...this.#cursor };
+      try {
+        for (;;) {
+          if (forward !== c.before) c.node = forward ? after(c.node, this.root) : previous(c.node, this.root);
+          if (!c.node) return null;
+          c.before = !forward;
+          const candidate = c.node;
+          if (accepts(this, candidate) === 1) {
+            this.#cursor = c;
+            return candidate;
+          }
+        }
+      } finally {
+        this.#active = null;
       }
     }
-    previousNode() {
-      let n = this.referenceNode;
-      for (;;) {
-        if (!this.pointerBeforeReferenceNode) this.pointerBeforeReferenceNode = true;
-        else if (n === this.root) return null;
-        else if (n[PREV]) for (n = n[PREV]; n[LAST]; ) n = n[LAST];
-        else n = n[P];
-        if (!n) return null;
-        if (accepts(this, n) === 1) return (this.referenceNode = n);
-      }
-    }
+    nextNode() { return this.#walk(true); }
+    previousNode() { return this.#walk(false); }
     detach() {}
   }
   expose('NodeIterator', NodeIterator);
@@ -1324,7 +1409,17 @@ export function installWindow(win: any, host: any, K: any): void {
 
   // ───────────── ranges and the selection ─────────────
   const length = (n: any): number => (n[DATA] !== undefined ? n[DATA].length : kidsOf(n).length);
-  const indexIn = (n: any): number => kidsOf(n[P]).indexOf(n);
+  const indexIn = (n: any): number => {
+    if (!n[P]) throw err('InvalidNodeTypeError', 'The node has no parent.');
+    return kidsOf(n[P]).indexOf(n);
+  };
+  const offset = (n: any, i: number) => {
+    if (!(n instanceof win.Node)) throw new TypeError('Expected a Node.');
+    if (n.nodeType === 10) throw err('InvalidNodeTypeError', 'A doctype cannot contain a boundary point.');
+    i >>>= 0;
+    if (i > length(n)) throw err('IndexSizeError', 'The offset exceeds the node length.');
+    return i;
+  };
   /** -1, 0, 1: is point (a, i) before, at or after (b, j)? */
   const order = (a: any, i: number, b: any, j: number): number => {
     if (a === b) return i < j ? -1 : i > j ? 1 : 0;
@@ -1341,11 +1436,75 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     return w & 4 ? -1 : 1;
   };
+  // Index live endpoints by container. An edit only touches points on the
+  // affected nodes, and retaining a document never keeps its ranges alive.
+  const points = new WeakMap<object, Set<WeakRef<Point>>>();
+  const release = new FinalizationRegistry<WeakRef<Point>>((ref) => {
+    // The reference has already cleared. Its set is held weakly by the node.
+    buckets.get(ref)?.delete(ref);
+  });
+  const buckets = new WeakMap<WeakRef<Point>, Set<WeakRef<Point>>>();
+  class Point {
+    node: any;
+    at = 0;
+    #ref = new WeakRef(this);
+    constructor() {
+      release.register(this, this.#ref);
+      this.move(win.document, 0);
+      K.ranges = edits;
+    }
+    move(node: any, at: number) {
+      if (this.node !== node) {
+        buckets.get(this.#ref)?.delete(this.#ref);
+        let set = points.get(node);
+        if (!set) points.set(node, set = new Set());
+        set.add(this.#ref);
+        buckets.set(this.#ref, set);
+        this.node = node;
+      }
+      this.at = at;
+    }
+  }
+  const update = (node: any, fn: (p: Point) => void) => {
+    const set = points.get(node);
+    if (set) for (const ref of set) {
+      const p = ref.deref();
+      if (p) fn(p);
+    }
+  };
+  const edits = {
+    insert(ref: any, count: number) {
+      let i: number | undefined;
+      update(ref[P], p => { if (p.at > (i ??= indexIn(ref))) p.at += count; });
+    },
+    remove(n: any) {
+      let i: number | undefined;
+      update(n[P], p => { if (p.at > (i ??= indexIn(n))) p.at--; });
+      for (let x = n; x; x = after(x, n)) {
+        if (points.has(x)) update(x, p => p.move(n[P], i ??= indexIn(n)));
+      }
+    },
+    data(n: any, i: number, count: number, added: number) {
+      update(n, p => {
+        if (p.at > i) p.at = p.at <= i + count ? i : p.at + added - count;
+      });
+    },
+    split(n: any, at: number, tail: any) {
+      update(n, p => { if (p.at > at) p.move(tail, p.at - at); });
+      update(n[P], p => { if (p.at === indexIn(tail)) p.at++; });
+    },
+    merge(n: any, prev: any) {
+      update(n, p => p.move(prev, prev[DATA].length - n[DATA].length + p.at));
+      update(n[P], p => { if (p.at === indexIn(n)) p.move(prev, prev[DATA].length - n[DATA].length); });
+    },
+  };
   class Range {
-    startContainer: any = win.document;
-    startOffset = 0;
-    endContainer: any = win.document;
-    endOffset = 0;
+    #start = new Point();
+    #end = new Point();
+    get startContainer() { return this.#start.node; }
+    get endContainer() { return this.#end.node; }
+    get startOffset() { return this.#start.at; }
+    get endOffset() { return this.#end.at; }
     get collapsed() {
       return this.startContainer === this.endContainer && this.startOffset === this.endOffset;
     }
@@ -1355,13 +1514,11 @@ export function installWindow(win: any, host: any, K: any): void {
       return n;
     }
     setStart(n: any, i: any) {
-      this.startContainer = n;
-      this.startOffset = Math.min(+i || 0, length(n));
+      this.#start.move(n, offset(n, i));
       if (n.getRootNode() !== this.endContainer.getRootNode() || order(n, this.startOffset, this.endContainer, this.endOffset) > 0) this.collapse(true);
     }
     setEnd(n: any, i: any) {
-      this.endContainer = n;
-      this.endOffset = Math.min(+i || 0, length(n));
+      this.#end.move(n, offset(n, i));
       if (n.getRootNode() !== this.startContainer.getRootNode() || order(this.startContainer, this.startOffset, n, this.endOffset) > 0) this.collapse(false);
     }
     setStartBefore(n: any) {
@@ -1377,32 +1534,44 @@ export function installWindow(win: any, host: any, K: any): void {
       this.setEnd(n[P], indexIn(n) + 1);
     }
     collapse(start?: any) {
-      if (start) [this.endContainer, this.endOffset] = [this.startContainer, this.startOffset];
-      else [this.startContainer, this.startOffset] = [this.endContainer, this.endOffset];
+      if (start) this.#end.move(this.startContainer, this.startOffset);
+      else this.#start.move(this.endContainer, this.endOffset);
     }
     selectNode(n: any) {
       const i = indexIn(n);
-      Object.assign(this, { startContainer: n[P], startOffset: i, endContainer: n[P], endOffset: i + 1 });
+      this.#start.move(n[P], i);
+      this.#end.move(n[P], i + 1);
     }
     selectNodeContents(n: any) {
-      Object.assign(this, { startContainer: n, startOffset: 0, endContainer: n, endOffset: length(n) });
+      offset(n, 0);
+      this.#start.move(n, 0);
+      this.#end.move(n, length(n));
     }
     cloneRange() {
       const { startContainer, startOffset, endContainer, endOffset } = this;
-      return Object.assign(new Range(), { startContainer, startOffset, endContainer, endOffset });
+      const copy = new Range();
+      copy.#start.move(startContainer, startOffset);
+      copy.#end.move(endContainer, endOffset);
+      return copy;
     }
     compareBoundaryPoints(how: any, r: any) {
+      how &= 65535;
+      if (how > 3) throw err('NotSupportedError', 'Invalid boundary comparison.');
+      if (r.startContainer.getRootNode() !== this.startContainer.getRootNode()) throw err('WrongDocumentError', 'Different trees.');
       const a = how === 0 || how === 3 ? [this.startContainer, this.startOffset] : [this.endContainer, this.endOffset];
       const b = how === 0 || how === 1 ? [r.startContainer, r.startOffset] : [r.endContainer, r.endOffset];
       return order(a[0], a[1], b[0], b[1]);
     }
     comparePoint(n: any, i: any) {
+      if (n.getRootNode() !== this.startContainer.getRootNode()) throw err('WrongDocumentError', 'Different trees.');
+      i = offset(n, i);
       return order(n, i, this.startContainer, this.startOffset) < 0 ? -1 : order(n, i, this.endContainer, this.endOffset) > 0 ? 1 : 0;
     }
     isPointInRange(n: any, i: any) {
-      return this.comparePoint(n, i) === 0;
+      return n.getRootNode() === this.startContainer.getRootNode() && this.comparePoint(n, i) === 0;
     }
     intersectsNode(n: any) {
+      if (n.getRootNode() !== this.startContainer.getRootNode()) return false;
       const p = n[P];
       if (!p) return true;
       const i = indexIn(n);
@@ -1463,7 +1632,8 @@ export function installWindow(win: any, host: any, K: any): void {
       let { startContainer: c, startOffset: i } = this;
       const was = this.collapsed;
       if (c[DATA] !== undefined) {
-        const ref = i ? c.splitText(i) : c;
+        if (c.nodeType !== 3 || !c[P]) throw err('HierarchyRequestError', 'Cannot insert here.');
+        const ref = c.splitText(i);
         c = c[P];
         i = indexIn(ref);
       }
@@ -1508,7 +1678,11 @@ export function installWindow(win: any, host: any, K: any): void {
   for (const [k, v] of [['START_TO_START', 0], ['START_TO_END', 1], ['END_TO_END', 2], ['END_TO_START', 3]] as const) (Range as any)[k] = (Range.prototype as any)[k] = v;
   expose('Range', Range);
   expose('StaticRange', class {});
-  win.Document.prototype.createRange = () => new Range();
+  win.Document.prototype.createRange = function () {
+    const range = new Range();
+    range.setStart(this, 0);
+    return range;
+  };
   class Selection {
     #r: any = null;
     get rangeCount() {
@@ -1623,11 +1797,16 @@ export function installWindow(win: any, host: any, K: any): void {
   expose('DOMImplementation', DOMImplementation);
   const impl = new DOMImplementation();
   K.implementation = () => impl;
+  win.Document.parseHTMLUnsafe = function (html: any) {
+    const d = K.newDocument('about:blank');
+    K.parseInto(d, String(html));
+    return d;
+  };
   class DOMParser {
     parseFromString(s: any, type: any) {
       if (type === 'text/html') {
         const d = K.newDocument(here());
-        K.parseInto(d, String(s));
+        K.parseInto(d, String(s), false);
         return d;
       }
       if (!/^(text\/xml|application\/(xml|xhtml\+xml)|image\/svg\+xml)$/.test(String(type))) throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': The provided value '${type}' is not a valid enum value of type SupportedType.`);

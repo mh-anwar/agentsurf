@@ -151,6 +151,9 @@ export function installEvents(win: any, host: any): any {
     initEvent(type: any, bubbles?: any, cancelable?: any) {
       const e = (this as any)[EV];
       if (e.busy) return;
+      e.uninitialized = false;
+      e.target = null;
+      e.trusted = false;
       e.type = String(type);
       e.bubbles = !!bubbles;
       e.cancelable = !!cancelable;
@@ -263,9 +266,23 @@ export function installEvents(win: any, host: any): any {
       let l = m.get(type);
       if (!l) m.set(type, (l = []));
       for (const x of l) if (x.cb === cb && x.capture === capture) return;
-      const entry = { cb, capture, once: !!optOf(o, 'once'), passive: !!optOf(o, 'passive'), gone: false };
+      const option = optOf(o, 'passive');
+      const passive = option === undefined ? /^(touchstart|touchmove|wheel|mousewheel)$/.test(type) &&
+        (t === win || t === win.document || t === win.document?.documentElement || t === win.document?.body) : !!option;
+      const entry: any = { cb, capture, once: !!optOf(o, 'once'), passive, gone: false };
       l.push(entry);
-      if (signal) signal.addEventListener('abort', () => EventTarget.prototype.removeEventListener.call(t, type, cb, { capture }), { once: true });
+      if (signal) {
+        const remove = () => {
+          if (entry.gone) return;
+          entry.gone = true;
+          l.splice(l.indexOf(entry), 1);
+        };
+        if (signal instanceof AbortSignal) {
+          const steps = (signal as any)[S.state].steps ||= new Set();
+          steps.add(remove);
+          entry.drop = () => steps.delete(remove);
+        } else signal.addEventListener('abort', remove, { once: true });
+      }
     }
     removeEventListener(type: any, cb: any, o?: any) {
       const t: any = this === undefined || this === null ? win : this;
@@ -275,6 +292,7 @@ export function installEvents(win: any, host: any): any {
       for (let i = 0; i < l.length; i++)
         if (l[i].cb === cb && l[i].capture === capture) {
           l[i].gone = true;
+          l[i].drop?.();
           l.splice(i, 1);
           return;
         }
@@ -283,7 +301,7 @@ export function installEvents(win: any, host: any): any {
       const t: any = this === undefined || this === null ? win : this;
       const e = event && event[EV];
       if (!e) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
-      if (e.busy) throw err('InvalidStateError', 'The event is already being dispatched.');
+      if (e.busy || e.uninitialized) throw err('InvalidStateError', 'The event is uninitialized or already being dispatched.');
       e.trusted = false;
       return dispatch(t, event);
     }
@@ -503,22 +521,36 @@ export function installEvents(win: any, host: any): any {
     }
     static any(list: any) {
       const s = new AbortSignal(K.TOKEN);
-      for (const x of list) {
-        if (x.aborted) {
-          abort(s, x.reason);
-          break;
-        }
-        x.addEventListener('abort', () => abort(s, x.reason), { once: true });
-      }
+      const signals = [...list];
+      if (signals.some(x => !(x instanceof AbortSignal))) throw new TypeError('Expected AbortSignals.');
+      const aborted = signals.find(x => x.aborted);
+      if (aborted) return AbortSignal.abort(aborted.reason);
+      const sources = new Set<any>();
+      (s as any)[S.state].sources = sources;
+      for (const x of signals) for (const source of x[S.state].sources || [x]) sources.add(source);
+      for (const source of sources) (source[S.state].dependents ||= new Set()).add(s);
       return s;
     }
   }
   const abort = (s: any, reason: any) => {
     const st = s[S.state];
     if (st.aborted) return;
-    st.aborted = true;
-    st.reason = reason === undefined ? err('AbortError', 'signal is aborted without reason') : reason;
-    K.fire(s, 'abort');
+    const pending = [s];
+    if (st.dependents) for (const dep of st.dependents) if (!dep.aborted) pending.push(dep);
+    // Mark the entire dependency set before any listener can re-enter abort().
+    if (reason === undefined) reason = err('AbortError', 'signal is aborted without reason');
+    for (const x of pending) {
+      const state = x[S.state];
+      state.aborted = true;
+      state.reason = reason;
+      if (state.sources) for (const src of state.sources) src[S.state].dependents.delete(x);
+    }
+    for (const x of pending) {
+      const state = x[S.state];
+      if (state.steps) for (const fn of state.steps) fn();
+      state.steps = state.sources = state.dependents = null;
+      K.fire(x, 'abort');
+    }
   };
   K.handlers(AbortSignal.prototype, ['abort']);
   expose('AbortSignal', AbortSignal);

@@ -97,6 +97,7 @@ export function installParser(win: any, host: any, K: any): void {
     form: any;
     mode = '';
     phase = 'beforeHtml';
+    allowShadow = true;
     frames = true;
     foster = false;
     rawTag = '';
@@ -517,16 +518,18 @@ export function installParser(win: any, host: any, K: any): void {
       if (attrs.length) attributes(el, attrs);
       // a script the parser makes waits for its end tag; one in a <template> runs once it is cloned into the page
       if (t === 'script') stateOf(el)[this.context || !this.hooks ? 'started' : 'parsing'] = true;
-      if (t === 'template' && ns === HTML && !this.context) {
+      if (t === 'template' && ns === HTML && this.allowShadow) {
         const mode = attrOf(el, 'shadowrootmode')?.toLowerCase(),
           parent = this.top;
         if (
           (mode === 'open' || mode === 'closed') &&
-          parent[N] === HTML &&
-          !parent[S.shadow] &&
-          (/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(parent[T]) || parent[T].includes('-'))
+          !parent[S.shadow] && K.canShadow(parent) && !K.shadowDisabled?.(parent)
         ) {
-          const root = parent.attachShadow({ mode, delegatesFocus: attrOf(el, 'shadowrootdelegatesfocus') !== null });
+          const root = parent.attachShadow({
+            mode, delegatesFocus: attrOf(el, 'shadowrootdelegatesfocus') !== null,
+            serializable: attrOf(el, 'shadowrootserializable') !== null, clonable: attrOf(el, 'shadowrootclonable') !== null,
+            slotAssignment: attrOf(el, 'shadowrootslotassignment')?.toLowerCase() === 'manual' ? 'manual' : 'named',
+          });
           stateOf(root).declared = true;
           stateOf(el).destination = root;
         }
@@ -1141,10 +1144,16 @@ export function installParser(win: any, host: any, K: any): void {
     }
   }
   K.parser = (doc: any, html: string, hooks: any) => new Parser(doc, html, hooks);
-  K.parseInto = (doc: any, html: string) => new Parser(doc, html, null).run();
-  K.fragment = (html: string, context: any) => {
-    const p = new Parser(context[S.doc], html, null, context);
+  K.parseInto = (doc: any, html: string, allowShadow = true) => {
+    const p = new Parser(doc, html, null);
+    p.allowShadow = allowShadow;
     p.run();
+  };
+  K.fragment = (html: string, context: any, allowShadow = false) => {
+    const p = new Parser(context[S.doc], html, null, context);
+    p.allowShadow = allowShadow;
+    p.run();
+    if (K.upgradeTree) stateOf(p.stack[0]).parsedFragment = true;
     return p.stack[0];
   };
   const escape = (s: string, attr: boolean, xml: boolean) => {
@@ -1157,8 +1166,20 @@ export function installParser(win: any, host: any, K: any): void {
   };
   const qualified = (e: any) => (e[S.pre] ? e[S.pre] + ':' + e[T] : e[T]);
   // Iterative traversal so deeply nested markup does not consume the JS call stack.
-  function serialize(root: any, outer: boolean, xml: boolean) {
-    let out = '';
+  function shadowMarkup(el: any, options: any): string {
+    const root = el[S.shadow];
+    if (!root) return '';
+    const st = root[S.state];
+    if (!(options.serializableShadowRoots && st.serializable) && !options.shadowRoots?.includes(root)) return '';
+    let tag = '<template shadowrootmode="' + st.mode + '"';
+    if (st.delegatesFocus) tag += ' shadowrootdelegatesfocus=""';
+    if (st.serializable) tag += ' shadowrootserializable=""';
+    if (st.slotAssignment === 'manual') tag += ' shadowrootslotassignment="manual"';
+    if (st.clonable) tag += ' shadowrootclonable=""';
+    return tag + '>' + serialize(root, false, false, options) + '</template>';
+  }
+  function serialize(root: any, outer: boolean, xml: boolean, options?: any) {
+    let out = options && !outer ? shadowMarkup(root, options) : '';
     const stack: any[] = [];
     const namespaces: Record<string, string>[] = [];
     let n = outer ? root : K.contentOf(root)[F];
@@ -1184,6 +1205,7 @@ export function installParser(win: any, host: any, K: any): void {
         if (xml && !child) out += '/>';
         else {
           out += '>';
+          if (options && n[S.shadow]) out += shadowMarkup(n, options);
           if (!xml && n[N] === HTML && voids.has(n[T])) child = null;
           else if (!child) out += '</' + name + '>';
         }
@@ -1216,7 +1238,7 @@ export function installParser(win: any, host: any, K: any): void {
     }
     return out;
   }
-  K.serialize = (n: any) => serialize(n, false, false);
+  K.serialize = (n: any, options?: any) => serialize(n, false, false, options);
   K.serializeNode = (n: any) => serialize(n, true, false);
   K.toXml = (n: any) => serialize(n, true, true);
 

@@ -135,6 +135,8 @@ export function installHtml(win: any, host: any, K: any): void {
       if ((this as any)[DOC][ST].active === this) setActive((this as any)[DOC], null);
     }
     attachInternals() {
+      const def = (this as any)[DEF];
+      if (!def || def.name !== def.tag || def.noInternals) throw err('NotSupportedError', 'This element cannot attach internals.');
       const st = stateOf(this);
       if (st.internals) throw err('NotSupportedError', 'ElementInternals for the specified element was already attached.');
       return (st.internals = new ElementInternals(TOKEN, this));
@@ -206,6 +208,14 @@ export function installHtml(win: any, host: any, K: any): void {
     }
   }
   expose('ElementInternals', ElementInternals);
+  // Accessibility defaults on internals do not mutate the host's attributes.
+  const defaults = new WeakMap<object, Record<string, string | null>>();
+  for (const key of K.aria) accessor(ElementInternals, key, function () {
+    return defaults.get(this)?.[key] ?? null;
+  }, function (v) {
+    if (!defaults.has(this)) defaults.set(this, Object.create(null));
+    defaults.get(this)![key] = v == null ? null : String(v);
+  });
 
   const call = (el: any, name: string, ...args: any[]) => {
     const f = el[DEF] && el[DEF].cb[name];
@@ -236,6 +246,7 @@ export function installHtml(win: any, host: any, K: any): void {
   };
   const defFor = (el: any): any => (el[NS] === HTML && defs.size ? defs.get((el[ST] && el[ST].is) || el[TAG]) : undefined);
   const live = (doc: any) => doc === win.document;
+  K.shadowDisabled = (el: any) => !!defFor(el)?.noShadow;
   K.waitingFor = (el: any) => !!defs.size && live(el[DOC]) && !!defFor(el);
   K.connected = (el: any) => {
     if (el[DEF]) call(el, 'connectedCallback');
@@ -245,6 +256,7 @@ export function installHtml(win: any, host: any, K: any): void {
     }
   };
   K.disconnected = (el: any) => call(el, 'disconnectedCallback');
+  K.adopted = (el: any, old: any, doc: any) => call(el, 'adoptedCallback', old, doc);
   const upgradeTree = (top: any) => {
     if (!defs.size) return;
     const l: any[] = [];
@@ -266,20 +278,32 @@ export function installHtml(win: any, host: any, K: any): void {
     return c;
   };
 
+  const reserved = new Set('annotation-xml color-profile font-face font-face-src font-face-uri font-face-format font-face-name missing-glyph'.split(' '));
+  const validName = (name: string) => /^[a-z][.0-9_a-z\xB7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}-]*$/u.test(name) && name.includes('-') && !reserved.has(name);
+  K.validName = validName;
   class CustomElementRegistry {
     define(name: any, ctor: any, o?: any) {
       name = String(name);
       if (typeof ctor !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not of type 'Function'.");
-      if (!/^[a-z][^\sA-Z/>]*-[^\sA-Z/>]*$/.test(name)) throw err('SyntaxError', `Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`);
+      if (!validName(name)) throw err('SyntaxError', `Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`);
       if (defs.has(name)) throw err('NotSupportedError', `Failed to execute 'define' on 'CustomElementRegistry': the name "${name}" has already been used with this registry`);
       if (byCtor.has(ctor)) throw err('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': this constructor has already been used with this registry");
+      if (o?.extends !== undefined && (!classes[String(o.extends)] && !KNOWN.has(String(o.extends)))) throw err('NotSupportedError', 'Unknown built-in element.');
       const proto = ctor.prototype;
       if (!proto || typeof proto !== 'object') throw new TypeError('The prototype is not an object.');
       const cb: any = {};
-      for (const k of ['connectedCallback', 'disconnectedCallback', 'adoptedCallback', 'attributeChangedCallback', 'formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback']) if (typeof proto[k] === 'function') cb[k] = proto[k];
-      const observed = cb.attributeChangedCallback && ctor.observedAttributes ? [...ctor.observedAttributes].map(String) : [];
-      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated };
+      for (const k of ['connectedCallback', 'disconnectedCallback', 'adoptedCallback', 'attributeChangedCallback', 'formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback']) {
+        const f = proto[k];
+        if (f === undefined) continue;
+        if (typeof f !== 'function') throw new TypeError('Invalid custom element callback.');
+        cb[k] = f;
+      }
+      const attrs = cb.attributeChangedCallback ? ctor.observedAttributes : undefined;
+      const observed = attrs === undefined ? [] : [...attrs].map(String);
+      const disabled = Array.from(ctor.disabledFeatures ?? [], String);
+      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated, noInternals: disabled.includes('internals'), noShadow: disabled.includes('shadow') };
       defs.set(name, def);
+      K.upgradeTree = upgradeTree;
       byCtor.set(ctor, def);
       K.ver++;
       if (win.document) {
@@ -297,11 +321,13 @@ export function installHtml(win: any, host: any, K: any): void {
       return d && d.ctor;
     }
     getName(ctor: any) {
+      if (typeof ctor !== 'function') throw new TypeError('Expected a constructor.');
       const d = byCtor.get(ctor);
       return d ? d.name : null;
     }
     whenDefined(name: any) {
       name = String(name);
+      if (!validName(name)) return Promise.reject(err('SyntaxError', 'Invalid custom element name.'));
       const d = defs.get(name);
       if (d) return Promise.resolve(d.ctor);
       let p = promised.get(name);
@@ -500,12 +526,34 @@ export function installHtml(win: any, host: any, K: any): void {
   K.HTMLElement = HTMLElement;
   /** properties that mirror an attribute: 'prop' or 'prop:attribute' */
   const split = (s: string): [string, string][] => s.split(' ').filter(Boolean).map((x) => (x.includes(':') ? (x.split(':') as [string, string]) : [x, x.toLowerCase()]));
+  // Enumerated IDL attributes canonicalize on read, preserving the original markup.
+  const keywords = new Map<string, [string[], string | null, string]>();
+  const enumerated = (key: string, words: string, missing: string | null = '', invalid = missing || '') =>
+    keywords.set(key, [words.split(' '), missing, invalid]);
+  enumerated('dir', 'ltr rtl auto');
+  enumerated('enterKeyHint', 'enter done go next previous search send');
+  enumerated('inputMode', 'none text tel url email numeric decimal search');
+  enumerated('referrerPolicy', 'no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url');
+  enumerated('crossOrigin', 'anonymous use-credentials', null, 'anonymous');
+  enumerated('fetchPriority', 'auto low high', 'auto');
+  enumerated('loading', 'lazy eager', 'eager');
+  enumerated('decoding', 'async sync auto', 'auto');
+  enumerated('formMethod', 'get post dialog', '', 'get');
+  enumerated('formEnctype', 'application/x-www-form-urlencoded multipart/form-data text/plain', '', 'application/x-www-form-urlencoded');
   const reflect = (C: any, o: { str?: string; bool?: string; int?: string; url?: string }) => {
-    for (const [k, a] of split(o.str || '')) accessor(C, k, function (this: any) {
-      return attrOf(this, a) ?? '';
-    }, function (this: any, v: any) {
-      setAttr(this, a, String(v));
-    });
+    for (const [k, a] of split(o.str || '')) {
+      const values = keywords.get(k);
+      accessor(C, k, function (this: any) {
+        const raw = attrOf(this, a);
+        if (!values) return raw ?? '';
+        if (raw === null) return values[1];
+        const value = raw.toLowerCase();
+        return values[0].includes(value) ? value : values[2];
+      }, function (this: any, v: any) {
+        if (v === null && values?.[1] === null) this.removeAttribute(a);
+        else setAttr(this, a, String(v));
+      });
+    }
     for (const [k, a] of split(o.bool || '')) accessor(C, k, function (this: any) {
       return attrOf(this, a) !== null;
     }, function (this: any, v: any) {
@@ -530,7 +578,7 @@ export function installHtml(win: any, host: any, K: any): void {
     const u = host.url(v.trim(), el[DOC].baseURI);
     return u === undefined ? v : u.slice(0, u.indexOf('\n'));
   };
-  reflect(HTMLElement, { str: 'title lang dir accessKey nonce enterKeyHint inputMode autocapitalize', bool: 'inert autofocus' });
+  reflect(HTMLElement, { str: 'title lang dir accessKey nonce enterKeyHint inputMode autocapitalize', bool: 'inert autofocus headingReset', int: 'headingOffset' });
   for (const [n, tags] of [
     ['Html', 'html'], ['Body', 'body'], ['Head', 'head'], ['Div', 'div'], ['Span', 'span'], ['Paragraph', 'p'], ['Heading', 'h1 h2 h3 h4 h5 h6'], ['UList', 'ul'], ['DList', 'dl'], ['BR', 'br'], ['HR', 'hr'], ['Pre', 'pre listing xmp'],
     ['Quote', 'blockquote q'], ['Mod', 'ins del'], ['Title', 'title'], ['Picture', 'picture'], ['Menu', 'menu'], ['Directory', 'dir'], ['Font', 'font'], ['FrameSet', 'frameset'], ['Marquee', 'marquee'],
@@ -625,6 +673,9 @@ export function installHtml(win: any, host: any, K: any): void {
 
   // template
   const Template = cls('Template', 'template');
+  enumerated('shadowRootMode', 'open closed');
+  enumerated('shadowRootSlotAssignment', 'named manual', 'named');
+  reflect(Template, { str: 'shadowRootMode shadowRootSlotAssignment', bool: 'shadowRootDelegatesFocus shadowRootClonable shadowRootSerializable' });
   let inert: any = null;
   const content = (el: any) => {
     const st = stateOf(el);
@@ -655,36 +706,44 @@ export function installHtml(win: any, host: any, K: any): void {
     return K.assigned(this, !!(o && o.flatten)).filter((n: any) => n.nodeType === 1);
   };
   Slot.prototype.assign = function (this: any, ...nodes: any[]) {
-    stateOf(this).manual = nodes;
+    if (nodes.some(n => !(n instanceof win.Element || n instanceof win.Text))) throw new TypeError('Expected a slottable node.');
+    const st = stateOf(this);
+    for (const n of st.manual || []) stateOf(n).manualSlot = null;
+    st.manual = [...new Set(nodes)];
+    for (const n of st.manual) {
+      const old = stateOf(n).manualSlot;
+      if (old) {
+        stateOf(old).manual = stateOf(old).manual.filter((x: any) => x !== n);
+        checkSlots(old);
+      }
+      stateOf(n).manualSlot = this;
+    }
     K.ver++;
-    const r = this.getRootNode();
-    if (r[HOST]) slotted(r[HOST]);
+    checkSlots(this);
   };
-  // tell a slot when what it shows has changed, once per turn
-  const dirty = new Set<any>();
-  const slotted = (h: any) => {
-    if (!dirty.size)
-      Promise.resolve().then(() => {
-        const l = [...dirty];
-        dirty.clear();
-        for (const x of l) {
-          const r = x[SH];
-          for (let n = after(r, r); n; n = after(n, r)) {
-            if (n[TAG] !== 'slot') continue;
-            const now = K.assigned(n);
-            const was = stateOf(n).was || [];
-            if (now.length === was.length && now.every((c: any, i: number) => c === was[i])) continue;
-            stateOf(n).was = now;
-            fire(n, 'slotchange', { bubbles: true });
-          }
-        }
-      });
-    dirty.add(h);
+  // Compare assignments at mutation time, even if the slot itself is gone
+  // by the time mutation observers and slotchange listeners are notified.
+  const checkSlots = (node: any) => {
+    const r = node[SH] || (node[HOST] ? node : node.getRootNode());
+    if (!r[HOST]) return;
+    for (let n = after(r, r); n; n = after(n, r)) {
+      if (n[TAG] !== 'slot') continue;
+      const now = K.assigned(n);
+      const was = stateOf(n).was || [];
+      if (now.length === was.length && now.every((c: any, i: number) => c === was[i])) continue;
+      stateOf(n).was = now;
+      K.signalSlot(n);
+    }
   };
-  K.inserted.slot = (el: any) => {
-    const r = el.getRootNode();
-    if (r[HOST]) slotted(r[HOST]);
+  K.checkSlots = checkSlots;
+  K.slotRemoved = (node: any, parent: any) => {
+    if (node[TAG] === 'slot' && node[ST]?.was?.length) {
+      node[ST].was = [];
+      K.signalSlot(node);
+    }
+    if (parent[TAG] === 'slot' && parent.getRootNode()[HOST] && !K.assigned(parent).length) K.signalSlot(parent);
   };
+  K.inserted.slot = checkSlots;
 
   // pictures, media, canvas, frames
   const Img = cls('Image', 'img');
@@ -858,6 +917,7 @@ export function installHtml(win: any, host: any, K: any): void {
         if (def && def.tag === tag) {
           try {
             const el = new def.ctor();
+            if (pre) el[S.pre] = pre;
             if (is !== undefined) stateOf(el).is = String(is);
             return el;
           } catch (e) {
@@ -880,6 +940,8 @@ export function installHtml(win: any, host: any, K: any): void {
   // ───────────── reacting to attributes and children ─────────────
   const onAttr: Record<string, (el: any, name: string, old: string | null, now: string | null) => void> = (K.onAttr = Object.create(null));
   K.attrChanged = (el: any, name: string, old: string | null, now: string | null, ns: any) => {
+    if (K.shadows && name === 'slot' && el[P]?.[SH]) checkSlots(el[P]);
+    if (K.shadows && name === 'name' && el[TAG] === 'slot') checkSlots(el);
     const f = el[NS] === HTML ? onAttr[el[TAG]] : undefined;
     if (f) f(el, name, old, now);
     if (el[DEF] && el[DEF].observed.includes(name)) call(el, 'attributeChangedCallback', name, old, now, ns || null);
@@ -897,7 +959,8 @@ export function installHtml(win: any, host: any, K: any): void {
   };
   K.onChildren = Object.create(null);
   K.childrenChanged = (parent: any) => {
-    if (parent[SH]) slotted(parent);
+    if (parent[HOST]) checkSlots(parent);
+    if (parent[TAG] === 'slot' && parent.getRootNode()[HOST] && !K.assigned(parent).length) K.signalSlot(parent);
     const f = parent.nodeType === 1 ? K.onChildren[parent[TAG]] : undefined;
     if (f) f(parent);
   };

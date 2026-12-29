@@ -125,12 +125,52 @@ export function installNodes(win: any, host: any, K: any): void {
   // ───────────── mutation observers ─────────────
   let watching = 0;
   const waiting = new Set<any>();
+  const slots = new Set<any>();
+  K.signalSlot = (slot: any) => {
+    slots.add(slot);
+    schedule(null);
+  };
   let armed = false;
+  let observerId = 0;
+  const schedule = (o: any) => {
+    if (o) waiting.add(o);
+    if (armed) return;
+    armed = true;
+    Promise.resolve().then(flush);
+  };
+  // A subtree remains observed after detachment until the notification checkpoint.
+  const forget = (o: any, source?: any) => {
+    const list = o[ST].transient;
+    for (const x of list) {
+      if (source && x.source !== source) continue;
+      const l = x.node[OBS];
+      l.splice(l.indexOf(x), 1);
+      if (!l.length) x.node[OBS] = null;
+      list.delete(x);
+    }
+  };
+  const detached = (node: any) => {
+    for (let n = node[P]; n; n = n[P]) {
+      if (!n[OBS]) continue;
+      for (const reg of n[OBS]) {
+        if (!reg.opt.subtree) continue;
+        const { o, opt } = reg;
+        const x = { o, opt, node, source: reg.source || reg };
+        (node[OBS] ||= []).push(x);
+        o[ST].transient.add(x);
+        schedule(o);
+      }
+    }
+  };
   const flush = () => {
     armed = false;
-    const all = [...waiting];
+    const all = [...waiting].sort((a, b) => a[ST].id - b[ST].id);
     waiting.clear();
+    const pendingSlots = [...slots];
+    slots.clear();
+    for (const slot of pendingSlots) K.stateOf(slot).was = K.assigned(slot);
     for (const o of all) {
+      forget(o);
       const q = o[ST].queue;
       if (!q.length) continue;
       o[ST].queue = [];
@@ -140,26 +180,26 @@ export function installNodes(win: any, host: any, K: any): void {
         K.report(e);
       }
     }
+    for (const slot of pendingSlots) K.fire(slot, 'slotchange', { bubbles: true });
   };
   const queueRecord = (node: any, type: string, extra: any) => {
-    let told: Set<any> | null = null;
+    let told: Map<any, any> | null = null;
     for (let n = node; n; n = n[P]) {
       const l = n[OBS];
       if (!l) continue;
       for (const { o, opt } of l) {
         if ((n !== node && !opt.subtree) || !opt[type]) continue;
         if (type === 'attributes' && opt.attributeFilter && !opt.attributeFilter.includes(extra.attributeName)) continue;
-        if (told && told.has(o)) continue;
-        (told ||= new Set()).add(o);
         const old = type === 'attributes' ? opt.attributeOldValue : type === 'characterData' ? opt.characterDataOldValue : false;
+        if (told?.has(o)) {
+          if (old) told.get(o).oldValue = extra.oldValue;
+          continue;
+        }
         const rec = Object.create(MutationRecord.prototype);
+        (told ||= new Map()).set(o, rec);
         Object.assign(rec, { type, target: node, addedNodes: EMPTY, removedNodes: EMPTY, previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, ...extra, oldValue: old ? extra.oldValue : null });
         o[ST].queue.push(rec);
-        waiting.add(o);
-        if (!armed) {
-          armed = true;
-          Promise.resolve().then(flush);
-        }
+        schedule(o);
       }
     }
   };
@@ -168,7 +208,7 @@ export function installNodes(win: any, host: any, K: any): void {
   class MutationObserver {
     constructor(cb: any) {
       if (typeof cb !== 'function') throw new TypeError("Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'.");
-      (this as any)[ST] = { cb, queue: [], nodes: new Set() };
+      (this as any)[ST] = { cb, id: ++observerId, queue: [], nodes: new Set(), transient: new Set() };
     }
     observe(node: any, o: any) {
       if (!node || node.nodeType === undefined) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'.");
@@ -176,10 +216,15 @@ export function installNodes(win: any, host: any, K: any): void {
       if (opt.attributes === undefined && (opt.attributeOldValue !== undefined || opt.attributeFilter)) opt.attributes = true;
       if (opt.characterData === undefined && opt.characterDataOldValue !== undefined) opt.characterData = true;
       if (!opt.childList && !opt.attributes && !opt.characterData) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+      if ((!opt.attributes && (opt.attributeOldValue || opt.attributeFilter)) || (!opt.characterData && opt.characterDataOldValue))
+        throw new TypeError('Conflicting mutation observer options.');
+      if (opt.attributeFilter) opt.attributeFilter = Array.from(opt.attributeFilter, String);
       const l = node[OBS] || (node[OBS] = []);
-      const had = l.find((x: any) => x.o === this);
-      if (had) had.opt = opt;
-      else {
+      const had = l.find((x: any) => x.o === this && !x.source);
+      if (had) {
+        forget(this, had);
+        had.opt = opt;
+      } else {
         l.push({ o: this, opt });
         watching++;
       }
@@ -187,6 +232,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     disconnect() {
       const st = (this as any)[ST];
+      forget(this);
       for (const n of st.nodes) {
         const i = n[OBS].findIndex((x: any) => x.o === this);
         if (i >= 0) {
@@ -309,22 +355,42 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   const adopt = (node: any, doc: any) => {
     if (node[DOC] === doc) return;
+    const previous = node[DOC];
+    const callbacks: any[] = [];
     everyNode(node, (n) => {
       n[DOC] = doc;
+      if (n[AT]) for (const a of n[AT]) if (a.node) a.node[DOC] = doc;
+      if (n[S.def]?.cb.adoptedCallback) callbacks.push(n);
     });
+    return () => {
+      for (const n of callbacks) K.adopted(n, previous, doc);
+    };
   };
   /** the parser's way in: no checks, no records, nothing told twice */
   K.append = (parent: any, node: any, ref?: any) => {
+    if (ref && K.ranges) K.ranges.insert(ref, 1);
     link(parent, node, ref || null);
     K.ver++;
     if (parent[ON]) tellIn(connect(node));
+    if (parent[SH]) signalAssignment(node);
+    if (K.shadows && node[TAG] === 'slot') K.checkSlots?.(parent);
     if (watching) queueRecord(parent, 'childList', { addedNodes: K.fixed([node]), previousSibling: node[PREV], nextSibling: node[NEXT] });
+  };
+  const signalAssignment = (node: any) => {
+    const slot = K.slotOf(node);
+    if (slot) K.signalSlot(slot);
   };
   const take = (node: any, quiet?: boolean) => {
     const parent = node[P];
     const prev = node[PREV];
     const next = node[NEXT];
+    if (watching) detached(node);
+    if (K.ranges) K.ranges.remove(node);
+    if (K.iteratorRemoval) K.iteratorRemoval(node);
+    if (parent[SH]) signalAssignment(node);
+    if (K.shadows && (node[TAG] === 'slot' || parent[TAG] === 'slot')) K.slotRemoved?.(node, parent);
     unlink(node);
+    if (K.shadows && node[TAG] === 'slot') K.checkSlots?.(parent);
     K.ver++;
     if (watching && !quiet) queueRecord(parent, 'childList', { removedNodes: K.fixed([node]), previousSibling: prev, nextSibling: next });
     if (node[ON]) {
@@ -338,29 +404,56 @@ export function installNodes(win: any, host: any, K: any): void {
     for (let n = b; n; n = n[P]) if (n === a) return true;
     return false;
   };
-  const insert = (parent: any, node: any, ref: any): any => {
-    if (!node || node.nodeType === undefined || node === win) throw new TypeError(`Failed to execute 'insertBefore' on 'Node': parameter 1 is not of type 'Node'.`);
-    if (!PARENTS[parent.nodeType]) throw err('HierarchyRequestError', 'This node type does not support this method.');
-    if (node.nodeType === 9 || (node[FIRST] && contains(node, parent))) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-    if (node === parent) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-    if (ref && ref[P] !== parent) throw err('NotFoundError', 'The node before which the new node is to be inserted is not a child of this node.');
-    if (parent.nodeType === 9 && node.nodeType === 3) throw err('HierarchyRequestError', "Nodes of type '#text' may not be inserted inside nodes of type '#document'.");
-    if (parent.nodeType === 9 && node.nodeType === 1 && parent.documentElement && parent.documentElement !== node) throw err('HierarchyRequestError', 'Only one element on document allowed.');
+  K.contains = contains;
+  const validate = (parent: any, node: any, ref: any, replacing = false) => {
+    if (!node || node.nodeType === undefined || node === win) throw new TypeError('Expected a Node.');
+    if (!PARENTS[parent.nodeType]) throw err('HierarchyRequestError', 'This node cannot have children.');
+    if (node === parent || node[FIRST] || node[SH]) {
+      for (let p = parent; p; p = p[P] || p[HOST]) if (p === node) throw err('HierarchyRequestError', 'The new child contains the parent.');
+    }
+    if (ref && ref[P] !== parent) throw err('NotFoundError', 'The reference is not a child of this node.');
+    const t = node.nodeType;
+    if (t === 2 || t === 9 || (t === 10 && parent.nodeType !== 9)) throw err('HierarchyRequestError', 'Invalid child type.');
+    if (parent.nodeType !== 9) return;
+    // Validate the prospective document before detaching anything.
+    const children = kidsOf(parent).slice();
+    children.splice(ref ? children.indexOf(ref) : children.length, replacing ? 1 : 0, ...(t === 11 ? kidsOf(node) : [node]));
+    let element = false;
+    let doctype = false;
+    for (const child of children) {
+      const type = child.nodeType;
+      if (type === 3 || type === 4 || (type === 1 && element) || (type === 10 && (element || doctype)))
+        throw err('HierarchyRequestError', 'Invalid document children.');
+      if (type === 1) element = true;
+      if (type === 10) doctype = true;
+    }
+  };
+  const insert = (parent: any, node: any, ref: any, quiet = false): any => {
+    validate(parent, node, ref);
     if (ref === node) ref = node[NEXT];
     const nodes = node.nodeType === 11 ? kidsOf(node).slice() : [node];
     if (!nodes.length) return node;
     if (node.nodeType === 11) {
-      for (const n of nodes) unlink(n);
+      for (const n of nodes) {
+        if (watching) detached(n);
+        if (K.ranges) K.ranges.remove(n);
+        if (K.iteratorRemoval) K.iteratorRemoval(n);
+        unlink(n);
+      }
       if (watching) queueRecord(node, 'childList', { removedNodes: K.fixed(nodes) });
     } else if (node[P]) take(node);
     const doc = parent.nodeType === 9 ? parent : parent[DOC];
+    if (ref && K.ranges) K.ranges.insert(ref, nodes.length);
     const prev = ref ? ref[PREV] : parent[LAST];
+    let adopted: (() => void)[] | undefined;
     for (const n of nodes) {
-      if (n[DOC] !== doc) adopt(n, doc);
+      if (n[DOC] !== doc) (adopted ||= []).push(adopt(n, doc)!);
       link(parent, n, ref);
+      if (parent[SH]) signalAssignment(n);
     }
     K.ver++;
-    if (watching) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
+    if (watching && !quiet) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
+    if (adopted) for (const notify of adopted) notify();
     if (parent[ON]) {
       let tell: any[] | null = null;
       for (const n of nodes) {
@@ -368,17 +461,20 @@ export function installNodes(win: any, host: any, K: any): void {
         if (t) tell = [...((tell as any[] | null) || []), ...t];
       }
       tellIn(tell);
+    } else if (K.upgradeTree && node.nodeType === 11 && doc === win.document && node[ST]?.parsedFragment) {
+      for (const n of nodes) K.upgradeTree(n);
     }
     if (K.childrenChanged) K.childrenChanged(parent);
     return node;
   };
   K.insert = insert;
-  const clear = (parent: any) => {
+  const clear = (parent: any, quiet = false) => {
     const l = kidsOf(parent).slice();
-    if (!l.length) return;
     for (const n of l) take(n, true);
-    if (watching) queueRecord(parent, 'childList', { removedNodes: K.fixed(l) });
+    if (watching && !quiet && l.length) queueRecord(parent, 'childList', { removedNodes: K.fixed(l) });
+    return l;
   };
+  const added = (node: any) => !node ? EMPTY : K.fixed(node.nodeType === 11 ? kidsOf(node).slice() : [node]);
   const asNode = (args: any[], doc: any): any => {
     const one = (x: any) => (x && typeof x === 'object' && x.nodeType !== undefined ? x : doc.createTextNode(String(x)));
     if (args.length === 1) return one(args[0]);
@@ -388,13 +484,22 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   /** replace what is in `parent` by `node` (or nothing), as one change */
   const refill = (parent: any, node: any) => {
-    clear(parent);
-    if (node) insert(parent, node, null);
+    const incoming = watching ? added(node) : null;
+    const old = clear(parent, true);
+    if (old.length && parent[TAG] === 'textarea' && K.childrenChanged) K.childrenChanged(parent);
+    if (node) insert(parent, node, null, true);
     else if (K.childrenChanged) K.childrenChanged(parent);
+    if (incoming && (old.length || incoming.length)) queueRecord(parent, 'childList', { addedNodes: incoming, removedNodes: K.fixed(old) });
   };
   K.refill = refill;
 
   // ───────────── Node ─────────────
+  const treeIds = new WeakMap<object, number>();
+  let nextTree = 0;
+  const treeId = (root: object) => {
+    if (!treeIds.has(root)) treeIds.set(root, ++nextTree);
+    return treeIds.get(root)!;
+  };
   class Node extends win.EventTarget {
     constructor(tok?: any, doc?: any) {
       super();
@@ -448,7 +553,7 @@ export function installNodes(win: any, host: any, K: any): void {
       const s = v === null || v === undefined ? '' : String(v);
       const t = this as any;
       // one text child: the usual case of a counter or a label
-      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && t[TAG] !== 'script' && t[TAG] !== 'style') {
+      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && !K.ranges && t[TAG] !== 'textarea' && t[TAG] !== 'script' && t[TAG] !== 'style') {
         const n = new Text(TOKEN, t[DOC]);
         n[DATA] = s;
         unlink(t[FIRST]);
@@ -478,12 +583,15 @@ export function installNodes(win: any, host: any, K: any): void {
       return insert(this, node, null);
     }
     replaceChild(node: any, old: any) {
-      if (!old || old[P] !== this) throw err('NotFoundError', 'The node to be replaced is not a child of this node.');
-      if (node === old) return old;
+      if (!old) throw new TypeError('Expected a child node.');
+      validate(this, node, old, true);
       const next = old[NEXT] === node ? node[NEXT] : old[NEXT];
-      if (node && node[FIRST] && contains(node, this)) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-      take(old);
-      insert(this, node, next);
+      const prev = old[PREV];
+      const incoming = watching ? added(node) : null;
+      if (node[P]) take(node);
+      if (node !== old) take(old, true);
+      insert(this, node, next, true);
+      if (incoming) queueRecord(this, 'childList', { addedNodes: incoming, removedNodes: node === old ? EMPTY : K.fixed([old]), previousSibling: prev, nextSibling: next });
       return old;
     }
     removeChild(node: any) {
@@ -520,7 +628,7 @@ export function installNodes(win: any, host: any, K: any): void {
       };
       const a = up(this);
       const b = up(other);
-      if (a[0] !== b[0]) return 1 | 32 | 2;
+      if (a[0] !== b[0]) return 1 | 32 | (treeId(a[0]) < treeId(b[0]) ? 4 : 2);
       let i = 0;
       while (i < a.length && i < b.length && a[i] === b[i]) i++;
       if (i === a.length) return 16 | 4;
@@ -534,7 +642,8 @@ export function installNodes(win: any, host: any, K: any): void {
         if (n.nodeType === 3) {
           if (!n[DATA]) take(n);
           else if (n[PREV] && n[PREV].nodeType === 3) {
-            n[PREV].data += n[DATA];
+            n[PREV].appendData(n[DATA]);
+            if (K.ranges) K.ranges.merge(n, n[PREV]);
             take(n);
           }
         } else n.normalize();
@@ -582,9 +691,13 @@ export function installNodes(win: any, host: any, K: any): void {
       return (this as any)[DATA];
     }
     set data(v: any) {
+      this.#change(0, this.length, v === null ? '' : String(v));
+    }
+    #change(i: number, count: number, s: string) {
       const t = this as any;
       const old = t[DATA];
-      t[DATA] = v === null ? '' : String(v);
+      t[DATA] = old.slice(0, i) + s + old.slice(i + count);
+      if (K.ranges) K.ranges.data(t, i, count, s.length);
       K.ver++;
       if (watching) queueRecord(t, 'characterData', { oldValue: old });
       if (t[P] && K.childrenChanged) K.childrenChanged(t[P]);
@@ -605,10 +718,12 @@ export function installNodes(win: any, host: any, K: any): void {
       return (this as any)[DATA].length;
     }
     appendData(s: any) {
-      this.data += String(s);
+      this.#change(this.length, 0, String(s));
     }
     substringData(o: any, n: any) {
-      return this.data.substr(o, n);
+      o >>>= 0;
+      if (o > this.length) throw err('IndexSizeError', 'Invalid character offset.');
+      return this.data.slice(o, o + (n >>> 0));
     }
     insertData(o: any, s: any) {
       this.replaceData(o, 0, s);
@@ -618,8 +733,9 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     replaceData(o: any, n: any, s: any) {
       const d = this.data;
+      o >>>= 0;
       if (o > d.length) throw err('IndexSizeError', 'The offset is greater than the node\'s length.');
-      this.data = d.slice(0, o) + String(s) + d.slice(+o + +n);
+      this.#change(o, Math.min(n >>> 0, d.length - o), String(s));
     }
   }
   expose('CharacterData', CharacterData);
@@ -637,14 +753,19 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     splitText(o: any) {
       const d = this.data;
+      o >>>= 0;
       if (o > d.length) throw err('IndexSizeError', 'The offset is larger than the Text node\'s length.');
       const n = (this as any)[DOC].createTextNode(d.slice(o));
-      if ((this as any)[P]) insert((this as any)[P], n, (this as any)[NEXT]);
-      this.data = d.slice(0, o);
+      if ((this as any)[P]) {
+        insert((this as any)[P], n, (this as any)[NEXT]);
+        if (K.ranges) K.ranges.split(this, o, n);
+      }
+      this.deleteData(o, d.length - o);
       return n;
     }
     get assignedSlot() {
-      return K.slotOf && (this as any)[P] && (this as any)[P][SH] ? K.slotOf(this) : null;
+      const p = (this as any)[P];
+      return p?.[SH]?.[ST].mode === 'open' ? K.slotOf(this) : null;
     }
   }
   type(expose('Text', Text), 3, '#text');
@@ -906,8 +1027,8 @@ export function installNodes(win: any, host: any, K: any): void {
       let next = this[NEXT];
       while (next && a.includes(next)) next = next[NEXT];
       const n = asNode(a, this[DOC]);
-      if (this[P] === p) take(this);
-      insert(p, n, next);
+      if (this[P] === p) Node.prototype.replaceChild.call(p, n, this);
+      else insert(p, n, next);
     },
     get nextElementSibling() {
       for (let c = (this as any)[NEXT]; c; c = c[NEXT]) if (c.nodeType === 1) return c;
@@ -1038,6 +1159,8 @@ export function installNodes(win: any, host: any, K: any): void {
   // ───────────── Element ─────────────
   const NAME = /^[^\s"'<>/=\0]+$/;
   const lower = (el: any, k: any): string => (el[NS] === HTML ? String(k).toLowerCase() : String(k));
+  K.canShadow = (el: any) => el[NS] === HTML && !el[S.def]?.noShadow &&
+    (/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(el[TAG]) || (el[TAG]?.includes('-') && (!K.validName || K.validName(el[TAG]))));
   class Element extends Node {
     constructor(tok?: any, doc?: any, tag?: any, ns?: any, pre?: any) {
       super(tok, doc);
@@ -1199,11 +1322,11 @@ export function installNodes(win: any, host: any, K: any): void {
     set innerHTML(v: any) {
       refill(K.contentOf(this), K.fragment(v === null ? '' : String(v), this));
     }
-    getHTML() {
-      return this.innerHTML;
+    getHTML(options?: any) {
+      return K.serialize(this, options);
     }
     setHTMLUnsafe(v: any) {
-      this.innerHTML = v;
+      refill(K.contentOf(this), K.fragment(String(v), this, true));
     }
     get outerHTML() {
       return K.serializeNode(this);
@@ -1212,9 +1335,8 @@ export function installNodes(win: any, host: any, K: any): void {
       const p = (this as any)[P];
       if (!p) return;
       const f = K.fragment(String(v), p.nodeType === 1 ? p : (this as any)[DOC].createElement('body'));
-      const next = (this as any)[NEXT];
-      take(this);
-      insert(p, f, next);
+      if (p.nodeType === 9) throw err('NoModificationAllowedError', 'Cannot replace a document element.');
+      Node.prototype.replaceChild.call(p, f, this);
     }
     insertAdjacentElement(where: any, el: any) {
       return adjacent(this, where, el) ? el : null;
@@ -1231,15 +1353,17 @@ export function installNodes(win: any, host: any, K: any): void {
     attachShadow(o: any) {
       const t = this as any;
       if (!o || (o.mode !== 'open' && o.mode !== 'closed')) throw new TypeError("Failed to execute 'attachShadow' on 'Element': required member mode is undefined.");
+      if (!K.canShadow(t)) throw err('NotSupportedError', 'This element cannot host a shadow root.');
+      if (o.slotAssignment !== undefined && !['named', 'manual'].includes(o.slotAssignment)) throw new TypeError('Invalid slot assignment mode.');
       if (t[SH]) {
-        if (!t[SH][ST].declared) throw err('NotSupportedError', 'Shadow root cannot be created on a host which already hosts a shadow tree.');
+        if (o.mode !== t[SH][ST].mode || !t[SH][ST].declared) throw err('NotSupportedError', 'Shadow root cannot be created on a host which already hosts a shadow tree.');
         t[SH][ST].declared = false;
         clear(t[SH]);
         return t[SH];
       }
       const r = new ShadowRoot(TOKEN, t[DOC]);
       r[HOST] = t;
-      r[ST] = { mode: o.mode, delegatesFocus: !!o.delegatesFocus, slotAssignment: o.slotAssignment || 'named', declared: false, adopted: [] };
+      r[ST] = { mode: o.mode, clonable: !!o.clonable, serializable: !!o.serializable, delegatesFocus: !!o.delegatesFocus, slotAssignment: o.slotAssignment || 'named', declared: false, adopted: [] };
       r[ON] = t[ON];
       t[SH] = r;
       K.shadows = true;
@@ -1252,7 +1376,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     get assignedSlot() {
       const p = (this as any)[P];
-      return p && p[SH] ? K.slotOf(this) : null;
+      return p?.[SH]?.[ST].mode === 'open' ? K.slotOf(this) : null;
     }
     setPointerCapture() {}
     releasePointerCapture() {}
@@ -1312,8 +1436,10 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   type(expose('Element', Element), 1);
   mix(Element, parentNode, finder, childNode);
-  for (const k of ('role ariaLabel ariaHidden ariaExpanded ariaChecked ariaSelected ariaDisabled ariaPressed ariaCurrent ariaModal ariaLive ariaBusy ariaHasPopup ariaValueNow ariaValueMin ariaValueMax ariaValueText ariaDescription ' +
-    'ariaInvalid ariaLevel ariaMultiSelectable ariaOrientation ariaPlaceholder ariaPosInSet ariaReadOnly ariaRequired ariaRoleDescription ariaSetSize ariaSort ariaAtomic ariaAutoComplete ariaColCount ariaRowCount').split(' ')) {
+  K.aria = ('role ariaLabel ariaHidden ariaExpanded ariaChecked ariaSelected ariaDisabled ariaPressed ariaCurrent ariaModal ariaLive ariaBusy ariaHasPopup ariaValueNow ariaValueMin ariaValueMax ariaValueText ariaDescription ' +
+    'ariaInvalid ariaLevel ariaMultiSelectable ariaOrientation ariaPlaceholder ariaPosInSet ariaReadOnly ariaRequired ariaRoleDescription ariaSetSize ariaSort ariaAtomic ariaAutoComplete ariaColCount ariaRowCount ' +
+    'ariaBrailleLabel ariaBrailleRoleDescription ariaColIndex ariaColSpan ariaKeyShortcuts ariaMultiLine ariaRelevant ariaRowIndex ariaRowSpan ariaColIndexText ariaRowIndexText').split(' ');
+  for (const k of K.aria) {
     const name = k === 'role' ? k : 'aria-' + k.slice(4).toLowerCase();
     defineProperty(Element.prototype, k, {
       configurable: true,
@@ -1350,6 +1476,12 @@ export function installNodes(win: any, host: any, K: any): void {
     get mode() {
       return (this as any)[ST].mode;
     }
+    get clonable() {
+      return (this as any)[ST].clonable;
+    }
+    get serializable() {
+      return (this as any)[ST].serializable;
+    }
     get delegatesFocus() {
       return (this as any)[ST].delegatesFocus;
     }
@@ -1362,11 +1494,11 @@ export function installNodes(win: any, host: any, K: any): void {
     set innerHTML(v: any) {
       refill(this, K.fragment(v === null ? '' : String(v), (this as any)[HOST]));
     }
-    getHTML() {
-      return this.innerHTML;
+    getHTML(options?: any) {
+      return K.serialize(this, options);
     }
     setHTMLUnsafe(v: any) {
-      this.innerHTML = v;
+      refill(this, K.fragment(String(v), (this as any)[HOST], true));
     }
     get activeElement() {
       // the focused element as this tree sees it: itself, or the host around it in here
@@ -1398,12 +1530,14 @@ export function installNodes(win: any, host: any, K: any): void {
   K.slotOf = (n: any): any => {
     const r = n[P] && n[P][SH];
     if (!r || (n.nodeType !== 1 && n.nodeType !== 3)) return null;
+    if (r[ST].slotAssignment === 'manual') {
+      const slot = n[ST]?.manualSlot;
+      return slot && slot.getRootNode() === r ? slot : null;
+    }
     const name = n.nodeType === 1 ? attrOf(n, 'slot') || '' : '';
     for (let s = after(r, r); s; s = after(s, r)) {
       if (s[TAG] !== 'slot') continue;
-      if (r[ST].slotAssignment === 'manual') {
-        if (s[ST] && s[ST].manual && s[ST].manual.includes(n)) return s;
-      } else if ((attrOf(s, 'name') || '') === name) return s;
+      if ((attrOf(s, 'name') || '') === name) return s;
     }
     return null;
   };
@@ -1425,6 +1559,12 @@ export function installNodes(win: any, host: any, K: any): void {
         c[AT] = n[AT].map((a: any) => ({ ...a, node: null }));
         for (const a of c[AT]) if (a.name.startsWith('on') && n[NS] === HTML) K.setHandler(c, a.name.slice(2), a.v);
         if (K.cloned) K.cloned(n, c, deep);
+        if (n[SH]?.[ST].clonable) {
+          const { mode, delegatesFocus, slotAssignment, serializable, declared } = n[SH][ST];
+          const root = c.attachShadow({ mode, delegatesFocus, slotAssignment, serializable, clonable: true });
+          root[ST].declared = declared;
+          for (let k = n[SH][FIRST]; k; k = k[NEXT]) link(root, clone(k, deep, doc), null);
+        }
         break;
       case 3:
       case 8:
@@ -1683,14 +1823,19 @@ export function installNodes(win: any, host: any, K: any): void {
       const n = String(name).toLowerCase().replace(/s$/, '');
       const C: any = ({ event: 'Event', htmlevent: 'Event', svgevent: 'Event', uievent: 'UIEvent', mouseevent: 'MouseEvent', customevent: 'CustomEvent', keyboardevent: 'KeyboardEvent', messageevent: 'MessageEvent', focusevent: 'FocusEvent', compositionevent: 'CompositionEvent', touchevent: 'TouchEvent', hashchangeevent: 'HashChangeEvent', storageevent: 'StorageEvent', beforeunloadevent: 'BeforeUnloadEvent', dragevent: 'DragEvent' } as any)[n];
       if (!C) throw err('NotSupportedError', `The provided event type ('${name}') is invalid.`);
-      return new win[C]('');
+      const event = new win[C]('');
+      event[S.ev].uninitialized = true;
+      return event;
     }
     importNode(n: any, deep?: any) {
       return clone(n, deep === true || !!(deep && typeof deep === 'object' && !deep.selfOnly), this);
     }
     adoptNode(n: any) {
+      if (!(n instanceof Node)) throw new TypeError('Expected a Node.');
+      if (n.nodeType === 9) throw err('NotSupportedError', 'Cannot adopt a document.');
+      if (n[HOST]) throw err('HierarchyRequestError', 'Cannot adopt a shadow root.');
       if (n[P]) n[P].removeChild(n);
-      adopt(n, this);
+      adopt(n, this)?.();
       return n;
     }
     open() {

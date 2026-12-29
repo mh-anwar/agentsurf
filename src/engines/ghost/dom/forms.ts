@@ -25,14 +25,14 @@ export function installForms(win: any, host: any, K: any): void {
     return null;
   };
   K.formOf = formOf;
-  const controls = (form: any): any[] => {
+  const controls = (form: any, submitter?: any): any[] => {
     const out: any[] = [];
     const top = form.isConnected ? form.getRootNode() : form;
     // controls outside the form's own subtree: named with form=, or misplaced by the parser
     const id = attrOf(form, 'id');
     const wide = top !== form && ((id && K.select('[form]', top, true).length) || (form[ST] && form[ST].strays));
     const from = wide ? top : form;
-    for (let n = after(from, from); n; n = after(n, from)) if (n.nodeType === 1 && isListed(n) && !(n[TAG] === 'input' && n.type === 'image') && formOf(n) === form) out.push(n);
+    for (let n = after(from, from); n; n = after(n, from)) if (n.nodeType === 1 && isListed(n) && (n === submitter || n[TAG] !== 'input' || n.type !== 'image') && formOf(n) === form) out.push(n);
     return out;
   };
 
@@ -134,8 +134,12 @@ export function installForms(win: any, host: any, K: any): void {
         return;
       }
       const st = stateOf(this);
+      const old = this.value;
       st.value = clean(this, t, v);
-      st.from = st.to = st.value.length;
+      if (st.value !== old) {
+        st.from = st.to = st.value.length;
+        st.way = 'none';
+      }
       K.ver++;
     }
     get defaultValue() {
@@ -226,7 +230,26 @@ export function installForms(win: any, host: any, K: any): void {
     const top = f && !el.isConnected ? f : el.getRootNode();
     return top[S.first] ? K.select('input', top, false).filter((o: any) => typeOf(o) === 'radio' && attrOf(o, 'name') === name && formOf(o) === f) : [el];
   };
-  K.onAttr.input = (el: any, name: string, _old: any, now: any) => {
+  const supportsSelection = /^(text|search|url|tel|password)$/;
+  const reflectedValue = /^(checkbox|radio|hidden|submit|image|reset|button)$/;
+  K.onAttr.input = (el: any, name: string, old: any, now: any) => {
+    if (name === 'type') {
+      const before = (old || '').toLowerCase();
+      const from = TYPES.has(before) ? before : 'text';
+      const to = typeOf(el);
+      if (from === to) return;
+      const st = stateOf(el);
+      if (!reflectedValue.test(from) && from !== 'file') {
+        const current = clean(el, from, st.value ?? attrOf(el, 'value') ?? '');
+        if (reflectedValue.test(to) && current) setAttr(el, 'value', current);
+        st.value = reflectedValue.test(to) || to === 'file' || st.value === undefined ? undefined : clean(el, to, current);
+      } else st.value = undefined;
+      if (to === 'file' || from === 'file') st.files = undefined;
+      if (!supportsSelection.test(from) && supportsSelection.test(to)) {
+        st.from = st.to = 0;
+        st.way = 'none';
+      }
+    }
     // a button checked in the markup unchecks the others of its group
     if (name === 'checked' && now !== null && el.isConnected && !(el[ST] && el[ST].checked !== undefined) && typeOf(el) === 'radio') for (const o of group(el)) if (o !== el && o.checked) stateOf(o).checked = false;
   };
@@ -239,22 +262,24 @@ export function installForms(win: any, host: any, K: any): void {
   // text selection inside a field
   const selectable = (C: any, may: (el: any) => boolean) => {
     for (const [k, s] of [['selectionStart', 'from'], ['selectionEnd', 'to']]) accessor(C, k, function (this: any) {
-      return may(this) ? stateOf(this)[s] ?? this.value.length : null;
+      return may(this) ? Math.min(stateOf(this)[s] ?? 0, this.value.length) : null;
     }, function (this: any, v: any) {
-      if (may(this)) stateOf(this)[s] = Math.min(Math.max(0, +v || 0), this.value.length);
+      const at = v >>> 0;
+      if (s === 'from') this.setSelectionRange(at, Math.max(at, this.selectionEnd), this.selectionDirection);
+      else this.setSelectionRange(this.selectionStart, at, this.selectionDirection);
     });
     accessor(C, 'selectionDirection', function (this: any) {
       return may(this) ? stateOf(this).way || 'none' : null;
     }, function (this: any, v: any) {
-      stateOf(this).way = v;
+      this.setSelectionRange(this.selectionStart, this.selectionEnd, v);
     });
     C.prototype.setSelectionRange = function (this: any, a: any, b: any, way?: any) {
       if (!may(this)) throw err('InvalidStateError', `The input element's type ('${this.type}') does not support selection.`);
       const n = this.value.length;
       const st = stateOf(this);
-      st.to = Math.min(+b || 0, n);
-      st.from = Math.min(+a || 0, st.to);
-      st.way = way || 'none';
+      st.to = Math.min(b >>> 0, n);
+      st.from = Math.min(a >>> 0, st.to);
+      st.way = way === 'backward' || way === 'forward' ? way : 'none';
     };
     C.prototype.select = function (this: any) {
       const st = stateOf(this);
@@ -262,14 +287,27 @@ export function installForms(win: any, host: any, K: any): void {
       st.to = this.value.length;
       fire(this, 'select', { bubbles: true });
     };
-    C.prototype.setRangeText = function (this: any, s: any, a?: any, b?: any) {
+    C.prototype.setRangeText = function (this: any, s: any, a?: any, b?: any, mode = 'preserve') {
+      if (!may(this)) throw err('InvalidStateError', 'This field does not support selection.');
+      if (!arguments.length || arguments.length === 2 || !['select', 'start', 'end', 'preserve'].includes(mode)) throw new TypeError('Invalid replacement arguments.');
       const v = this.value;
-      const from = a === undefined ? this.selectionStart ?? v.length : +a;
-      const to = b === undefined ? this.selectionEnd ?? v.length : +b;
-      this.value = v.slice(0, from) + String(s) + v.slice(to);
+      const start = this.selectionStart, end = this.selectionEnd;
+      const from = arguments.length === 1 ? start : a >>> 0;
+      const to = arguments.length === 1 ? end : b >>> 0;
+      if (from > to) throw err('IndexSizeError', 'The start exceeds the end.');
+      const text = String(s);
+      this.value = v.slice(0, from) + text + v.slice(to);
+      const after = Math.min(from, v.length) + text.length;
+      if (mode === 'select') this.setSelectionRange(from, after);
+      else if (mode === 'start') this.setSelectionRange(from, from);
+      else if (mode === 'end') this.setSelectionRange(after, after);
+      else {
+        const delta = after - Math.min(to, v.length);
+        this.setSelectionRange(start > to ? start + delta : Math.min(start, from), end > to ? end + delta : end > from ? after : end);
+      }
     };
   };
-  selectable(HTMLInputElement, (el) => /^(text|search|url|tel|password)$/.test(typeOf(el)));
+  selectable(HTMLInputElement, (el) => supportsSelection.test(typeOf(el)));
 
   class HTMLTextAreaElement extends K.HTMLElement {
     get type() {
@@ -281,8 +319,12 @@ export function installForms(win: any, host: any, K: any): void {
     }
     set value(v: any) {
       const st = stateOf(this);
-      st.value = v === null ? '' : String(v);
-      st.from = st.to = st.value.length;
+      const old = this.value;
+      st.value = v === null ? '' : String(v).replace(/\r\n?/g, '\n');
+      if (st.value !== old) {
+        st.from = st.to = st.value.length;
+        st.way = 'none';
+      }
       K.ver++;
     }
     get defaultValue() {
@@ -298,6 +340,14 @@ export function installForms(win: any, host: any, K: any): void {
   cls('TextArea', 'textarea', HTMLTextAreaElement);
   reflect(HTMLTextAreaElement, { str: 'name placeholder wrap autocomplete dirName', bool: 'required disabled readOnly' });
   selectable(HTMLTextAreaElement, () => true);
+  K.onChildren.textarea = (el: any) => {
+    const st = el[ST];
+    if (st && st.value === undefined && st.from !== undefined) {
+      const length = el.value.length;
+      st.from = Math.min(st.from, length);
+      st.to = Math.min(st.to, length);
+    }
+  };
   for (const [k, d] of [['rows', 2], ['cols', 20]] as const) accessor(HTMLTextAreaElement, k, function (this: any) {
     return parseInt(attrOf(this, k) || '', 10) || d;
   }, function (this: any, v: any) {
@@ -684,10 +734,7 @@ export function installForms(win: any, host: any, K: any): void {
       send(this, null);
     }
     requestSubmit(by?: any) {
-      if (by !== undefined && by !== null) {
-        if (!isSubmit(by)) throw new TypeError('The specified element is not a submit button.');
-        if (formOf(by) !== this) throw err('NotFoundError', 'The specified element is not owned by this form element.');
-      }
+      validateSubmitter(this, by);
       submit(this, by || null);
     }
     reset() {
@@ -721,6 +768,11 @@ export function installForms(win: any, host: any, K: any): void {
   }));
 
   const isSubmit = (el: any) => (el[TAG] === 'button' && el.type === 'submit') || (el[TAG] === 'input' && (el.type === 'submit' || el.type === 'image'));
+  const validateSubmitter = (form: any, by: any) => {
+    if (by == null) return;
+    if (!isSubmit(by)) throw new TypeError('The specified element is not a submit button.');
+    if (formOf(by) !== form) throw err('NotFoundError', 'The specified element is not owned by this form element.');
+  };
   /** a click on a button or an input: what it does besides telling its listeners */
   K.pressed = (el: any): any => {
     const t = el.type;
@@ -785,7 +837,8 @@ export function installForms(win: any, host: any, K: any): void {
     const target = attr('target').trim();
     if (target && !/^_(self|top|parent)$/i.test(target)) host.note('popup', 'form targets a new window; submitted in this one');
     const entries = [...new win.FormData(form, by)];
-    const text = entries.map(([k, v]) => [k, typeof v === 'string' ? v : v.name]);
+    const crlf = (v: string) => v.replace(/\r\n?|\n/g, '\r\n');
+    const text = entries.map(([k, v]) => [crlf(k), crlf(typeof v === 'string' ? v : v.name)]);
     const query = String(new win.URLSearchParams(text));
     if (method !== 'post') return void host.navigate(host.urlSet(url, 'search', query).split('\n')[0], 'GET', 'form', false);
     const enctype = attr('enctype').trim().toLowerCase();
@@ -805,16 +858,18 @@ export function installForms(win: any, host: any, K: any): void {
   };
 
   // ───────────── FormData ─────────────
+  const usv = (value: any): string => (String(value) as any).toWellFormed();
   class FormData {
     constructor(form?: any, by?: any) {
       const l: [string, any][] = [];
       Object.defineProperty(this, ST, { value: l });
       if (form === undefined) return;
       if (!form || form[TAG] !== 'form') throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
-      const put = (k: any, v: any) => l.push([k, typeof v === 'string' ? v.replace(/\r\n?|\n/g, '\r\n') : v]);
-      for (const el of controls(form).concat(by && by.type === 'image' ? [by] : [])) {
+      validateSubmitter(form, by);
+      const put = (k: string, v: any) => l.push([usv(k), typeof v === 'string' ? usv(v) : v]);
+      for (const el of controls(form, by)) {
         if (K.isDisabled(el) || (el[P] && el.closest('datalist'))) continue;
-        const name = attrOf(el, 'name') || '';
+        const name = usv(attrOf(el, 'name') || '');
         const t = el.type;
         if (el[DEF] && el[DEF].form) {
           const v = el[ST] && el[ST].formValue;
@@ -824,7 +879,8 @@ export function installForms(win: any, host: any, K: any): void {
         }
         if (t === 'image' && el === by) {
           const k = name ? name + '.' : '';
-          l.push([k + 'x', '0'], [k + 'y', '0']);
+          put(k + 'x', '0');
+          put(k + 'y', '0');
           continue;
         }
         if (!name) continue;
@@ -836,34 +892,46 @@ export function installForms(win: any, host: any, K: any): void {
           if (files.length) for (const f of files) l.push([name, f]);
           else l.push([name, new win.File([], '', { type: 'application/octet-stream' })]);
         } else if (/^(fieldset|object|output)$/.test(el[TAG])) continue;
-        else put(name, name === '_charset_' && t === 'hidden' ? 'UTF-8' : String(el.value));
+        else {
+          put(name, name === '_charset_' && t === 'hidden' ? 'UTF-8' : String(el.value));
+          const dir = attrOf(el, 'dirname');
+          if (dir && /^(textarea|text|search|tel|url|email|hidden)$/.test(t)) {
+            let n = el;
+            while (n && n.dir !== 'rtl' && n.dir !== 'ltr') n = n[P];
+            put(dir, n?.dir || 'ltr');
+          }
+        }
       }
       fire(form, 'formdata', { bubbles: true, formData: this }, win.FormDataEvent);
     }
     append(k: any, v: any, file?: any) {
-      (this as any)[ST].push([String(k), entry(v, file)]);
+      (this as any)[ST].push([usv(k), entry(v, file)]);
     }
     set(k: any, v: any, file?: any) {
       const l = (this as any)[ST];
-      k = String(k);
+      k = usv(k);
       const i = l.findIndex((x: any) => x[0] === k);
       if (i < 0) return this.append(k, v, file);
       l[i] = [k, entry(v, file)];
       for (let j = l.length - 1; j > i; j--) if (l[j][0] === k) l.splice(j, 1);
     }
     get(k: any) {
-      const e = (this as any)[ST].find((x: any) => x[0] === String(k));
+      k = usv(k);
+      const e = (this as any)[ST].find((x: any) => x[0] === k);
       return e ? e[1] : null;
     }
     getAll(k: any) {
-      return (this as any)[ST].filter((x: any) => x[0] === String(k)).map((x: any) => x[1]);
+      k = usv(k);
+      return (this as any)[ST].filter((x: any) => x[0] === k).map((x: any) => x[1]);
     }
     has(k: any) {
-      return (this as any)[ST].some((x: any) => x[0] === String(k));
+      k = usv(k);
+      return (this as any)[ST].some((x: any) => x[0] === k);
     }
     delete(k: any) {
+      k = usv(k);
       const l = (this as any)[ST];
-      for (let j = l.length - 1; j >= 0; j--) if (l[j][0] === String(k)) l.splice(j, 1);
+      for (let j = l.length - 1; j >= 0; j--) if (l[j][0] === k) l.splice(j, 1);
     }
     forEach(fn: any, self?: any) {
       for (const [k, v] of this as any) fn.call(self, v, k, this);
@@ -881,7 +949,14 @@ export function installForms(win: any, host: any, K: any): void {
       return this.entries();
     }
   }
-  const entry = (v: any, file: any) => (v instanceof win.Blob ? (v instanceof win.File && file === undefined ? v : new win.File([v], file === undefined ? 'blob' : String(file), { type: v.type })) : String(v));
+  const entry = (v: any, file: any) => {
+    if (!(v instanceof win.Blob)) {
+      if (file !== undefined) throw new TypeError('A filename requires a Blob.');
+      return usv(v);
+    }
+    if (v instanceof win.File && file === undefined) return v;
+    return new win.File([v], file === undefined ? 'blob' : usv(file), { type: v.type, lastModified: v instanceof win.File ? v.lastModified : undefined });
+  };
   expose('FormData', FormData);
   void TOKEN;
   void HTML;
