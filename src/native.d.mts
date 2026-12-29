@@ -14,10 +14,25 @@ export interface SurfRunOptions {
   signal?: AbortSignal;
   /** Output budget for this call, from 200 to 30,000 estimated tokens. */
   budget?: number;
+  /** Request structured observations on this session.run() result. Defaults to false. */
+  evidence?: boolean;
 }
+export type SurfErrorCode =
+  | 'stale' | 'timeout' | 'net' | 'blocked' | 'policy' | 'unsupported'
+  | 'gone' | 'bad_request' | 'too_large' | 'internal';
+export type SurfWriteOutcome = 'ok' | 'refused' | 'unclear' | 'unsent';
+/** One-based program steps. A late write response has no current step.
+ * A write receipt describes transport only. Verify the application state separately. */
+export type SurfStepEvidence =
+  | { step: number; kind: 'find'; match: 'all' | 'some' | 'none' | 'title'; source: 'page' | 'site-search'; truncated?: true }
+  | { step: number; kind: 'expect'; passed: boolean; code?: SurfErrorCode }
+  | { step?: number; kind: 'write'; outcome: SurfWriteOutcome; status?: number };
+
 export interface SurfResult {
   ok: boolean;
   text: string;
+  /** Present only when requested and observed, including on failed runs. Omits page and request data. */
+  evidence?: SurfStepEvidence[];
   /** Images explicitly requested by the program. Data is base64. */
   images?: { mime: string; data: string }[];
   /** The last page's engine, step count, wall time, estimated output tokens and runtime fetch count. */

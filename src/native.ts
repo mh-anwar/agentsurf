@@ -1,7 +1,7 @@
 import type { Surf, SurfOptions } from './native.mjs';
 
 export { steps } from './steps.ts';
-export type { SurfSteps, SurfLocator, SurfTarget, SurfState } from './steps.mjs';
+export type * from './native.mjs';
 
 export async function createSurf(options: SurfOptions = {}): Promise<Surf> {
   if (options.allowPrivate !== undefined && typeof options.allowPrivate !== 'boolean') throw new TypeError('allowPrivate must be a boolean');

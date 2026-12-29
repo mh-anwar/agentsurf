@@ -33,6 +33,16 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
 
   const initial = new Map<string, Profile>();
   rt.deps.compactAssertions = true;
+  rt.hooks.push({
+    end(rc) {
+      // Native calls don't print receipts. Append the changes before marking them
+      // seen. The runtime's final finish() then has no duplicate writes to append.
+      const ledger = rc.ctx.writes;
+      if (!ledger) return;
+      rc.evidence?.finish(ledger);
+      ledger.receipt();
+    },
+  });
   rt.deps.beforeProgram = async (rc, steps) => {
     if (preferred && rc.rec.view.seq === 1) rc.rec.engine = preferred;
     const profile = initial.get(rc.rec.id);
@@ -66,11 +76,16 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
     const session: SurfSession = {
       async run(program, call = {}) {
         const source = program.toString();
-        const options = { signal: call.signal, budget: budget(call.budget), textScripts: true };
-        const { ok, text, stats, images } = await enqueue(() => rt.run(id, source, options));
+        const options = { signal: call.signal, budget: budget(call.budget), textScripts: true, evidence: call.evidence };
+        if (options.evidence !== undefined && typeof options.evidence !== 'boolean') throw new TypeError('evidence must be a boolean');
+        const { ok, text, stats, images, evidence } = await enqueue(() => rt.run(id, source, options));
         const { tier, steps, ms, tokens, fetches } = stats;
         if (tier === 'firefox' || tier === 'webkit') throw new Error('Unexpected browser in native session');
-        return { ok, text, stats: { tier, steps, ms, tokens, fetches }, ...(images ? { images } : {}) };
+        return {
+          ok, text, stats: { tier, steps, ms, tokens, fetches },
+          ...(images ? { images } : {}),
+          ...(evidence ? { evidence } : {}),
+        };
       },
       async surf(program, call) {
         const { ok, text } = await session.run(program, call);
