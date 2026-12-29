@@ -9,6 +9,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import { tryServer } from './mcp-client.mjs';
 
 const win = process.platform === 'win32';
@@ -46,6 +48,25 @@ const check = (what, r) => {
 try {
   const npx = ['-y', '--package', tgz, 'agentsurf'];
   for (const when of ['nothing cached', 'cached']) check(`npx agentsurf mcp, ${when}`, await tryServer('npx', [...npx, 'mcp'].map(quote), { env, program: program(), shell: win }));
+
+  // Resolve from the installed package, never the checkout's development dependencies.
+  const consumer = join(dir, 'consumer');
+  mkdirSync(consumer);
+  writeFileSync(join(consumer, 'package.json'), '{"private":true}');
+  sh('npm', ['install', '--prefix', consumer, '--no-fund', '--no-audit', '--ignore-scripts', tgz], env);
+  const load = createRequire(join(consumer, 'consumer.mjs'));
+  const entry = load.resolve('agentsurf');
+  for (const name of ['playwright-core', 'playwright']) {
+    assert.throws(() => createRequire(entry).resolve(name), { code: 'MODULE_NOT_FOUND' });
+  }
+  const { createSurf } = await import(pathToFileURL(entry).href);
+  const pool = await createSurf({ allowPrivate: true });
+  try {
+    assert.match(await pool.newSession().surf(program()), /It works from a clean machine/);
+  } finally {
+    await pool.close();
+  }
+  console.log('Native API passed without Playwright');
 
   const demo = JSON.parse(sh('npx', [...npx, 'demo', '--json'], env));
   assert.equal(demo.ok, true);

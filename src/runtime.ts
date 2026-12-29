@@ -96,6 +96,8 @@ import {
 } from './types.ts';
 
 export interface RuntimeDeps {
+  /** Typed callers request a page explicitly with view(). */
+  compactAssertions?: boolean;
   /** Sync a test page that can also be changed outside this runtime. */
   beforeProgram?: (rc: RunCtx, steps: readonly Step[]) => Promise<void>;
   store: Store;
@@ -611,6 +613,18 @@ export class RunCtx {
   keepsIdentity(): boolean {
     const r = this.rec;
     return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
+  }
+
+  /** Call on a fresh session or release any live page afterwards. */
+  applyProfile(name: string, p: ReturnType<typeof parseProfile>): void {
+    // said once, on the next page: a sign-in saved for another host does nothing here
+    this.rec.profileCheck = { name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
+    const origins = Object.keys(p.storage).filter((origin) => /^https?:\/\//.test(origin));
+    if (origins.length) this.rec.profileStorage = [...new Set([...(this.rec.profileStorage ?? []), ...origins])];
+    this.signedIn([...this.rec.profileCheck.domains, ...origins]);
+    this.rec.opened = undefined;
+    this.jar.merge(p.cookies);
+    for (const [origin, items] of Object.entries(p.storage)) this.rec.storage[origin] = { ...items };
   }
 
   /** Remember that this session now holds a sign-in, at the site of the open page or at these hosts. */
@@ -3392,16 +3406,8 @@ const VERBS: Record<string, VerbHandler> = {
       }
       p = parseProfile(text);
     } else p = loadProfile(name, undefined, rc.tenant);
-    // said once, on the next page: a sign-in saved for another host does nothing here
-    rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
-    const origins = Object.keys(p.storage).filter((origin) => /^https?:\/\//.test(origin));
-    if (origins.length) rc.rec.profileStorage = [...new Set([...(rc.rec.profileStorage ?? []), ...origins])];
-    rc.signedIn([...rc.rec.profileCheck.domains, ...origins]);
-    rc.rec.opened = undefined;
-    // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
-    rc.jar.merge(p.cookies);
-    for (const [origin, items] of Object.entries(p.storage)) rc.rec.storage[origin] = { ...items };
+    rc.applyProfile(file ?? name, p);
     if (page && page.tier !== 'wire') {
       await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
       rc.keepGone();
@@ -4143,6 +4149,10 @@ export class RuntimeImpl implements Runtime {
     if (failed) this.count('errors');
     for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
+    if (this.deps.compactAssertions && !failed && steps.every(step => step.verb === 'expect')) {
+      if (steps.length === 1) rc.emit('ok');
+      else rc.stale = false; // the step summary below already reports success
+    }
     const evidence = rc.evidence?.finish(rc.ctx.writes);
     const sent = rc.interactive && rc.ctx.writes?.receipt();
     // one view of where the agent ended up, unless the last thing it did was already an observation

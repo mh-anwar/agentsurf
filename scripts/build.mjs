@@ -52,6 +52,8 @@ bundles.push(await build({
   define,
   metafile: true,
 }));
+writeFileSync('dist/native.mjs', "export { createSurf } from './main.mjs';\n");
+writeFileSync('dist/native.d.mts', readFileSync('src/native.d.mts'));
 // Keep the optional driver and native assertions out of CLI startup.
 const testModules = ['browsers', 'assertions'];
 await build({

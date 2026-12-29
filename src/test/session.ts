@@ -30,10 +30,9 @@ export async function createSurfTest(browser: Browser, options: SurfTestOptions 
     // Calls for one fixture are serialized by the runtime. Always query the live DOM,
     // even if an input property changed without firing a DOM mutation.
     let locatorOnly = false;
-    let checks = 0;
+    rt.deps.compactAssertions = true;
     rt.deps.beforeProgram = async (rc, steps) => {
-      checks = steps.every((step) => step.verb === 'expect') ? steps.length : 0;
-      const limited = checks > 0 && steps.every(liveAssertion);
+      const limited = steps.every(liveAssertion);
       locatorOnly = false;
       rc.rec.engine = tier;
       const loaded = await engine.snapshot(rc.ctx, { locatorOnly: limited });
@@ -42,10 +41,6 @@ export async function createSurfTest(browser: Browser, options: SurfTestOptions 
     };
     rt.hooks.push({
       async end(rc, ok) {
-        // Successful assertions need no implicit page dump. Keep the full context
-        // when a check fails, and for every program that actually asks to read it.
-        if (ok && checks === 1) rc.emit('ok');
-        if (ok && checks > 1) rc.stale = false; // runtime prints the sequence of passed steps
         if (!ok && locatorOnly && rc.rec.page) await rc.reread();
       },
     });

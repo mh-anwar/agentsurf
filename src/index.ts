@@ -19,6 +19,8 @@ export interface AgentsurfConfig extends RuntimeOptions {
   policy?: Policy;
   /** which script engines to use: 'auto' = when available on this machine (default) */
   ghost?: boolean | 'auto';
+  /** Never retry a failed Chrome launch without its sandbox. */
+  requireSandbox?: boolean;
   chrome?: boolean | 'auto';
   /** the Lightpanda browser (a separate binary, AGENTSURF_LIGHTPANDA); 'auto' = when its binary is found */
   lightpanda?: boolean | 'auto';
@@ -142,6 +144,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
       userBrowser = viaExtension || (!!(config.cdp ?? env.AGENTSURF_CDP) && (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')));
       const isolated = mod.createChromeEngine({
         ...common,
+        noSandbox: config.requireSandbox ? false : undefined,
         endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTSURF_CDP,
         shared: viaExtension || (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')),
         args: config.ignoreHttpsErrors || /^(1|true|yes|on)$/i.test(env.AGENTSURF_IGNORE_HTTPS_ERRORS ?? '') ? ['--ignore-certificate-errors'] : undefined,

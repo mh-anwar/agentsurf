@@ -306,6 +306,7 @@ export function start() {
 }
 
 // Keep the CLI and test entry points in one bundle. Importing the API never starts stdio.
+export { createSurf } from './native.ts';
 export async function createSurfTest(...args: Parameters<typeof import('./test/session.ts').createSurfTest>) {
   return (await import('./test/session.ts')).createSurfTest(...args);
 }

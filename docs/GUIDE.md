@@ -469,12 +469,49 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
   a confirm.
 * **Exit code** 0 all passed, 1 a failure, 2 bad usage.
 
+### Native TypeScript sessions
+
+Install `agentsurf` and import from the package root. Chrome runs on demand through the
+Chrome DevTools Protocol. No Playwright package or browser download is required for HTTP reads.
+Use an installed Chrome or Chromium for interactive pages. Set `AGENTSURF_CHROME` if discovery
+misses it. The native API requires the Chrome sandbox.
+
+```ts
+import { createSurf } from 'agentsurf';
+
+const pool = await createSurf({ engine: 'chrome', allowPrivate: true });
+try {
+  const member = pool.newSession();
+  const guest = pool.newSession();
+  await member.surf("open('http://127.0.0.1:3000/'); click('Enter'); expect('Signed in')");
+  await guest.surf("open('http://127.0.0.1:3000/'); expect('Guest')");
+  console.log(await member.surf('view()'));
+} finally {
+  await pool.close();
+}
+```
+
+Omit `engine` for automatic selection starting with HTTP. Only set `allowPrivate` for trusted
+local fixtures. Pass `viewport: { width: 360, height: 740 }` to set browser dimensions and
+`budget` to limit output tokens. Each session keeps its own in-memory sign-in state. Sessions
+can share a browser process and run concurrently. Calls within a session run in order.
+`surf` returns text and throws on a failed step. Close individual sessions with `await member.close()`
+to release their pages early. Pool shutdown waits for queued work. Successful assertion-only
+calls return `ok` or a step summary. Use `view()` for page text.
+
+Use `pool.newSession({ storageState })` to start with an existing test account. The object
+accepts cookies and per-origin local storage in the same format as a Playwright storage state
+export. It is copied in memory. Treat it as a credential and keep it out of logs and source control.
+The native API does not expose Playwright page objects or import IndexedDB.
+
 ### TypeScript tests on one live page
 
 Use `agentsurf/test` from a Node test runner such as Vitest. The entry point exposes `chromium`,
 `firefox`, `webkit`, `devices`, `playwrightVersion`, `createSurfTest`, and `expect`. It also exports
 the types `Browser`, `BrowserContext`, `BrowserContextOptions`, `Page`, `Locator` and `LaunchOptions`.
-The optional driver comes with a normal install. Browser executables are separate. The Chromium
+This compatibility API uses Playwright internally, including for Chromium. When upgrading from
+a build that installed the driver automatically, run `npm install -D playwright-core@1.66.1`
+or switch to the native sessions above. Browser executables are separate. The Chromium
 launcher enforces sandboxing. Use `playwrightVersion` to select a matching browser image in CI.
 
 ```ts

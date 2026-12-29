@@ -131,6 +131,11 @@ There's also a Claude Code plugin and one-click links for Cursor and VS Code: [a
 
 ## TypeScript tests
 
+Import [`createSurf`](docs/GUIDE.md#native-typescript-sessions) from `agentsurf` to run steps from Node.
+It starts with HTTP and speaks Chrome DevTools Protocol directly when a browser is needed.
+A standard install includes no Playwright packages.
+
+For suites that need Playwright page handles, install `playwright-core` separately.
 Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or
 WebKit and run retrying assertions alongside agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
 [`agentsurf test --from-playwright`](docs/GUIDE.md#converting-a-playwright-spec) translates a spec into a text test and flags unsupported steps.
