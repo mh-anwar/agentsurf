@@ -110,7 +110,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `look('localhost:3000', widths='390,1280')` | check a page in one step: a picture per width, layout faults, console errors, failed requests ([more](#checking-a-page-in-one-step)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
-| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
+| `js('code')` · `js(json="…")` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
 | `emulate(throttle='slow3g', cpu='mid')` · `perf()` | a slow network and CPU (see Bad conditions); how the page performed |
@@ -121,6 +121,12 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `tools()` · `tools('name')` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents; `call` runs one and shows its answer and what changed ([more](#tools-a-page-publishes)) |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
 | `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
+
+Handwritten `js('…')` keeps regex backslashes. For generated steps on stdin, use
+`'js(json=' + JSON.stringify(source) + ')'` (also `peek` and `init`), or pass `steps().js(source)` to a native session.
+`agentsurf run --js bundle.js "open('about:blank')"` runs the file after the program.
+CLI stdin, `js` and `peek` have no separate source limit. A program takes at most 40 steps.
+MCP limits the whole program to 100,000 UTF-16 code units and `init` limits each decoded script to 65,536.
 
 In the view, `[label]12` is clickable, `{label="value"}13` is fillable, `{label: *A|B}14` is a select and
 `{[x] label}15` is a checkbox. Numbers stay valid for the whole session. Calling again on the same page shows only

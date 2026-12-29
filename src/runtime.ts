@@ -3174,7 +3174,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async js(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3193,7 +3193,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
   async peek(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -4180,6 +4180,9 @@ export class RuntimeImpl implements Runtime {
           break;
         }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
+        if ((step.verb === 'js' || step.verb === 'peek') && !step.jsonSource && /SyntaxError/i.test(err.message) && /\\\\[dDsSwWbB.^$*+?()[\]{}|/]/.test(str(step.args[0]))) {
+          err.hint = `For JSON-escaped source use ${step.verb}(json=…) with JSON.stringify(source). Plain ${step.verb}() keeps regex backslashes as written.`;
+        }
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
         if (rc.interactive && (err.code === 'bad_request' || err.code === 'timeout') && (step.verb === 'wait' || LOOKS.has(step.verb))) looked = await this.lookOn(rc, steps.slice(done + 1));
@@ -4229,10 +4232,12 @@ export class RuntimeImpl implements Runtime {
     if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
     for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
-      head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
+      // Keep the error and its hint visible even when a whole bundle was supplied.
+      const show = (step: Step) => ['js', 'peek', 'init'].includes(step.verb) && step.src.length > 300 ? step.src.slice(0, 300) + '…' : step.src;
+      head.push(`✗ ${show(failed.step)} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
-      if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
+      if (notRun.length) head.push('not run: ' + notRun.map(show).join('; '));
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }

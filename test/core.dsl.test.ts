@@ -208,3 +208,14 @@ test("Playwright's expect(…).not / .toX(): written as this DSL's form, or refu
   // plain expect() is untouched
   assert.deepEqual(p("expect('Total'); expect(not='Error'); expect(page.getByText('Order placed')).toBeVisible()"), [['expect', 'Total'], ['expect', { not: 'Error' }], ['expect', 'Order placed']]);
 });
+
+test('only json= decodes generated JavaScript, with exactly one string required', () => {
+  const code = String.raw`String(/\d+/.test("123"))`;
+  assert.deepEqual(p(String.raw`js("String(/\d+/.test(\"123\"))")`), [['js', code]]);
+  for (const verb of ['js', 'peek', 'init']) {
+    assert.deepEqual(p(verb + '(json = ' + JSON.stringify(code) + ')'), [[verb, code]]);
+    for (const raw of ['false', '""', '"a", "b"', '"\\d"', "'a'"]) {
+      assert.throws(() => p(verb + '(json=' + raw + ')'), /JSON string/);
+    }
+  }
+});

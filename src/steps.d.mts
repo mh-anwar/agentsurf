@@ -33,6 +33,9 @@ interface Timing {
 
 /** An immutable AgentSurf program. Each action returns a new batch. */
 export interface SurfSteps {
+  js(source: string): SurfSteps;
+  peek(source: string): SurfSteps;
+  init(source: string): SurfSteps;
   open(url: string): SurfSteps;
   back(): SurfSteps;
   forward(): SurfSteps;
