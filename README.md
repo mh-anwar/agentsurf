@@ -131,9 +131,15 @@ There's also a Claude Code plugin and one-click links for Cursor and VS Code: [a
 
 ## TypeScript tests
 
-Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to mix typed Playwright calls with
-agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
+Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or
+WebKit and run retrying assertions alongside agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
 [`agentsurf test --from-playwright`](docs/GUIDE.md#converting-a-playwright-spec) translates a spec into a text test and flags unsupported steps.
+
+## Verification
+
+[`npm run verify`](docs/VERIFICATION.md) exhaustively checks the sign-in controller and a finite model of
+one-time approvals. The [authenticated benchmark](bench/authenticated/README.md) measures sign-in,
+scripted activity and session expiry against Playwright and agent-browser.
 
 ## Report problems
 

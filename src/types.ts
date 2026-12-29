@@ -189,6 +189,8 @@ export interface NavRequest {
   enough?: (doc: Doc) => boolean;
   /** An interactive open followed only by a positive text expectation can settle on that text. */
   readyText?: string;
+  /** Allow a fully loaded static document to satisfy a text-only read. */
+  staticRead?: boolean;
   /** gives this one request up (the call goes on) */
   signal?: AbortSignal;
 }
@@ -678,6 +680,8 @@ export interface Atlas {
 // ───────────────────────────── runtime ─────────────────────────────
 
 export interface RunOptions {
+  /** Test runner's remaining time for one open or reload. The outer signal still bounds the call. */
+  navigationTimeoutMs?: number;
   /** max tokens of output for this call */
   budget?: number;
   /** tenant / API key namespace (hosted mode) */

@@ -14,7 +14,7 @@ import { startSite, type TestSite } from './core.site.ts';
 import { startFarm, type Farm } from '../bench/sites/farm.ts';
 import { parseTestFile } from '../src/test/parse.ts';
 import { testCommand } from '../src/test/cli.ts';
-import { stepToSource, resolveUrl } from '../src/test/runner.ts';
+import { runCase, stepToSource, resolveUrl } from '../src/test/runner.ts';
 
 // runs here must not read or leave an engine memory file in the repository
 process.env.AGENTSURF_TEST_MEMORY = '0';
@@ -414,4 +414,23 @@ test('repeat reports actual executions separately from cases, omitting skips', a
   assert.equal(j.executions, 6);
   assert.equal(j.passed, 2);
   assert.equal(j.skipped, 1);
+});
+
+test('explicit test deadline gives cold navigations the remaining time without extending assertion waits', async () => {
+  const times: number[] = [];
+  const previous = rt.deps.beforeProgram;
+  rt.deps.beforeProgram = async (rc, steps) => {
+    if (['open', 'reload', 'expect'].includes(steps[0].verb)) times.push(rc.ctx.timeoutMs);
+  };
+  try {
+    const [tc] = parseTestFile(`# timeout: 60\n# expect-timeout: 10\nopen('${lateUrl}/'); reload(); expect('Dashboard')`, 'cold.aw');
+    const result = await runCase(rt, tc, { workers: 1, timeoutMs: 30_000, excerptTokens: 100 });
+    assert.ok(result.ok, JSON.stringify(result.failure));
+    assert.equal(times.length, 3);
+    assert.ok(times[0] > 50_000 && times[0] <= 60_000);
+    assert.ok(times[1] > 50_000 && times[1] <= times[0]);
+    assert.equal(times[2], 20_000);
+  } finally {
+    rt.deps.beforeProgram = previous;
+  }
 });

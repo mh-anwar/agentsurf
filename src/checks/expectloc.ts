@@ -18,7 +18,7 @@ import { slowFactor } from '../conditions.ts';
 import type { Step } from '../dsl.ts';
 import { VERBS as DSL_VERBS } from '../dsl.ts';
 import { waitForChange } from '../eventwait.ts';
-import { needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
+import { isBrowser, needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
 import { squash } from '../tree.ts';
 import { STATE_KEYS } from './keys.ts';
@@ -59,7 +59,9 @@ async function locateAfterChange(rc: RunCtx, spec: LocSpec, attempt: number, end
 
 /** Run the in-page locator once. */
 export async function locate(rc: RunCtx, spec: LocSpec): Promise<LocResult> {
-  await needChrome(rc, 'finding elements by role and name', true);
+  // Reuse an active browser. A failed wire lookup must not start an unrelated
+  // installed browser when the session has disabled Chromium.
+  await needChrome(rc, 'finding elements by role and name', isBrowser(rc.rec.page?.tier));
   await rc.ensureLive();
   const res = await rc.live({ do: 'probe', what: 'locate', args: spec as Record<string, unknown> });
   try {

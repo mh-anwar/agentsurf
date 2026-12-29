@@ -1024,7 +1024,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
         // a layout without its pictures is another layout
-        if ((action.what === 'overflow' || action.what === 'audit') && d.picturesBlocked) await d.showPictures();
+        if ((action.what === 'overflow' || action.what === 'audit' || (action.what === 'locate' && action.args?.measureOverflow)) && d.picturesBlocked) await d.showPictures();
         out.value = await runCheck(d, action);
         return;
       case 'record':
@@ -1099,8 +1099,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
           if (early?.doc && req.enough(early.doc)) return early;
         }
+        const quick = ctx.agent && method === 'GET' && !driverOpts.shared && !driverOpts.lightpanda &&
+          opts.netQuietMs === undefined && opts.domQuietMs === undefined;
         await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined,
-          readyText: ctx.agent && method === 'GET' && !driverOpts.shared && opts.netQuietMs === undefined && opts.domQuietMs === undefined ? req.readyText : undefined });
+          readyText: quick ? req.readyText : undefined, staticRead: quick && req.staticRead });
         return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });
     },

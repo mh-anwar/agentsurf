@@ -330,6 +330,8 @@ export function installHelpers(win: any): void {
     q.mo = new win.MutationObserver((recs: any[]) => {
       q.last = win.performance.now();
       q.n += recs.length;
+      // A script can schedule a later update and remove itself before load.
+      if (!q.active) q.active = !!doc.scripts?.length || recs.some(r => r.removedNodes.length || r.attributeName?.startsWith('on'));
       if (q.wake) q.wake(); // waiters of __awc.changed (waiter.ts)
     });
     watch(doc);

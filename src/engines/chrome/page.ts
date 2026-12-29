@@ -24,6 +24,7 @@ import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage } from './inpage.ts';
 import { LOOK_OPEN_MS, lookExpr, webmcpAdapter } from './webmcp.ts';
 import { toolsEvent } from '../../webmcpline.ts';
+import { retryFonts } from './fonts.ts';
 import { installWaiter } from './waiter.ts';
 import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
 import { CANVAS_NOTE, FONT_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
@@ -98,6 +99,8 @@ export interface LazyMark {
 export interface SettleOptions {
   /** On a read-only navigation the caller provided its own positive readiness condition. */
   readyText?: string;
+  /** Allow a fully loaded static document to satisfy a text-only read. */
+  staticRead?: boolean;
   /** absolute time (ms) by which we must return whatever is there */
   deadline: number;
   /** quiet windows start here: activity before the action does not count as "after it" */
@@ -373,7 +376,7 @@ export class PageDriver {
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
-  private skippedFont = false;
+  private skippedFonts = new Set<string>();
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
   /** backgrounds asked for under a marked address (unmarkPicture): request id -> address, address -> did it come */
@@ -541,7 +544,7 @@ export class PageDriver {
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
-      this.skippedFont = false;
+      this.skippedFonts.clear();
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -881,8 +884,9 @@ export class PageDriver {
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
-        if (type === 'Font' && (this.opts.lightpanda || !(await this.wantsPictures()))) {
-          this.skippedFont = true;
+        if (type === 'Font' && (this.opts.lightpanda || !(await this.pictureWanted()))) {
+          // A different frame (or an excessive list) keeps the warning even if the main page recovers.
+          this.skippedFonts.add(p.frameId === this.mainFrame && this.skippedFonts.size < 64 ? url : '');
           this.counters.blocked++;
           await fail();
           return;
@@ -1199,8 +1203,10 @@ export class PageDriver {
    * on their way. Backgrounds (css) stay on the page until restorePictures().
    */
   async showPictures(o: Pick<PicturesWanted, 'box' | 'max'> & { css?: boolean } = {}): Promise<PicturesReport> {
-    const none: PicturesReport = { missing: [], canvas: false, styled: [] };
+    const none: PicturesReport & { fontsReady?: boolean } = { missing: [], canvas: false, styled: [] };
     if (this.opts.lightpanda) return none;
+    const retry = !this.picturesOn && this.skippedFonts.size > 0;
+    const seq = this.docSeq;
     this.picturesOn = true;
     const failed: string[] = [];
     for (const r of this.netLog.values()) if (r.type === 'Image' && !r.ours && (r.failed || (r.status >= 400 && !/^image\//i.test(r.mime ?? '')))) failed.push(r.url);
@@ -1216,7 +1222,16 @@ export class PageDriver {
         const box = main ? o.box : await this.frameView(frame, o.box);
         if (!main && !box) return none;
         const want: PicturesWanted = { ...o, css, box, blank, failed, ms: PICTURES_MS };
-        const r = await this.inFrame<PicturesReport>(frame, `(${loadPictures.toString()})(self,${JSON.stringify(want)})`).catch(() => none);
+        const load = `(${loadPictures.toString()})(self,${JSON.stringify(want)})`;
+        const restore = main && retry;
+        const expression = restore ? `(async()=>{
+          const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
+          const report = await ${load};
+          report.fontsReady = retried && [...document.fonts].every(f=>f.status !== 'error' && f.status !== 'loading');
+          return report;
+        })()` : load;
+        const r = await this.inFrame<typeof none>(frame, expression).catch(() => none);
+        if (restore && r.fontsReady && seq === this.docSeq) this.skippedFonts.clear();
         if (r.styled.length) this.styledFrames.push(frame);
         return r;
       }),
@@ -1246,7 +1261,7 @@ export class PageDriver {
   tellPictures(r: PicturesReport): void {
     if (r.missing.length) this.warn(missingNote(r.missing));
     if (r.canvas) this.warn(CANVAS_NOTE);
-    if (this.skippedFont) this.warn(FONT_NOTE);
+    if (this.skippedFonts.size) this.warn(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {
@@ -1255,7 +1270,7 @@ export class PageDriver {
 
   /** Pictures were blocked on this document, or may be in a moment, and none have been asked for since. */
   get picturesBlocked(): boolean {
-    return (this.blanked.size > 0 || this.undecided > 0) && !this.picturesOn;
+    return (this.blanked.size > 0 || this.skippedFonts.size > 0 || this.undecided > 0) && !this.picturesOn;
   }
 
   /** How many pictures on the page have the blank one's size. */
@@ -2573,7 +2588,7 @@ export class PageDriver {
     const gateMs = fast?.gateMs ?? 0;
     // since when the DOM has kept changing with the network idle (0: it has not, or the network was busy since)
     let domBusyFrom = 0;
-    let goalAt = o.readyText ? 24 : Infinity;
+    let goalAt = o.readyText ? 24 : o.staticRead ? 1 : Infinity;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     const textStill = async (): Promise<boolean> => {
@@ -2599,7 +2614,8 @@ export class PageDriver {
           ended('text');
           return;
         }
-        await sleep(Math.min(20, o.deadline - now));
+        const tick = (o.staticRead || o.readyText) && now - started < 100 ? 4 : 20;
+        await sleep(Math.min(tick, o.deadline - now));
         if (tr) waitLoad += Date.now() - now;
         continue;
       }
@@ -2630,8 +2646,22 @@ export class PageDriver {
       const idle = this.netIdle(now, since);
       // A matching page that finished loading can satisfy the caller before the general
       // quiet window. If the hint misses, keep the usual deadline and checks.
+      // Stay in the same browser identity for cookie-bound reads. A small document
+      // with no active content does not need the full script-settling window.
+      if (o.staticRead && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
+        goalAt = Infinity;
+        const seq = this.navSeq;
+        const plain = await this.look<boolean>(`document.readyState === 'complete' && document.body && !__awq.active &&
+          !document.querySelector('script,iframe,frame,embed,object,svg,meta[http-equiv],[aria-busy="true"]') &&
+          document.getElementsByTagName('*').length < 2500 &&
+          !/\\son[a-z]+\\s*=/i.test(document.documentElement.outerHTML) && !__awh.working()`);
+        if (plain && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) > 0) {
+          ended('static');
+          return;
+        }
+      }
       if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
-        goalAt = goalAt === 24 ? 85 : Infinity;
+        goalAt = goalAt === 24 ? 45 : goalAt === 45 ? 85 : Infinity;
         const seq = this.navSeq;
         const sample = await this.look<string>('__awh.readySample()');
         const ready = typeof sample === 'string' && sample.includes(o.readyText.toLowerCase().replace(/\s+/g, ' '));
@@ -2642,7 +2672,7 @@ export class PageDriver {
       }
       if (idle < netQuiet && !gated) {
         domBusyFrom = 0;
-        await sleep(Math.max(5, Math.min(netQuiet - idle, goalAt > idle && idle > 0 ? goalAt - idle : 50, 50, end - now)));
+        await sleep(Math.max(5, Math.min(netQuiet - idle, goalAt > idle ? goalAt - idle : 50, 50, end - now)));
         if (tr) waitNet += Date.now() - now;
         continue;
       }

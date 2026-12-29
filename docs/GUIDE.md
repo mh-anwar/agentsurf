@@ -130,7 +130,8 @@ what changed.
 
 `login('shop'); expect('My orders')` checks for account content after submitting a stored credential.
 Choose a marker specific to the expected account. A successful submission alone cannot confirm a sign-in.
-Recognized verification challenges and rejected forms stop the program. The page stays in the session.
+The [sign-in controller](VERIFICATION.md) checks the origin and declared form destinations before typing and
+submitting. Recognized verification challenges and rejected forms stop the program. The page stays in the session.
 For sign-ins that need a person's approval, start in their browser with `engine('mine')` and the extension.
 If a challenge appears there, use `handoff('Please finish signing in')` in a new call in the same session.
 Check the account again after the page changes. Keep verification codes out of chat and programs.
@@ -397,7 +398,9 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`
-  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before. On a throttled test the
+  is only the limit of the whole test. An explicit test limit (the two headers together, or `--timeout`)
+  lets `open()` and `reload()` use the remaining test budget up to the runtime call limit, including
+  a cold server's initial compilation. Without `# expect-timeout:`, `# timeout:` is the assertion wait. On a throttled test the
   limits nobody set are longer (see Bad conditions).
 * **Slow networks, slow CPUs, offline.** `--throttle`, `--cpu`, `--device`, `--matrix`, `# emulate:` and `# conditions:`:
   see [Bad conditions](#bad-conditions-slow-networks-slow-cpus-failing-requests-budgets).
@@ -468,37 +471,52 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 
 ### TypeScript tests on one live page
 
-Import `createSurfTest` from `agentsurf/test` in a Node test runner such as Vitest. Supply a running
-Playwright browser (Chromium, Firefox or WebKit). Keep the matching `playwright-core` installed.
-Each call creates an isolated context, one page and an in-memory agentsurf session. Reuse the browser
-across tests and close each fixture in teardown.
+Use `agentsurf/test` from a Node test runner such as Vitest. The entry point exposes `chromium`,
+`firefox`, `webkit`, `devices`, `playwrightVersion`, `createSurfTest`, and `expect`. It also exports
+the types `Browser`, `BrowserContext`, `BrowserContextOptions`, `Page`, `Locator` and `LaunchOptions`.
+The optional driver comes with a normal install. Browser executables are separate. The Chromium
+launcher enforces sandboxing. Use `playwrightVersion` to select a matching browser image in CI.
 
 ```ts
-import { createSurfTest } from 'agentsurf/test';
-import type { Browser } from 'playwright-core';
+import { createSurfTest, devices, expect as base, webkit } from 'agentsurf/test';
 
-async function editName(browser: Browser) {
+const expect = base.configure({ timeout: 10_000 });
+const browser = await webkit.launch();
+try {
   const { page, surf, close } = await createSurfTest(browser, {
-    context: { baseURL: 'https://example.test' },
+    context: { ...devices['iPhone 15'], baseURL: 'https://example.test' },
   });
   try {
     await page.goto('/account');
     await page.getByLabel('Name').fill('River');
+    await expect(page.getByRole('button', { name: 'Save' })).toBeInViewport();
     await surf("click('Save'); expect('Saved', in='main')");
-    await page.getByRole('link', { name: 'Profile' }).click();
-    await surf("expect('River', in='main')");
+    await expect.poll(() => page.locator('.pending').count()).toBe(0);
   } finally {
     await close();
   }
+} finally {
+  await browser.close();
 }
 ```
 
-`surf(program)` reads the current DOM before each call. It returns a promise for the output text and
-throws on failure. Await each operation in order. Use `page` and `context` directly for routing, clock,
-keyboard, downloads and third-party checks such as axe. These handles give trusted test code direct
-browser access. Browser-specific agentsurf commands such as CDP tracing aren't available on this adapter.
-Service workers are blocked. Set `allowPrivate: true` for local fixtures. Use `page.goto` for routes
-relative to the context base URL. `close()` leaves the shared browser running.
+Share a browser per worker and keep database setup and teardown in your runner. Each `createSurfTest`
+gets its own context, page and in-memory session. An existing Playwright browser also works.
+Pass `context.storageState` to restore a test account, and `allowPrivate: true` for a local server.
+Use the returned `context` for `setOffline`, `grantPermissions` and `route`, and `page` for
+`waitForResponse`, keyboard, clock and downloads. These handles give trusted code direct browser
+access. Service workers are blocked. `close()` leaves the worker's browser running.
+
+Await each call in order. `surf(program)` returns output text and throws on failure. Live locator
+checks read the page directly. Successful assertion-only calls return `ok` or a step summary.
+Add `view()` for page text. Install `axe-core` in your project to run
+`await surf("expect(axe=0, tags='wcag2a,wcag2aa', impact='serious')")`. Both serious and critical
+violations count. On typed fixtures axe runs in the test page and restores its previous global afterward.
+
+The [available matchers](../src/test/assertions.d.mts) include retrying locator and page checks,
+`.not`, deep and numeric comparisons, and asynchronous polling. The default timeout is five seconds.
+Zero means no deadline. String URLs require the full address. Accessible-name checks need a semantic
+role. Snapshots, soft assertions and asymmetric matchers are outside this API.
 
 ### Converting a Playwright spec
 
@@ -759,7 +777,8 @@ keeps what was drawn on it, so one drawn while pictures were blocked may lack th
 `reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size.
 Web fonts load alongside pictures on local pages and in programs that open a page for a visual check. For a specific
 viewport, run `emulate(1440, 900); open('example.com'); shot()`. If an earlier call opened the page for text and
-skipped fonts, the screenshot warns about fallback text. Use `reload(); shot()` together to fetch the fonts.
+skipped fonts, Chromium retries same-origin fonts with one source in readable CSS before capture or
+layout checks. It keeps unsaved edits. If fonts remain missing, the warning suggests `reload(); shot()`.
 The browser waits for fonts within the same five seconds as pictures. Video stays off.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,

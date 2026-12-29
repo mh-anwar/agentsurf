@@ -52,7 +52,17 @@ bundles.push(await build({
   define,
   metafile: true,
 }));
-writeFileSync('dist/test.mjs', "export { createSurfTest } from './main.mjs';\n");
+// Keep the optional driver and native assertions out of CLI startup.
+const testModules = ['browsers', 'assertions'];
+await build({
+  entryPoints: testModules.map(name => 'src/test/' + name + '.ts'),
+  outdir: 'dist', outExtension: { '.js': '.mjs' }, platform: 'node', format: 'esm', target: 'node22',
+});
+for (const name of testModules) writeFileSync('dist/' + name + '.d.mts', readFileSync('src/test/' + name + '.d.mts'));
+writeFileSync('dist/test.mjs', `export { createSurfTest } from './main.mjs';
+export { expect } from './assertions.mjs';
+export * from './browsers.mjs';
+`);
 writeFileSync('dist/test.d.mts', readFileSync('src/test/public.d.mts'));
 // the ghost engine's page process: one per live page, found next to the bundle at run time
 bundles.push(await build({

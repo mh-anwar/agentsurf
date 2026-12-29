@@ -30,6 +30,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund # also builds dist/
       - run: npx tsc --noEmit
+      - run: npm run verify
       - run: node scripts/smoke-build.mjs
       - run: npm pack --ignore-scripts
       - run: node scripts/mcpb.mjs agentsurf-*.tgz

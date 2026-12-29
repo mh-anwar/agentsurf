@@ -503,7 +503,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // With `# expect-timeout:` the two are separate: that is the wait of one assertion, `# timeout:` the limit of the test.
   const expectMs = tc.expectTimeoutMs ?? tc.timeoutMs;
   const limitMs = o.timeoutSet ? o.timeoutMs : Math.round(o.timeoutMs * testSlowness(tc));
-  const deadline = AbortSignal.timeout(tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? limitMs) : Math.max(limitMs, (tc.timeoutMs ?? 0) * 4));
+  const testMs = tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? limitMs) : Math.max(limitMs, (tc.timeoutMs ?? 0) * 4);
+  const deadline = AbortSignal.timeout(testMs);
+  const explicitLimit = o.timeoutSet || (tc.expectTimeoutMs !== undefined && tc.timeoutMs !== undefined);
   // `# soft: on` or expect(…, soft=1): a failing assertion is kept and the test goes on; all are reported together
   const soft: { st: TestStep; message: string }[] = [];
   const origins = new Set<string>();
@@ -814,7 +816,11 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // AGENTSURF_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
       if (acting) lazyAct = lazy ? lastAct : undefined;
-      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js' });
+      const runStep = () => rt.run(cur, src, {
+        budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js',
+        navigationTimeoutMs: explicitLimit && (step.verb === 'open' || step.verb === 'reload')
+          ? Math.max(1, Math.floor(testMs - (performance.now() - t0))) : undefined,
+      });
       // AGENTSURF_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {

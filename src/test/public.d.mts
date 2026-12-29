@@ -15,3 +15,6 @@ export interface SurfTestOptions {
 }
 
 export declare function createSurfTest(browser: Browser, options?: SurfTestOptions): Promise<SurfTest>;
+
+export * from './browsers.mjs';
+export { expect, type Expect } from './assertions.mjs';

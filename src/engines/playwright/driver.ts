@@ -868,8 +868,10 @@ export class PwDriver {
     throw last instanceof AwError ? last : new AwError('internal', 'the page kept navigating while it was being used');
   }
 
-  async extract(deadline: number): Promise<Extracted> {
-    const opts = JSON.stringify({ layout: true, probe: this.opts.probe ? this.probeName : undefined });
+  async extract(deadline: number, locatorOnly = false): Promise<Extracted> {
+    // Live locator assertions query the DOM directly. Keep document metadata and the
+    // body itself, without transferring every descendant to the Node process.
+    const opts = JSON.stringify({ layout: true, maxNodes: locatorOnly ? 1 : undefined, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {

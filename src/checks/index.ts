@@ -58,6 +58,13 @@ export async function inChrome(rc: RunCtx, what: string): Promise<void> {
   if (before && before !== 'chrome') rc.note(`${what} needs a real browser: this page was reopened in chrome`);
 }
 
+// DOM checks can run in the typed fixture's existing page. Ordinary sessions
+// retain the engine switch and its diagnostic when a check needs Chromium.
+async function domCheckPage(rc: RunCtx, what: string) {
+  if (rc.rt.deps.beforeProgram) await needChrome(rc, what, true);
+  else await inChrome(rc, what);
+}
+
 export async function probe(rc: RunCtx, what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff', args?: Record<string, unknown>): Promise<any> {
   const res = await rc.live({ do: 'probe', what, args });
   try {
@@ -114,7 +121,7 @@ async function overflowReport(rc: RunCtx, clipped: boolean): Promise<{ lines: st
 
 /** overflow() · overflow(clipped=1) · overflow(widths='375,768,1280') */
 async function overflow(rc: RunCtx, step: Step): Promise<void> {
-  await inChrome(rc, 'overflow()');
+  await domCheckPage(rc, 'overflow()');
   await rc.ensureLive();
   const clipped = truthy(step.opts.clipped);
   const widths = await widthsOf(rc, step);
@@ -236,7 +243,7 @@ async function audit(rc: RunCtx, step: Step): Promise<void> {
   const axe = truthy(step.opts.axe);
   if (axe) axeSource(); // say that it is missing before a browser is started for it
   const rules = axe ? [] : parseRules(step.args[0] ?? step.opts.rules);
-  await inChrome(rc, 'audit()');
+  await domCheckPage(rc, 'audit()');
   await rc.ensureLive();
   if (axe) return void rc.emit(axeLines(await runAxe(rc, step)).join('\n'));
   const r: AuditReport = await probe(rc, 'audit', { rules });
@@ -311,7 +318,9 @@ async function expectChecks(rc: RunCtx, step: Step): Promise<void> {
   const o = step.opts;
   const failed: string[] = [];
   const wantOverflow = o.overflow !== undefined ? tolerance(o.overflow) : o.no_overflow !== undefined && truthy(o.no_overflow) ? 0 : undefined;
-  await inChrome(rc, 'this check');
+  if (o.console === undefined && o.requests === undefined && !wantsBudget(o)) {
+    await domCheckPage(rc, 'this check');
+  } else await inChrome(rc, 'this check');
   await rc.ensureLive();
 
   if (wantOverflow !== undefined) {

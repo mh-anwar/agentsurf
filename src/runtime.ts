@@ -37,6 +37,7 @@ import { describeProfile, loadProfile, parseProfile, saveProfile } from './profi
 import { archiveHint, copyNote, copyOf } from './archive.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { registrable } from './net/psl.ts';
+import { decideLogin, type LoginStage } from './guard/login.ts';
 import { liveStep } from './guard/actions.ts';
 import { chose, noOption, pickOption } from './options.ts';
 import { nameScore } from './names.ts';
@@ -96,7 +97,7 @@ import {
 
 export interface RuntimeDeps {
   /** Sync a test page that can also be changed outside this runtime. */
-  beforeProgram?: (rc: RunCtx) => Promise<void>;
+  beforeProgram?: (rc: RunCtx, steps: readonly Step[]) => Promise<void>;
   store: Store;
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
@@ -726,6 +727,9 @@ export class RunCtx {
       if (!v.ok) throw new AwError('policy', v.reason);
       if (v.warn) this.note(v.warn);
     }
+    // Account navigations can cross an authorization boundary without changing
+    // the URL. Do not quote removed lines from the previous document.
+    if (method === 'GET' && this.baseline && (this.rec.signedIn || this.rec.own || this.rt.opts.userBrowser || this.jar.has(req.url))) this.baseline = undefined;
     // `tier` pins the engine; `from` only says where to start (escalation may still go further up)
     let tier = o?.tier ?? o?.from ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
     const pinned = !!o?.tier || !!this.rec.engine;
@@ -2327,27 +2331,18 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
 // A password prompt and a masked second-factor input can both have type=password.
 // Inspect form labels and the primary heading only. Help articles and settings links
 // elsewhere on an account page are not a challenge.
-function checkLoginPage(rc: RunCtx, submitted = false): void {
-  const p = rc.page;
+function loginSignals(p: Page, acts: Resolved[]) {
   const primary = p.blocks.find((b) => b.k === 'h' && b.lv === 1 && (b.r === 'main' || b.r === 'other' || b.r === 'dialog'));
   const headings = [p.title, primary && blockText(primary)].filter((x): x is string => !!x).map(lc);
   const verification = /^(?:two[- ](?:step|factor) (?:verification|authentication)|multi[- ]factor authentication|verify (?:your identity|it['’]s you)|check your (?:phone|email|device|inbox)|approve (?:this |your )?(?:sign[- ]?in|login)|enter (?:a |the |your )?(?:verification |security |one[- ]time )?code|use (?:a |your )?(?:passkey|security key)|(?:mfa|2fa) (?:required|challenge))\b/i;
   const code = /\b(?:(?:verification|security|authenticator|authentication|recovery|backup|sms|2fa|mfa) code|one[ -]?time (?:code|pass(?:word|code)?)|[th]?otp|2fa|mfa)\b/i;
-  const challenge = headings.some((h) => verification.test(h)) || allActs(p).some(({ act }) => {
+  const challenge = headings.some((h) => verification.test(h)) || acts.some(({ act }) => {
     if (act.k !== 'input' || act.dis) return false;
     const field = act.form !== undefined && act.fi !== undefined ? p.forms[act.form]?.fields[act.fi]?.name : '';
     return [act.l, ...(act.al ?? []), field].some((label) => label && code.test(label.replace(/[_-]/g, ' ')));
   });
-  if (challenge) {
-    rc.stale = false; // keep the live page for the user, without echoing codes in the error
-    const own = (rc.rec.own || rc.rt.opts.userBrowser) && isBrowser(p.tier) && rc.isLive();
-    throw new AwError('blocked', 'sign-in verification required',
-      own ? "handoff('Please finish signing in') in this session, then verify the account"
-        : 'Let the user finish verification directly. Keep this session and check the account before continuing. Do not ask for a code in chat.');
-  }
-  if (submitted && (p.status >= 400 || headings.some((h) => /^(?:(?:sign[- ]?in|log[- ]?in|authentication) (?:failed|denied|unsuccessful)|access denied|invalid credentials|(?:incorrect|wrong|invalid) (?:email|password|user ?name))\b/i.test(h)))) {
-    throw new AwError('blocked', 'the site rejected the sign-in', 'Check the account and sign-in method before trying again.');
-  }
+  const rejected = p.status >= 400 || headings.some((h) => /^(?:(?:sign[- ]?in|log[- ]?in|authentication) (?:failed|denied|unsuccessful)|access denied|invalid credentials|(?:incorrect|wrong|invalid) (?:email|password|user ?name))\b/i.test(h));
+  return { challenge, rejected };
 }
 
 const VERBS: Record<string, VerbHandler> = {
@@ -2366,12 +2361,15 @@ const VERBS: Record<string, VerbHandler> = {
       rc.stale = true;
       return;
     }
+    if (truthy(step.opts.fresh) || truthy(step.opts.reload)) rc.baseline = undefined;
     // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
     const words = searchNext(rc, url);
     if (words && (await straightToSearch(rc, url, words))) return;
-    const readyText = !rc.keepsIdentity() && !rc.rec.engine && !rc.ctx.net ? rc.readyText : undefined;
-    await rc.navigate({ url, ...(readyText ? { readyText } : {}) }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
+    // The positive text hint only shortens settling. It must never change the selected engine.
+    const quickRead = rc.textReads && !rc.rec.own && !rc.rt.opts.userBrowser && !rc.ctx.emulate && !rc.rec.engine &&
+      !rc.ctx.net && !rc.hasProfileStorage(url);
+    await rc.navigate({ url, ...(quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText } : {}) }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -3309,43 +3307,65 @@ const VERBS: Record<string, VerbHandler> = {
     const start = step.opts.url !== undefined ? str(step.opts.url) : rc.rec.page && bound(rc.rec.page.url) ? undefined : origins.find((o) => !o.includes('*'));
     if (start) await rc.verb('open', [/^https?:/.test(start) ? start : 'https://' + start]);
     else if (!rc.rec.page) throw new AwError('bad_request', `'${name}' is bound to ${origins.join(', ') || 'no site'}: say where to sign in with login('${name}', url='https://…')`);
-    checkLoginPage(rc);
-    const inputs = () => allActs(rc.page).filter((r) => r.act.k === 'input' && !r.act.dis);
-    const password = () => inputs().find((r) => r.act.type === 'password');
-    const userField = (pw?: Resolved) =>
-      inputs().filter((r) => r.act.type !== 'password' && (!r.act.type || /^(text|email|tel)$/.test(r.act.type)) && (pw ? r.act.form === pw.act.form && r.index <= pw.index : /user|e-?mail|login|account|phone|identifier/i.test(r.act.l + ' ' + (r.act.al ?? []).join(' ')))).pop();
-    if (!password() && !userField()) {
-      // a home page: follow its sign-in link
-      const link = allActs(rc.page).find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
-      if (link) {
-        await rc.verb('click', [rc.refs.of(link.act)]);
-        checkLoginPage(rc);
+    let stage: LoginStage = 'start';
+    for (;;) {
+      const p = rc.page;
+      const acts = allActs(p);
+      const inputs = acts.filter((r) => r.act.k === 'input' && !r.act.dis);
+      const pw = inputs.find((r) => r.act.type === 'password');
+      const u = inputs.filter((r) => r.act.type !== 'password' && (!r.act.type || /^(text|email|tel)$/.test(r.act.type)) &&
+        (pw ? r.act.form === pw.act.form && r.index <= pw.index : /user|e-?mail|login|account|phone|identifier/i.test(r.act.l + ' ' + (r.act.al ?? []).join(' ')))).pop();
+      const link = acts.find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
+      const form = (pw ?? u)?.act.form;
+      const destinationBound = form === undefined || (bound(p.forms[form].action) &&
+        acts.every(({ act }) => act.form !== form || act.k !== 'button' || !act.href || act.dis || bound(act.href)));
+      const decision = decideLogin(stage, {
+        ...loginSignals(p, acts), bound: bound(p.url), destinationBound,
+        link: !!link, username: !!u, userAvailable: !!user, password: !!pw,
+        sameField: !!rc.rec.lastField && rc.rec.lastField === (pw ?? u)?.act.f,
+      });
+      switch (decision.action) {
+        case 'follow':
+          await rc.verb('click', [rc.refs.of(link!.act)]);
+          break;
+        case 'fillUser':
+          await rc.verb('fill', [rc.refs.of(u!.act), user!]);
+          break;
+        case 'fillPassword':
+          if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
+          rc.signedIn();
+          await rc.verb('fill', [rc.refs.of(pw!.act), `{{secret:${name}}}`]);
+          break;
+        case 'submitUser':
+        case 'submitPassword':
+          await rc.verb('submit');
+          break;
+        case 'verify': {
+          rc.stale = false;
+          const own = (rc.rec.own || rc.rt.opts.userBrowser) && isBrowser(p.tier) && rc.isLive();
+          throw new AwError('blocked', 'sign-in verification required',
+            own ? "handoff('Please finish signing in') in this session, then verify the account"
+              : 'Let the user finish verification directly. Keep this session and check the account before continuing. Do not ask for a code in chat.');
+        }
+        case 'refused':
+          throw new AwError('blocked', 'the site rejected the sign-in', 'Check the account and sign-in method before trying again.');
+        case 'unbound':
+          throw new AwError('policy', `the sign-in form is on ${originOf(p.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
+        case 'unsafeDestination':
+          throw new AwError('policy', 'the sign-in form sends data outside the allowed sites for this credential');
+        case 'missingUser':
+          throw new AwError('bad_request', `this form asks for a user name, and none is stored for '${name}'`, `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER`);
+        case 'missingForm':
+          throw new AwError('bad_request', `no sign-in form on ${originOf(p.url)}`, `login('${name}', url='the sign-in page')`);
+        case 'changed':
+          throw new AwError('blocked', 'the sign-in form changed', 'Check the sign-in method with the user before continuing.');
+        case 'stillShowing':
+          throw new AwError('blocked', 'the sign-in form is still showing', 'Check the page before trying again.');
+        case 'submitted':
+          return rc.note(`submitted sign-in '${name}', verify the account before acting`);
       }
+      stage = decision.next;
     }
-    if (!bound(rc.page.url)) throw new AwError('policy', `the sign-in form is on ${originOf(rc.page.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
-    let pw = password();
-    if (!pw) {
-      // user name first, password on the next page
-      const u = userField();
-      if (!u || !user) throw new AwError('bad_request', u ? `this form asks for a user name, and none is stored for '${name}'` : `no sign-in form on ${rc.page.url}`, u ? `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER` : `login('${name}', url='the sign-in page')`);
-      await rc.verb('fill', [rc.refs.of(u.act), user]);
-      await rc.verb('submit');
-      checkLoginPage(rc, true);
-      pw = password();
-      if (!pw) throw new AwError('blocked', 'no password field after the user name', 'Check the sign-in method with the user before continuing.');
-    } else {
-      const u = userField(pw);
-      if (u && user) {
-        await rc.verb('fill', [rc.refs.of(u.act), user]);
-        checkLoginPage(rc);
-      } else if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
-    }
-    rc.signedIn();
-    await rc.verb('fill', [rc.refs.of(pw.act), `{{secret:${name}}}`]);
-    await rc.verb('submit');
-    checkLoginPage(rc, true);
-    if (password()) throw new AwError('blocked', 'the sign-in form is still showing', 'Check the page before trying again.');
-    rc.note(`submitted sign-in '${name}', verify the account before acting`);
   },
 
   /** profile('name') loads a saved sign-in (Playwright storageState file); save=1 writes the current one */
@@ -4046,6 +4066,9 @@ export class RuntimeImpl implements Runtime {
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal, ask);
+    if (opts.navigationTimeoutMs && steps.length === 1 && (steps[0].verb === 'open' || steps[0].verb === 'reload')) {
+      rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
+    }
     rc.program = program;
     rc.since = since;
     current = rc;
@@ -4081,7 +4104,7 @@ export class RuntimeImpl implements Runtime {
       }
       rc.evidence?.begin(rc.ctx.writes);
       try {
-        if (!done && this.deps.beforeProgram) await this.deps.beforeProgram(rc);
+        if (!done && this.deps.beforeProgram) await this.deps.beforeProgram(rc, steps);
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
         const was = await beforeStep(rc, step);
@@ -4129,7 +4152,7 @@ export class RuntimeImpl implements Runtime {
       try {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
-        const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
+        const prev = pg.status === 401 || pg.status === 403 || failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
         viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev, keepHeader: !!sent }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;

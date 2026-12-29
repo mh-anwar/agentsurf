@@ -2,8 +2,16 @@
 import type { Browser } from 'playwright-core';
 import type { SurfTest, SurfTestOptions } from './public.mjs';
 export type { SurfTest, SurfTestOptions } from './public.mjs';
+import type { Step } from '../dsl.ts';
+import { wantsLocator } from '../checks/expectloc.ts';
+import { CHECK_KEYS } from '../checks/keys.ts';
 import { createAgentsurf } from '../index.ts';
 import { createTestEngine } from '../engines/playwright/engine.ts';
+
+function liveAssertion({ verb, opts }: Step): boolean {
+  if (verb !== 'expect' || opts.url !== undefined || opts.url_regex !== undefined || opts.title !== undefined) return false;
+  return !CHECK_KEYS.some((k) => opts[k] !== undefined) && wantsLocator(opts, {});
+}
 
 export async function createSurfTest(browser: Browser, options: SurfTestOptions = {}): Promise<SurfTest> {
   const type = browser.browserType().name();
@@ -19,11 +27,28 @@ export async function createSurfTest(browser: Browser, options: SurfTestOptions 
       env: { AGENTSURF_ALLOW_PRIVATE: options.allowPrivate ? '1' : '0' },
     }, engine);
     // Recompile after external actions without navigating or discarding in-page state.
-    rt.deps.beforeProgram = async (rc) => {
+    // Calls for one fixture are serialized by the runtime. Always query the live DOM,
+    // even if an input property changed without firing a DOM mutation.
+    let locatorOnly = false;
+    let checks = 0;
+    rt.deps.beforeProgram = async (rc, steps) => {
+      checks = steps.every((step) => step.verb === 'expect') ? steps.length : 0;
+      const limited = checks > 0 && steps.every(liveAssertion);
+      locatorOnly = false;
       rc.rec.engine = tier;
-      const loaded = await engine.snapshot(rc.ctx);
+      const loaded = await engine.snapshot(rc.ctx, { locatorOnly: limited });
       rc.setPage(await rc.toPage(loaded, tier), { push: false });
+      locatorOnly = limited;
     };
+    rt.hooks.push({
+      async end(rc, ok) {
+        // Successful assertions need no implicit page dump. Keep the full context
+        // when a check fails, and for every program that actually asks to read it.
+        if (ok && checks === 1) rc.emit('ok');
+        if (ok && checks > 1) rc.stale = false; // runtime prints the sequence of passed steps
+        if (!ok && locatorOnly && rc.rec.page) await rc.reread();
+      },
+    });
     let closed = false;
     return {
       page, context,

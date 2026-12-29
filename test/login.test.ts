@@ -231,3 +231,66 @@ test('a person approving sign-in elsewhere can resume the same live tab without 
   assert.ok(other.ok, other.text);
   assert.equal(app.hits.filter((x) => x.startsWith('POST')).length, 1);
 });
+
+test('login stops before filling a form with an unapproved destination or submit override', async (t) => {
+  const other = await serve({ '/': 'Unrelated site' });
+  t.after(other.close);
+  const form = (action: string, button: string) => page('Sign in',
+    `<form method="post" ${action}><label>Password<input type="password" name="pw"></label><button ${button}>Continue</button></form>`);
+  const app = await serve({
+    '/destination': form(`action="${other.url}"`, ''),
+    '/override': form('', `formaction="${other.url}"`),
+  });
+  t.after(app.close);
+  const rt = await mk({ AGENTSURF_SECRET_SHOP_ORIGINS: app.url });
+  t.after(() => rt.close());
+  for (const path of ['destination', 'override']) {
+    const r = await rt.run(path, `login('shop', url='${app.url}/${path}')`);
+    assert.equal(r.ok, false);
+    assert.match(r.text, /outside the allowed sites/);
+    assert.doesNotMatch(r.text, /correct-horse-9/);
+  }
+  assert.deepEqual(other.hits, []);
+  assert.equal(app.hits.filter(x => x.startsWith('POST')).length, 0);
+});
+
+test('login rechecks a live form after filling the password and stops before sending', { skip: !findBrowser() }, async (t) => {
+  const app = await serve({
+    '/': page('Sign in', `<form method="post"><label>Password<input type="password" name="pw"
+      oninput="document.querySelector('h1').textContent='Check your phone'"></label><button>Continue</button></form>`),
+  });
+  t.after(app.close);
+  const rt = await createAgentsurf({ store: 'memory:', atlas: false, env: {
+    AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_SECRET_SHOP: 'demo-password', AGENTSURF_SECRET_SHOP_ORIGINS: app.url,
+    AGENTSURF_CHROME: process.env.AGENTSURF_CHROME,
+  } });
+  t.after(() => rt.close());
+  const r = await rt.run('changed', `engine('chrome'); login('shop', url='${app.url}/'); click('Continue')`);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /verification required/);
+  assert.doesNotMatch(r.text, /demo-password/);
+  assert.equal(app.hits.filter(x => x.startsWith('POST')).length, 0);
+});
+
+test('a same-address refresh after session expiry reports only the current page', async (t) => {
+  let allowed = true;
+  const app = await serve({
+    '/': (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store', 'set-cookie': 'sid=sample; Path=/; HttpOnly' })
+        .end(page(allowed ? 'Member' : 'Sign in required', allowed ? '<p>Invoice Q721</p>' : ''));
+    },
+  });
+  t.after(app.close);
+  const rt = await mk();
+  t.after(() => rt.close());
+  const run = (program: string) => rt.run('expiry', program, { interactive: true });
+  const fresh = `open('${app.url}/', fresh=1)`;
+  assert.match((await run(fresh)).text, /Invoice Q721/);
+  allowed = false;
+  for (const program of ['reload()', fresh]) {
+    const r = await run(program);
+    assert.ok(r.ok, r.text);
+    assert.match(r.text, /Sign in required/);
+    assert.doesNotMatch(r.text, /Q721|removed:|no change/);
+  }
+});

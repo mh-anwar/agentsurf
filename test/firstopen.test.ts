@@ -35,6 +35,7 @@ before(async () => {
     hits.push(path);
     const html = (body: string, status = 200, headers: Record<string, string> = {}) => void res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }).end(body);
     if (path === '/slow.css') return void setTimeout(() => res.writeHead(200, { 'content-type': 'text/css' }).end('b{color:red}'), 1200);
+    if (path === '/ephemeral') return html(`<main>Old balance</main><script>setTimeout(() => document.querySelector('main').textContent = 'Current balance', 150); document.currentScript.remove()</script>`);
     if (path === '/app') return html(SHELL(DRAW), 200, { 'set-cookie': `sid=${count('/app')}; HttpOnly` });
     if (path === '/moved') return void res.writeHead(302, { location: '/app2' }).end();
     if (path === '/app2') return html(SHELL(DRAW));
@@ -299,4 +300,15 @@ test('a page started from the fetched HTML has its cookies (also HttpOnly) and k
     await rt.close();
     s.close();
   }
+});
+
+test('a script that removes itself can still update a subsequent read on the same origin', { skip: !browser }, async (t) => {
+  const rt = await boot({ ghost: false });
+  t.after(() => rt.close());
+  const run = (path: string) => rt.run('delayed', `open('${base}${path}')`, { interactive: true });
+  assert.equal((await run('/app')).stats.tier, 'chrome');
+  const r = await run('/ephemeral');
+  assert.equal(r.stats.tier, 'chrome');
+  assert.match(r.text, /Current balance/);
+  assert.doesNotMatch(r.text, /Old balance/);
 });

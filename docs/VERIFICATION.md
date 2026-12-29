@@ -1,0 +1,59 @@
+# What agentsurf verifies
+
+Run `npm run verify` with the project's Node version. CI runs the same command after the type check.
+It needs no accounts, browser or external verification service. The [explicit-state checker](../scripts/verify/protocols.ts)
+executes production TypeScript and fails on a counterexample. The state counts below include the independent
+monitor's history where needed.
+
+## Stored sign-in
+
+The [login controller](../src/guard/login.ts) takes one observation and returns one effect or a terminal
+decision. After an effect the runtime locates the fields again. The checker starts at `start` with an
+empty effect history and explores all 512 assignments of nine Boolean observations at every reachable
+state. The observations cover a challenge, a refusal, origin and destination permission, presence of a
+sign-in link, presence of username and password fields, availability of a username, and whether the
+last field still matches. A page may change any of these between effects.
+
+For each transition the monitor checks that
+
+- a recognized challenge stops for human verification, and a rejection stops the run
+- filling or submitting requires both an allowed page and an allowed form destination
+- a submit follows the corresponding fill and requires the field to still match
+- no effect repeats and no further action follows the final submission
+- a submitted result requires a password submission and a page with no password field.
+
+There are five possible effects. Since an effect cannot repeat, every path ends within five effects
+and one terminal decision. The monitor also requires six successful paths covering password-only,
+combined and username-first forms, each with or without a preceding sign-in link. The current model
+reaches **20 states and 10,240 transitions**.
+
+This proof assumes the observations are accurate at decision time. DOM extraction, changes between
+observation and browser dispatch, site scripts, actual network destinations and challenge recognition
+are outside the proof. A submission does not establish account ownership. Verify a protected result.
+[Browser and HTTP tests](../test/login.test.ts) cover representative integrations, including approval
+on a separate origin, a changing form and same-address expiry.
+
+## One-time step approvals
+
+The checker explores two independent [StepGate](../src/guard/actions.ts) instances, each with two
+consequential operations, a payment and an account deletion. The four token values are opaque.
+At every state each session may receive any of those four values or attempt either operation.
+A separate monitor represents expected permissions as a set of session and operation pairs.
+
+The checker restores the gates from their persisted records at each boundary, compares each decision
+with the monitor, and requires equal concrete states to have equal remaining permissions. Repeated
+confirmations before a use do not accumulate. A successful use consumes the permission. A different
+session or operation cannot consume it. The search terminates at a fixed point of **4,225 states and
+50,700 transitions**. Merging equal states covers arbitrarily long histories within this finite model.
+
+The model includes serial transitions and restoration from the latest record. It excludes concurrent
+writes, old-record rollback, standing policy approvals, human elicitation, more operations than the
+pending queue can hold, and the construction or strength of tokens. A confirmation presented again
+after use is a new approval in this protocol. The gate cannot prove a human supplied it.
+
+## Checks on the checker
+
+The command must also reject three intentionally unsafe variants. One ignores verification prompts,
+one ignores destination permission, and one returns a consumed approval to the queue. The variants
+exist only in the verification script. These checks establish that the stated properties distinguish
+those faults. They do not prove the rest of agentsurf correct.

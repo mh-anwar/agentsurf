@@ -31,7 +31,9 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1' } });
+  // The fixture distinguishes Chromium by sec-ch-ua. Alternative engines
+  // exercise a separate fallback path in xbrowser.runtime.test.ts.
+  rt = await createAgentsurf({ store: 'memory:', atlas: false, firefox: false, webkit: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home } });
 });
 after(async () => {
   await rt?.close();
@@ -87,7 +89,7 @@ describe('text that reacts to clicks', () => {
   }
   it('is asked about like a button', async () => {
     const a = await visit('/text-button');
-    const strict = await createAgentsurf({ store: 'memory:', atlas: false, policy: { ...loadPolicy({ AGENTSURF_ALLOW_PRIVATE: '1' }), confirm: 'consequential' }, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1' } });
+    const strict = await createAgentsurf({ store: 'memory:', atlas: false, policy: { ...loadPolicy({ AGENTSURF_ALLOW_PRIVATE: '1' }), confirm: 'consequential' }, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home } });
     try {
       const press = async (what: string) => (await strict.run(what, `engine('chrome'); open('${base}/text-button'); click('${what}'); find('did')`, { interactive: true })).text;
       const asked = /✗ click\('Pay [\w ]+'\) — .*needs the user's approval.*confirm\('[0-9a-f]{8}'\)/;
