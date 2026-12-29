@@ -1511,7 +1511,7 @@ export function installNodes(win: any, host: any, K: any): void {
       return st.base;
     }
     get compatMode() {
-      return this.doctype || (this as any)[ST].xml ? 'CSS1Compat' : 'BackCompat';
+      return ((this as any)[ST].quirks ?? !this.doctype) && !(this as any)[ST].xml ? 'BackCompat' : 'CSS1Compat';
     }
     get contentType() {
       return (this as any)[ST].type;
