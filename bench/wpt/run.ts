@@ -114,7 +114,7 @@ async function run(file: string): Promise<Result> {
   if (file.endsWith('.js')) {
     const scripts = [...html.toString().matchAll(/^\/\/\s*META:\s*script=(\S+)/gm)].map((m) => m[1]);
     html = Buffer.from(
-      '<!doctype html><meta charset=utf-8>' +
+      '<!doctype html><meta charset=utf-8><body>' +
         ['/resources/testharness.js', ...scripts, '/' + file]
           .map((s) => '<script src="' + s.replaceAll('"', '&quot;') + '"></script>')
           .join(''),
