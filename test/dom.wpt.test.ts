@@ -7,7 +7,7 @@ import { serve, html, makeCtx, textOf, byId } from './ghost.helpers.ts';
 async function check(script: string, expected: unknown[]) {
   const srv = await serve({ '/': html(`<output id="result"></output><script>
     const error = fn => { try { fn(); } catch (e) { return e.name; } };
-    document.querySelector('#result').textContent = JSON.stringify((() => { ${script} })());
+    (async () => { ${script} })().then(value => document.querySelector('#result').textContent = JSON.stringify(value));
   </script>`) });
   const engine = createGhostEngine({});
   try {
@@ -206,3 +206,17 @@ test('detached fragments upgrade custom controls and inherit heading offsets', (
     title.headingReset = true;
     return [control.attachInternals().form === container.firstChild, matches, title.matches(':heading(2)')];
   `, [true, true, true]));
+
+test('stream sources may supply data on a later task without being polled continuously', () =>
+  check(`
+    let calls = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        if (++calls > 1) throw Error('repeated pull');
+        setTimeout(() => { controller.enqueue('data'); controller.close(); }, 1);
+      }
+    }, { highWaterMark: 0 });
+    const reader = stream.getReader();
+    const first = await reader.read();
+    return [first.value, (await reader.read()).done, calls];
+  `, ['data', true, 1]));

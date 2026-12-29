@@ -479,7 +479,7 @@ export function installWindow(win: any, host: any, K: any): void {
           pull(st);
         },
         close: () => {
-          if (st.state !== 'open') return;
+          if (st.state !== 'open' || st.closing) throw new TypeError('The stream is already closing or closed.');
           st.closing = true;
           if (!st.q.length) finish(st);
         },
@@ -517,6 +517,7 @@ export function installWindow(win: any, host: any, K: any): void {
       return (st.reader = new ReadableStreamDefaultReader(TOKEN, st));
     }
     cancel(why?: any) {
+      if (this.locked) return Promise.reject(new TypeError('Cannot cancel a locked stream.'));
       return cancel((this as any)[ST], why);
     }
     tee() {
@@ -566,7 +567,7 @@ export function installWindow(win: any, host: any, K: any): void {
       this.pipeTo(t.writable, o).catch(() => {});
       return t.readable;
     }
-    async *values(): AsyncGenerator<any> {
+    async *values(options?: any): AsyncGenerator<any> {
       const r = this.getReader();
       try {
         for (;;) {
@@ -575,7 +576,9 @@ export function installWindow(win: any, host: any, K: any): void {
           yield value;
         }
       } finally {
+        const pending = options?.preventCancel ? undefined : r.cancel();
         r.releaseLock();
+        await pending;
       }
     }
     [Symbol.asyncIterator]() {
@@ -583,8 +586,15 @@ export function installWindow(win: any, host: any, K: any): void {
     }
   }
   const pull = (st: any) => {
-    if (!st.started || st.pulling || st.closing || st.state !== 'open' || !st.src.pull || (!st.reads.length && st.q.length >= st.high)) return;
+    if (!st.started || st.closing || st.state !== 'open' || !st.src.pull || (!st.reads.length && st.q.length >= st.high)) return;
+    // A source can return without enqueuing and supply data from a later
+    // event. Re-polling it in a microtask would starve that event forever.
+    if (st.pulling) {
+      st.pullAgain = true;
+      return;
+    }
     st.pulling = true;
+    st.pullAgain = false;
     let r: any;
     try {
       r = st.src.pull(st.c);
@@ -593,7 +603,7 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     Promise.resolve(r).then(() => {
       st.pulling = false;
-      if (st.reads.length || st.q.length < st.high) pull(st);
+      if (st.pullAgain) pull(st);
     }, (e) => fail(st, e));
   };
   const finish = (st: any) => {
@@ -649,11 +659,14 @@ export function installWindow(win: any, host: any, K: any): void {
       return d.promise;
     }
     cancel(why?: any) {
-      return cancel((this as any)[ST].st, why);
+      const st = (this as any)[ST].st;
+      return st ? cancel(st, why) : Promise.reject(new TypeError('The reader has been released.'));
     }
     releaseLock() {
       const s = (this as any)[ST];
       if (!s.st) return;
+      if (s.st.state !== 'open') s.closed = later();
+      s.closed.reject(new TypeError('The reader was released.'));
       s.st.reader = null;
       for (const r of s.st.reads.splice(0)) r.reject(new TypeError('The reader was released.'));
       s.st = null;
