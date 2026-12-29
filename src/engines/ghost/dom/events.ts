@@ -278,7 +278,7 @@ export function installEvents(win: any, host: any): any {
           l.splice(l.indexOf(entry), 1);
         };
         if (signal instanceof AbortSignal) {
-          const steps = signal[S.state].steps ||= new Set();
+          const steps = (signal as any)[S.state].steps ||= new Set();
           steps.add(remove);
           entry.drop = () => steps.delete(remove);
         } else signal.addEventListener('abort', remove, { once: true });
