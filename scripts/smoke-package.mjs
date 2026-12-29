@@ -75,6 +75,31 @@ try {
   }
   console.log('Native API passed without Playwright');
 
+  // Also exercise a dedicated minimal install. Use a different folder to avoid
+  // Node's module cache and the optional readers from the normal install above.
+  const lean = join(dir, 'minimal');
+  mkdirSync(lean);
+  writeFileSync(join(lean, 'package.json'), '{"private":true}');
+  sh('npm', ['install', '--prefix', lean, '--omit=optional', '--no-fund', '--no-audit', '--ignore-scripts', tgz], env);
+  const leanEntry = createRequire(join(lean, 'consumer.mjs')).resolve('agentsurf');
+  for (const name of ['jsdom', 'unpdf', 'playwright-core', 'playwright']) {
+    assert.throws(() => createRequire(leanEntry).resolve(name), { code: 'MODULE_NOT_FOUND' });
+  }
+  const sdk = await import(pathToFileURL(leanEntry).href);
+  for (const engine of process.env.AGENTSURF_CHROME ? ['wire', 'chrome'] : ['wire']) {
+    const minimal = await sdk.createSurf({ engine, allowPrivate: true });
+    try {
+      const result = await minimal.newSession().run(sdk.steps()
+        .open(`http://127.0.0.1:${site.address().port}/minimal`)
+        .expectText('It works from a clean machine'));
+      assert.equal(result.ok, true, result.text);
+      assert.equal(result.stats.tier, engine);
+      console.log(`Minimal package passed on ${engine}`);
+    } finally {
+      await minimal.close();
+    }
+  }
+
   const demo = JSON.parse(sh('npx', [...npx, 'demo', '--json'], env));
   assert.equal(demo.ok, true);
   assert.match(demo.text, /Saturday 10 am to 4 pm/);
