@@ -26,7 +26,7 @@ import { LOOK_OPEN_MS, lookExpr, webmcpAdapter } from './webmcp.ts';
 import { toolsEvent } from '../../webmcpline.ts';
 import { installWaiter } from './waiter.ts';
 import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
-import { CANVAS_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
+import { CANVAS_NOTE, FONT_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export const WORLD = 'agentsurf';
 /** a request waits this long for the user's approval, then it is given up */
@@ -157,7 +157,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-const BLOCKED_TYPES = new Set(['Font', 'Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch']);
+const BLOCKED_TYPES = new Set(['Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch']);
 /** request kinds that never stop on their own and so cannot hold up "network quiet" */
 const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
@@ -371,6 +371,7 @@ export class PageDriver {
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
+  private skippedFont = false;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
   /** backgrounds asked for under a marked address (unmarkPicture): request id -> address, address -> did it come */
@@ -538,6 +539,7 @@ export class PageDriver {
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
+      this.skippedFont = false;
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -875,6 +877,12 @@ export class PageDriver {
           this.counters.blocked++;
           if (this.blanked.size < 3000) this.blanked.set(url, String(p.frameId ?? ''));
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
+          return;
+        }
+        if (type === 'Font' && (this.opts.lightpanda || !(await this.wantsPictures()))) {
+          this.skippedFont = true;
+          this.counters.blocked++;
+          await fail();
           return;
         }
         if (BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
@@ -1236,6 +1244,7 @@ export class PageDriver {
   tellPictures(r: PicturesReport): void {
     if (r.missing.length) this.warn(missingNote(r.missing));
     if (r.canvas) this.warn(CANVAS_NOTE);
+    if (this.skippedFont) this.warn(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {

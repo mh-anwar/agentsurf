@@ -5,7 +5,7 @@ import { after, before, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import dns from 'node:dns';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +45,8 @@ function png(w: number, h: number, c: Rgb): Buffer {
 }
 
 const FILES: Record<string, [string, Buffer]> = {
+  // A one-glyph test font. An I fills the entire advance, 100 by 80 pixels at 100px.
+  '/square.woff2': ['font/woff2', readFileSync(new URL('./fixtures/square.woff2', import.meta.url))],
   '/red.png': ['image/png', png(300, 200, RED)],
   '/green.webp': ['image/webp', Buffer.from('UklGRiQAAABXRUJQVlA4TBcAAAAvK8ExAAdQ0Ij+BwAU6f9/iuh/6v/XAAA=', 'base64')],
   '/blue.svg': ['image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="rgb(0,0,220)"/></svg>')],
@@ -56,6 +58,7 @@ const FILES: Record<string, [string, Buffer]> = {
 
 const page = (body: string, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pictures</title><style>body{margin:0}img{display:block}</style>${head}</head><body>${body}</body></html>`;
 const SITE: Record<string, string> = {
+  '/font': page('I', '<style>@font-face{font-family:square;src:url(/square.woff2)}body{font:100px/1 square,monospace;color:rgb(220,0,0)}</style>'),
   '/plain': page('<img src="/red.png" alt="r"><img src="/green.webp" alt="g"><img src="/blue.svg" alt="b">'),
   '/css': page('<div class="bg" style="width:300px;height:200px"></div><div class="before"></div><div style="width:300px;height:200px;background:url(/blue.svg#x)"></div>', '<style>.bg{background-image:url(/purple.png)}.before::before{content:"";display:block;width:300px;height:200px;background:url("/orange.png")}</style>'),
   '/srcset': page('<img srcset="/small.png 100w, /big.png 300w" sizes="300px" alt="s"><picture><source type="image/webp" srcset="/green.webp"><img src="/red.png" alt="p"></picture>'),
@@ -140,6 +143,20 @@ describe('which pages load their pictures from the start', () => {
 });
 
 describe('pictures in a screenshot', { concurrency: false }, () => {
+  it('loads web fonts for local pages and visual programs, keeping remote text reads light', async () => {
+    asked.clear();
+    await text('font-text', '/font');
+    assert.equal(asked.get('/square.woff2'), undefined);
+    assert.match((await run('font-text', 'shot()')).text, /web fonts were skipped/);
+    const retry = await run('font-text', 'reload(); shot()');
+    assert.doesNotMatch(retry.text, /web fonts were skipped/);
+    await shows(retry, [[90, 40, RED]], 'font after reload');
+    const local = await run('font-local', `engine('chrome'); open('${near('/font')}')`);
+    assert.ok(local.ok, local.text);
+    await shows(await run('font-local', 'shot()'), [[90, 40, RED]], 'local font');
+    await shows(await run('font-far', `engine('chrome'); open('${far('/font')}'); shot()`), [[90, 40, RED]], 'remote font');
+  });
+
   it('PNG, WebP and SVG of a page opened for its text', async () => {
     asked.clear();
     await text('plain', '/plain');

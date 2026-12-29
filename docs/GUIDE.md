@@ -690,8 +690,11 @@ loaded when something looks at them:
 
 What could not be loaded is said: `note: 3 pictures are missing from this screenshot (hero.webp, logo.svg, …)`. A canvas
 keeps what was drawn on it, so one drawn while pictures were blocked may lack them; the note then says to run
-`reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size. Fonts and
-video are not downloaded, for screenshots neither.
+`reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size.
+Web fonts load alongside pictures on local pages and in programs that open a page for a visual check. For a specific
+viewport, run `emulate(1440, 900); open('example.com'); shot()`. If an earlier call opened the page for text and
+skipped fonts, the screenshot warns about fallback text. Use `reload(); shot()` together to fetch the fonts.
+The browser waits for fonts within the same five seconds as pictures. Video stays off.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf
@@ -811,8 +814,8 @@ agentsurf did not load, so not measured: images (AGENTSURF_IMAGES=1 loads them),
   paint, up to now, without agentsurf's own reading of the page. INP here is the slowest interaction so far; under 16 ms it
   only says so. KB is what came over the network (1 KB = 1000 bytes); something from the cache counts as a request of 0 KB.
 - A value that could not be measured is listed as `not available`, with the reason, and fails its budget.
-- agentsurf never loads fonts, media and trackers, and images only of local pages or when asked: a real visitor's page is heavier. The last
-  line says what was left out. `agentsurf test` loads images by itself when a test measures performance.
+- agentsurf skips media and trackers. It loads images and web fonts on local pages or when asked: a real visitor's page is heavier. The last
+  line says what was left out. `agentsurf test` loads images and web fonts when a test measures performance.
 - Only the page itself is measured: not the paints and shifts inside frames, not requests made by workers, and a client-side
   route change (`pushState`) does not start a new measurement.
 
@@ -1238,6 +1241,10 @@ when the outline does not fit the budget the deepest headings go first. On pages
 `developer.` host, or `/docs/`, `/guide/`, `/api/`… in the path) `open` and `read(url)` check once per origin whether the site
 publishes `/llms.txt` or `/llms-full.txt` (remembered for a week; with the atlas off, `AGENTSURF_ATLAS=0`, nothing extra is
 fetched) and add a one-line note saying so, once per session and site.
+
+A page can also advertise a project index with `<link rel="alternate" href="./llms.txt">`. When you call
+`read('llms')`, agentsurf checks that same-origin text file first, then falls back to the site root if it is missing
+or returns HTML. The link stays local to that page. Other projects on the host keep their own indexes.
 
 ## Running it for many agents
 

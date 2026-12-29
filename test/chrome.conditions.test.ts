@@ -5,7 +5,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +38,7 @@ before(async () => {
   server = createServer((q, s) => {
     const url = q.url ?? '/';
     hits.push({ url, at: Date.now() });
-    const send = (type: string, body: string) => {
+    const send = (type: string, body: string | Buffer) => {
       s.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' });
       s.end(body);
     };
@@ -46,7 +46,7 @@ before(async () => {
     if (url === '/blob') return send('text/plain', 'x'.repeat(50_000));
     if (url === '/app.js') return send('text/javascript', `function hydrate(){const t=performance.now();while(performance.now()-t<250);}setTimeout(hydrate,300);/*${'y'.repeat(40_000)}*/`);
     if (url === '/w.js') return send('text/javascript', WORKER);
-    if (url === '/f.woff2') return send('font/woff2', '');
+    if (url === '/f.woff2') return send('font/woff2', readFileSync(new URL('./fixtures/square.woff2', import.meta.url)));
     send('text/html', url === '/frame' ? FRAME : url === '/chain' ? CHAIN : url === '/plain' ? '<title>Plain</title><h1>Plain</h1>' : SHOP);
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -169,14 +169,14 @@ describe('perf()', { concurrency: false }, () => {
     assert.match(t, /TTFB [\d.]+ m?s · FCP [\d.]+ m?s · LCP [\d.]+ m?s, h1#big "Big sale today"/);
     assert.match(t, /CLS 0\.\d+: largest shift 0\.\d+, p#b "Banner"/);
     assert.match(t, /TBT \d+ ms: \d+ long tasks?, longest \d+ ms, mostly \/app\.js hydrate\(\)/);
-    assert.match(t, /2 requests, \d+ KB: script \d+ KB/);
+    assert.match(t, /3 requests, \d+ KB: script \d+ KB/);
     assert.match(t, /not available: INP \(nobody has clicked/);
-    assert.match(t, /did not load, so not measured: 1 font/);
+    assert.doesNotMatch(t, /not measured: 1 font/);
     assert.match(await go('p1', "click('Slow one'); perf()"), /INP (2\d\d|[3-9]\d\d) ms: slowest of 1 interaction, click on button#s "Slow one"/);
   });
 
   it('budgets that hold pass, together and with other checks', async () => {
-    const r = await rt.run('p1', "expect('Big sale', lcp='30s', fcp='30s', ttfb='30s', tbt='30s', inp='30s', cls=1, requests_max=2, kb=100)");
+    const r = await rt.run('p1', "expect('Big sale', lcp='30s', fcp='30s', ttfb='30s', tbt='30s', inp='30s', cls=1, requests_max=3, kb=100)");
     assert.ok(r.ok, r.text);
   });
 
@@ -185,7 +185,7 @@ describe('perf()', { concurrency: false }, () => {
     assert.equal(r.ok, false);
     assert.match(r.text, /CLS 0\.\d+ is over the budget of 0\.01: largest shift/);
     assert.match(r.text, /TBT \d+ ms is over the budget of 100 ms: .*hydrate\(\)/);
-    assert.match(r.text, /2 requests are over the budget of 1: /);
+    assert.match(r.text, /3 requests are over the budget of 1: /);
     assert.match(r.text, /\d+ KB is over the budget of 10 KB: .*largest \/app\.js/);
     assert.doesNotMatch(r.text, /LCP/);
   });

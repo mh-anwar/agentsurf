@@ -118,6 +118,9 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
   const left = (): number => Math.max(0, end - Date.now());
   const within = (p: Promise<any>): Promise<any> => Promise.race([p, new Promise((r) => setTimeout(r, left()))]);
 
+  // A font swap can move images into or out of the screenshot. Share the existing deadline.
+  if (doc.fonts) await within(doc.fonts.ready);
+
   // ── <img>, <input type=image>, <image> in an SVG, a video's poster ──
   const sel = 'img,input[type=image],image,video[poster]';
   const isBlank = (el: any): boolean => {
@@ -272,4 +275,5 @@ export function missingNote(missing: string[]): string {
   return `${many(missing.length, 'picture')} ${missing.length === 1 ? 'is' : 'are'} missing from this screenshot (${names.join(', ')}${missing.length > names.length ? ', …' : ''})`;
 }
 
+export const FONT_NOTE = 'web fonts were skipped when reading this page, so text may look different. Run reload(); shot() in one call to load them';
 export const CANVAS_NOTE = 'pictures were blocked when this page drew its canvas, so the canvas may lack them: reload(); shot() in one call draws it with them';

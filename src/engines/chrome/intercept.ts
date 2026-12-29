@@ -10,7 +10,7 @@ export interface FetchPattern {
   requestStage: 'Request' | 'Response';
 }
 
-/** Resource types the engine refuses outright (fonts, media, pings...); Image joins them when images are off. */
+/** Always pause fonts to decide per page. Media and pings are dropped outright. */
 export const DROPPED_TYPES: readonly string[] = ['Font', 'Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch'];
 
 /** Full interception: what a page starts with (init) and what any enforcing guard keeps. */

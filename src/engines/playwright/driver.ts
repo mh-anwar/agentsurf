@@ -10,7 +10,7 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { installHelpers, listenerProbe, seedStorage } from '../chrome/inpage.ts';
-import { CANVAS_NOTE, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
+import { CANVAS_NOTE, FONT_NOTE, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export interface DriverOptions {
   viewport: { width: number; height: number };
@@ -55,7 +55,7 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…'
 const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** Playwright resource types never worth fetching for a text reader */
-const BLOCKED_TYPES = new Set(['font', 'media', 'texttrack', 'beacon', 'ping', 'csp_report', 'cspviolationreport', 'prefetch']);
+const BLOCKED_TYPES = new Set(['media', 'texttrack', 'beacon', 'ping', 'csp_report', 'cspviolationreport', 'prefetch']);
 const STREAMING = new Set(['eventsource', 'websocket', 'media']);
 const MAX_EVENTS = 20;
 
@@ -164,6 +164,7 @@ export class PwDriver {
   /** pictures of this document that were refused, and whether a screenshot has asked for them since */
   private blanked = new Set<string>();
   private picturesOn = false;
+  private skippedFont = false;
   private navHost = '';
   /** backgrounds asked for under a marked address (../pictures.ts), and whether they came */
   private markedCame = new Map<string, boolean>();
@@ -354,6 +355,7 @@ export class PwDriver {
       this.blanked.clear();
       this.markedCame.clear();
       this.picturesOn = false;
+      this.skippedFont = false;
       this.dclAt = 0;
       this.loadAt = 0;
       this.doc = pending;
@@ -463,8 +465,9 @@ export class PwDriver {
       const type = String(req.resourceType() ?? 'other').toLowerCase();
       mainDoc = this.mainNav(req);
       if (!mainDoc) {
-        if (BLOCKED_TYPES.has(type) || (type === 'image' && !(await this.wantsPictures()))) {
+        if (BLOCKED_TYPES.has(type) || ((type === 'image' || type === 'font') && !(await this.wantsPictures()))) {
           this.counters.blocked++;
+          if (type === 'font') this.skippedFont = true;
           if (type === 'image' && this.blanked.size < 3000) this.blanked.add(url);
           await abort();
           return;
@@ -548,6 +551,7 @@ export class PwDriver {
     const missing = [...new Set([...r.missing, ...r.styled.filter((u) => !this.markedCame.get(u)).map(unmarkPicture)])].filter((u) => !this.opts.isTracker(hostOf(u).replace(/:\d+$/, '')));
     if (missing.length) this.warnings.push(missingNote(missing));
     if (r.canvas) this.warnings.push(CANVAS_NOTE);
+    if (this.skippedFont) this.warnings.push(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {
