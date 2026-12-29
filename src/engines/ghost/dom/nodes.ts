@@ -703,6 +703,7 @@ export function installNodes(win: any, host: any, K: any): void {
       changed(el, a, old, value);
       return;
     }
+    if (el[AT].length >= 256) throw new win.DOMException('element attribute budget exceeded', 'QuotaExceededError');
     a = { name, v: value, ns, pre, local, node: null };
     el[AT].push(a);
     el[ST] && (el[ST].map = null);

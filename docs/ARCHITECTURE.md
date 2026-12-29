@@ -113,6 +113,14 @@ All engines implement `Engine` (`src/types.ts`).
 - Engines report *what happened*, not *what to do*: if a page plainly did not work at this tier
   they set `Loaded.escalate` to a reason and the runtime decides.
 
+### Ghost isolation
+
+Ghost runs each live page in a separate Node process, with a V8 realm and a built-in DOM that constructs page-facing objects in that realm.
+The parent brokers network access, owns the cookie jar, and validates messages before applying them to session state.
+Node's permission model restricts filesystem access and process creation, and Node 25 and later also deny network access by default under that model. [Node CLI documentation](https://nodejs.org/api/cli.html#--allow-net)
+V8 heap limits and parent deadlines contain many page failures, while native memory and Node's IPC decoding sit outside those limits.
+The VM and Node permissions are layers of defense with no operating-system sandbox guarantee, and the optional jsdom comparison path has a different realm boundary.
+
 ### Tier selection (runtime)
 
 The ladder is `wire` → light slot → browser. The light slot holds one engine at a time, `ghost` or

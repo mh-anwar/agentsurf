@@ -97,12 +97,22 @@ export function installWindow(win: any, host: any, K: any): void {
       return URL.canParse(u, base) ? new URL(u, base) : null;
     }
     static createObjectURL(b: any) {
+      const storage = BYTES.get(b);
+      if (!storage) throw new TypeError('object URLs require a Blob');
+      const bytes = storage.length;
+      if (blobs.size >= 1024 || blobBytes + bytes > 32 * 1024 * 1024) throw new win.DOMException('object URL budget exceeded', 'QuotaExceededError');
       const id = 'blob:' + win.location.origin + '/' + win.crypto.randomUUID();
-      blobs.set(id, b);
+      blobBytes += bytes;
+      blobs.set(id, { value: b, bytes });
       return id;
     }
     static revokeObjectURL(u: any) {
-      blobs.delete(String(u));
+      const key = String(u);
+      const entry = blobs.get(key);
+      if (entry) {
+        blobBytes -= entry.bytes;
+        blobs.delete(key);
+      }
     }
     get searchParams() {
       const s = URLS.get(this);
@@ -119,8 +129,8 @@ export function installWindow(win: any, host: any, K: any): void {
       return URLS.get(this).p[0];
     }
   }
-  const blobs = new Map<string, any>();
-  K.blobs = blobs;
+  const blobs = new Map<string, { value: any; bytes: number }>();
+  let blobBytes = 0;
   PART.forEach((k, i) => {
     defineProperty(URL.prototype, k, {
       configurable: true,
@@ -324,6 +334,7 @@ export function installWindow(win: any, host: any, K: any): void {
         const b = typeof p === 'object' && p !== null ? BYTES.get(p) || (ArrayBuffer.isView(p) || p instanceof Buf ? view(p).slice() : enc.encode(p)) : enc.encode(p);
         l.push(b);
         n += b.length;
+        if (n > 32 * 1024 * 1024) throw new win.DOMException('Blob size budget exceeded', 'QuotaExceededError');
       }
       const all = new U8(n);
       n = 0;

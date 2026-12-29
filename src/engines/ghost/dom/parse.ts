@@ -81,6 +81,8 @@ export function installParser(win: any, host: any, K: any): void {
   }
   // The stack has a permanent document/fragment sentinel. A fragment's context
   // participates in mode selection and foreign content, never in actual insertion.
+  const quotaError = () => new win.DOMException('HTML parser budget exceeded', 'QuotaExceededError');
+
   class Parser {
     doc: any;
     context: any;
@@ -102,6 +104,7 @@ export function installParser(win: any, host: any, K: any): void {
     blocked = false;
     done = false;
     depth = 0;
+    tokens = 0;
     constructor(doc: any, html: string, hooks: any, context?: any) {
       this.doc = doc;
       this.hooks = hooks;
@@ -196,6 +199,7 @@ export function installParser(win: any, host: any, K: any): void {
       }
     }
     token(final: boolean): boolean {
+      if (++this.tokens > 250000 || this.stack.length > 512) throw quotaError();
       const s = this.input,
         start = this.pos,
         n = s.length;
@@ -378,6 +382,7 @@ export function installParser(win: any, host: any, K: any): void {
             value = s.slice(b, i);
           }
         }
+        if (attrs.length >= 256) throw quotaError();
         if (attrs === empty) attrs = [record(name, decode(clean(value), true))];
         else if (!attrs.some((a) => a.name === name)) attrs.push(record(name, decode(clean(value), true)));
       }
