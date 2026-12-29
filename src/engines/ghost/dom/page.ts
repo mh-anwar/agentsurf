@@ -1,18 +1,25 @@
 // The page of the built-in DOM: its document, the order its scripts run in, stylesheets, frames and
 // the events that say how far it is. See events.ts for the rules of this directory.
 
-export function installPage(win: any, host: any, K: any, cfg: { url: string; referrer: string }): void {
+export function installPage(win: any, host: any, K: any): void {
   const { S, HTML, attrOf, stateOf, fire } = K;
   const DOC = S.doc;
   const TAG = S.tag;
   const ST = S.state;
-  const doc = K.newDocument(cfg.url);
+  const doc = K.newDocument();
   doc[ST].view = win;
   doc[ST].ready = 'loading';
-  doc[ST].referrer = cfg.referrer;
   Object.defineProperty(win, 'document', { value: doc, configurable: false, enumerable: true });
-  win.origin = win.location.origin;
-  K.entries.push({ url: cfg.url, state: null });
+  /** the page this context has been waiting for */
+  K.begin = (url: string, referrer: string, idBase: number) => {
+    doc[ST].url = url;
+    doc[ST].referrer = referrer;
+    K.ver++;
+    win.origin = win.location.origin;
+    win.performance.timeOrigin = host.now();
+    win.__aw.next = idBase;
+    K.entries.push({ url, state: null });
+  };
   const soon = (fn: () => void) => host.timer('port', 0, fn, false);
 
   // ───────────── loading ─────────────
@@ -58,7 +65,7 @@ export function installPage(win: any, host: any, K: any, cfg: { url: string; ref
   /** ask for the scripts and stylesheets the markup names at once, not one after the other as the parser meets them */
   const lookAhead = (html: string) => {
     const base = /<base\s[^>]*?href\s*=\s*["']?([^"'\s>]+)/i.exec(html);
-    const from = (base && host.url(base[1], cfg.url)?.split('\n')[0]) || cfg.url;
+    const from = (base && host.url(base[1], doc.URL)?.split('\n')[0]) || doc.URL;
     const re = /<!--[\s\S]*?-->|<(noscript|template|textarea|title|style)\b[\s\S]*?<\/\1|<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>[\s\S]*?<\/script|<link\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
     const get = (s: string, k: string): string | null => {
       const m = new RegExp(`(?:^|\\s)${k}\\s*(?:=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+)))?(?=\\s|/|$)`, 'i').exec(s);

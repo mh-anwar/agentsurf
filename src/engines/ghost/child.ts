@@ -23,7 +23,12 @@ const send = (m: FromChild) => {
 
 // loaded now, while this process waits for a page
 const ownDom = process.env.AGENTSURF_GHOST_DOM !== 'jsdom';
-const open: (msg: LoadMsg, host: ViewHost) => View = ownDom ? await import('./own.ts').then((m) => (m.prepare(), m.openOwn)) : (await import('./jsdom.ts')).openJsdom;
+const own = ownDom ? await import('./own.ts') : undefined;
+const open: (msg: LoadMsg, host: ViewHost) => View = own ? own.openOwn : (await import('./jsdom.ts')).openJsdom;
+/** the extractor, compiled once for all pages of this process */
+const extractor = new vm.Script('(' + extractPage.toString() + ')', { filename: 'agentsurf:extract' });
+own?.warm();
+let pages = 0;
 
 // page code may leave promises rejected or throw from host callbacks: that is the page's
 // problem, never a reason for this process to exit
@@ -371,7 +376,7 @@ class Page {
 
   extract(): { doc: { root: LNode; meta: any }; nodes: number; truncated: boolean; words: number } {
     const win = this.win;
-    if (!this.extractFn) this.extractFn = win.eval('(' + extractPage.toString() + ')');
+    if (!this.extractFn) this.extractFn = extractor.runInContext(this.view.ctx as vm.Context);
     let out: any = null;
     const { hooks } = this.view;
     const geom0 = hooks.stats.geom;
@@ -659,6 +664,8 @@ async function onLoad(msg: LoadMsg): Promise<void> {
   page.nav = parsedNav;
   const st = await page.settle(msg.budgetMs - (performance.now() - t0) - 300);
   send(page.result(msg.id, st, true));
+  // a session that goes from page to page gets its next context ready between two of them
+  if (own && ++pages > 1) setTimeout(() => own.warm(), 20).unref();
 }
 
 async function onAct(msg: ActMsg): Promise<void> {

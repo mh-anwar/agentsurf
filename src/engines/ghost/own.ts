@@ -66,11 +66,27 @@ export function prepare(): void {
   source ??= new vm.Script(`[${parts.map((f) => '(' + f.toString() + ')').join(',\n')}]`, { filename: 'agentsurf:dom' });
 }
 
-export function openOwn(msg: LoadMsg, host: ViewHost): View {
+/** a context with the whole DOM in it, waiting for a page */
+interface Blank {
+  win: any;
+  K: any;
+  hooks: any;
+  bind(msg: LoadMsg, host: ViewHost): void;
+}
+
+let spare: Blank | undefined;
+/** build the next page's context now, while nobody waits for it */
+export function warm(): void {
+  spare ??= blank();
+}
+
+function blank(): Blank {
   prepare();
   const ctx = vm.createContext((vm as any).constants.DONT_CONTEXTIFY) as any;
   const win = ctx;
-  const { clock } = host;
+  let msg!: LoadMsg;
+  let host!: ViewHost;
+  let clock!: ViewHost['clock'];
   let K: any;
 
   // ───────────── running page code ─────────────
@@ -147,8 +163,9 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
 
   // ───────────── the way out ─────────────
   const raw: Record<string, (...a: any[]) => any> = {
-    perf: () => clock.now(),
-    now: () => clock.dateNow(),
+    // (asked while the context is built, before there is a page)
+    perf: () => (clock ? clock.now() : 0),
+    now: () => (clock ? clock.dateNow() : Date.now()),
     error: (s: string) => host.error(s),
     console: (s: string) => host.consoleError([s]),
     note: (kind: string, s: string) => host.note(kind, s),
@@ -248,15 +265,32 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
   forms(win, api, K);
   window(win, api, K);
   xpath(win, api, K);
-  page(win, api, K, { url: msg.url, referrer: msg.referrer });
-  const hooks = surface(win, api, { idBase: msg.idBase, streams: {} });
+  page(win, api, K);
+  const hooks = surface(win, api, { idBase: 1, streams: {} });
+  return {
+    win,
+    K,
+    hooks,
+    bind(m, h) {
+      msg = m;
+      host = h;
+      clock = h.clock;
+    },
+  };
+}
+
+export function openOwn(msg: LoadMsg, host: ViewHost): View {
+  const { win, K, hooks, bind } = spare ?? blank();
+  spare = undefined;
+  bind(msg, host);
+  K.begin(msg.url, msg.referrer, msg.idBase);
   for (const [k, v] of [['userAgent', msg.userAgent], ['appVersion', msg.userAgent.replace(/^Mozilla\//, '')]]) Object.defineProperty(win.navigator, k, { get: win.Function(`return ${JSON.stringify(v)}`), configurable: true });
   for (const [store, data] of [['localStorage', msg.local], ['sessionStorage', msg.session]] as const) for (const k of Object.keys(data || {})) win[store].setItem(k, String(data[k]));
-  host.ready(win, ctx);
+  host.ready(win, win);
 
   return {
     win,
-    ctx,
+    ctx: win,
     hooks,
     start: () => K.start(decodeHtml(msg)),
     listens: (el) => K.listens(el),
