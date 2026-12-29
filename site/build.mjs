@@ -307,6 +307,15 @@ for (const file of walk(join(HERE, 'src/pages'))) {
   if (name !== '404.html') pages.push(path);
 }
 for (const f of ['llms.txt', 'install.md']) writeFileSync(join(OUT, f), fill(readFileSync(join(HERE, 'src', f), 'utf8'), f));
+// Match PulseMCP's catalog format for installable servers. The npm manifest
+// describes a local stdio process, so there is no hosted MCP endpoint.
+const server = JSON.parse(read('server.json'));
+const catalog = {
+  specVersion: '1.0',
+  host: { identifier: new URL(site).origin, displayName: server.title, documentationUrl: site + 'install/' },
+  entries: [{ identifier: site + 'ai-catalog.json#agentsurf', type: 'application/mcp-server+json', data: server }],
+};
+writeFileSync(join(OUT, 'ai-catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
 writeFileSync(join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${site}sitemap.xml\n`);
 writeFileSync(join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.sort().map((p) => `<url><loc>${site}${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 writeFileSync(join(OUT, '.nojekyll'), '');
