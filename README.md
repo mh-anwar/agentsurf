@@ -47,6 +47,8 @@ page, run `npx -y agentsurf doctor --check wire,ghost`. Add `,chrome` to check s
 
 To review the results offline, add `--report-file results.html`. Search for a test or
 error, filter failures and open the screenshots saved by real browser tests.
+For a [guided debugging exercise](docs/STARTER.md#learn-to-diagnose-a-failure),
+`npx -y agentsurf init --workshop` creates a quiz with one deliberately failing test.
 
 ## Record a local demo
 

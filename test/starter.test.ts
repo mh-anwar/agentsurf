@@ -80,3 +80,21 @@ test('init help and bad usage create nothing', (t) => {
   }
   assert.deepEqual(readdirSync(root), []);
 });
+
+test('the opt-in workshop creates a portable debugging exercise and protects user edits', t => {
+  const root = workspace(t);
+  const result = run(root, 'init', '--workshop');
+  assert.equal(result.code, 0, result.err);
+  assert.match(result.out, /One test fails on purpose/);
+  const dir = join(root, 'agentsurf-workshop');
+  assert.deepEqual(readdirSync(dir).sort(), ['README.md', 'field-guide.aw', 'quiz.html']);
+  const guide = readFileSync(join(dir, 'README.md'), 'utf8');
+  assert.match(guide, /--report-file report.html/);
+  assert.match(guide, /--report-file after.html/);
+  const page = join(dir, 'quiz.html');
+  assert.match(readFileSync(page, 'utf8'), /'jellyfish':/);
+  writeFileSync(page, 'my edited quiz');
+  assert.equal(run(root, 'init', '--workshop').code, 1);
+  assert.equal(readFileSync(page, 'utf8'), 'my edited quiz');
+  assert.equal(run(root, 'init', '--workshop', '--workshop').code, 2);
+});

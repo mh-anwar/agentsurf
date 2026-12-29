@@ -48,3 +48,19 @@ addresses, forms and more assertions.
 For a fresh copy, use `agentsurf init "another example"`. If either filename
 already exists, `init` leaves both alone. You can rerun tests as often as you
 like without running `init` again.
+
+## Learn to diagnose a failure
+
+Use `agentsurf init --workshop` for a second example with a deliberately broken quiz.
+It runs offline with sandboxed Chrome or Chromium.
+
+```sh
+agentsurf init --workshop
+cd agentsurf-workshop
+agentsurf test field-guide.aw --report-file report.html
+```
+
+Expect one pass, one failure and exit code 1. Open `report.html` and compare the
+phone and desktop screenshots with the final screen. The console message identifies
+a missing hint. The generated README walks through a one-line fix in `quiz.html`.
+Rerun with `--report-file after.html` to keep both reports.

@@ -305,7 +305,7 @@ aside{display:grid;gap:18px}
 .render p{margin:12px 0;color:#a9becc}
 code{font:13px/1.6 ui-monospace,monospace}
 p code{color:#e0f5f6}
-#command{display:block;white-space:pre-wrap;text-wrap:balance;overflow-wrap:anywhere;user-select:all;padding:13px 14px;border-radius:10px;background:#071621;color:#c1f8ec;border:1px solid var(--line)}
+#command{display:block;white-space:pre-wrap;text-wrap:balance;word-break:keep-all;overflow-wrap:anywhere;user-select:all;padding:13px 14px;border-radius:10px;background:#071621;color:#c1f8ec;border:1px solid var(--line)}
 #copy{color:#9cdbc9;padding:4px 3px;min-height:32px;font-size:13px}
 #copy svg{width:16px}
 .editor{margin-top:18px;padding:17px 20px 20px}

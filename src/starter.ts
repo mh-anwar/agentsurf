@@ -4,12 +4,16 @@ import { join } from 'node:path';
 
 const DEFAULT_DIR = 'agentsurf-example';
 const HELP = `agentsurf init [directory]
+agentsurf init --workshop [directory]
 
   Create library.html and library.aw in ${DEFAULT_DIR} or a directory you choose.
   The two tests run offline with the built-in engines. Existing files are never replaced.
 
   agentsurf init
-  agentsurf init "my first tests"`;
+  agentsurf init "my first tests"
+
+  --workshop  Create an offline quiz and two Chrome tests in agentsurf-workshop.
+              One fails on purpose. Find and fix the bug with the portable HTML report.`;
 
 const files = {
   'library.html': `<!doctype html>
@@ -73,14 +77,16 @@ export async function starterCommand(argv: string[]): Promise<number> {
     console.log(HELP);
     return 0;
   }
-  const [dir = DEFAULT_DIR] = argv;
+  const workshop = argv.includes('--workshop');
+  if (workshop) argv = argv.toSpliced(argv.indexOf('--workshop'), 1);
+  const [dir = workshop ? 'agentsurf-workshop' : DEFAULT_DIR] = argv;
   if (!dir.trim() || dir.startsWith('-') || argv.length > 1) {
     console.error('agentsurf init takes one optional directory. Quote names containing spaces.\n' + HELP);
     return 2;
   }
 
   try {
-    writeExample(dir, files);
+    writeExample(dir, workshop ? (await import('./workshop.ts')).workshopFiles : files);
   } catch (e) {
     console.error(`agentsurf init: ${(e as Error).message}.`);
     return 1;
@@ -88,6 +94,14 @@ export async function starterCommand(argv: string[]): Promise<number> {
 
   const cli = process.env.npm_command === 'exec' ? 'npx --offline -y agentsurf' : 'agentsurf';
   const cd = dir === '.' ? '' : `  cd ${shellPath(dir)}\n`;
+  if (workshop) {
+    console.log(`Created the Low Tide workshop in ${dir}. One test fails on purpose.
+
+${cd}  ${cli} test field-guide.aw --report-file report.html
+
+Open report.html to compare the screenshots and find the missing hint. README.md walks through the fix.`);
+    return 0;
+  }
   console.log(`Created library.html and library.aw in ${dir}.
 
 ${cd}  ${cli} test library.aw --verbose

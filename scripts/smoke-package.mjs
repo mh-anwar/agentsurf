@@ -154,7 +154,10 @@ try {
   local('init', 'Library example');
   assert.match(local('test', 'Library example', '--no-browser', '--no-exec'), /2 passed/);
   assert.match(local('run', '--open-file', join('Library example', 'library.html'), "expect('Sunday closed')"), /ok/);
+  local('init', '--workshop', 'Field guide');
+  assert.match(readFileSync(join(lean, 'Field guide', 'field-guide.aw'), 'utf8'), /Moon jelly/);
   local('capture', '--example', 'Reef demo');
+  assert.match(readFileSync(join(lean, 'Reef demo', 'studio.html'), 'utf8'), /Record take/);
   const plan = JSON.parse(local('capture', 'Reef demo/index.html', '--timeline', 'Reef demo/timeline.json',
     '--out', 'reef.mp4', '--dry-run', '--json'));
   assert.equal(plan.frames, 144);
