@@ -113,14 +113,6 @@ All engines implement `Engine` (`src/types.ts`).
 - Engines report *what happened*, not *what to do*: if a page plainly did not work at this tier
   they set `Loaded.escalate` to a reason and the runtime decides.
 
-### Ghost isolation
-
-Ghost runs each live page in a separate Node process, with a V8 realm and a built-in DOM that constructs page-facing objects in that realm.
-The parent brokers network access, owns the cookie jar, and validates messages before applying them to session state.
-Node's permission model restricts filesystem access and process creation, and Node 25 and later also deny network access by default under that model. [Node CLI documentation](https://nodejs.org/api/cli.html#--allow-net)
-V8 heap limits and parent deadlines contain many page failures, while native memory and Node's IPC decoding sit outside those limits.
-The VM and Node permissions are layers of defense with no operating-system sandbox guarantee, and the optional jsdom comparison path has a different realm boundary.
-
 ### Tier selection (runtime)
 
 The ladder is `wire` → light slot → browser. The light slot holds one engine at a time, `ghost` or
@@ -210,6 +202,10 @@ Inside it the page gets a V8 context of its own, and `own.ts` evaluates our DOM 
 - A waiting process has the next page's context built already, so a page does not wait for it.
 - State on nodes sits under symbols, live collections are computed when read and kept until the tree changes (`K.ver`),
   selectors are compiled once, and the cascade is indexed by id, class and tag.
+- The parent checks the shape, size and rate of every message before it touches a session, owns the cookie jar, and
+  applies the guard to each redirect. A page over a limit ends its own session only.
+- What this is not: an operating-system sandbox. The V8 context and Node's permissions are layers. Direct network
+  access is denied to the process by Node 25 and later only, and native memory is outside the heap limit.
 - There is no layout. The extractor judges off-screen and clipped text from the computed style (`cascade` in
   `src/inpage/extract.ts`), container size queries are asked of the window, and observers report everything visible.
 
