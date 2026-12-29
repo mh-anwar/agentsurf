@@ -854,7 +854,7 @@ export class RunCtx {
         tier = 'wire';
         break;
       }
-      const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
+      const hollow = isLight(tier) && !loaded.escalate && hollowMain(page, req.readyText);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
       // a real browser that is shown a bot wall: another browser engine may be let through
@@ -4274,12 +4274,15 @@ const showsKeys = (page: Page): boolean => {
 };
 
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
-export function hollowMain(page: Page): boolean {
+export function hollowMain(page: Page, readyText?: string): boolean {
   if (!page.stats.scripts) return false;
   let words = 0;
   let acts = 0;
   for (const b of page.blocks) {
     if (b.r !== 'main' && b.r !== 'dialog') continue;
+    // A short page can still have rendered the exact text the caller asked for.
+    // Never use a title, URL, menu or uncertain text as evidence for this shortcut.
+    if (readyText && page.status === 200 && !b.sus && !b.dim && lc(blockText(b)).includes(lc(readyText))) return false;
     for (const x of b.i) {
       if (typeof x === 'string') words += x.split(/\s+/).filter(Boolean).length;
       else {

@@ -68,3 +68,11 @@ Agentsurf used HTTP for guest and login, then Chromium for the remaining three t
 time advantage includes fast sign-in. The scripted activity task remains slower. All tools tied
 on correctness. These timings depend on machine load and task mix. This experiment does not measure
 third-party identity providers, MFA completion, long-lived accounts or real network latency.
+
+## Typed fixture performance
+
+After a build, `node bench/authenticated/fixture.ts` measures repeated calls on one 600-row Chromium
+page. Each series excludes three warm-ups and times 15 observations, including any edit by the caller.
+The input case writes the DOM property directly, without sending input events. A final stale-value
+check must reject. These measurements describe the TypeScript fixture only. They are separate from
+the three-tool comparison.
