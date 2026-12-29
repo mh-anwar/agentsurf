@@ -42,3 +42,14 @@ test('iterators keep their cursor on misses and retarget when the filter removes
     const walker = document.createTreeWalker(root, 1, () => walker.nextNode());
     return [...names, it.nextNode(), it.previousNode().localName, error(() => walker.nextNode())];
   `, ['div', 'b', 'div', 'i', null, 'i', 'InvalidStateError']));
+
+test('Range boundaries reject invalid edits without changing the selection', () =>
+  check(`
+    const doc = document.implementation.createHTMLDocument();
+    const range = doc.createRange();
+    const own = range.startContainer === doc;
+    const text = doc.createTextNode('hello');
+    range.selectNodeContents(text);
+    return [own, error(() => range.setEnd(text, -1)), error(() => range.setStart(doc.doctype, 0)),
+      error(() => range.comparePoint(document, 0)), range.intersectsNode(document), String(range)];
+  `, [true, 'IndexSizeError', 'InvalidNodeTypeError', 'WrongDocumentError', false, 'hello']));

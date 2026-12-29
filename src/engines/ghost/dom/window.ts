@@ -1361,7 +1361,17 @@ export function installWindow(win: any, host: any, K: any): void {
 
   // ───────────── ranges and the selection ─────────────
   const length = (n: any): number => (n[DATA] !== undefined ? n[DATA].length : kidsOf(n).length);
-  const indexIn = (n: any): number => kidsOf(n[P]).indexOf(n);
+  const indexIn = (n: any): number => {
+    if (!n[P]) throw err('InvalidNodeTypeError', 'The node has no parent.');
+    return kidsOf(n[P]).indexOf(n);
+  };
+  const offset = (n: any, i: number) => {
+    if (!(n instanceof win.Node)) throw new TypeError('Expected a Node.');
+    if (n.nodeType === 10) throw err('InvalidNodeTypeError', 'A doctype cannot contain a boundary point.');
+    i >>>= 0;
+    if (i > length(n)) throw err('IndexSizeError', 'The offset exceeds the node length.');
+    return i;
+  };
   /** -1, 0, 1: is point (a, i) before, at or after (b, j)? */
   const order = (a: any, i: number, b: any, j: number): number => {
     if (a === b) return i < j ? -1 : i > j ? 1 : 0;
@@ -1392,13 +1402,13 @@ export function installWindow(win: any, host: any, K: any): void {
       return n;
     }
     setStart(n: any, i: any) {
+      this.startOffset = offset(n, i);
       this.startContainer = n;
-      this.startOffset = Math.min(+i || 0, length(n));
       if (n.getRootNode() !== this.endContainer.getRootNode() || order(n, this.startOffset, this.endContainer, this.endOffset) > 0) this.collapse(true);
     }
     setEnd(n: any, i: any) {
+      this.endOffset = offset(n, i);
       this.endContainer = n;
-      this.endOffset = Math.min(+i || 0, length(n));
       if (n.getRootNode() !== this.startContainer.getRootNode() || order(this.startContainer, this.startOffset, n, this.endOffset) > 0) this.collapse(false);
     }
     setStartBefore(n: any) {
@@ -1422,6 +1432,7 @@ export function installWindow(win: any, host: any, K: any): void {
       Object.assign(this, { startContainer: n[P], startOffset: i, endContainer: n[P], endOffset: i + 1 });
     }
     selectNodeContents(n: any) {
+      offset(n, 0);
       Object.assign(this, { startContainer: n, startOffset: 0, endContainer: n, endOffset: length(n) });
     }
     cloneRange() {
@@ -1429,17 +1440,23 @@ export function installWindow(win: any, host: any, K: any): void {
       return Object.assign(new Range(), { startContainer, startOffset, endContainer, endOffset });
     }
     compareBoundaryPoints(how: any, r: any) {
+      how &= 65535;
+      if (how > 3) throw err('NotSupportedError', 'Invalid boundary comparison.');
+      if (r.startContainer.getRootNode() !== this.startContainer.getRootNode()) throw err('WrongDocumentError', 'Different trees.');
       const a = how === 0 || how === 3 ? [this.startContainer, this.startOffset] : [this.endContainer, this.endOffset];
       const b = how === 0 || how === 1 ? [r.startContainer, r.startOffset] : [r.endContainer, r.endOffset];
       return order(a[0], a[1], b[0], b[1]);
     }
     comparePoint(n: any, i: any) {
+      if (n.getRootNode() !== this.startContainer.getRootNode()) throw err('WrongDocumentError', 'Different trees.');
+      i = offset(n, i);
       return order(n, i, this.startContainer, this.startOffset) < 0 ? -1 : order(n, i, this.endContainer, this.endOffset) > 0 ? 1 : 0;
     }
     isPointInRange(n: any, i: any) {
-      return this.comparePoint(n, i) === 0;
+      return n.getRootNode() === this.startContainer.getRootNode() && this.comparePoint(n, i) === 0;
     }
     intersectsNode(n: any) {
+      if (n.getRootNode() !== this.startContainer.getRootNode()) return false;
       const p = n[P];
       if (!p) return true;
       const i = indexIn(n);
@@ -1545,7 +1562,11 @@ export function installWindow(win: any, host: any, K: any): void {
   for (const [k, v] of [['START_TO_START', 0], ['START_TO_END', 1], ['END_TO_END', 2], ['END_TO_START', 3]] as const) (Range as any)[k] = (Range.prototype as any)[k] = v;
   expose('Range', Range);
   expose('StaticRange', class {});
-  win.Document.prototype.createRange = () => new Range();
+  win.Document.prototype.createRange = function () {
+    const range = new Range();
+    range.startContainer = range.endContainer = this;
+    return range;
+  };
   class Selection {
     #r: any = null;
     get rangeCount() {
