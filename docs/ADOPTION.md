@@ -6,6 +6,30 @@ Count **verified tasks completed in a week by returning users**. A hundredfold i
 
 There is no current count of returning users here. npm downloads include automation and repeat installs. An agent completing a program can still have the wrong answer. Use opt-in studies with a clear task and a checkable answer to establish a baseline. Keep the runtime usable offline. Do not add a hidden identifier or transmit browsing data.
 
+### Score an opt-in study offline
+
+Use [the weekly scorer](../bench/discovery/returns.ts) with a complete study
+history. Assign opaque positive integers to participants and task instances.
+Agree on an independent check for each task before the study. Keep the same
+task number across all attempts by a participant. Start week numbers at one
+and use the same week boundaries for everyone. An example with synthetic data
+follows.
+
+```sh
+node bench/discovery/returns.ts <<'ROWS'
+{"week":1,"participant":7,"task":1,"verified":true}
+{"week":2,"participant":7,"task":2,"verified":true}
+{"week":2,"participant":7,"task":2,"verified":true}
+ROWS
+```
+
+This counts one returning participant and one new verified task in week two.
+A participant must have completed a verified task in an earlier week. The
+first verified completion of a task earns credit. Extra attempts earn none.
+Only observed weeks appear in the output. Keep study files private and out of
+the repository. The scorer reads standard input, rejects additional fields
+and emits aggregate counts. It never contacts a server or reads usage logs.
+
 ## Walk the system from the outside in
 
 | Decision | Current implementation | Failure to design for |
