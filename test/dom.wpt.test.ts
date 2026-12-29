@@ -160,3 +160,12 @@ test('streaming decoders strip only the initial BOM and short encodes never spli
     const bom = new Uint8Array([239, 187, 191]);
     return [result.read, result.written, decoder.decode(bom, {stream: true}), decoder.decode(bom) === '\\uFEFF'];
   `, [1, 2, '', true]));
+
+test('complex relative selectors stay anchored to the subject of :has()', () =>
+  check(`
+    const group = document.createElement('div');
+    group.innerHTML = '<article><section><h2></h2></section></article><aside><i></i></aside><footer></footer>';
+    const card = group.firstChild;
+    return [card.matches(':has(> section :heading(2))'), card.matches(':has(> h2)'),
+      card.matches(':has(+ aside i)'), card.matches(':has(+ aside + footer)'), card.matches(':has(div h2)')];
+  `, [true, false, true, true, false]));

@@ -19,6 +19,7 @@ export function installSelectors(win: any, host: any, K: any): void {
     spec: number;
     key: string;
     pseudo: string;
+    simple?: boolean;
   }
 
   const bad = (s: string) => err('SyntaxError', `'${s}' is not a valid selector.`);
@@ -101,6 +102,7 @@ export function installSelectors(win: any, host: any, K: any): void {
   const active = (el: any) => el[S.doc][ST].active;
   const SIMPLE: Record<string, Test> = {
     root: (el) => el[P] === el[S.doc],
+    heading: (el) => el[NS] === HTML && /^h[1-6]$/.test(el[TAG]),
     empty: (el) => K.kidsOf(el).every((n: any) => n.nodeType !== 1 && !((n.nodeType === 3 || n.nodeType === 4) && n[S.data])),
     'first-child': (el) => !prevEl(el),
     'last-child': (el) => !nextEl(el),
@@ -308,6 +310,12 @@ export function installSelectors(win: any, host: any, K: any): void {
             const l = parse(inner, false, name !== 'not');
             if (name !== 'where') spec += Math.max(0, ...l.map((s) => s.spec));
             tests.push(name === 'not' ? (el, scope) => !l.some((s) => s.test(el, scope)) : (el, scope) => l.some((s) => s.test(el, scope)));
+          } else if (name === 'heading') {
+            const levels = inner.split(',').map(x => x.trim());
+            if (!levels.every(x => /^[+-]?\d+$/.test(x))) throw bad(src);
+            const numbers = levels.map(Number);
+            spec += 256;
+            tests.push((el, scope) => SIMPLE.heading(el, scope) && numbers.includes(+el[TAG][1]));
           } else if (name === 'has') {
             const l = parse(inner, true);
             spec += Math.max(0, ...l.map((s) => s.spec));
@@ -394,8 +402,10 @@ export function installSelectors(win: any, host: any, K: any): void {
         const c = compound();
         if (!c) throw bad(src);
         spec += c.spec;
-        const before = left;
-        const comb = combinator;
+        // A complex relative selector must reach its anchor on the left.
+        // For one compound, has() already limits candidates to the right axis.
+        const before: Test | null = left || (rel ? (el, scope) => el === scope : null);
+        const comb = !left && rel ? lead || ' ' : combinator;
         const tests = c.tests;
         const own: Test = tests.length === 1 ? tests[0] : tests.length === 2 ? (el, s) => tests[0](el, s) && tests[1](el, s) : (el, s) => {
           for (let k = 0; k < tests.length; k++) if (!tests[k](el, s)) return false;
@@ -421,7 +431,7 @@ export function installSelectors(win: any, host: any, K: any): void {
         const at = i;
         ws();
         const ch = src[i];
-        if (ch === undefined || ch === ',') return { test, spec, key: c.key, pseudo: c.pseudo, lead };
+        if (ch === undefined || ch === ',') return { test: !left ? own : test, spec, key: c.key, pseudo: c.pseudo, lead, simple: !left };
         if (ch === '>' || ch === '+' || ch === '~') {
           combinator = ch;
           i++;
@@ -456,21 +466,19 @@ export function installSelectors(win: any, host: any, K: any): void {
   const has = (el: any, s: Sel & { lead?: string }): boolean => {
     const lead = s.lead;
     if (lead === '+' || lead === '~') {
-      for (let n = nextEl(el); n; n = lead === '~' ? nextEl(n) : null) {
+      for (let n = nextEl(el); n; n = lead === '+' && s.simple ? null : nextEl(n)) {
         if (s.test(n, el)) return true;
-        for (let d = after(n, n); d; d = after(d, n)) if (d.nodeType === 1 && s.test(d, el) && !directly(s)) return true;
+        if (!s.simple) for (let d = after(n, n); d; d = after(d, n)) if (d.nodeType === 1 && s.test(d, el)) return true;
       }
       return false;
     }
-    if (lead === '>') {
-      for (let n = after(el, el); n; n = after(n, el)) if (n.nodeType === 1 && (n[P] === el || !directly(s)) && s.test(n, el)) return true;
-      return false;
+    if (lead === '>' && s.simple) {
+      for (let n = el[FIRST]; n; n = n[NEXT]) if (n.nodeType === 1 && s.test(n, el)) return true;
+    } else {
+      for (let n = after(el, el); n; n = after(n, el)) if (n.nodeType === 1 && s.test(n, el)) return true;
     }
-    for (let n = after(el, el); n; n = after(n, el)) if (n.nodeType === 1 && s.test(n, el)) return true;
     return false;
   };
-  // `:has(> a b)` matches deeper than a child; a single compound does not
-  const directly = (s: any) => s.simple === undefined ? true : s.simple;
 
   const cache = new Map<string, Sel[]>();
   const compile = (s: string): Sel[] => {
