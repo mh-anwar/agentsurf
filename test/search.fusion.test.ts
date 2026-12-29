@@ -52,6 +52,16 @@ test('reciprocal rank fusion rewards agreement and rank', () => {
   assert.deepEqual(w.map((x) => x.url), ['https://a.com', 'https://b.com']);
 });
 
+test('three copies from one provider cannot outvote two independent sources', () => {
+  const out = fuse([
+    { p: { name: 'a' }, weight: 1, results: [r('http://x.example/story'), r('https://x.example/story/'), r('https://x.example/story?utm_source=test', 'Story', 'full snippet'), r('https://x.example/answer')] },
+    { p: { name: 'b' }, weight: 1, results: [r('https://x.example/answer')] },
+  ]);
+  assert.deepEqual(out.map((x) => x.url), ['https://x.example/answer', 'https://x.example/story/']);
+  assert.equal(out[1].snippet, 'full snippet');
+  assert.equal(out[1].source, 'a');
+});
+
 test('fusion de-duplicates cosmetic URL variants, keeps https and the fuller snippet', () => {
   const out = fuse([
     { p: { name: 'a' }, weight: 1, results: [r('http://www.example.com/docs/', 'Docs', 'short')] },
@@ -174,6 +184,28 @@ test('plain SearchProviders keep the caller order', async () => {
   const mk = (name: string): Provider => ({ name, available: () => true, search: async () => [{ title: name, url: `https://${name}.com`, snippet: '', source: name }] });
   const out = await run('q', [mk('z'), mk('y'), mk('x')], { width: 2 });
   assert.deepEqual(out.used, ['z', 'y']);
+});
+
+test('a provider with only excluded hits cannot stop fallback', async () => {
+  const excluded = fake('excluded', { results: ['https://mobile.x.example/guide'] });
+  const allowed = fake('allowed', { results: ['https://x.example/guide'] });
+  const q = 'guide site:x.example -site:mobile.x.example';
+  const out = await run(q, [excluded, allowed], { width: 1 });
+  assert.deepEqual(out.used, ['allowed']);
+  assert.deepEqual(out.results.map((r) => r.url), ['https://x.example/guide']);
+  assert.match(out.failed[0].why, /-site:mobile\.x\.example/);
+});
+
+test('an excluded URL cannot mask the allowed variant with the same canonical key', async () => {
+  const mixed = fake('mixed', { results: ['https://mobile.x.example/guide', 'https://x.example/guide'] });
+  const one = await run('guide -site:mobile.x.example', [mixed]);
+  assert.deepEqual(one.results.map((r) => r.url), ['https://x.example/guide']);
+});
+
+test('judge topicality only on the requested site', async () => {
+  const noisy = fake('noisy', { results: [...Array.from({ length: 5 }, (_, i) => 'https://other.example/' + i), 'https://x.example/guide'] });
+  const scoped = await run('guide site:x.example', [noisy]);
+  assert.deepEqual(scoped.results.map((r) => r.url), ['https://x.example/guide']);
 });
 
 test('site: goes to engines verbatim, is post-filtered, and routes to the matching vertical', async () => {

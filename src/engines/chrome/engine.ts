@@ -1099,7 +1099,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
           if (early?.doc && req.enough(early.doc)) return early;
         }
-        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
+        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined,
+          readyText: ctx.agent && method === 'GET' && !driverOpts.shared && opts.netQuietMs === undefined && opts.domQuietMs === undefined ? req.readyText : undefined });
         return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });
     },

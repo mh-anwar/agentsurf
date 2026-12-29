@@ -377,6 +377,7 @@ export class RunCtx {
   interactive = false;
   /** The whole agent program consists of text reads. */
   textReads = false;
+  readyText?: string;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
@@ -581,10 +582,18 @@ export class RunCtx {
     this.stale = true;
   }
 
+  hasProfileStorage(url: string): boolean {
+    if (!this.rec.profileStorage?.length) return false;
+    const origin = originOf(url);
+    return this.rec.profileStorage.includes(origin) && Object.keys(this.rec.storage[origin] ?? {}).length > 0;
+  }
+
   async pickTier(url: string): Promise<Tier> {
     const forced = this.rec.engine ?? this.rt.opts.defaultEngine;
     if (forced && (await this.rt.available(forced))) return forced;
-    const t = await this.learnedTier(url);
+    let t = await this.learnedTier(url);
+    // A public shell can look complete even though only the page's scripts can restore this account.
+    if (t === 'wire' && this.hasProfileStorage(url)) t = (await this.nextTier('wire')) ?? t;
     // the light script engine already did badly on this site in this process: start in the real browser
     if (isLight(t) && this.rt.misfits(t).has(originOf(url))) return (await this.nextTier(t)) ?? t;
     return t;
@@ -708,7 +717,7 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean; searchProbe?: Loaded }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
@@ -718,6 +727,9 @@ export class RunCtx {
     // `tier` pins the engine; `from` only says where to start (escalation may still go further up)
     let tier = o?.tier ?? o?.from ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
     const pinned = !!o?.tier || !!this.rec.engine;
+    // A same-call site search has already fetched this GET. Never substitute it for a selected
+    // script engine, a redirect target, or any subsequent navigation.
+    let probe = tier === 'wire' && method === 'GET' ? o?.searchProbe : undefined;
     const before = this.rec.page?.tier;
     let page: Page;
     const tried = new Set<Tier>();
@@ -753,7 +765,10 @@ export class RunCtx {
       try {
         needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
-        if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
+        if (probe) {
+          loaded = probe;
+          probe = undefined;
+        } else if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
         else loaded = await eng.open(this.ctx, have ? { ...req, url: have.url, have } : req);
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
@@ -790,7 +805,7 @@ export class RunCtx {
         this.ctx.timeoutMs = fullMs;
         if (cut) this.ctx.signal = outer;
       }
-      this.fetches++;
+      if (loaded !== o?.searchProbe) this.fetches++;
       // A redirect written into the page (<meta http-equiv=refresh>; Next.js streams one when a server
       // component redirects after the response has started). A browser follows it; without scripts we must.
       const hop = tier === 'wire' && method === 'GET' && hops < 4 ? loaded.doc?.meta.refresh : undefined;
@@ -2327,7 +2342,8 @@ const VERBS: Record<string, VerbHandler> = {
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
     const words = searchNext(rc, url);
     if (words && (await straightToSearch(rc, url, words))) return;
-    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
+    const readyText = !rc.keepsIdentity() && !rc.rec.engine && !rc.ctx.net ? rc.readyText : undefined;
+    await rc.navigate({ url, ...(readyText ? { readyText } : {}) }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -2341,7 +2357,9 @@ const VERBS: Record<string, VerbHandler> = {
           return '';
         }
       })();
-      if (host && pc.domains.length && !pc.domains.some((d) => host === d || host.endsWith('.' + d))) rc.note(`profile '${pc.name}' has no cookies for ${host} (it has ${pc.domains.slice(0, 4).join(', ')}): pages here open signed out`);
+      if (rc.hasProfileStorage(rc.page.url)) {
+        if (rc.page.tier === 'wire') rc.note('HTTP cannot apply saved localStorage. This page may be signed out.');
+      } else if (host && pc.domains.length && !pc.domains.some((d) => host === d || host.endsWith('.' + d))) rc.note(`profile '${pc.name}' has no cookies for ${host} (it has ${pc.domains.slice(0, 4).join(', ')}): pages here open signed out`);
     }
     const eq = rc.wallSeen ? searchEngineQuery(u) : undefined;
     if (eq) {
@@ -2543,7 +2561,13 @@ const VERBS: Record<string, VerbHandler> = {
     // standings). "No match" is only true once they have run. (A saved copy's scripts have no site to ask: 20 s for nothing.)
     if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !copyOf(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
       await rc.escalate(`'${q}' is not in the page without its scripts`);
-      if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
+      // A timer can fire just after the network becomes quiet, without a loading label.
+      // Give a new live page one chance to change on a miss, then use the normal search path.
+      if (rc.isLive() && !someLoading(rc.page) && !rank(rc.page, q).length && !rc.ctx.signal?.aborted) {
+        const wake = await waitForChange(rc, { intervalMs: 200, attempt: 0, end: Date.now() + 200 });
+        if (wake.changed && !rc.ctx.signal?.aborted) await rc.reread();
+      }
+      if (rc.page.tier !== 'wire') return VERBS.find(rc, step);
       return void show(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining), rc.page);
     }
     if (r.miss) {
@@ -2588,10 +2612,14 @@ const VERBS: Record<string, VerbHandler> = {
       // on a results page already, a new search would drop the filters and the sort order the agent has set there
       if (url && pathOf(url) !== pathOf(p.url)) {
         try {
+          await rc.outflow(q, originOf(url));
+          const verdict = await rc.guard.checkStep({ verb: 'open', origin: here, dest: url, method: 'GET' });
+          if (!verdict.ok) return void show(r, searched);
+          if (verdict.warn) rc.note(verdict.warn);
           const probe = await rc.engine('wire').open(rc.ctx, { url });
           rc.fetches++;
           if (probe.doc && namesLink(compile(probe.doc, probe.url, { tier: 'wire' }), q)) {
-            await rc.navigate({ url });
+            await rc.navigate({ url }, { checked: true, searchProbe: probe });
             const found = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
             if (!found.miss && !found.partial && namesLink(rc.page, q)) {
               rc.note(`'${q}' is not on ${p.url}; this is the site's own search for it (back() returns)`);
@@ -3309,7 +3337,10 @@ const VERBS: Record<string, VerbHandler> = {
     } else p = loadProfile(name, undefined, rc.tenant);
     // said once, on the next page: a sign-in saved for another host does nothing here
     rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
-    rc.signedIn(rc.rec.profileCheck.domains);
+    const origins = Object.keys(p.storage).filter((origin) => /^https?:\/\//.test(origin));
+    if (origins.length) rc.rec.profileStorage = [...new Set([...(rc.rec.profileStorage ?? []), ...origins])];
+    rc.signedIn([...rc.rec.profileCheck.domains, ...origins]);
+    rc.rec.opened = undefined;
     // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
     rc.jar.merge(p.cookies);
@@ -3318,7 +3349,7 @@ const VERBS: Record<string, VerbHandler> = {
       await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
       rc.keepGone();
     }
-    rc.note(`signed in with '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
+    rc.note(`loaded profile '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
   },
 
   async engine(rc, step) {
@@ -3986,7 +4017,15 @@ export class RuntimeImpl implements Runtime {
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
     rc.ctx.pictures = wantsPictures(steps);
-    rc.textReads = rc.interactive && steps.every((step) => TEXT_READS.has(step.verb));
+    // The final positive assertion is a readiness signal. Never shorten the wait for an absence,
+    // a count, a later action or a visual check. The assertion still runs on the compiled page.
+    const goal = steps[1];
+    if (rc.interactive && steps.length === 2 && steps[0].verb === 'open' && goal.verb === 'expect' &&
+        goal.args.length === 1 && !Object.keys(goal.opts).length && typeof goal.args[0] === 'string') {
+      const text = goal.args[0].trim();
+      if (text.length >= 4 && text.length <= 200 && !text.includes('{{')) rc.readyText = text;
+    }
+    rc.textReads = !!rc.readyText || (rc.interactive && steps.every((step) => TEXT_READS.has(step.verb)));
     rc.tenant = opts.tenant;
     rc.files = opts.files;
     if (opts.evidence) rc.evidence = new Evidence();

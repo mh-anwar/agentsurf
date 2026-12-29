@@ -65,3 +65,45 @@ For people, recruit an opt-in cohort starting from the README, the site or a cli
 - `npm run smoke` checks the packed CLI and MCP lifecycle with a temporary home. Build first.
 - [MCP tests](../test/server.mcp.test.ts) exercise the advertised call and cookie fork. [Documentation tests](../test/docs.read.test.ts) cover project-specific indexes. [Screenshot tests](../test/shot.pictures.test.ts) inspect browser pixels.
 - [Raw benchmark rows](../bench/reports/webbench-sealed-v3/results.jsonl) use `tool === 'agentsurf'`, `judge.verdict === 'SUCCESS'`, `toolCalls`, `totalInputTokens` and `toolMs` for the splits above. Keep this set for diagnosis. Its tasks have been inspected.
+
+## A local comparison of reading and sign-in
+
+The [comparison script](../bench/discovery/race.ts) runs nine tasks against the local test sites.
+It rotates tool order, discards a warmup and uses a fixed seed. Six measured rounds repeat nine
+cases, so there are nine distinct tasks per tool. The checks require every requested fact to occur
+in the returned text. Login also requires one successful server-side login and no password in output.
+No language model selects tools, navigates, or judges an answer.
+
+Run `node bench/discovery/race.ts 6` with the project's dependencies, sandboxed Chromium,
+Lightpanda 1.0.7 and agent-browser 0.45.1 on PATH. Set `AGENTSURF_CHROME` to the Chromium
+executable. An optional second argument points at an earlier compatible source tree.
+The agentsurf runtime uses a fresh session for each independent read and keeps a session for
+the account steps. Playwright Core 1.66.0 reuses a page and takes a body ARIA snapshot.
+The agent-browser CLI uses a warm CDP connection and batches commands with a compact snapshot.
+The two Chromium clients have separate profiles. Startup and tokenization time are excluded.
+The agent-browser time includes CLI invocation. Token counts cover the returned text only,
+using gpt-tokenizer. The site supplies synthetic credentials.
+
+| Tool | Checks passed | Total elapsed time | Median call | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| agentsurf | 54/54 | 1,035 ms | 4.95 ms | 31,074 |
+| Playwright Core | 54/54 | 2,342 ms | 34.05 ms | 120,582 |
+| agent-browser | 54/54 | 2,976 ms | 31.90 ms | 137,301 |
+
+Scripted reads remain slower. The 12 React and shadow DOM reads took 842 ms in agentsurf,
+377 ms in Playwright and 562 ms in agent-browser. The corresponding median in agentsurf
+fell from 386.5 ms at 5c2514e to 66.25 ms. The earlier revision used the same programs,
+including the positive text check, and a different engine route. It took 4,834 ms overall
+and returned 31,050 tokens. The two other groups are four server-rendered pages and a login
+followed by two authenticated reads. This mix favors HTTP. It says little about OAuth, MFA,
+cross-origin sign-in, long-lived sessions or the cost of an agent deciding what to do.
+A human-written Playwright locator can return just one field for a known site.
+
+The [excerpt diagnostics](../bench/discovery/excerpts.ts) check five selected long passages.
+The literal query appeared below the result header in five cases, up from three, and combined
+output fell from 2,257 to 594 tokens. Distant code hits have explicit gaps. A very long matching line or a dense
+cluster of hits can still exceed the budget. The [compile comparison](../bench/discovery/compile.ts) found identical
+trees and pages across 20 stored fixtures. Median batch time fell from 55.1 to 48.0 ms over
+100 alternating samples. HTML parsing took 17.1 ms of the new batch. Even doubling the
+speed of that stage would save about 8.5 ms across 20 pages before conversion overhead.
+The larger measured delay came from waiting for a scripted page to settle.

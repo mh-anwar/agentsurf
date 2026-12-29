@@ -187,6 +187,8 @@ export interface NavRequest {
    * nobody waits for the rest of the page to load and go quiet. (Web search: the results are in the HTML.)
    */
   enough?: (doc: Doc) => boolean;
+  /** An interactive open followed only by a positive text expectation can settle on that text. */
+  readyText?: string;
   /** gives this one request up (the call goes on) */
   signal?: AbortSignal;
 }

@@ -262,3 +262,18 @@ src/helper/        the background process that keeps pages open between `agentsu
 bench/sites/       local fixture web ("the farm") with ground truth
 bench/baselines/   other tools, installed and wrapped for comparison
 ```
+
+### Readiness and identity on first navigation
+
+An interactive `open(url); expect('visible text')` can use an installed Lightpanda for
+a text-only read. A loaded page with idle networking, a quiet DOM and no busy indicator can
+end its wait early when a bounded text sample contains the requested phrase. The phrase stays
+in the runtime. The normal assertion still runs on the compiled page. A missing sample falls
+back to the ordinary wait. Negative assertions, counts, tests and programs with later actions
+keep the ordinary readiness rules.
+
+Loading a profile invalidates same-page reuse. On the exact origins with imported localStorage,
+automatic navigation starts in a script engine so the application can restore the account.
+A cookie-only profile can still use HTTP. An explicitly pinned HTTP session gets a warning
+when it cannot apply stored data. A loaded profile can be expired. Verify the account on a
+protected page before acting.

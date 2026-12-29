@@ -96,6 +96,8 @@ export interface LazyMark {
 }
 
 export interface SettleOptions {
+  /** On a read-only navigation the caller provided its own positive readiness condition. */
+  readyText?: string;
   /** absolute time (ms) by which we must return whatever is there */
   deadline: number;
   /** quiet windows start here: activity before the action does not count as "after it" */
@@ -2571,6 +2573,7 @@ export class PageDriver {
     const gateMs = fast?.gateMs ?? 0;
     // since when the DOM has kept changing with the network idle (0: it has not, or the network was busy since)
     let domBusyFrom = 0;
+    let goalAt = o.readyText ? 24 : Infinity;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     const textStill = async (): Promise<boolean> => {
@@ -2625,9 +2628,21 @@ export class PageDriver {
       }
       const gated = gateMs > 0 && now - since >= gateMs && untouched();
       const idle = this.netIdle(now, since);
+      // A matching page that finished loading can satisfy the caller before the general
+      // quiet window. If the hint misses, keep the usual deadline and checks.
+      if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
+        goalAt = goalAt === 24 ? 85 : Infinity;
+        const seq = this.navSeq;
+        const sample = await this.look<string>('__awh.readySample()');
+        const ready = typeof sample === 'string' && sample.includes(o.readyText.toLowerCase().replace(/\s+/g, ' '));
+        if (ready && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) >= 24) {
+          ended('goal');
+          return;
+        }
+      }
       if (idle < netQuiet && !gated) {
         domBusyFrom = 0;
-        await sleep(Math.max(5, Math.min(netQuiet - idle, 50, end - now)));
+        await sleep(Math.max(5, Math.min(netQuiet - idle, goalAt > idle && idle > 0 ? goalAt - idle : 50, 50, end - now)));
         if (tr) waitNet += Date.now() - now;
         continue;
       }

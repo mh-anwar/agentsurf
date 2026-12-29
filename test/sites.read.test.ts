@@ -51,6 +51,13 @@ describe('tables', () => {
     assert.match(t, /Name \| Price \| Rating\nChess \| \$24 \| 3 stars/);
   });
 
+  it('a native frozen column joins a grid after its rows are converted', () => {
+    const t = view(`<main><section><div><table><tr><th>Team</th></tr><tr><td>Owls</td></tr></table></div>
+      <div role=grid><div role=row><span role=columnheader>Won</span><span role=columnheader>Lost</span></div>
+      <div role=row><span role=gridcell>12</span><span role=gridcell>8</span></div></div></section></main>`);
+    assert.match(t, /Team \| Won \| Lost\nOwls \| 12 \| 8/);
+  });
+
   it('a tick that only assistive technology reads is said', () => {
     assert.match(view('<main><table><tr><th>Plan</th><th>Backups</th><th>Seats</th></tr><tr><td>Free</td><td><img alt="No"></td><td>1</td></tr><tr><td>Pro</td><td><svg><title>Yes</title></svg></td><td>5</td></tr></table></main>'), /Free \| No \| 1\nPro \| Yes \| 5/);
   });

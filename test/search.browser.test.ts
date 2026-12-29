@@ -32,6 +32,16 @@ const fetch: Fetcher = async (req) => page(req);
 const base = { fetch, verticals: false as const };
 
 describe('web search in a real browser', () => {
+  it('skips excluded hosts in browser fallback too', async () => {
+    const out = await search('red pandas -site:excluded.example', {
+      ...base, state: new SearchState(), providers: [engine('plain', 0, [])], browse: fetch,
+      browseProviders: [viaBrowser('first', hits('excluded')), viaBrowser('second', hits('allowed'))],
+    });
+    assert.deepEqual(out.used, ['second (browser)']);
+    assert.equal(out.results.length, 6);
+    assert.match(out.failed.at(-1)!.why, /-site:excluded\.example/);
+  });
+
   it('starts at the second refusal, while the other engines are still out', async () => {
     const t0 = Date.now();
     let at = 0;

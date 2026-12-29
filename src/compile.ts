@@ -11,7 +11,7 @@
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
 import { actionTemplate } from './sitesearch.ts';
-import { gridsToTables, joinFrozenTables } from './frozen.ts';
+import { prepareTables } from './frozen.ts';
 import { hash, squash, type Doc, type LNode } from './tree.ts';
 import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
 import type { Act, Block, BlockKind, Field, FormDef, Inline, Page, Region, Tier } from './types.ts';
@@ -125,8 +125,7 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const base = (meta.base && resolveUrl(meta.base, pageUrl)) || pageUrl;
   const pageNoHash = pageUrl.split('#')[0];
 
-  gridsToTables(doc.root);
-  joinFrozenTables(doc.root);
+  prepareTables(doc.root);
 
   const blocks: Block[] = [];
   const forms: FormDef[] = [];

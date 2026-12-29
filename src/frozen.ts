@@ -48,7 +48,7 @@ const holdsTable = (n: LNode): boolean => !!n.c?.some((c) => c.t === 'table' || 
 const cells = (tr: LNode): LNode[] => (tr.c ?? []).filter((c) => (c.t === 'td' || c.t === 'th') && !c.h);
 
 /** Joins such pairs in place (a second call finds nothing left to do). */
-export function joinFrozenTables(n: LNode): void {
+function joinFrozenTables(n: LNode, pairs: Set<LNode>): void {
   const kids = n.c;
   if (!kids || n.h) return;
   if (kids.length > 1 && n.t !== 'tr') {
@@ -68,14 +68,22 @@ export function joinFrozenTables(n: LNode): void {
       seen.splice(i + 1, 1);
     }
   }
-  for (const c of kids) if (c.c) joinFrozenTables(c);
+  for (const c of kids) if (c.c && pairs.has(c)) joinFrozenTables(c, pairs);
 }
 
 const CELL: Record<string, string> = { gridcell: 'td', cell: 'td', columnheader: 'th', rowheader: 'td' };
 
 /** Turns role=table/grid/treegrid elements into table, tr and td nodes in place (native tables stay as they are). */
-export function gridsToTables(n: LNode): void {
-  if (!n.c || n.h) return;
+export function prepareTables(root: LNode): void {
+  // Find the subtrees with multiple tables while converting grids. Only those can contain
+  // a frozen pair. Join outermost first, before a nested pair can look like a single table.
+  const pairs = new Set<LNode>();
+  gridsToTables(root, pairs);
+  if (pairs.has(root)) joinFrozenTables(root, pairs);
+}
+
+function gridsToTables(n: LNode, pairs: Set<LNode>): number {
+  if (!n.c || n.h) return 0;
   const role = n.a?.role;
   if ((role === 'table' || role === 'grid' || role === 'treegrid') && n.t !== 'table') {
     const rows: LNode[] = [];
@@ -116,7 +124,10 @@ export function gridsToTables(n: LNode): void {
       n.c = [...rows, ...rest];
     }
   }
-  for (const c of n.c) if (c.c) gridsToTables(c);
+  let tables = 0;
+  for (const c of n.c) if (c.c) tables += gridsToTables(c, pairs);
+  if (tables >= 2) pairs.add(n);
+  return n.t === 'table' ? tables + 1 : tables;
 }
 
 const hasRole = (n: LNode, test: (role: string) => boolean): boolean => !!n.c?.some((c) => !c.h && ((!!c.a?.role && test(c.a.role)) || hasRole(c, test)));

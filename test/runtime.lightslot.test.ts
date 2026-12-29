@@ -410,3 +410,27 @@ test('js() on a ghost page goes to chrome as before, even without layout reads',
   assert.match(r.text, /chrome ran it/);
   assert.deepEqual(since(at, '/app'), ['ghost', 'chrome']);
 });
+
+test('only an interactive open with one final positive text check hints that the page is ready', async () => {
+  const rt = mk();
+  const hints: [Tier, string | undefined][] = [];
+  for (const tier of ['chrome', 'lightpanda', 'ghost'] as const) {
+    const engine = rt.deps.engines[tier]!;
+    const open = engine.open.bind(engine);
+    engine.open = async (ctx, req) => {
+      hints.push([tier, req.readyText]);
+      return open(ctx, req);
+    };
+  }
+  for (const [tail, interactive, tier, hint] of [
+    ["expect('Rendered')", true, 'lightpanda', 'Rendered'],
+    ["expect(not='Error')", true, 'chrome', undefined],
+    ["expect('Rendered', count=1)", true, 'chrome', undefined],
+    ["expect('Rendered'); view()", true, 'chrome', undefined],
+    ["expect('Rendered')", false, 'ghost', undefined],
+  ] as const) {
+    const r = await rt.run(fresh(), `open('${base}/app'); ${tail}`, { interactive });
+    assert.ok(r.ok, r.text);
+    assert.deepEqual(hints.pop(), [tier, hint]);
+  }
+});

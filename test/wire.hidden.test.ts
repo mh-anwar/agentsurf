@@ -20,6 +20,7 @@ import { makeCtx } from './chrome.helpers.ts';
 const LINKED = `@import url(/imported.css); .lk{display:none}`;
 const IMPORTED = `.im{visibility:hidden}`;
 const STYLE = `
+.scope #list section .secret{display:none}
 .dn{display:none} .vh{visibility:hidden} .op{opacity:0} .fs{font-size:0} .cr{position:absolute;clip:rect(0 0 0 0);width:1px;height:1px;overflow:hidden}
 .cp{clip-path:inset(50%)} @media (min-width:1px){.mq{display:none}} @media print{.mqp{display:none}} @media (max-width:300px){.mqs{display:none}}
 .off{position:absolute;left:-9999px} .ti{text-indent:-9999px;overflow:hidden} #idsel{display:none} div > p.child{display:none}
@@ -54,6 +55,9 @@ const CASES: [string, string, boolean[]][] = [
   ['text-indent:-9999px', '<p class=ti>MKti</p>', [false]],
   ['#id rule', '<p id=idsel>MKid</p>', [false]],
   ['child combinator', '<div><p class=child>MKchild</p></div>', [false]],
+  ['ancestor tokens survive an inner scope and stop at the outer one',
+    '<div class="scope other"><div id=list><section><div class=scope><b>MKinside</b></div><p class=secret>MKscoped</p></section></div></div><p class=secret>MKoutside</p>',
+    [true, false, true]],
   ['attribute selector', '<p data-x=y>MKattr</p>', [false]],
   ['a later rule shows it again', '<p class="ov show">MKoverride</p>', [true]],
   ['!important beats a later rule', '<p class="imp imp2">MKimportant</p>', [false]],

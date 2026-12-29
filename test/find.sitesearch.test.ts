@@ -24,7 +24,10 @@ after(async () => {
 const run = async (p: string) => (await rt.run('f' + ++n, p.replaceAll('$U', farm.url))).text;
 
 test('a name that is elsewhere on the site: the last find() answers from the site search', async () => {
-  const { text, evidence } = await rt.run('f' + ++n, `open('${farm.url}/shop/'); find('Kestrel Flux 310')`, { evidence: true });
+  const before = farm.state().misc.requests.shop ?? 0;
+  const { text, evidence, stats } = await rt.run('f' + ++n, `open('${farm.url}/shop/'); find('Kestrel Flux 310')`, { evidence: true });
+  assert.equal(farm.state().misc.requests.shop - before, 2, 'one home page and one search');
+  assert.equal(stats.fetches, 2);
   assert.deepEqual(evidence, [{ step: 2, kind: 'find', source: 'site-search', match: 'all' }]);
   assert.match(text, /note: 'Kestrel Flux 310' is not on .*\/shop\/; this is the site's own search for it/);
   assert.match(text, /\[Kestrel Flux 310 Camera\]\d+ \| \$1,325\.99/);
@@ -127,4 +130,21 @@ test('the text of a frame the page titles or serves itself is read in under its 
   assert.match(text, /frame: Partner widget\n### Partner widget\nPartner code: CROSSFRAME-\w+/);
   // the frame's line is still a link to the frame itself
   assert.match(await run("open('$U/hard/frames'); links('frame')"), /\[frame: Order status\]\d+ http:\/\/[^\s]+\/hard\/frame-inner/);
+});
+
+test('a miss after scripts run can still reach matching results through the site search', async (t) => {
+  const { serve, html } = await import('./ghost.helpers.ts');
+  const { createAgentsurf } = await import('../src/index.ts');
+  const app = await serve({
+    '/': html(`<main><h1>Library</h1><p>${'Browse our latest titles. '.repeat(30)}</p>
+      <form action="/search" role="search"><input type="search" name="q"><button>Search</button></form></main>
+      <script>document.title = "Library"</script>`),
+    '/search': html('<main><h1>Search results</h1><p><a href="/book">Orchid Atlas</a> 42 pages</p></main>'),
+  });
+  t.after(app.close);
+  const client = await createAgentsurf({ store: 'memory:', atlas: false, chrome: false, firefox: false, webkit: false, lightpanda: false });
+  t.after(() => client.close());
+  const r = await client.run('library', `open('${app.url}/'); find('Orchid Atlas')`, { interactive: true, evidence: true });
+  assert.match(r.text, /42 pages/);
+  assert.deepEqual(r.evidence, [{ step: 2, kind: 'find', source: 'site-search', match: 'all' }]);
 });

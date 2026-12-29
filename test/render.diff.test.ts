@@ -117,3 +117,33 @@ test('a repeated code sample in find keeps every heading and preserves any diffe
   assert.match(result, /## Three\n\(same as code 1\)/);
   assert.equal(result.match(/"local"/g)?.length, 1);
 });
+
+test('find shows the answer after the usual prose cutoff, with omissions and warnings intact', () => {
+  const p = page(`<main><p>${'intro '.repeat(100)}No refunds after thirty days. ${'postscript '.repeat(70)}</p></main>`);
+  p.blocks[0].sus = 1;
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'REFUNDS AFTER', 500);
+  assert.match(result.text, /⚠ … intro .*No refunds after thirty days\. postscript .* …$/);
+  assert.equal(result.match, 'all');
+  assert.ok(result.tokens < 100);
+  assert.match(renderView(p, { seq: 2, seen: {} }, numbering(), { budget: 2000, full: true }).text, /intro (?:intro ){99}No refunds/);
+});
+
+test('find keeps a late code hit inside a safe fence and makes room for the next result', () => {
+  const code = 'irrelevant = false;\n'.repeat(120) + 'before\n```\nneedle = 37;\nafter\n' + 'unrelated = true;\n'.repeat(40);
+  const p = page(`<main><h2>Settings</h2><pre>${code}</pre><pre>${code.replace('37', '42')}</pre></main>`);
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'needle', 400);
+  assert.match(result.text, /## Settings\n````\n… \(\+\d+ lines above\)/);
+  assert.match(result.text, /before\n```\nneedle = 37;\nafter/);
+  assert.match(result.text, /needle = 42;[\s\S]*lines below\)\n````$/);
+  assert.ok(result.tokens < 400);
+});
+
+test('find preserves distant code matches without consuming the intervening lines', () => {
+  const code = 'needle = 1;\n' + 'unrelated = true;\n'.repeat(200) + 'needle = 2;';
+  const p = page(`<main><pre>${code}</pre></main>`);
+  const state = { seq: 1, seen: {} };
+  const result = renderFind(p, state, numbering(), 'needle', 200);
+  assert.match(result.text, /needle = 1;[\s\S]*190 lines between matches[\s\S]*needle = 2;/);
+  assert.ok(result.tokens < 200);
+  assert.deepEqual(state.seen, {}, 'excerpt does not mark the entire block read');
+});

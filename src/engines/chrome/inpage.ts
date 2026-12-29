@@ -893,6 +893,12 @@ export function installHelpers(win: any): void {
       return { h: s.scrollHeight, y: s.scrollTop, view: s.clientHeight };
     },
 
+    /** Bounded positive hint. The caller keeps its expected text outside the page. */
+    readySample(): string {
+      if (win.performance.now() - q.last < 16 || this.working() || doc.querySelector('[aria-busy="true"]')) return '';
+      return norm(allText()).slice(0, 32000);
+    },
+
     hasText(text: string): boolean {
       return norm(allText()).includes(norm(text));
     },
