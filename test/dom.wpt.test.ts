@@ -152,3 +152,11 @@ test('abort marks dependent signals and removes bound listeners before notifying
     return [...log, document.dispatchEvent(new Event('wheel', {cancelable:true})),
       error(() => document.dispatchEvent(document.createEvent('Event')))];
   `, [true, 'done', true, 'InvalidStateError']));
+
+test('streaming decoders strip only the initial BOM and short encodes never split a scalar', () =>
+  check(`
+    const encoder = new TextEncoder(), decoder = new TextDecoder();
+    const result = encoder.encodeInto('é🌱', new Uint8Array(5));
+    const bom = new Uint8Array([239, 187, 191]);
+    return [result.read, result.written, decoder.decode(bom, {stream: true}), decoder.decode(bom) === '\\uFEFF'];
+  `, [1, 2, '', true]));

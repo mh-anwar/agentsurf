@@ -256,11 +256,16 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     encodeInto(s: any, to: any) {
       s = String(s);
-      let read = s.length;
-      let bytes = this.encode(s);
-      while (bytes.length > to.length) bytes = this.encode((s = s.slice(0, (read = Math.min(read - 1, to.length)))));
-      to.set(bytes);
-      return { read, written: bytes.length };
+      if (!(to instanceof U8)) throw new TypeError('Expected a Uint8Array destination.');
+      // The native encoder stops before a partial scalar. Count consumed UTF-16
+      // units from the bytes written, without repeatedly encoding shorter prefixes.
+      const written = to.byteLength ? host.utf8(s, to) : 0;
+      let read = 0;
+      for (let i = 0; i < written; i++) {
+        const c = to[i];
+        if ((c & 0xc0) !== 0x80) read += c >= 0xf0 ? 2 : 1;
+      }
+      return { read, written };
     }
   }
   expose('TextEncoder', TextEncoder);
@@ -269,6 +274,7 @@ export function installWindow(win: any, host: any, K: any): void {
     fatal: boolean;
     ignoreBOM: boolean;
     #rest: any = null;
+    #started = false;
     constructor(label: any = 'utf-8', o?: any) {
       const name = host.encoding(String(label).trim());
       if (name === undefined) throw new RangeError(`Failed to construct 'TextDecoder': The encoding label provided ('${label}') is invalid.`);
@@ -277,6 +283,7 @@ export function installWindow(win: any, host: any, K: any): void {
       this.ignoreBOM = !!(o && o.ignoreBOM);
     }
     decode(b?: any, o?: any) {
+      const stream = !!o?.stream;
       let v = view(b);
       if (this.#rest) {
         const all = new U8(this.#rest.length + v.length);
@@ -285,19 +292,36 @@ export function installWindow(win: any, host: any, K: any): void {
         v = all;
         this.#rest = null;
       }
-      if (o && o.stream && this.encoding === 'utf-8') {
+      if (stream && this.encoding === 'utf-8') {
         // hold back a character that is not complete yet
         let i = v.length - 1;
         let n = 0;
         while (i >= 0 && n < 3 && (v[i] & 0xc0) === 0x80) i--, n++;
-        const need = i < 0 ? 0 : v[i] >= 0xf0 ? 3 : v[i] >= 0xe0 ? 2 : v[i] >= 0xc0 ? 1 : 0;
-        if (need > n) {
+        const lead = v[i];
+        const need = lead >= 0xc2 && lead <= 0xf4 ? lead >= 0xf0 ? 3 : lead >= 0xe0 ? 2 : 1 : 0;
+        const second = v[i + 1];
+        const invalid = (lead === 0xe0 && second < 0xa0) || (lead === 0xed && second > 0x9f) ||
+          (lead === 0xf0 && second < 0x90) || (lead === 0xf4 && second > 0x8f);
+        if (need > n && !invalid) {
           this.#rest = v.slice(i);
           v = v.subarray(0, i);
         }
+      } else if (stream && (this.encoding === 'utf-16le' || this.encoding === 'utf-16be')) {
+        let end = v.length - v.length % 2;
+        const high = v[end - (this.encoding === 'utf-16le' ? 1 : 2)];
+        if (high >= 0xd8 && high <= 0xdb) end -= 2;
+        if (end < v.length) {
+          this.#rest = v.slice(end);
+          v = v.subarray(0, end);
+        }
       }
-      const s = host.decode(this.encoding, v, this.fatal, this.ignoreBOM);
-      if (s === undefined) throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+      const s = host.decode(this.encoding, v, this.fatal, this.ignoreBOM || this.#started);
+      if (s === undefined) {
+        this.#rest = null;
+        this.#started = false;
+        throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+      }
+      this.#started = stream && (this.#started || !!v.length);
       return s;
     }
   }
