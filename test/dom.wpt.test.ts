@@ -169,3 +169,14 @@ test('complex relative selectors stay anchored to the subject of :has()', () =>
     return [card.matches(':has(> section :heading(2))'), card.matches(':has(> h2)'),
       card.matches(':has(+ aside i)'), card.matches(':has(+ aside + footer)'), card.matches(':has(div h2)')];
   `, [true, false, true, true, false]));
+
+test('manual slot reassignment removes the previous assignment and respects closed roots', () =>
+  check(`
+    const host = document.createElement('div');
+    const root = host.attachShadow({ mode: 'closed', slotAssignment: 'manual' });
+    root.innerHTML = '<slot></slot><slot></slot>';
+    const child = host.appendChild(document.createElement('p'));
+    root.firstChild.assign(child);
+    root.lastChild.assign(child, child);
+    return [root.firstChild.assignedNodes().length, root.lastChild.assignedNodes().length, child.assignedSlot];
+  `, [0, 1, null]));

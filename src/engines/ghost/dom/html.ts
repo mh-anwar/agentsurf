@@ -699,36 +699,44 @@ export function installHtml(win: any, host: any, K: any): void {
     return K.assigned(this, !!(o && o.flatten)).filter((n: any) => n.nodeType === 1);
   };
   Slot.prototype.assign = function (this: any, ...nodes: any[]) {
-    stateOf(this).manual = nodes;
+    if (nodes.some(n => !(n instanceof win.Element || n instanceof win.Text))) throw new TypeError('Expected a slottable node.');
+    const st = stateOf(this);
+    for (const n of st.manual || []) stateOf(n).manualSlot = null;
+    st.manual = [...new Set(nodes)];
+    for (const n of st.manual) {
+      const old = stateOf(n).manualSlot;
+      if (old) {
+        stateOf(old).manual = stateOf(old).manual.filter((x: any) => x !== n);
+        checkSlots(old);
+      }
+      stateOf(n).manualSlot = this;
+    }
     K.ver++;
-    const r = this.getRootNode();
-    if (r[HOST]) slotted(r[HOST]);
+    checkSlots(this);
   };
-  // tell a slot when what it shows has changed, once per turn
-  const dirty = new Set<any>();
-  const slotted = (h: any) => {
-    if (!dirty.size)
-      Promise.resolve().then(() => {
-        const l = [...dirty];
-        dirty.clear();
-        for (const x of l) {
-          const r = x[SH];
-          for (let n = after(r, r); n; n = after(n, r)) {
-            if (n[TAG] !== 'slot') continue;
-            const now = K.assigned(n);
-            const was = stateOf(n).was || [];
-            if (now.length === was.length && now.every((c: any, i: number) => c === was[i])) continue;
-            stateOf(n).was = now;
-            fire(n, 'slotchange', { bubbles: true });
-          }
-        }
-      });
-    dirty.add(h);
+  // Compare assignments at mutation time, even if the slot itself is gone
+  // by the time mutation observers and slotchange listeners are notified.
+  const checkSlots = (node: any) => {
+    const r = node[SH] || (node[HOST] ? node : node.getRootNode());
+    if (!r[HOST]) return;
+    for (let n = after(r, r); n; n = after(n, r)) {
+      if (n[TAG] !== 'slot') continue;
+      const now = K.assigned(n);
+      const was = stateOf(n).was || [];
+      if (now.length === was.length && now.every((c: any, i: number) => c === was[i])) continue;
+      stateOf(n).was = now;
+      K.signalSlot(n);
+    }
   };
-  K.inserted.slot = (el: any) => {
-    const r = el.getRootNode();
-    if (r[HOST]) slotted(r[HOST]);
+  K.checkSlots = checkSlots;
+  K.slotRemoved = (node: any, parent: any) => {
+    if (node[TAG] === 'slot' && node[ST]?.was?.length) {
+      node[ST].was = [];
+      K.signalSlot(node);
+    }
+    if (parent[TAG] === 'slot' && parent.getRootNode()[HOST] && !K.assigned(parent).length) K.signalSlot(parent);
   };
+  K.inserted.slot = checkSlots;
 
   // pictures, media, canvas, frames
   const Img = cls('Image', 'img');
@@ -925,6 +933,8 @@ export function installHtml(win: any, host: any, K: any): void {
   // ───────────── reacting to attributes and children ─────────────
   const onAttr: Record<string, (el: any, name: string, old: string | null, now: string | null) => void> = (K.onAttr = Object.create(null));
   K.attrChanged = (el: any, name: string, old: string | null, now: string | null, ns: any) => {
+    if (K.shadows && name === 'slot' && el[P]?.[SH]) checkSlots(el[P]);
+    if (K.shadows && name === 'name' && el[TAG] === 'slot') checkSlots(el);
     const f = el[NS] === HTML ? onAttr[el[TAG]] : undefined;
     if (f) f(el, name, old, now);
     if (el[DEF] && el[DEF].observed.includes(name)) call(el, 'attributeChangedCallback', name, old, now, ns || null);
@@ -942,7 +952,8 @@ export function installHtml(win: any, host: any, K: any): void {
   };
   K.onChildren = Object.create(null);
   K.childrenChanged = (parent: any) => {
-    if (parent[SH]) slotted(parent);
+    if (parent[HOST]) checkSlots(parent);
+    if (parent[TAG] === 'slot' && parent.getRootNode()[HOST] && !K.assigned(parent).length) K.signalSlot(parent);
     const f = parent.nodeType === 1 ? K.onChildren[parent[TAG]] : undefined;
     if (f) f(parent);
   };

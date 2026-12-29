@@ -124,10 +124,15 @@ export function installNodes(win: any, host: any, K: any): void {
   // ───────────── mutation observers ─────────────
   let watching = 0;
   const waiting = new Set<any>();
+  const slots = new Set<any>();
+  K.signalSlot = (slot: any) => {
+    slots.add(slot);
+    schedule(null);
+  };
   let armed = false;
   let observerId = 0;
   const schedule = (o: any) => {
-    waiting.add(o);
+    if (o) waiting.add(o);
     if (armed) return;
     armed = true;
     Promise.resolve().then(flush);
@@ -160,6 +165,9 @@ export function installNodes(win: any, host: any, K: any): void {
     armed = false;
     const all = [...waiting].sort((a, b) => a[ST].id - b[ST].id);
     waiting.clear();
+    const pendingSlots = [...slots];
+    slots.clear();
+    for (const slot of pendingSlots) K.stateOf(slot).was = K.assigned(slot);
     for (const o of all) {
       forget(o);
       const q = o[ST].queue;
@@ -171,6 +179,7 @@ export function installNodes(win: any, host: any, K: any): void {
         K.report(e);
       }
     }
+    for (const slot of pendingSlots) K.fire(slot, 'slotchange', { bubbles: true });
   };
   const queueRecord = (node: any, type: string, extra: any) => {
     let told: Map<any, any> | null = null;
@@ -362,7 +371,13 @@ export function installNodes(win: any, host: any, K: any): void {
     link(parent, node, ref || null);
     K.ver++;
     if (parent[ON]) tellIn(connect(node));
+    if (parent[SH]) signalAssignment(node);
+    if (K.shadows && node[TAG] === 'slot') K.checkSlots?.(parent);
     if (watching) queueRecord(parent, 'childList', { addedNodes: K.fixed([node]), previousSibling: node[PREV], nextSibling: node[NEXT] });
+  };
+  const signalAssignment = (node: any) => {
+    const slot = K.slotOf(node);
+    if (slot) K.signalSlot(slot);
   };
   const take = (node: any, quiet?: boolean) => {
     const parent = node[P];
@@ -371,7 +386,10 @@ export function installNodes(win: any, host: any, K: any): void {
     if (watching) detached(node);
     if (K.ranges) K.ranges.remove(node);
     if (K.iteratorRemoval) K.iteratorRemoval(node);
+    if (parent[SH]) signalAssignment(node);
+    if (K.shadows && (node[TAG] === 'slot' || parent[TAG] === 'slot')) K.slotRemoved?.(node, parent);
     unlink(node);
+    if (K.shadows && node[TAG] === 'slot') K.checkSlots?.(parent);
     K.ver++;
     if (watching && !quiet) queueRecord(parent, 'childList', { removedNodes: K.fixed([node]), previousSibling: prev, nextSibling: next });
     if (node[ON]) {
@@ -430,6 +448,7 @@ export function installNodes(win: any, host: any, K: any): void {
     for (const n of nodes) {
       if (n[DOC] !== doc) (adopted ||= []).push(adopt(n, doc)!);
       link(parent, n, ref);
+      if (parent[SH]) signalAssignment(n);
     }
     K.ver++;
     if (watching && !quiet) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
@@ -737,7 +756,8 @@ export function installNodes(win: any, host: any, K: any): void {
       return n;
     }
     get assignedSlot() {
-      return K.slotOf && (this as any)[P] && (this as any)[P][SH] ? K.slotOf(this) : null;
+      const p = (this as any)[P];
+      return p?.[SH]?.[ST].mode === 'open' ? K.slotOf(this) : null;
     }
   }
   type(expose('Text', Text), 3, '#text');
@@ -1321,8 +1341,9 @@ export function installNodes(win: any, host: any, K: any): void {
     attachShadow(o: any) {
       const t = this as any;
       if (!o || (o.mode !== 'open' && o.mode !== 'closed')) throw new TypeError("Failed to execute 'attachShadow' on 'Element': required member mode is undefined.");
+      if (o.slotAssignment !== undefined && !['named', 'manual'].includes(o.slotAssignment)) throw new TypeError('Invalid slot assignment mode.');
       if (t[SH]) {
-        if (!t[SH][ST].declared) throw err('NotSupportedError', 'Shadow root cannot be created on a host which already hosts a shadow tree.');
+        if (o.mode !== t[SH][ST].mode || !t[SH][ST].declared) throw err('NotSupportedError', 'Shadow root cannot be created on a host which already hosts a shadow tree.');
         t[SH][ST].declared = false;
         clear(t[SH]);
         return t[SH];
@@ -1342,7 +1363,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     get assignedSlot() {
       const p = (this as any)[P];
-      return p && p[SH] ? K.slotOf(this) : null;
+      return p?.[SH]?.[ST].mode === 'open' ? K.slotOf(this) : null;
     }
     setPointerCapture() {}
     releasePointerCapture() {}
@@ -1490,12 +1511,14 @@ export function installNodes(win: any, host: any, K: any): void {
   K.slotOf = (n: any): any => {
     const r = n[P] && n[P][SH];
     if (!r || (n.nodeType !== 1 && n.nodeType !== 3)) return null;
+    if (r[ST].slotAssignment === 'manual') {
+      const slot = n[ST]?.manualSlot;
+      return slot && slot.getRootNode() === r ? slot : null;
+    }
     const name = n.nodeType === 1 ? attrOf(n, 'slot') || '' : '';
     for (let s = after(r, r); s; s = after(s, r)) {
       if (s[TAG] !== 'slot') continue;
-      if (r[ST].slotAssignment === 'manual') {
-        if (s[ST] && s[ST].manual && s[ST].manual.includes(n)) return s;
-      } else if ((attrOf(s, 'name') || '') === name) return s;
+      if ((attrOf(s, 'name') || '') === name) return s;
     }
     return null;
   };
