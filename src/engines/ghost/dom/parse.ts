@@ -1148,6 +1148,7 @@ export function installParser(win: any, host: any, K: any): void {
     const p = new Parser(context[S.doc], html, null, context);
     p.allowShadow = allowShadow;
     p.run();
+    if (K.upgradeTree) stateOf(p.stack[0]).parsedFragment = true;
     return p.stack[0];
   };
   const escape = (s: string, attr: boolean, xml: boolean) => {

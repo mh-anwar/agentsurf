@@ -315,7 +315,17 @@ export function installSelectors(win: any, host: any, K: any): void {
             if (!levels.every(x => /^[+-]?\d+$/.test(x))) throw bad(src);
             const numbers = levels.map(Number);
             spec += 256;
-            tests.push((el, scope) => SIMPLE.heading(el, scope) && numbers.includes(+el[TAG][1]));
+            tests.push((el, scope) => {
+              if (!SIMPLE.heading(el, scope)) return false;
+              let level = +el[TAG][1];
+              for (let n = el; n; n = n[P] || n[HOST]) {
+                if (n[NS] !== HTML) continue;
+                const offset = parseInt(attrOf(n, 'headingoffset') || '', 10);
+                if (offset > 0) level = Math.min(9, level + offset);
+                if (attrOf(n, 'headingreset') !== null) break;
+              }
+              return numbers.includes(level);
+            });
           } else if (name === 'has') {
             const l = parse(inner, true);
             spec += Math.max(0, ...l.map((s) => s.spec));

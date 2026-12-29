@@ -303,6 +303,7 @@ export function installHtml(win: any, host: any, K: any): void {
       const disabled = Array.from(ctor.disabledFeatures ?? [], String);
       const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated, noInternals: disabled.includes('internals'), noShadow: disabled.includes('shadow') };
       defs.set(name, def);
+      K.upgradeTree = upgradeTree;
       byCtor.set(ctor, def);
       K.ver++;
       if (win.document) {
@@ -577,7 +578,7 @@ export function installHtml(win: any, host: any, K: any): void {
     const u = host.url(v.trim(), el[DOC].baseURI);
     return u === undefined ? v : u.slice(0, u.indexOf('\n'));
   };
-  reflect(HTMLElement, { str: 'title lang dir accessKey nonce enterKeyHint inputMode autocapitalize', bool: 'inert autofocus' });
+  reflect(HTMLElement, { str: 'title lang dir accessKey nonce enterKeyHint inputMode autocapitalize', bool: 'inert autofocus headingReset', int: 'headingOffset' });
   for (const [n, tags] of [
     ['Html', 'html'], ['Body', 'body'], ['Head', 'head'], ['Div', 'div'], ['Span', 'span'], ['Paragraph', 'p'], ['Heading', 'h1 h2 h3 h4 h5 h6'], ['UList', 'ul'], ['DList', 'dl'], ['BR', 'br'], ['HR', 'hr'], ['Pre', 'pre listing xmp'],
     ['Quote', 'blockquote q'], ['Mod', 'ins del'], ['Title', 'title'], ['Picture', 'picture'], ['Menu', 'menu'], ['Directory', 'dir'], ['Font', 'font'], ['FrameSet', 'frameset'], ['Marquee', 'marquee'],

@@ -460,6 +460,8 @@ export function installNodes(win: any, host: any, K: any): void {
         if (t) tell = [...((tell as any[] | null) || []), ...t];
       }
       tellIn(tell);
+    } else if (K.upgradeTree && node.nodeType === 11 && doc === win.document && node[ST]?.parsedFragment) {
+      for (const n of nodes) K.upgradeTree(n);
     }
     if (K.childrenChanged) K.childrenChanged(parent);
     return node;

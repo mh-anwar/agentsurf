@@ -193,3 +193,16 @@ test('only opted-in HTML parsing attaches and serializes declarative shadow tree
     return [inert, clone.shadowRoot.textContent, section.innerHTML, section.getHTML({serializableShadowRoots:true}).includes('<b>shadow</b>'),
       error(() => document.createElement('input').attachShadow({mode: 'open'}))];
   `, [true, 'shadow', '', true, 'NotSupportedError']));
+
+test('detached fragments upgrade custom controls and inherit heading offsets', () =>
+  check(`
+    customElements.define('form-note', class extends HTMLElement { static formAssociated = true; });
+    const container = document.createElement('div');
+    container.headingOffset = 1;
+    container.innerHTML = '<form><form-note></form-note><h2>Details</h2></form>';
+    const control = container.querySelector('form-note');
+    const title = container.querySelector('h2');
+    const matches = title.matches(':heading(3)');
+    title.headingReset = true;
+    return [control.attachInternals().form === container.firstChild, matches, title.matches(':heading(2)')];
+  `, [true, true, true]));
