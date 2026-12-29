@@ -4153,7 +4153,7 @@ export class RuntimeImpl implements Runtime {
     if (failed) this.count('errors');
     for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
-    if (this.deps.compactAssertions && !failed && steps.every(step => step.verb === 'expect')) {
+    if (this.deps.compactAssertions && !failed && steps.at(-1)?.verb === 'expect') {
       if (steps.length === 1) rc.emit('ok');
       else rc.stale = false; // the step summary below already reports success
     }

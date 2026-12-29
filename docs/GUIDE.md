@@ -496,8 +496,8 @@ local fixtures. Pass `viewport: { width: 360, height: 740 }` to set browser dime
 `budget` to limit output tokens. Each session keeps its own in-memory sign-in state. Sessions
 can share a browser process and run concurrently. Calls within a session run in order.
 `surf` returns text and throws on a failed step. Close individual sessions with `await member.close()`
-to release their pages early. Pool shutdown waits for queued work. Successful assertion-only
-calls return `ok` or a step summary. Use `view()` for page text.
+to release their pages early. Pool shutdown waits for queued work. Successful calls ending in `expect`
+return `ok` or a step summary and any explicitly requested output. Use `view()` for page text.
 
 Use `pool.newSession({ storageState })` to start with an existing test account. The object
 accepts cookies and per-origin local storage in the same format as a Playwright storage state
@@ -545,7 +545,7 @@ Use the returned `context` for `setOffline`, `grantPermissions` and `route`, and
 access. Service workers are blocked. `close()` leaves the worker's browser running.
 
 Await each call in order. `surf(program)` returns output text and throws on failure. Live locator
-checks read the page directly. Successful assertion-only calls return `ok` or a step summary.
+checks read the page directly. Successful calls ending in `expect` omit the automatic page dump.
 Add `view()` for page text. Install `axe-core` in your project to run
 `await surf("expect(axe=0, tags='wcag2a,wcag2aa', impact='serious')")`. Both serious and critical
 violations count. On typed fixtures axe runs in the test page and restores its previous global afterward.

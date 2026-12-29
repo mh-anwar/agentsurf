@@ -21,7 +21,7 @@ import { waitForChange } from '../eventwait.ts';
 import { isBrowser, needChrome, type RunCtx, type RuntimeImpl } from '../runtime.ts';
 import { AwError } from '../types.ts';
 import { squash } from '../tree.ts';
-import { STATE_KEYS } from './keys.ts';
+import { CHECK_KEYS, STATE_KEYS } from './keys.ts';
 import { span, tag } from '../trace.ts';
 import type { LocMatch, LocResult, LocSpec } from './locate.ts';
 
@@ -34,6 +34,12 @@ export function register(rt: RuntimeImpl): void {
   rt.register('expect_loc', expectLoc);
   rt.register('within', within);
   DSL_VERBS.delete('expect_loc');
+}
+
+/** This assertion reads the live DOM and needs no compiled page text. */
+export function liveAssertion({ verb, opts }: Step): boolean {
+  if (verb !== 'expect' || opts.url !== undefined || opts.url_regex !== undefined || opts.title !== undefined) return false;
+  return !CHECK_KEYS.some((k) => opts[k] !== undefined) && wantsLocator(opts, {});
 }
 
 /** Does this expect() need the locator (rather than the page-text check)? */

@@ -1,3 +1,4 @@
+import { liveAssertion } from './checks/expectloc.ts';
 import { createAgentsurf } from './index.ts';
 import { parseProfile, type Profile } from './profiles.ts';
 import { SESSION_NS } from './session.ts';
@@ -25,6 +26,7 @@ export async function createSurf(options: SurfOptions = {}): Promise<Surf> {
       rc.applyProfile('storageState', profile);
       initial.delete(rc.rec.id);
     }
+    if (rc.rec.page?.tier === 'chrome' && steps.every(liveAssertion)) return;
     // A script can change text or navigate between calls without an AgentSurf action.
     if (rc.isLive() && (steps[0]?.verb === 'expect' || steps[0]?.verb === 'view')) await rc.reread();
   };

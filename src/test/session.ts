@@ -2,16 +2,9 @@
 import type { Browser } from 'playwright-core';
 import type { SurfTest, SurfTestOptions } from './public.mjs';
 export type { SurfTest, SurfTestOptions } from './public.mjs';
-import type { Step } from '../dsl.ts';
-import { wantsLocator } from '../checks/expectloc.ts';
-import { CHECK_KEYS } from '../checks/keys.ts';
+import { liveAssertion } from '../checks/expectloc.ts';
 import { createAgentsurf } from '../index.ts';
 import { createTestEngine } from '../engines/playwright/engine.ts';
-
-function liveAssertion({ verb, opts }: Step): boolean {
-  if (verb !== 'expect' || opts.url !== undefined || opts.url_regex !== undefined || opts.title !== undefined) return false;
-  return !CHECK_KEYS.some((k) => opts[k] !== undefined) && wantsLocator(opts, {});
-}
 
 export async function createSurfTest(browser: Browser, options: SurfTestOptions = {}): Promise<SurfTest> {
   const type = browser.browserType().name();

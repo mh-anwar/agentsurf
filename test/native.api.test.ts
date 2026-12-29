@@ -34,7 +34,11 @@ test('direct Chrome sessions isolate sign-ins and keep live script state', async
   const member = pool.newSession();
   const guest = pool.newSession();
   const open = `open('${site.url}')`;
-  await member.surf(open + "; click('Enter'); expect('Signed in')");
+  const summary = await member.surf(open + "; click('Enter'); expect('Signed in')");
+  assert.match(summary, /ok: open → click → expect/);
+  assert.doesNotMatch(summary, /Signed in/);
+  assert.match(await member.surf("view(); expect('Signed in')"), /Signed in/);
+  assert.equal(await member.surf("expect(role='button', name='Enter')"), 'ok');
   await Promise.all([
     member.surf(open + "; expect('Member home')"),
     guest.surf(open + "; expect('Guest')"),
