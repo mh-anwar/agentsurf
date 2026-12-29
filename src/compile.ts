@@ -845,8 +845,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
           width ||= tds.length;
           if (tds.length !== width || width < 3 || hasTag(c, TR)) return false;
           rows++;
-          tds.forEach((d, i) => (used[i] ||= wc(d) > 0 || containsInteractive(d)));
-          if (tds.some((d) => wc(d) > 40)) return false;
+          for (let i = 0; i < tds.length; i++) {
+            const d = tds[i];
+            // A text-only cell needs no subtree memo or interactivity scan.
+            const leaf = d.c?.length === 1 && d.c[0].t === '#text';
+            const count = leaf ? words(d.c![0].x ?? '') : wc(d);
+            if (count > 40) return false;
+            used[i] ||= count > 0 || (!leaf && containsInteractive(d));
+          }
         }
       }
       return true;
@@ -977,7 +983,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       if (c.t === 'td' && c.a?.role !== 'columnheader') allTh = false;
       nth++;
-      let ci = c.sr ? [] : capture(() => walkChildren(c), ' ');
+      let ci: Inline[];
+      if (c.sr) ci = [];
+      else if (!c.q && c.c?.length === 1 && c.c[0].t === '#text') {
+        // The capture buffer would collapse the same whitespace twice for a single string.
+        const value = squash(c.c[0].x ?? '');
+        ci = value ? [value] : [];
+        if (value) gap = false;
+      } else ci = capture(() => walkChildren(c), ' ');
       // a cell to press: a day of a calendar, a column's name that sorts by it
       if (c.p && c.n !== undefined && !n.p && ci.length && wc(c) <= 12 && !ci.some((x) => typeof x !== 'string')) ci = [mkClick(c, c.a ?? EMPTY, clip(inlineToText(ci)), 'click')];
       if (t.data) {
