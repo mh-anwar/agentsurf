@@ -139,3 +139,15 @@ test('read() continues inside one long paragraph', () => {
   for (let n = 0; n < 3000; n++) assert.ok(seen.has(`w${n}`), `w${n} never shown`);
   assert.match(parts.join('\n'), /Closing line\./);
 });
+
+test('a capped table still counts controls and hidden text after plain rows', () => {
+  const html = '<table><tr><th>Item</th><th>Price</th></tr>' +
+    '<tr><td>Apple</td><td>12</td></tr>'.repeat(10) +
+    '<tr><td><a href="/buy">Buy</a></td><td><span hidden>not displayed</span></td></tr></table>';
+  const capped = compile(parseHtml(html), 'https://x.example/', { tier: 'wire', maxBlocks: 1 });
+  const full = page(html);
+  assert.deepEqual(capped.blocks, full.blocks.slice(0, 1));
+  assert.equal(capped.stats.acts, full.stats.acts);
+  assert.equal(capped.stats.hidden, full.stats.hidden);
+  assert.ok(full.stats.acts && full.stats.hidden);
+});

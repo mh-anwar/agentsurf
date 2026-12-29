@@ -92,7 +92,9 @@ export function scoreInjection(text: string): InjectionScore {
 
   for (const r of RULES) {
     r.re.lastIndex = 0;
-    for (const m of text.matchAll(r.re)) {
+    // Most blocks match no rule. Avoid cloning a global regexp and creating an iterator per rule.
+    let m: RegExpExecArray | null;
+    while ((m = r.re.exec(text))) {
       const start = m.index ?? 0;
       const before = text.slice(Math.max(0, start - 60), start);
       let w = r.w;
@@ -104,7 +106,7 @@ export function scoreInjection(text: string): InjectionScore {
     }
   }
 
-  for (const s of sentences(text)) {
+  if (URGENT.test(text)) for (const s of sentences(text)) {
     if (s.length > 400) continue;
     if (URGENT.test(s) && CRED.test(s) && ASK.test(s) && !REASSURE.test(s)) bump('urgent-credentials', 0.5);
   }

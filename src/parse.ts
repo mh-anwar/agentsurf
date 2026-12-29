@@ -3,7 +3,7 @@
 // (src/style.ts) for what hides text from a sighted reader, so text a browser hides is hidden here too. Where a
 // sheet could not be read, well-known utility classes and aria-hidden stand in for it.
 
-import { parseDocument } from 'htmlparser2';
+import { Parser, parseDocument } from 'htmlparser2';
 import { ATTRS, type Doc, type DocMeta, type LNode } from './tree.ts';
 import { documentSheets, styleSources, Styler, type Sheet, type Styled } from './style.ts';
 
@@ -63,6 +63,50 @@ function jsOn(dom: any) {
 /** HTML text -> the htmlparser2 document parseHtml reads */
 export function parseDom(html: string): any {
   return parseDocument(html, { decodeEntities: true, lowerCaseTags: true, lowerCaseAttributeNames: true });
+}
+
+// Plain documents need neither selector matching nor a second, linked DOM for pictures.
+// Keep htmlparser2's tokenizer, entity decoding and implied closes. Accept only elements
+// with ordinary tree semantics and attributes that can be passed through unchanged.
+const PLAIN = new Set('html head body main article section header footer nav aside div span p a br hr h1 h2 h3 h4 h5 h6 b i em strong small pre code blockquote ol ul li dl dt dd table caption thead tbody tfoot tr th td'.split(' '));
+
+export function parsePlainHtml(html: string): Doc | undefined {
+  // Avoid starting a second parse on pages likely to need the cascade or a script engine.
+  if (/<(?:style|script|link|img|meta|svg)\b|\s(?:style|class)\s*=/i.test(html)) return;
+  const root: LNode = { t: 'html', c: [] };
+  const stack = [root];
+  let last: LNode | undefined;
+  let fallback = false;
+  const boundary = () => { last = undefined; };
+  const stop = () => {
+    fallback = true;
+    parser.pause();
+  };
+  const parser = new Parser({
+    onopentag(t, attrs) {
+      if (!PLAIN.has(t) || stack.length > 600) return stop();
+      const node: LNode = { t };
+      for (const key in attrs) {
+        if (key === 'class' || !ATTRS.has(key)) return stop();
+        node.a = attrs;
+      }
+      (stack[stack.length - 1].c ??= []).push(node);
+      stack.push(node);
+      boundary();
+    },
+    onclosetag() {
+      stack.pop();
+      boundary();
+    },
+    ontext(x) {
+      if (last) last.x += x;
+      else if (x) (stack[stack.length - 1].c ??= []).push(last = { t: '#text', x });
+    },
+    oncomment: boundary,
+    onprocessinginstruction: boundary,
+  });
+  parser.end(html);
+  if (!fallback) return { root, meta: { title: '', scripts: 0, json: [], links: [], noscript: '' } };
 }
 
 const STATE_ASSIGN = /(?:^|[;\s,])(?:window\.|self\.|globalThis\.|var\s+|let\s+|const\s+)?([A-Za-z_$][\w$.]*)\s*=\s*(?=[\[{])/g;

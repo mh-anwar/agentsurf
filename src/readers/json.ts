@@ -269,7 +269,7 @@ interface Col {
   prose: number;
   uri: number;
   img: number;
-  distinct: number;
+  distinct: number; // capped at three: colScore only distinguishes low-cardinality columns
   vals: J[];
 }
 
@@ -359,7 +359,13 @@ function statCols(rows: Map<string, J>[]): Col[] {
   }
   for (const c of cols.values()) {
     c.vals = rows.map((r) => r.get(c.key) ?? null);
-    c.distinct = new Set(c.vals.filter((v) => v !== null).map((v) => (typeof v === 'object' ? JSON.stringify(v) : String(v)))).size;
+    const distinct = new Set<string>();
+    for (const v of c.vals) {
+      if (v === null) continue;
+      distinct.add(typeof v === 'object' ? JSON.stringify(v) : String(v));
+      if (distinct.size === 3) break;
+    }
+    c.distinct = distinct.size;
   }
   return [...cols.values()];
 }
@@ -672,7 +678,7 @@ export class JsonWriter {
       cols = cols.filter((c) => {
         if (c.key === '\u0000key' || c.count !== n) return true;
         const s0 = JSON.stringify(c.vals[0]);
-        if (!c.vals.every((v) => JSON.stringify(v) === s0)) return true;
+        if (!c.vals.every((v) => v === c.vals[0] || JSON.stringify(v) === s0)) return true;
         if (c.tmpl) dropped.push(c.key);
         else if (!/(^|\.)__typename$/.test(c.key)) consts.push(c);
         return false;
