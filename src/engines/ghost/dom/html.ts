@@ -246,6 +246,7 @@ export function installHtml(win: any, host: any, K: any): void {
   };
   const defFor = (el: any): any => (el[NS] === HTML && defs.size ? defs.get((el[ST] && el[ST].is) || el[TAG]) : undefined);
   const live = (doc: any) => doc === win.document;
+  K.shadowDisabled = (el: any) => !!defFor(el)?.noShadow;
   K.waitingFor = (el: any) => !!defs.size && live(el[DOC]) && !!defFor(el);
   K.connected = (el: any) => {
     if (el[DEF]) call(el, 'connectedCallback');
@@ -279,6 +280,7 @@ export function installHtml(win: any, host: any, K: any): void {
 
   const reserved = new Set('annotation-xml color-profile font-face font-face-src font-face-uri font-face-format font-face-name missing-glyph'.split(' '));
   const validName = (name: string) => /^[a-z][.0-9_a-z\xB7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}-]*$/u.test(name) && name.includes('-') && !reserved.has(name);
+  K.validName = validName;
   class CustomElementRegistry {
     define(name: any, ctor: any, o?: any) {
       name = String(name);
@@ -298,7 +300,8 @@ export function installHtml(win: any, host: any, K: any): void {
       }
       const attrs = cb.attributeChangedCallback ? ctor.observedAttributes : undefined;
       const observed = attrs === undefined ? [] : [...attrs].map(String);
-      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated, noInternals: ctor.disabledFeatures?.includes('internals') };
+      const disabled = Array.from(ctor.disabledFeatures ?? [], String);
+      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated, noInternals: disabled.includes('internals'), noShadow: disabled.includes('shadow') };
       defs.set(name, def);
       byCtor.set(ctor, def);
       K.ver++;

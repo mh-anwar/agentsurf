@@ -1149,6 +1149,8 @@ export function installNodes(win: any, host: any, K: any): void {
   // ───────────── Element ─────────────
   const NAME = /^[^\s"'<>/=\0]+$/;
   const lower = (el: any, k: any): string => (el[NS] === HTML ? String(k).toLowerCase() : String(k));
+  K.canShadow = (el: any) => el[NS] === HTML && !el[S.def]?.noShadow &&
+    (/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(el[TAG]) || (el[TAG]?.includes('-') && (!K.validName || K.validName(el[TAG]))));
   class Element extends Node {
     constructor(tok?: any, doc?: any, tag?: any, ns?: any, pre?: any) {
       super(tok, doc);
@@ -1341,6 +1343,7 @@ export function installNodes(win: any, host: any, K: any): void {
     attachShadow(o: any) {
       const t = this as any;
       if (!o || (o.mode !== 'open' && o.mode !== 'closed')) throw new TypeError("Failed to execute 'attachShadow' on 'Element': required member mode is undefined.");
+      if (!K.canShadow(t)) throw err('NotSupportedError', 'This element cannot host a shadow root.');
       if (o.slotAssignment !== undefined && !['named', 'manual'].includes(o.slotAssignment)) throw new TypeError('Invalid slot assignment mode.');
       if (t[SH]) {
         if (o.mode !== t[SH][ST].mode || !t[SH][ST].declared) throw err('NotSupportedError', 'Shadow root cannot be created on a host which already hosts a shadow tree.');

@@ -187,7 +187,9 @@ test('only opted-in HTML parsing attaches and serializes declarative shadow tree
     const markup = '<template shadowrootmode="open" shadowrootclonable shadowrootserializable><b>shadow</b></template>';
     host.innerHTML = markup;
     const inert = host.shadowRoot === null;
-    host.setHTMLUnsafe(markup);
-    const clone = host.cloneNode(true);
-    return [inert, clone.shadowRoot.textContent, host.innerHTML, host.getHTML({serializableShadowRoots:true}).includes('<b>shadow</b>')];
-  `, [true, 'shadow', '', true]));
+    host.setHTMLUnsafe('<section>' + markup + '</section>');
+    const section = host.firstChild;
+    const clone = section.cloneNode(true);
+    return [inert, clone.shadowRoot.textContent, section.innerHTML, section.getHTML({serializableShadowRoots:true}).includes('<b>shadow</b>'),
+      error(() => document.createElement('input').attachShadow({mode: 'open'}))];
+  `, [true, 'shadow', '', true, 'NotSupportedError']));

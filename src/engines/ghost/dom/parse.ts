@@ -515,12 +515,10 @@ export function installParser(win: any, host: any, K: any): void {
       if (t === 'script') stateOf(el)[this.context || !this.hooks ? 'started' : 'parsing'] = true;
       if (t === 'template' && ns === HTML && this.allowShadow) {
         const mode = attrOf(el, 'shadowrootmode')?.toLowerCase(),
-          parent = this.context && this.stack.length === 1 ? this.context : this.top;
+          parent = this.top;
         if (
           (mode === 'open' || mode === 'closed') &&
-          parent[N] === HTML &&
-          !parent[S.shadow] &&
-          (/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(parent[T]) || parent[T].includes('-'))
+          !parent[S.shadow] && K.canShadow(parent) && !K.shadowDisabled?.(parent)
         ) {
           const root = parent.attachShadow({
             mode, delegatesFocus: attrOf(el, 'shadowrootdelegatesfocus') !== null,
