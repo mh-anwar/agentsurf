@@ -125,11 +125,43 @@ export function installNodes(win: any, host: any, K: any): void {
   let watching = 0;
   const waiting = new Set<any>();
   let armed = false;
+  let observerId = 0;
+  const schedule = (o: any) => {
+    waiting.add(o);
+    if (armed) return;
+    armed = true;
+    Promise.resolve().then(flush);
+  };
+  // A subtree remains observed after detachment until the notification checkpoint.
+  const forget = (o: any, source?: any) => {
+    const list = o[ST].transient;
+    for (const x of list) {
+      if (source && x.source !== source) continue;
+      const l = x.node[OBS];
+      l.splice(l.indexOf(x), 1);
+      if (!l.length) x.node[OBS] = null;
+      list.delete(x);
+    }
+  };
+  const detached = (node: any) => {
+    for (let n = node[P]; n; n = n[P]) {
+      if (!n[OBS]) continue;
+      for (const reg of n[OBS]) {
+        if (!reg.opt.subtree) continue;
+        const { o, opt } = reg;
+        const x = { o, opt, node, source: reg.source || reg };
+        (node[OBS] ||= []).push(x);
+        o[ST].transient.add(x);
+        schedule(o);
+      }
+    }
+  };
   const flush = () => {
     armed = false;
-    const all = [...waiting];
+    const all = [...waiting].sort((a, b) => a[ST].id - b[ST].id);
     waiting.clear();
     for (const o of all) {
+      forget(o);
       const q = o[ST].queue;
       if (!q.length) continue;
       o[ST].queue = [];
@@ -141,24 +173,23 @@ export function installNodes(win: any, host: any, K: any): void {
     }
   };
   const queueRecord = (node: any, type: string, extra: any) => {
-    let told: Set<any> | null = null;
+    let told: Map<any, any> | null = null;
     for (let n = node; n; n = n[P]) {
       const l = n[OBS];
       if (!l) continue;
       for (const { o, opt } of l) {
         if ((n !== node && !opt.subtree) || !opt[type]) continue;
         if (type === 'attributes' && opt.attributeFilter && !opt.attributeFilter.includes(extra.attributeName)) continue;
-        if (told && told.has(o)) continue;
-        (told ||= new Set()).add(o);
         const old = type === 'attributes' ? opt.attributeOldValue : type === 'characterData' ? opt.characterDataOldValue : false;
+        if (told?.has(o)) {
+          if (old) told.get(o).oldValue = extra.oldValue;
+          continue;
+        }
         const rec = Object.create(MutationRecord.prototype);
+        (told ||= new Map()).set(o, rec);
         Object.assign(rec, { type, target: node, addedNodes: EMPTY, removedNodes: EMPTY, previousSibling: null, nextSibling: null, attributeName: null, attributeNamespace: null, ...extra, oldValue: old ? extra.oldValue : null });
         o[ST].queue.push(rec);
-        waiting.add(o);
-        if (!armed) {
-          armed = true;
-          Promise.resolve().then(flush);
-        }
+        schedule(o);
       }
     }
   };
@@ -167,7 +198,7 @@ export function installNodes(win: any, host: any, K: any): void {
   class MutationObserver {
     constructor(cb: any) {
       if (typeof cb !== 'function') throw new TypeError("Failed to construct 'MutationObserver': parameter 1 is not of type 'Function'.");
-      (this as any)[ST] = { cb, queue: [], nodes: new Set() };
+      (this as any)[ST] = { cb, id: ++observerId, queue: [], nodes: new Set(), transient: new Set() };
     }
     observe(node: any, o: any) {
       if (!node || node.nodeType === undefined) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': parameter 1 is not of type 'Node'.");
@@ -175,10 +206,15 @@ export function installNodes(win: any, host: any, K: any): void {
       if (opt.attributes === undefined && (opt.attributeOldValue !== undefined || opt.attributeFilter)) opt.attributes = true;
       if (opt.characterData === undefined && opt.characterDataOldValue !== undefined) opt.characterData = true;
       if (!opt.childList && !opt.attributes && !opt.characterData) throw new TypeError("Failed to execute 'observe' on 'MutationObserver': The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+      if ((!opt.attributes && (opt.attributeOldValue || opt.attributeFilter)) || (!opt.characterData && opt.characterDataOldValue))
+        throw new TypeError('Conflicting mutation observer options.');
+      if (opt.attributeFilter) opt.attributeFilter = Array.from(opt.attributeFilter, String);
       const l = node[OBS] || (node[OBS] = []);
-      const had = l.find((x: any) => x.o === this);
-      if (had) had.opt = opt;
-      else {
+      const had = l.find((x: any) => x.o === this && !x.source);
+      if (had) {
+        forget(this, had);
+        had.opt = opt;
+      } else {
         l.push({ o: this, opt });
         watching++;
       }
@@ -186,6 +222,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     disconnect() {
       const st = (this as any)[ST];
+      forget(this);
       for (const n of st.nodes) {
         const i = n[OBS].findIndex((x: any) => x.o === this);
         if (i >= 0) {
@@ -324,6 +361,7 @@ export function installNodes(win: any, host: any, K: any): void {
     const parent = node[P];
     const prev = node[PREV];
     const next = node[NEXT];
+    if (watching) detached(node);
     if (K.ranges) K.ranges.remove(node);
     if (K.iteratorRemoval) K.iteratorRemoval(node);
     unlink(node);
@@ -371,6 +409,7 @@ export function installNodes(win: any, host: any, K: any): void {
     if (!nodes.length) return node;
     if (node.nodeType === 11) {
       for (const n of nodes) {
+        if (watching) detached(n);
         if (K.ranges) K.ranges.remove(n);
         if (K.iteratorRemoval) K.iteratorRemoval(n);
         unlink(n);
@@ -517,6 +556,7 @@ export function installNodes(win: any, host: any, K: any): void {
       const next = old[NEXT] === node ? node[NEXT] : old[NEXT];
       const prev = old[PREV];
       const incoming = watching ? added(node) : null;
+      if (node[P]) take(node);
       if (node !== old) take(old, true);
       insert(this, node, next, true);
       if (incoming) queueRecord(this, 'childList', { addedNodes: incoming, removedNodes: node === old ? EMPTY : K.fixed([old]), previousSibling: prev, nextSibling: next });
@@ -947,8 +987,8 @@ export function installNodes(win: any, host: any, K: any): void {
       let next = this[NEXT];
       while (next && a.includes(next)) next = next[NEXT];
       const n = asNode(a, this[DOC]);
-      if (this[P] === p) take(this);
-      insert(p, n, next);
+      if (this[P] === p) Node.prototype.replaceChild.call(p, n, this);
+      else insert(p, n, next);
     },
     get nextElementSibling() {
       for (let c = (this as any)[NEXT]; c; c = c[NEXT]) if (c.nodeType === 1) return c;
@@ -1253,9 +1293,8 @@ export function installNodes(win: any, host: any, K: any): void {
       const p = (this as any)[P];
       if (!p) return;
       const f = K.fragment(String(v), p.nodeType === 1 ? p : (this as any)[DOC].createElement('body'));
-      const next = (this as any)[NEXT];
-      take(this);
-      insert(p, f, next);
+      if (p.nodeType === 9) throw err('NoModificationAllowedError', 'Cannot replace a document element.');
+      Node.prototype.replaceChild.call(p, f, this);
     }
     insertAdjacentElement(where: any, el: any) {
       return adjacent(this, where, el) ? el : null;

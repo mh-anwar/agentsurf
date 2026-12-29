@@ -96,3 +96,17 @@ test('a failed replacement leaves the tree intact and innerHTML queues one chang
     return [failure, records.length, records[0].removedNodes[0].textContent, records[0].addedNodes.length,
       el.compareDocumentPosition(other) !== other.compareDocumentPosition(el)];
   `, ['HierarchyRequestError', 1, 'old', 2, true]));
+
+test('an observer follows a detached subtree until delivery and merges old-value requests', () =>
+  check(`
+    const parent = document.createElement('div');
+    const child = parent.appendChild(document.createElement('span'));
+    const observer = new MutationObserver(() => {});
+    child.id = 'initial';
+    observer.observe(parent, { subtree: true, attributeOldValue: true });
+    observer.observe(child, { attributes: true });
+    child.remove();
+    child.id = 'next';
+    const records = observer.takeRecords();
+    return [records.length, records[0].oldValue];
+  `, [1, 'initial']));
