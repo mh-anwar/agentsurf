@@ -66,3 +66,19 @@ test('reflected keywords canonicalize on read and distinguish missing from inval
     button.formMethod = 'other';
     return [img.dir, img.getAttribute('dir'), mode, img.crossOrigin, img.loading, missing, button.formMethod];
   `, ['rtl', 'RTL', 'anonymous', null, 'eager', '', 'get']));
+
+test('editor ranges follow splits, character edits, normalization and removals', () =>
+  check(`
+    const el = document.createElement('article');
+    el.textContent = 'abcde';
+    const r = document.createRange();
+    r.setStart(el.firstChild, 1);
+    r.setEnd(el.firstChild, 4);
+    const tail = el.firstChild.splitText(2);
+    tail.insertData(1, 'X');
+    const before = String(r);
+    el.normalize();
+    const after = String(r);
+    el.replaceChildren();
+    return [before, after, r.collapsed, r.startContainer === el, r.startOffset];
+  `, ['bcXd', 'bcXd', true, true, 0]));

@@ -1388,11 +1388,75 @@ export function installWindow(win: any, host: any, K: any): void {
     }
     return w & 4 ? -1 : 1;
   };
+  // Index live endpoints by container. An edit only touches points on the
+  // affected nodes, and retaining a document never keeps its ranges alive.
+  const points = new WeakMap<object, Set<WeakRef<Point>>>();
+  const release = new FinalizationRegistry<WeakRef<Point>>((ref) => {
+    // The reference has already cleared. Its set is held weakly by the node.
+    buckets.get(ref)?.delete(ref);
+  });
+  const buckets = new WeakMap<WeakRef<Point>, Set<WeakRef<Point>>>();
+  class Point {
+    node: any;
+    at = 0;
+    #ref = new WeakRef(this);
+    constructor() {
+      release.register(this, this.#ref);
+      this.move(win.document, 0);
+      K.ranges = edits;
+    }
+    move(node: any, at: number) {
+      if (this.node !== node) {
+        buckets.get(this.#ref)?.delete(this.#ref);
+        let set = points.get(node);
+        if (!set) points.set(node, set = new Set());
+        set.add(this.#ref);
+        buckets.set(this.#ref, set);
+        this.node = node;
+      }
+      this.at = at;
+    }
+  }
+  const update = (node: any, fn: (p: Point) => void) => {
+    const set = points.get(node);
+    if (set) for (const ref of set) {
+      const p = ref.deref();
+      if (p) fn(p);
+    }
+  };
+  const edits = {
+    insert(ref: any, count: number) {
+      let i: number | undefined;
+      update(ref[P], p => { if (p.at > (i ??= indexIn(ref))) p.at += count; });
+    },
+    remove(n: any) {
+      let i: number | undefined;
+      update(n[P], p => { if (p.at > (i ??= indexIn(n))) p.at--; });
+      for (let x = n; x; x = after(x, n)) {
+        if (points.has(x)) update(x, p => p.move(n[P], i ??= indexIn(n)));
+      }
+    },
+    data(n: any, i: number, count: number, added: number) {
+      update(n, p => {
+        if (p.at > i) p.at = p.at <= i + count ? i : p.at + added - count;
+      });
+    },
+    split(n: any, at: number, tail: any) {
+      update(n, p => { if (p.at > at) p.move(tail, p.at - at); });
+      update(n[P], p => { if (p.at === indexIn(tail)) p.at++; });
+    },
+    merge(n: any, prev: any) {
+      update(n, p => p.move(prev, prev[DATA].length - n[DATA].length + p.at));
+      update(n[P], p => { if (p.at === indexIn(n)) p.move(prev, prev[DATA].length - n[DATA].length); });
+    },
+  };
   class Range {
-    startContainer: any = win.document;
-    startOffset = 0;
-    endContainer: any = win.document;
-    endOffset = 0;
+    #start = new Point();
+    #end = new Point();
+    get startContainer() { return this.#start.node; }
+    get endContainer() { return this.#end.node; }
+    get startOffset() { return this.#start.at; }
+    get endOffset() { return this.#end.at; }
     get collapsed() {
       return this.startContainer === this.endContainer && this.startOffset === this.endOffset;
     }
@@ -1402,13 +1466,11 @@ export function installWindow(win: any, host: any, K: any): void {
       return n;
     }
     setStart(n: any, i: any) {
-      this.startOffset = offset(n, i);
-      this.startContainer = n;
+      this.#start.move(n, offset(n, i));
       if (n.getRootNode() !== this.endContainer.getRootNode() || order(n, this.startOffset, this.endContainer, this.endOffset) > 0) this.collapse(true);
     }
     setEnd(n: any, i: any) {
-      this.endOffset = offset(n, i);
-      this.endContainer = n;
+      this.#end.move(n, offset(n, i));
       if (n.getRootNode() !== this.startContainer.getRootNode() || order(this.startContainer, this.startOffset, n, this.endOffset) > 0) this.collapse(false);
     }
     setStartBefore(n: any) {
@@ -1424,20 +1486,25 @@ export function installWindow(win: any, host: any, K: any): void {
       this.setEnd(n[P], indexIn(n) + 1);
     }
     collapse(start?: any) {
-      if (start) [this.endContainer, this.endOffset] = [this.startContainer, this.startOffset];
-      else [this.startContainer, this.startOffset] = [this.endContainer, this.endOffset];
+      if (start) this.#end.move(this.startContainer, this.startOffset);
+      else this.#start.move(this.endContainer, this.endOffset);
     }
     selectNode(n: any) {
       const i = indexIn(n);
-      Object.assign(this, { startContainer: n[P], startOffset: i, endContainer: n[P], endOffset: i + 1 });
+      this.#start.move(n[P], i);
+      this.#end.move(n[P], i + 1);
     }
     selectNodeContents(n: any) {
       offset(n, 0);
-      Object.assign(this, { startContainer: n, startOffset: 0, endContainer: n, endOffset: length(n) });
+      this.#start.move(n, 0);
+      this.#end.move(n, length(n));
     }
     cloneRange() {
       const { startContainer, startOffset, endContainer, endOffset } = this;
-      return Object.assign(new Range(), { startContainer, startOffset, endContainer, endOffset });
+      const copy = new Range();
+      copy.#start.move(startContainer, startOffset);
+      copy.#end.move(endContainer, endOffset);
+      return copy;
     }
     compareBoundaryPoints(how: any, r: any) {
       how &= 65535;
@@ -1517,7 +1584,8 @@ export function installWindow(win: any, host: any, K: any): void {
       let { startContainer: c, startOffset: i } = this;
       const was = this.collapsed;
       if (c[DATA] !== undefined) {
-        const ref = i ? c.splitText(i) : c;
+        if (c.nodeType !== 3 || !c[P]) throw err('HierarchyRequestError', 'Cannot insert here.');
+        const ref = c.splitText(i);
         c = c[P];
         i = indexIn(ref);
       }
@@ -1564,7 +1632,7 @@ export function installWindow(win: any, host: any, K: any): void {
   expose('StaticRange', class {});
   win.Document.prototype.createRange = function () {
     const range = new Range();
-    range.startContainer = range.endContainer = this;
+    range.setStart(this, 0);
     return range;
   };
   class Selection {

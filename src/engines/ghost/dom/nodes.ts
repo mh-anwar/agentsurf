@@ -314,6 +314,7 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   /** the parser's way in: no checks, no records, nothing told twice */
   K.append = (parent: any, node: any, ref?: any) => {
+    if (ref && K.ranges) K.ranges.insert(ref, 1);
     link(parent, node, ref || null);
     K.ver++;
     if (parent[ON]) tellIn(connect(node));
@@ -323,6 +324,7 @@ export function installNodes(win: any, host: any, K: any): void {
     const parent = node[P];
     const prev = node[PREV];
     const next = node[NEXT];
+    if (K.ranges) K.ranges.remove(node);
     if (K.iteratorRemoval) K.iteratorRemoval(node);
     unlink(node);
     K.ver++;
@@ -352,12 +354,14 @@ export function installNodes(win: any, host: any, K: any): void {
     if (!nodes.length) return node;
     if (node.nodeType === 11) {
       for (const n of nodes) {
+        if (K.ranges) K.ranges.remove(n);
         if (K.iteratorRemoval) K.iteratorRemoval(n);
         unlink(n);
       }
       if (watching) queueRecord(node, 'childList', { removedNodes: K.fixed(nodes) });
     } else if (node[P]) take(node);
     const doc = parent.nodeType === 9 ? parent : parent[DOC];
+    if (ref && K.ranges) K.ranges.insert(ref, nodes.length);
     const prev = ref ? ref[PREV] : parent[LAST];
     for (const n of nodes) {
       if (n[DOC] !== doc) adopt(n, doc);
@@ -452,7 +456,7 @@ export function installNodes(win: any, host: any, K: any): void {
       const s = v === null || v === undefined ? '' : String(v);
       const t = this as any;
       // one text child: the usual case of a counter or a label
-      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && t[TAG] !== 'script' && t[TAG] !== 'style') {
+      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && !K.ranges && t[TAG] !== 'script' && t[TAG] !== 'style') {
         const n = new Text(TOKEN, t[DOC]);
         n[DATA] = s;
         unlink(t[FIRST]);
@@ -483,7 +487,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     replaceChild(node: any, old: any) {
       if (!old || old[P] !== this) throw err('NotFoundError', 'The node to be replaced is not a child of this node.');
-      if (node === old) return old;
+      if (node === old && !K.ranges && !K.iteratorRemoval) return old;
       const next = old[NEXT] === node ? node[NEXT] : old[NEXT];
       if (node && node[FIRST] && contains(node, this)) throw err('HierarchyRequestError', 'The new child element contains the parent.');
       take(old);
@@ -538,7 +542,8 @@ export function installNodes(win: any, host: any, K: any): void {
         if (n.nodeType === 3) {
           if (!n[DATA]) take(n);
           else if (n[PREV] && n[PREV].nodeType === 3) {
-            n[PREV].data += n[DATA];
+            n[PREV].appendData(n[DATA]);
+            if (K.ranges) K.ranges.merge(n, n[PREV]);
             take(n);
           }
         } else n.normalize();
@@ -581,9 +586,13 @@ export function installNodes(win: any, host: any, K: any): void {
       return (this as any)[DATA];
     }
     set data(v: any) {
+      this.#change(0, this.length, v === null ? '' : String(v));
+    }
+    #change(i: number, count: number, s: string) {
       const t = this as any;
       const old = t[DATA];
-      t[DATA] = v === null ? '' : String(v);
+      t[DATA] = old.slice(0, i) + s + old.slice(i + count);
+      if (K.ranges) K.ranges.data(t, i, count, s.length);
       K.ver++;
       if (watching) queueRecord(t, 'characterData', { oldValue: old });
       if (t[P] && K.childrenChanged) K.childrenChanged(t[P]);
@@ -604,10 +613,12 @@ export function installNodes(win: any, host: any, K: any): void {
       return (this as any)[DATA].length;
     }
     appendData(s: any) {
-      this.data += String(s);
+      this.#change(this.length, 0, String(s));
     }
     substringData(o: any, n: any) {
-      return this.data.substr(o, n);
+      o >>>= 0;
+      if (o > this.length) throw err('IndexSizeError', 'Invalid character offset.');
+      return this.data.slice(o, o + (n >>> 0));
     }
     insertData(o: any, s: any) {
       this.replaceData(o, 0, s);
@@ -617,8 +628,9 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     replaceData(o: any, n: any, s: any) {
       const d = this.data;
+      o >>>= 0;
       if (o > d.length) throw err('IndexSizeError', 'The offset is greater than the node\'s length.');
-      this.data = d.slice(0, o) + String(s) + d.slice(+o + +n);
+      this.#change(o, Math.min(n >>> 0, d.length - o), String(s));
     }
   }
   expose('CharacterData', CharacterData);
@@ -636,10 +648,14 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     splitText(o: any) {
       const d = this.data;
+      o >>>= 0;
       if (o > d.length) throw err('IndexSizeError', 'The offset is larger than the Text node\'s length.');
       const n = (this as any)[DOC].createTextNode(d.slice(o));
-      if ((this as any)[P]) insert((this as any)[P], n, (this as any)[NEXT]);
-      this.data = d.slice(0, o);
+      if ((this as any)[P]) {
+        insert((this as any)[P], n, (this as any)[NEXT]);
+        if (K.ranges) K.ranges.split(this, o, n);
+      }
+      this.deleteData(o, d.length - o);
       return n;
     }
     get assignedSlot() {
