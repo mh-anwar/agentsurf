@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { exampleHtml, exampleTimeline } from '../src/capture/example.ts';
+import { findBrowser } from '../src/engines/chrome/launch.ts';
 import { chordEvents, launch, parseChord } from '../src/engines/chrome/index.ts';
 
 type Cue = { at: number; down?: string; up?: string; press?: string };
@@ -28,7 +29,7 @@ test('the six-second example has ordered, balanced keyboard input', () => {
   assert.ok(cues.some(c => c.press === 'Space'));
 });
 
-test('the standalone page replays the same pixels across frame cadences and responds to both keys', async t => {
+test('the standalone page replays the same pixels across frame cadences and responds to both keys', { skip: !findBrowser() }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'agentsurf-example-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'example.html');

@@ -53,9 +53,19 @@ expect('Saturday 10 am to 4 pm')
 `,
 };
 
-function shellPath(dir: string): string {
+export function shellPath(dir: string): string {
   if (process.platform === 'win32') return '"' + dir + '"';
   return /^[\w./-]+$/.test(dir) ? dir : "'" + dir.replaceAll("'", "'\\''") + "'";
+}
+
+export function writeExample(dir: string, files: Record<string, string>): void {
+  mkdirSync(dir, { recursive: true });
+  // Include dangling symlinks in the preflight and keep exclusive writes for races.
+  const paths = Object.entries(files).map(([name, text]) => ({ path: join(dir, name), text }));
+  for (const { path } of paths) {
+    if (lstatSync(path, { throwIfNoEntry: false })) throw new Error(`${path} already exists. Nothing was written. Choose another directory`);
+  }
+  for (const { path, text } of paths) writeFileSync(path, text, { flag: 'wx' });
 }
 
 export async function starterCommand(argv: string[]): Promise<number> {
@@ -70,18 +80,9 @@ export async function starterCommand(argv: string[]): Promise<number> {
   }
 
   try {
-    mkdirSync(dir, { recursive: true });
-    // Check both names (including dangling symlinks) before creating either. Keep exclusive writes for races.
-    const paths = Object.entries(files).map(([name, text]) => ({ path: join(dir, name), text }));
-    for (const { path } of paths) {
-      if (lstatSync(path, { throwIfNoEntry: false })) {
-        console.error(`agentsurf init: ${path} already exists. Nothing was written. Choose another directory.`);
-        return 1;
-      }
-    }
-    for (const { path, text } of paths) writeFileSync(path, text, { flag: 'wx' });
+    writeExample(dir, files);
   } catch (e) {
-    console.error(`agentsurf init: ${(e as Error).message}. Choose a writable directory.`);
+    console.error(`agentsurf init: ${(e as Error).message}.`);
     return 1;
   }
 

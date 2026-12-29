@@ -28,6 +28,7 @@ const createAgentsurf = async (c: AgentsurfConfig) => (await import('./index.ts'
 const HELP = `agentsurf ${VERSION} - a browser for agents
 
   agentsurf demo                  try a local example without changing any settings
+  agentsurf capture --example     make an editable local animation and timed inputs for MP4 or JPEG (capture --help)
   agentsurf init [directory]      create an editable local example and two tests (default agentsurf-example)
   agentsurf help web              how to write a program (help topics lists focused guides, e.g. help shot)
   agentsurf setup                 register agentsurf with every coding agent on this machine (Claude Code, Codex,
@@ -82,6 +83,12 @@ async function main() {
   }
   // (`run` counts itself, in run.ts)
   if (!f.help && !f.version && /^(?:mcp|serve|test|demo|setup|install)$/.test(cmd) && !f['dry-run'] && !f.remove) countUse(cmd === 'mcp' || cmd === 'serve' ? 'mcp' : 'cli');
+
+  if (cmd === 'capture') {
+    const { captureCommand } = await import('./capture/cli.ts');
+    process.exitCode = await captureCommand(argv.filter((_, i) => i !== argv.indexOf('capture')));
+    return;
+  }
 
   if (cmd === 'init') {
     const { starterCommand } = await import('./starter.ts');

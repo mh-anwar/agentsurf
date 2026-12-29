@@ -82,6 +82,9 @@ try {
     assert.equal(result.ok, true, result.text);
     assert.equal(result.text, 'ok');
     assert.equal(result.stats.tier, 'wire');
+    const checked = await session.run(steps().expectText('It works from a clean machine'), { evidence: true });
+    assert.ok(checked.evidence?.some(e => e.kind === 'expect' && e.passed && e.step === 1));
+    assert.equal('evidence' in result, false);
     const child = await session.fork();
     assert.equal((await child.run('view()')).ok, false);
   } finally {
@@ -151,7 +154,14 @@ try {
   local('init', 'Library example');
   assert.match(local('test', 'Library example', '--no-browser', '--no-exec'), /2 passed/);
   assert.match(local('run', '--open-file', join('Library example', 'library.html'), "expect('Sunday closed')"), /ok/);
-  console.log('Minimal package passed local diagnostics, starter tests and a temporary file session');
+  local('capture', '--example', 'Reef demo');
+  const plan = JSON.parse(local('capture', 'Reef demo/index.html', '--timeline', 'Reef demo/timeline.json',
+    '--out', 'reef.mp4', '--dry-run', '--json'));
+  assert.equal(plan.frames, 144);
+  assert.equal(plan.events, 6);
+  assert.equal(existsSync(join(lean, 'reef.mp4')), false);
+  assert.equal(JSON.parse(local('capture', '--schema')).type, 'array');
+  console.log('Minimal package passed diagnostics, starter tests, a temporary file session and offline capture planning');
 
   mkdirSync(join(home, '.cursor'));
   mkdirSync(join(home, '.codex'));
