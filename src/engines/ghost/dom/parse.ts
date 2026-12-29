@@ -391,7 +391,10 @@ export function installParser(win: any, host: any, K: any): void {
         this.rawTag = '';
         if (this.stack.length > 1) {
           const el = this.pop();
-          if (tag === 'script' && !this.context && !stateOf(el).started && el[S.on] && this.hooks?.script?.(el)) this.blocked = true;
+          if (tag === 'script' && !this.context && !stateOf(el).started) {
+            stateOf(el).parsing = false;
+            if (el[S.on] && this.hooks?.script?.(el)) this.blocked = true;
+          }
         }
       } else if (this.phase === 'body' && !this.mode && this.current[N] === HTML) {
         // Avoid the insertion-mode dispatcher for the most frequent in-body tokens.
@@ -507,7 +510,8 @@ export function installParser(win: any, host: any, K: any): void {
       if (t === 'p' && ns === HTML) this.paragraphs++;
       const el = K.create(this.doc, t, ns, null, true);
       if (attrs.length) attributes(el, attrs);
-      if (t === 'script' && (this.context || !this.hooks || this.templates.length)) stateOf(el).started = true;
+      // a script the parser makes waits for its end tag; one in a <template> runs once it is cloned into the page
+      if (t === 'script') stateOf(el)[this.context || !this.hooks ? 'started' : 'parsing'] = true;
       if (t === 'template' && ns === HTML && !this.context) {
         const mode = attrOf(el, 'shadowrootmode')?.toLowerCase(),
           parent = this.top;

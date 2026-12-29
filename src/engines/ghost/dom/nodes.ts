@@ -1361,8 +1361,13 @@ export function installNodes(win: any, host: any, K: any): void {
       this.innerHTML = v;
     }
     get activeElement() {
-      const a = (this as any)[DOC][ST].active;
-      return a && a.getRootNode() === this ? a : null;
+      // the focused element as this tree sees it: itself, or the host around it in here
+      for (let a = (this as any)[DOC][ST].active; a; ) {
+        const r = a.getRootNode();
+        if (r === this) return a;
+        a = r[HOST];
+      }
+      return null;
     }
     get styleSheets() {
       return K.sheetList(this);
