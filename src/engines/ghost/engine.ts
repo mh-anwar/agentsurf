@@ -61,7 +61,7 @@ function findChild(override?: string): string | null {
 function readable(child: string, nodeModules: string): string[] {
   const dir = path.dirname(child);
   const own = child.endsWith('.ts') ? path.resolve(dir, '../..') + path.sep : dir + path.sep;
-  const out = [own, nodeModules];
+  const out = nodeModules ? [own, nodeModules] : [own];
   for (let d = path.resolve(own); ; d = path.dirname(d)) {
     if (existsSync(path.join(d, 'package.json'))) {
       out.push(path.join(d, 'package.json'));
@@ -75,11 +75,16 @@ const MAX_HOPS = 8;
 const GRACE_MS = 5000;
 const ERR_CODES = new Set<ErrCode>(['stale', 'timeout', 'net', 'blocked', 'policy', 'unsupported', 'gone', 'bad_request', 'too_large', 'internal']);
 
-function jsdomDir(): string | null {
+/** run pages on jsdom instead of our own DOM, to compare the two */
+const onJsdom = () => process.env.AGENTSURF_GHOST_DOM === 'jsdom';
+
+/** the node_modules a page process reads packages from: jsdom, or from source the one with the entity table; none for a bundle */
+function modulesDir(child: string | null): string | null {
+  const name = onJsdom() ? 'jsdom' : 'entities';
+  if (!onJsdom() && child && !child.endsWith('.ts')) return '';
   try {
-    const req = createRequire(import.meta.url);
-    // <node_modules>/jsdom/lib/api.js -> <node_modules>
-    return path.dirname(path.dirname(path.dirname(req.resolve('jsdom'))));
+    const at = createRequire(import.meta.url).resolve(name);
+    return at.slice(0, at.lastIndexOf(path.join('node_modules', name)) + 'node_modules'.length);
   } catch {
     return null;
   }
@@ -127,7 +132,7 @@ class Proc {
       serialization: 'advanced',
       // AGENTSURF_GHOST_DEBUG=1 shows page-process stderr (crash traces) instead of keeping a tail
       stdio: ['ignore', 'ignore', process.env.AGENTSURF_GHOST_DEBUG ? 'inherit' : 'pipe', 'ipc'],
-      env: { NODE_ENV: 'production' },
+      env: { NODE_ENV: 'production', ...(onJsdom() ? { AGENTSURF_GHOST_DOM: 'jsdom' } : {}) },
     });
     this.child.stderr?.on('data', (d: Buffer) => {
       this.stderr = (this.stderr + d.toString('utf8')).slice(-4000);
@@ -310,18 +315,12 @@ export class GhostEngine implements Engine {
     this.opts = opts;
     this.fetchFn = opts.fetch ?? defaultFetch();
     this.limits = { ...DEFAULT_LIMITS, ...(opts.limits || {}) };
-    this.nodeModules = jsdomDir();
     this.child = findChild(opts.childPath);
+    this.nodeModules = modulesDir(this.child);
   }
 
   async available(): Promise<boolean> {
-    if (!this.nodeModules || !this.child) return false;
-    try {
-      createRequire(import.meta.url).resolve('jsdom');
-      return true;
-    } catch {
-      return false;
-    }
+    return this.nodeModules !== null && !!this.child;
   }
 
   live(sessionId: string): boolean {
@@ -468,7 +467,7 @@ export class GhostEngine implements Engine {
   }
 
   private spawn(): Proc {
-    if (!this.nodeModules || !this.child) throw new AwError('unsupported', 'the ghost engine is not available here (jsdom or its page process is missing)');
+    if (this.nodeModules === null || !this.child) throw new AwError('unsupported', 'the ghost engine is not available here (its page process is missing)');
     const p = new Proc(this.child, this.opts.memoryMb ?? 256, this.nodeModules, this.opts.execArgv);
     this.procs.add(p);
     p.exited.then(() => {
@@ -505,7 +504,7 @@ export class GhostEngine implements Engine {
       await p.ready;
     } catch {
       this.counters.crashes++;
-      throw new AwError('internal', 'could not start a page process', 'is jsdom installed? Node >= 22.15 with --experimental-vm-modules support is needed');
+      throw new AwError('internal', 'could not start a page process', 'Node >= 22.15 with --experimental-vm-modules support is needed');
     }
     return p;
   }

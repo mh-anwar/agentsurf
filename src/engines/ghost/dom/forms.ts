@@ -124,7 +124,10 @@ export function installForms(win: any, host: any, K: any): void {
     set value(v: any) {
       const t = typeOf(this);
       v = v === null ? '' : String(v);
-      if (/^(checkbox|radio|hidden|submit|image|reset|button)$/.test(t)) return void setAttr(this, 'value', v);
+      if (/^(checkbox|radio|hidden|submit|image|reset|button)$/.test(t)) {
+        setAttr(this, 'value', v);
+        return;
+      }
       if (t === 'file') {
         if (v) throw err('InvalidStateError', 'This input element accepts a filename, which may only be programmatically set to the empty string.');
         stateOf(this).files = undefined;

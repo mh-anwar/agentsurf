@@ -49,7 +49,7 @@ export function decodeHtml(msg: Pick<LoadMsg, 'html' | 'contentType'>): string {
   if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) label = 'utf-8';
   else if (b[0] === 0xff && b[1] === 0xfe) label = 'utf-16le';
   else if (b[0] === 0xfe && b[1] === 0xff) label = 'utf-16be';
-  label ??= /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(b.latin1Slice(0, 1024))?.[1] ?? 'utf-8';
+  label ??= /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(b.toString('latin1', 0, 1024))?.[1] ?? 'utf-8';
   try {
     return new TextDecoder(label).decode(b);
   } catch {
@@ -111,7 +111,7 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
 
   // ───────────── crypto.subtle: the keys stay here ─────────────
   const keys: CryptoKey[] = [];
-  const isKey = (v: any): v is CryptoKey => v instanceof webcrypto.CryptoKey;
+  const isKey = (v: any): v is CryptoKey => v instanceof (webcrypto as any).CryptoKey;
   const keyJson = (k: CryptoKey) => {
     keys.push(k);
     const alg: any = { ...k.algorithm };
