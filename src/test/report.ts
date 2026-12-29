@@ -7,6 +7,8 @@ import { flakyNote } from './retry.ts';
 
 export interface Summary {
   ok: boolean;
+  /** Set if an explicitly requested HTML report could not be written. */
+  reportError?: string;
   /** the agentsurf build that ran the tests (0.1.0+commit) */
   agentsurf?: string;
   /** tests by the engine their last page was on */
@@ -91,7 +93,31 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
   return out.join('\n');
 }
 
-const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Reports contain excerpts and code as well as whole URLs. Keep the route and parameter
+// names for diagnosis, but never depend on a list of sensitive key names. Do this before
+// HTML escaping so separators in the original text are still unambiguous.
+function reportText(text: string): string {
+  if (!/[?#@&]/.test(text)) return text;
+  // Quoted URL arguments can contain spaces and escaped quotes. A bare web URL can
+  // contain apostrophes. Elsewhere, consider one word at a time for relative references.
+  const parts = /(?<!\\)(["'\x60])((?:\w+:\/\/|\.{0,2}\/|[^\s<>"'\x60?#]*[?#](?=\S))(?:\\.|[^\\\r\n])*?)\1|(?:\w+:)?\/\/[^\s<>"\x60]+|[^\s<>"'\x60]+/g;
+  return text.replace(parts, (match, quote = '', address: string | undefined, index: number) => {
+    const word = (address ?? match).replace(/(\\?\/\\?\/)[^/\\?#]*@/g, '$1***@');
+    const start = word.search(/[?#]|&[\w.%+\[\]~-]+=/);
+    if (start < 0 || start === word.length - 1) return quote + word + quote;
+    // Preserve ordinary references such as "Order #42" and explicit CSS selectors.
+    if (!quote && /^#\d+[.,:]?$/.test(word) && index && /\s/.test(text[index - 1])) return match;
+    if (/^#[\w-]+$/.test(word) && /(?:\bcss\s*=|\bquerySelector(?:All)?\()\s*$/i.test(text.slice(Math.max(0, index - 40), index))) return match;
+    const fragment = word.indexOf('#', start);
+    const query = word.slice(start, fragment < 0 ? undefined : fragment);
+    const masked = query.replace(/([?&])([^&]*)/g, (_, separator, field: string) => {
+      const key = field.match(/^(?:amp;)?[\w.%+\[\]~-]+=/)?.[0] ?? '';
+      return separator + key + '***';
+    });
+    return quote + word.slice(0, start) + masked + (fragment < 0 ? '' : '#***') + quote;
+  });
+}
+const esc = (x: string) => reportText(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const labels = { all: 'All tests', failed: 'Failed', flaky: 'Flaky', passed: 'Passed', skipped: 'Skipped' };
 const order = Object.keys(labels) as (keyof typeof labels)[];
 const status = (t: TestResult): keyof typeof labels => t.skipped ? 'skipped' : !t.ok ? 'failed' : t.flaky ? 'flaky' : 'passed';
@@ -99,24 +125,28 @@ const count = (n: number, noun: string) => n + ' ' + noun + (n === 1 ? '' : 's')
 const duration = (ms: number) => ms < 60_000 ? secs(ms) : `${Math.floor(ms / 60_000)}m ${Math.floor(ms / 1000) % 60}s`;
 
 // saveShot writes siblings of index.html. HTML escaping alone would still allow a URL as an href.
-function attachment(file: string, label: string): string {
+function attachment(file: string, label: string, embedded?: Map<string, string>): string {
   if (!/^[a-z0-9_-]+\.(?:png|jpe?g|webp|pdf)$/i.test(file)) return '';
   const caption = esc(label || 'Screenshot');
+  const data = embedded?.get(file);
+  if (data && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(data)) {
+    return `<figure><a href="#preview" data-download="${file}" aria-label="Open ${caption}"><img loading="lazy" src="${data}" alt="${caption}"></a><figcaption>${caption}</figcaption></figure>`;
+  }
   const content = /\.pdf$/i.test(file) ? 'Open PDF' : `<img loading="lazy" src="${file}" alt="${caption}">`;
   return `<figure><a href="${file}" aria-label="Open ${caption}">${content}</a><figcaption>${caption}</figcaption></figure>`;
 }
 
-function resultRow(t: TestResult, index: number, open: boolean): string {
+function resultRow(t: TestResult, index: number, open: boolean, embedded?: Map<string, string>): string {
   const state = status(t);
   const flaky = state === 'flaky';
   const f = flaky ? t.firstFailure : t.failure;
   const engine = (t.engines ?? (t.engine ? [t.engine] : [])).join(' → ');
-  const shots = (t.shots ?? []).map(x => attachment(x.file, x.label)).join('') +
-    (t.shot ? attachment(t.shot, 'Final screen') : '');
+  const shots = (t.shots ?? []).map(x => attachment(x.file, x.label, embedded)).join('') +
+    (t.shot ? attachment(t.shot, 'Final screen', embedded) : '');
   const facts = [];
   if (flaky) facts.push(flakyNote(t).replace(/:.*$/s, ''));
-  if (!flaky && t.runs && t.runs > 1) facts.push(count(t.runs, 'run'));
-  if ((!flaky || t.runs) && t.attempts && t.attempts > 1) facts.push(count(t.attempts, 'attempt'));
+  if (!t.skipped && !flaky && t.runs && t.runs > 1) facts.push(count(t.runs, 'run'));
+  if (!t.skipped && (!flaky || t.runs) && t.attempts && t.attempts > 1) facts.push(count(t.attempts, 'attempt'));
   if (t.emulation) facts.push(t.emulation);
   const block = (heading: string, text?: string) => text?.trim() ? `<h3>${heading}</h3><pre>${esc(text)}</pre>` : '';
   const diagnosis = [
@@ -134,7 +164,7 @@ function resultRow(t: TestResult, index: number, open: boolean): string {
   <span class="badge">${labels[state]}</span>
   <h2>${esc(t.name)}</h2> <span class="path">${esc(t.file)}:${f?.line || t.line}</span>
   <span class="engine">${esc(engine)}</span>
-  <span class="steps">${count(t.steps, 'step')}</span>
+  <span class="steps">${t.skipped ? '' : count(t.steps, 'step')}</span>
   <span class="time">${duration(t.ms)}</span>
 </summary>
 <div class="body">
@@ -144,10 +174,10 @@ function resultRow(t: TestResult, index: number, open: boolean): string {
 }
 
 /** --report stays readable as a local file with scripting disabled. Only static code goes in the script. */
-export function htmlReport(s: Summary): string {
+export function htmlReport(s: Summary, embedded?: Map<string, string>): string {
   const tests = s.tests.map((t, index) => ({ t, index, state: status(t) }));
   tests.sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));
-  const rows = tests.map(({ t, index, state }, i) => resultRow(t, index, i === 0 && (state === 'failed' || state === 'flaky')));
+  const rows = tests.map(({ t, index, state }, i) => resultRow(t, index, i === 0 && (state === 'failed' || state === 'flaky'), embedded));
   const counts = { all: tests.length, failed: s.failed, flaky: s.flaky ?? 0, passed: s.passed, skipped: s.skipped };
   const filters = order.map(k =>
     `<button class="${k}" data-filter="${k}" aria-pressed="${k === 'all'}"><span>${labels[k]}</span> <strong>${counts[k]}</strong></button>`);
@@ -157,7 +187,7 @@ export function htmlReport(s: Summary): string {
   const hash = createHash('sha256').update(reportScript).digest('base64');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-${hash}'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${hash}'">
 <title>agentsurf test report</title><style>${reportStyle}</style></head>
 <body><header><div class="wrap">
   <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34"><rect width="34" height="34" rx="9" fill="#234b9a"/>
@@ -260,14 +290,22 @@ document.addEventListener('keydown', event => {
     input.select();
   }
 });
+for (const link of results.querySelectorAll('a[data-download]')) {
+  link.download = link.dataset.download;
+  link.href = link.querySelector('img').src;
+}
 if (viewer.showModal) {
   results.onclick = event => {
     const link = event.target.closest('a');
     const img = link?.querySelector('img');
     if (!img || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    viewer.querySelector('img').src = link.href;
-    viewer.querySelector('a').href = link.href;
+    const original = viewer.querySelector('a');
+    viewer.querySelector('img').src = img.src;
+    original.href = img.src;
+    original.textContent = link.download ? 'Save original' : 'Open original';
+    if (link.download) original.download = link.download;
+    else original.removeAttribute('download');
     viewer.querySelector('img').alt = img.alt;
     document.querySelector('#caption').textContent = img.alt;
     viewer.showModal();

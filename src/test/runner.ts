@@ -884,7 +884,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
       for (const m of r.text.matchAll(/^note: (profile '.*' has no cookies for .*)$/gm)) (res.warnings ??= []).push(m[1]);
       // a step that downloaded a file: ${download.name}, ${download.path}, ${download.bytes}; expect(download='…') checks it
-      for (const m of r.text.matchAll(/downloaded (.+?): (\S+) \((\d+) bytes\)/g)) {
+      for (const m of r.text.matchAll(/downloaded ([^\r\n]+?): ([^\r\n]+?) \((\d+) bytes\)/g)) {
         vars['download.name'] = m[1];
         vars['download.path'] = m[2];
         vars['download.bytes'] = m[3];
@@ -1060,6 +1060,8 @@ let shotCounter = 0;
 /** Move a saved screenshot into the report folder under a name that says which test it is from. */
 function saveShot(dir: string, from: string, label: string): string {
   mkdirSync(dir, { recursive: true });
+  // Parameterized test names can contain URLs. Keep credentials and URL parameters out of filenames too.
+  if (/[?#@&]/.test(label)) label = 'screenshot';
   const name = `${String(++shotCounter).padStart(3, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'test'}${extname(from) || '.jpg'}`;
   copyFileSync(from, join(dir, name), constants.COPYFILE_EXCL);
   rmSync(from, { force: true });
