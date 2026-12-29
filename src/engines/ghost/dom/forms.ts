@@ -808,6 +808,7 @@ export function installForms(win: any, host: any, K: any): void {
   };
 
   // ───────────── FormData ─────────────
+  const usv = (value: any): string => (String(value) as any).toWellFormed();
   class FormData {
     constructor(form?: any, by?: any) {
       const l: [string, any][] = [];
@@ -815,10 +816,10 @@ export function installForms(win: any, host: any, K: any): void {
       if (form === undefined) return;
       if (!form || form[TAG] !== 'form') throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
       validateSubmitter(form, by);
-      const put = (k: string, v: any) => l.push([k.toWellFormed(), typeof v === 'string' ? v.toWellFormed() : v]);
+      const put = (k: string, v: any) => l.push([usv(k), typeof v === 'string' ? usv(v) : v]);
       for (const el of controls(form, by)) {
         if (K.isDisabled(el) || (el[P] && el.closest('datalist'))) continue;
-        const name = (attrOf(el, 'name') || '').toWellFormed();
+        const name = usv(attrOf(el, 'name') || '');
         const t = el.type;
         if (el[DEF] && el[DEF].form) {
           const v = el[ST] && el[ST].formValue;
@@ -854,31 +855,31 @@ export function installForms(win: any, host: any, K: any): void {
       fire(form, 'formdata', { bubbles: true, formData: this }, win.FormDataEvent);
     }
     append(k: any, v: any, file?: any) {
-      (this as any)[ST].push([String(k).toWellFormed(), entry(v, file)]);
+      (this as any)[ST].push([usv(k), entry(v, file)]);
     }
     set(k: any, v: any, file?: any) {
       const l = (this as any)[ST];
-      k = String(k).toWellFormed();
+      k = usv(k);
       const i = l.findIndex((x: any) => x[0] === k);
       if (i < 0) return this.append(k, v, file);
       l[i] = [k, entry(v, file)];
       for (let j = l.length - 1; j > i; j--) if (l[j][0] === k) l.splice(j, 1);
     }
     get(k: any) {
-      k = String(k).toWellFormed();
+      k = usv(k);
       const e = (this as any)[ST].find((x: any) => x[0] === k);
       return e ? e[1] : null;
     }
     getAll(k: any) {
-      k = String(k).toWellFormed();
+      k = usv(k);
       return (this as any)[ST].filter((x: any) => x[0] === k).map((x: any) => x[1]);
     }
     has(k: any) {
-      k = String(k).toWellFormed();
+      k = usv(k);
       return (this as any)[ST].some((x: any) => x[0] === k);
     }
     delete(k: any) {
-      k = String(k).toWellFormed();
+      k = usv(k);
       const l = (this as any)[ST];
       for (let j = l.length - 1; j >= 0; j--) if (l[j][0] === k) l.splice(j, 1);
     }
@@ -901,10 +902,10 @@ export function installForms(win: any, host: any, K: any): void {
   const entry = (v: any, file: any) => {
     if (!(v instanceof win.Blob)) {
       if (file !== undefined) throw new TypeError('A filename requires a Blob.');
-      return String(v).toWellFormed();
+      return usv(v);
     }
     if (v instanceof win.File && file === undefined) return v;
-    return new win.File([v], file === undefined ? 'blob' : String(file).toWellFormed(), { type: v.type, lastModified: v instanceof win.File ? v.lastModified : undefined });
+    return new win.File([v], file === undefined ? 'blob' : usv(file), { type: v.type, lastModified: v instanceof win.File ? v.lastModified : undefined });
   };
   expose('FormData', FormData);
   void TOKEN;
