@@ -960,7 +960,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         const r2 = await rt.deps.store.get<SessionRecord>(SESSION_NS, other);
         await rt.deps.store.del(SESSION_NS, other);
         rt.hinted.delete(other);
-        const ids2 = [other, ...(r2?.tabs ?? []).map((t) => liveId({ id: other }, t.n)), ...(r2?.tab ? [liveId({ id: other }, r2.tab)] : [])];
+        const ids2 = rt.forgetPages(other, [...(r2?.tabs ?? []).map((t) => liveId({ id: other }, t.n)), ...(r2?.tab ? [liveId({ id: other }, r2.tab)] : [])]);
         await Promise.all(Object.values(rt.deps.engines).flatMap((e) => (e && e.tier !== 'wire' ? ids2.map((id) => e.release(id).catch(() => {})) : [])));
       } catch {}
     }
@@ -977,7 +977,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     } catch {}
     // the test's browser pages (one per tab) are closed now, not when they go idle: a suite holds
     // only as many browser contexts as it has workers
-    const ids = [sid, ...(rec?.tabs ?? []).map((t) => liveId({ id: sid }, t.n)), ...(rec?.tab ? [liveId({ id: sid }, rec.tab)] : [])];
+    const ids = rt.forgetPages(sid, [...(rec?.tabs ?? []).map((t) => liveId({ id: sid }, t.n)), ...(rec?.tab ? [liveId({ id: sid }, rec.tab)] : [])]);
     await Promise.all(Object.values(rt.deps.engines).flatMap((e) => (e && e.tier !== 'wire' ? ids.map((id) => e.release(id).catch(() => {})) : [])));
     res.ms = Math.round(performance.now() - t0);
     if (tracing()) {
@@ -1467,6 +1467,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
       out.push(stepToSource(portable));
     }
   } finally {
+    await rt.letGo(sid);
     await rt.deps.store.del(SESSION_NS, sid).catch(() => {});
   }
   const body = out;

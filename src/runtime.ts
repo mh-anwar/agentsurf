@@ -1226,6 +1226,7 @@ export class RunCtx {
     if (at < 0) throw new AwError('bad_request', `there is no tab ${n}`, 'tabs() lists them');
     const [gone] = rec.tabs!.splice(at, 1);
     if (!rec.tabs!.length) rec.tabs = undefined;
+    this.rt.prePages.delete(liveId(rec, n));
     if (gone.page && gone.page.tier !== 'wire') {
       await this.engine(gone.page.tier).release(liveId(rec, n)).catch(() => {});
       this.keepGone();
@@ -3840,6 +3841,8 @@ export class RuntimeImpl implements Runtime {
   }
 
   async close(): Promise<void> {
+    this.prePages.clear();
+    this.held.clear();
     await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
@@ -3886,10 +3889,17 @@ export class RuntimeImpl implements Runtime {
     return [...this.held].map(([session, h]) => ({ session, pages: h.ids.filter((id) => engines.some((e) => e?.live?.(id))).length, busy: this.locks.has(session) })).filter((x) => x.pages);
   }
 
+  /** Discard process-local snapshots even if the browser page was already evicted. */
+  forgetPages(session: string, known: string[] = []): string[] {
+    const ids = new Set([session, ...known, ...(this.held.get(session)?.ids ?? [])]);
+    this.held.delete(session);
+    for (const id of ids) this.prePages.delete(id);
+    return [...ids];
+  }
+
   /** Close the session's pages here. Its record stays: the next run opens the page again from it. */
   async letGo(session: string): Promise<void> {
-    const ids = this.held.get(session)?.ids ?? [];
-    this.held.delete(session);
+    const ids = this.forgetPages(session);
     for (const id of ids) for (const e of Object.values(this.deps.engines)) if (e?.live?.(id)) await e.release(id).catch(() => {});
   }
 
@@ -4143,6 +4153,7 @@ export class RuntimeImpl implements Runtime {
         await rc.catchUp();
       } catch (e) {
         rec.lazy = undefined;
+        this.prePages.delete(rc.ctx.id);
         if (!failed) {
           done--;
           failed = { step: steps[steps.length - 1], err: e instanceof AwError ? e : new AwError('internal', shortError(e)) };
