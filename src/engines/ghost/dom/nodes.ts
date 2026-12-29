@@ -323,6 +323,7 @@ export function installNodes(win: any, host: any, K: any): void {
     const parent = node[P];
     const prev = node[PREV];
     const next = node[NEXT];
+    if (K.iteratorRemoval) K.iteratorRemoval(node);
     unlink(node);
     K.ver++;
     if (watching && !quiet) queueRecord(parent, 'childList', { removedNodes: K.fixed([node]), previousSibling: prev, nextSibling: next });
@@ -337,6 +338,7 @@ export function installNodes(win: any, host: any, K: any): void {
     for (let n = b; n; n = n[P]) if (n === a) return true;
     return false;
   };
+  K.contains = contains;
   const insert = (parent: any, node: any, ref: any): any => {
     if (!node || node.nodeType === undefined || node === win) throw new TypeError(`Failed to execute 'insertBefore' on 'Node': parameter 1 is not of type 'Node'.`);
     if (!PARENTS[parent.nodeType]) throw err('HierarchyRequestError', 'This node type does not support this method.');
@@ -349,7 +351,10 @@ export function installNodes(win: any, host: any, K: any): void {
     const nodes = node.nodeType === 11 ? kidsOf(node).slice() : [node];
     if (!nodes.length) return node;
     if (node.nodeType === 11) {
-      for (const n of nodes) unlink(n);
+      for (const n of nodes) {
+        if (K.iteratorRemoval) K.iteratorRemoval(n);
+        unlink(n);
+      }
       if (watching) queueRecord(node, 'childList', { removedNodes: K.fixed(nodes) });
     } else if (node[P]) take(node);
     const doc = parent.nodeType === 9 ? parent : parent[DOC];
@@ -447,7 +452,7 @@ export function installNodes(win: any, host: any, K: any): void {
       const s = v === null || v === undefined ? '' : String(v);
       const t = this as any;
       // one text child: the usual case of a counter or a label
-      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && t[TAG] !== 'script' && t[TAG] !== 'style') {
+      if (t[FIRST] && t[FIRST] === t[LAST] && t[FIRST].nodeType === 3 && s && !watching && !K.iteratorRemoval && t[TAG] !== 'script' && t[TAG] !== 'style') {
         const n = new Text(TOKEN, t[DOC]);
         n[DATA] = s;
         unlink(t[FIRST]);

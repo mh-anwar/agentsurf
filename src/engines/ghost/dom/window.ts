@@ -1164,23 +1164,42 @@ export function installWindow(win: any, host: any, K: any): void {
   def(win, 'WebKitCSSMatrix', DOMMatrix);
 
   // ───────────── walking the tree ─────────────
-  const SHOW: Record<string, number> = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
+  const SHOW: Record<string, number> = { FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3, SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 1, SHOW_ATTRIBUTE: 2, SHOW_TEXT: 4, SHOW_CDATA_SECTION: 8, SHOW_ENTITY_REFERENCE: 16, SHOW_ENTITY: 32, SHOW_NOTATION: 2048, SHOW_PROCESSING_INSTRUCTION: 64, SHOW_COMMENT: 128, SHOW_DOCUMENT: 256, SHOW_DOCUMENT_TYPE: 512, SHOW_DOCUMENT_FRAGMENT: 1024 };
   def(win, 'NodeFilter', Object.assign(function NodeFilter() {}, SHOW));
+  const filtering = new WeakSet();
   const accepts = (w: any, n: any): number => {
+    if (filtering.has(w)) throw err('InvalidStateError', 'A filter cannot traverse its own tree recursively.');
     if (!((w.whatToShow >>> (n.nodeType - 1)) & 1)) return 3;
     const f = w.filter;
-    return f ? +(typeof f === 'function' ? f(n) : f.acceptNode(n)) : 1;
+    if (!f) return 1;
+    filtering.add(w);
+    try {
+      return +(typeof f === 'function' ? f(n) : f.acceptNode(n)) & 65535;
+    } finally {
+      filtering.delete(w);
+    }
   };
-  class TreeWalker {
-    root: any;
-    whatToShow: number;
-    filter: any;
-    currentNode: any;
+  class Traversal {
+    #root: any;
+    #show: number;
+    #filter: any;
     constructor(tok: any, root: any, show: any, filter: any) {
       if (tok !== TOKEN) throw new TypeError('Illegal constructor');
-      this.root = this.currentNode = root;
-      this.whatToShow = show >>> 0;
-      this.filter = filter || null;
+      if (!(root instanceof win.Node)) throw new TypeError('Expected a Node.');
+      this.#root = root;
+      this.#show = show >>> 0;
+      this.#filter = filter ?? null;
+    }
+    get root() { return this.#root; }
+    get whatToShow() { return this.#show; }
+    get filter() { return this.#filter; }
+  }
+  class TreeWalker extends Traversal {
+    #current = this.root;
+    get currentNode() { return this.#current; }
+    set currentNode(n: any) {
+      if (!(n instanceof win.Node)) throw new TypeError('Expected a Node.');
+      this.#current = n;
     }
     nextNode() {
       let n = this.currentNode;
@@ -1269,38 +1288,67 @@ export function installWindow(win: any, host: any, K: any): void {
     }
   }
   expose('TreeWalker', TreeWalker);
-  class NodeIterator {
-    root: any;
-    whatToShow: number;
-    filter: any;
-    referenceNode: any;
-    pointerBeforeReferenceNode = true;
+  const iterators = new Set<WeakRef<NodeIterator>>();
+  const previous = (n: any, root: any) => {
+    if (n === root) return null;
+    if (!n[PREV]) return n[P];
+    for (n = n[PREV]; n[LAST]; ) n = n[LAST];
+    return n;
+  };
+  class NodeIterator extends Traversal {
+    #cursor = { node: this.root, before: true };
+    #active: { node: any; before: boolean } | null = null;
     constructor(tok: any, root: any, show: any, filter: any) {
-      if (tok !== TOKEN) throw new TypeError('Illegal constructor');
-      this.root = this.referenceNode = root;
-      this.whatToShow = show >>> 0;
-      this.filter = filter || null;
+      super(tok, root, show, filter);
+      iterators.add(new WeakRef(this));
+      K.iteratorRemoval = NodeIterator.#removing;
     }
-    nextNode() {
-      let n = this.referenceNode;
-      for (;;) {
-        if (this.pointerBeforeReferenceNode) this.pointerBeforeReferenceNode = false;
-        else n = after(n, this.root);
-        if (!n) return null;
-        if (accepts(this, n) === 1) return (this.referenceNode = n);
+    get referenceNode() { return this.#cursor.node; }
+    get pointerBeforeReferenceNode() { return this.#cursor.before; }
+    static #removing(n: any) {
+      for (const ref of iterators) {
+        const it = ref.deref();
+        if (!it) {
+          iterators.delete(ref);
+          continue;
+        }
+        if (K.contains(n, it.root)) continue;
+        for (const c of [it.#cursor, it.#active]) {
+          if (!c || !K.contains(n, c.node)) continue;
+          if (c.before) {
+            let p = n;
+            while (p && p !== it.root && !p[NEXT]) p = p[P];
+            if (p && p !== it.root) {
+              c.node = p[NEXT];
+              continue;
+            }
+          }
+          c.before = false;
+          c.node = previous(n, it.root);
+        }
+      }
+      if (!iterators.size) K.iteratorRemoval = null;
+    }
+    #walk(forward: boolean) {
+      if (filtering.has(this)) throw err('InvalidStateError', 'Recursive traversal.');
+      const c = this.#active = { ...this.#cursor };
+      try {
+        for (;;) {
+          if (forward !== c.before) c.node = forward ? after(c.node, this.root) : previous(c.node, this.root);
+          if (!c.node) return null;
+          c.before = !forward;
+          const candidate = c.node;
+          if (accepts(this, candidate) === 1) {
+            this.#cursor = c;
+            return candidate;
+          }
+        }
+      } finally {
+        this.#active = null;
       }
     }
-    previousNode() {
-      let n = this.referenceNode;
-      for (;;) {
-        if (!this.pointerBeforeReferenceNode) this.pointerBeforeReferenceNode = true;
-        else if (n === this.root) return null;
-        else if (n[PREV]) for (n = n[PREV]; n[LAST]; ) n = n[LAST];
-        else n = n[P];
-        if (!n) return null;
-        if (accepts(this, n) === 1) return (this.referenceNode = n);
-      }
-    }
+    nextNode() { return this.#walk(true); }
+    previousNode() { return this.#walk(false); }
     detach() {}
   }
   expose('NodeIterator', NodeIterator);

@@ -29,3 +29,16 @@ test('FormData keeps textarea newlines, submit order, and file metadata', () =>
     return [entries, data.get('photo').lastModified, error(() => new FormData(f, f.lastChild)),
       error(() => new FormData(f, document.createElement('button'))), error(() => data.append('a', 'b', 'c'))];
   `, [[['bio', 'a\nb'], ['direction', 'rtl'], ['go.x', '0'], ['go.y', '0'], ['end', '']], 50, 'TypeError', 'NotFoundError', 'TypeError']));
+
+test('iterators keep their cursor on misses and retarget when the filter removes a node', () =>
+  check(`
+    const root = document.createElement('div');
+    root.innerHTML = '<b></b><i></i>';
+    const it = document.createNodeIterator(root, 1, node => {
+      if (node.localName === 'b') node.remove();
+      return NodeFilter.FILTER_ACCEPT;
+    });
+    const names = [it.nextNode().localName, it.nextNode().localName, it.referenceNode.localName, it.nextNode().localName];
+    const walker = document.createTreeWalker(root, 1, () => walker.nextNode());
+    return [...names, it.nextNode(), it.previousNode().localName, error(() => walker.nextNode())];
+  `, ['div', 'b', 'div', 'i', null, 'i', 'InvalidStateError']));
