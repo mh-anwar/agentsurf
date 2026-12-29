@@ -71,7 +71,7 @@ after(() => srv?.close());
 const ENGINES: { tier: 'ghost' | 'lightpanda' | 'chrome'; make?: () => Engine; skip: string | false }[] = [
   { tier: 'ghost', make: () => createGhostEngine(), skip: false },
   { tier: 'lightpanda', make: () => createLightpandaEngine({ bin: LP }), skip: !LP ? 'lightpanda is not installed' : false },
-  { tier: 'chrome', make: () => createChromeEngine({ noSandbox: true }), skip: !findBrowser() ? 'no Chromium' : false },
+  { tier: 'chrome', make: () => createChromeEngine({ noSandbox: false }), skip: !findBrowser() ? 'no Chromium' : false },
 ];
 
 /** [page, the program after open(), what the guard should call it, only on this engine] */

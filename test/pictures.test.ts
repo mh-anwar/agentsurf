@@ -51,7 +51,7 @@ let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 const hits: { url: string; headers: IncomingHttpHeaders }[] = [];
 let flaky = 0;
 
-const ENV = () => ({ AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DENY: 'denied.test', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' });
+const ENV = () => ({ AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DENY: 'denied.test', AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' });
 const listen = (s: Server) => new Promise<string>((r) => s.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${(s.address() as AddressInfo).port}`)));
 
 before(async () => {
@@ -87,7 +87,7 @@ before(async () => {
     s.writeHead(200, { 'content-type': 'image/jpeg' }).end(jpeg(1920, 1080));
   });
   base = await listen(site);
-  rt = await createAgentsurf({ store: 'memory:', chrome: 'auto', env: ENV() });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', chrome: 'auto', env: ENV() });
 });
 
 after(async () => {

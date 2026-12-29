@@ -198,7 +198,7 @@ test('e2e: an untrusted page, fetched like an agent would, passes only without a
 const CHROME = findBrowser();
 function dumpDom(url: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(CHROME!, ['--headless', '--no-sandbox', '--disable-gpu', '--virtual-time-budget=6000', '--user-data-dir=' + join(process.env.TMPDIR ?? '/tmp', `farm-chrome-${process.pid}-${Date.now()}`), '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(CHROME!, ['--headless', '--disable-gpu', '--virtual-time-budget=6000', '--user-data-dir=' + join(process.env.TMPDIR ?? '/tmp', `farm-chrome-${process.pid}-${Date.now()}`), '--dump-dom', url], { stdio: ['ignore', 'pipe', 'ignore'] });
     const out: Buffer[] = [];
     const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('chromium timed out')); }, 30000);
     child.stdout.on('data', (d: Buffer) => out.push(d));

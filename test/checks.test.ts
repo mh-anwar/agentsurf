@@ -82,7 +82,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '1' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '1' } });
 });
 
 after(async () => {
@@ -560,7 +560,7 @@ describe('record()', { concurrency: false }, () => {
 
 describe('what agentsurf blocks itself is never the page\'s fault', { concurrency: false }, () => {
   it('images and trackers that agentsurf refuses do not count; a broken image it loads does', async () => {
-    const plain = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '0' } });
+    const plain = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_IMAGES: '0' } });
     try {
       const r = await plain.run('bl1', `open('${base}/imgs'); engine('chrome'); expect(console=0, requests=0)`);
       assert.equal(r.ok, true, r.text);

@@ -10,13 +10,13 @@ import { startShop, type Shop } from '../bench/writes/site.ts';
 let shop: Shop;
 let rt: RuntimeImpl;
 let n = 0;
-const env = { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never' };
+const env = { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never' };
 const run = (engine: string, path: string, steps: string, s = `w${++n}`) => rt.run(s, `engine('${engine}'); open('${shop.base}${path}'); ${steps}`, { interactive: true });
 const sentLine = (text: string) => text.split('\n').filter((l) => l.startsWith('sent:')).join('\n');
 
 before(async () => {
   shop = await startShop({ slowMs: 7000 });
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, env });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env });
 });
 after(async () => {
   await rt?.close();

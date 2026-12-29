@@ -11,7 +11,7 @@ describe('a held request and the helper', { skip }, () => {
   let shop: Server;
   let url = '';
   let orders: string[] = [];
-  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_CONFIRM: 'consequential' };
+  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_CONFIRM: 'consequential' };
   before(async () => {
     shop = createServer((q, r) => {
       if (q.method === 'POST') {

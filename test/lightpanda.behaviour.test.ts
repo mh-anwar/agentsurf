@@ -80,7 +80,7 @@ describe('lightpanda behaves as chrome does', { skip }, () => {
       const dir = mkdtempSync(join(tmpdir(), `aw-par-${name}-`));
       dirs.push(dir);
       const o = { downloadDir: dir, netQuietMs: 80, domQuietMs: 50 };
-      engines.push({ name, dir, e: name === 'chrome' ? createChromeEngine({ noSandbox: true, ...o }) : createLightpandaEngine({ bin: LP, ...o }) });
+      engines.push({ name, dir, e: name === 'chrome' ? createChromeEngine({ noSandbox: false, ...o }) : createLightpandaEngine({ bin: LP, ...o }) });
     };
     make('chrome');
     make('lightpanda');

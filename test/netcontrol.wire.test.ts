@@ -46,7 +46,6 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const env = {
     AGENTSURF_ALLOW_PRIVATE: '1',
-    AGENTSURF_NO_SANDBOX: '1',
     AGENTSURF_USAGE_LOG: '',
     AGENTSURF_ATLAS: '0',
     AGENTSURF_SECRET_LAB_PW: PASS,

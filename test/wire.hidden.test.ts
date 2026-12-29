@@ -151,7 +151,7 @@ describe('hidden text on the wire tier', () => {
   });
 
   it('Chrome agrees on the matrix', { skip: findBrowser() ? false : 'no Chromium' }, async () => {
-    const chrome = createChromeEngine({ noSandbox: true });
+    const chrome = createChromeEngine({ noSandbox: false });
     engines.push(chrome);
     const l = await chrome.open(makeCtx('c'), { url: base + '/' });
     const t = pageText(l, 'chrome');

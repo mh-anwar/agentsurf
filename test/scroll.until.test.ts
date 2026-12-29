@@ -21,7 +21,7 @@ before(async () => {
   srv = createServer((q, r) => void r.writeHead(pages[q.url!] ? 200 : 404, { 'content-type': 'text/html' }).end(pages[q.url!] ?? 'no')).listen(0, '127.0.0.1');
   await new Promise((r) => srv.once('listening', r));
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
 });
 after(async () => {
   await rt?.close();

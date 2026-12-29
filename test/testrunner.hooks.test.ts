@@ -36,7 +36,6 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   dir = mkdtempSync(join(tmpdir(), 'aw-hooks-'));
   process.env.AGENTSURF_ALLOW_PRIVATE = '1';
-  process.env.AGENTSURF_NO_SANDBOX = '1';
 });
 
 after(async () => {

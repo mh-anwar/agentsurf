@@ -29,7 +29,7 @@ async function remainingProcesses(ids: Iterable<number>): Promise<number[]> {
 }
 
 const make = (o: Parameters<typeof createChromeEngine>[0] = {}) => {
-  const e = createChromeEngine({ noSandbox: true, ...o });
+  const e = createChromeEngine({ noSandbox: false, ...o });
   engines.push(e);
   return e;
 };
@@ -229,7 +229,7 @@ describe('chrome remote endpoint', () => {
     const exe = findBrowser();
     assert.ok(exe);
     const dir = mkdtempSync(join(tmpdir(), 'aw-remote-test-'));
-    const child = spawn(exe, ['--headless', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', 'about:blank'], { stdio: 'ignore', detached: true });
+    const child = spawn(exe, ['--headless', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', 'about:blank'], { stdio: 'ignore', detached: true });
     try {
       let port = '';
       for (let i = 0; i < 200 && !port; i++) {
