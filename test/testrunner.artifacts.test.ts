@@ -185,3 +185,22 @@ test('incompatible or incomplete report options are usage errors', async t => {
     assert.match(result.err, /--report.*--report-file/);
   }
 });
+
+test('a successful empty shard or last-failed selection cannot leave a stale report', async t => {
+  workspace(t);
+  writeFileSync('latest.html', 'stale result');
+  const empty = await run(simple, '--shard', '2/2', '--report-file', 'latest.html', '--json',
+    '--server', 'should-not-be-started', '--wait-url', 'http://127.0.0.1:1');
+  assert.equal(empty.code, 0, empty.err);
+  assert.equal(JSON.parse(empty.out).executions, 0);
+  assert.match(readFileSync('latest.html', 'utf8'), /No tests to display/);
+  const previous = await run(simple, '--last-failed', '--report', 'empty');
+  assert.equal(previous.code, 0, previous.err);
+  assert.match(previous.out, /no failed tests from the previous run/);
+  assert.match(readFileSync('empty/index.html', 'utf8'), /No tests to display/);
+  mkdirSync('directory.html');
+  const unavailable = await run(simple, '--last-failed', '--report-file', 'directory.html');
+  assert.equal(unavailable.code, 1);
+  assert.match(unavailable.err, /could not write the report/);
+  assert.doesNotMatch(unavailable.out, /report:/);
+});

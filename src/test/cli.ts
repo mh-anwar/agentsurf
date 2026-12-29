@@ -332,25 +332,49 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     io.err('agentsurf test: --har-update has no file to write: add --har FILE, or "# har: FILE" to a test file');
     return 2;
   }
+  const reportOutput = portable || f.str.report;
+  const prepareReport = () => reportOutput ? stageReport(resolve(cwd, reportOutput), !!portable) : undefined;
+  function publish(report: ReturnType<typeof stageReport> | undefined, summary: ReturnType<typeof summarize>) {
+    if (!report) return '';
+    try {
+      const warning = report.publish(summary);
+      if (warning) io.err(warning);
+      return `\nreport: ${report.path}`;
+    } catch (error) {
+      summary.ok = false;
+      summary.reportError = `could not write the report: ${(error as Error).message}`;
+      io.err(summary.reportError);
+      return '';
+    } finally {
+      report.cleanup();
+    }
+  }
+  // A successful empty selection still replaces the previous HTML. Do not start the app or browser.
+  function emptyRun(message: string) {
+    const summary = summarize([], 0);
+    summary.executions = 0;
+    const path = publish(prepareReport(), summary);
+    io.out(reportOutput && f.bool.has('json') ? JSON.stringify(summary, null, 2) : message + path);
+    return summary.ok ? 0 : 1;
+  }
   const failedStore = lastFailedPath(cwd);
   if (f.bool.has('last-failed')) {
     const prev = new Set(failedStore ? readLastFailed(failedStore) : []);
     cases = cases.filter((c) => prev.has(lastFailedKey(rel(c.file), c.name)));
     if (!cases.length && !bad.length) {
-      io.out('no failed tests from the previous run');
-      return 0;
+      return emptyRun('no failed tests from the previous run');
     }
   }
   if (shard) {
     cases = shardCases(cases, shard.index, shard.total);
     if (!cases.length && !bad.length) {
-      io.out(`shard ${shard.index}/${shard.total}: no tests`);
-      return 0;
+      return emptyRun(`shard ${shard.index}/${shard.total}: no tests`);
     }
   }
   if (!cases.length && !bad.length) {
+    if (files.length && !grep) return emptyRun('no tests match');
     io.out(files.length ? 'no tests match' : 'no test files found (*.aw, *.awtest)');
-    return files.length && !grep ? 0 : 1;
+    return 1;
   }
   // --repeat N: each test N times, next to each other (a file's tests stay together for its setup); merged after the run
   // (each repeat its own copy: results are put back in file order by object)
@@ -415,10 +439,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const beat = f.bool.has('quiet') || live ? undefined : setInterval(() => io.err(`… ${done}/${cases.length} done${failedSoFar ? `, ${failedSoFar} failed` : ''} (${Math.round((performance.now() - t0) / 1000)}s)`), 15_000);
   beat?.unref();
   try {
-    if (portable || f.str.report) {
-      report = stageReport(resolve(cwd, portable || f.str.report), !!portable);
-      opts.report = report.staging;
-    }
+    report = prepareReport();
+    if (report) opts.report = report.staging;
     const ran = await runAll(rt, cases, opts, (r) => {
       done++;
       if (!r.ok) failedSoFar++;
@@ -452,18 +474,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const s = summarize(results, ms, { failOnFlaky });
   if (executions !== undefined) s.executions = executions;
   if (resources) s.resources = resources;
-  if (report) {
-    try {
-      const warning = report.publish(s);
-      if (warning) io.err(warning);
-    } catch (e) {
-      s.ok = false;
-      s.reportError = `could not write the report: ${(e as Error).message}`;
-      io.err(s.reportError);
-    } finally {
-      report.cleanup();
-    }
-  }
+  const reportPath = publish(report, s);
   if (failedStore) try {
     writeLastFailed(failedStore, results.map((r) => lastFailedKey(r.file, r.name)), results.filter((r) => !r.ok || (failOnFlaky && r.flaky)).map((r) => lastFailedKey(r.file, r.name)));
   } catch {}
@@ -479,7 +490,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   }
   const annotations = reporters.some((r) => r.name === 'github') ? githubAnnotations(s) : [];
   if (annotations.length) io.out(annotations.join('\n'));
-  io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + (report && !s.reportError ? `\nreport: ${report.path}` : ''));
+  io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + reportPath);
   return s.ok ? 0 : 1;
 }
 
