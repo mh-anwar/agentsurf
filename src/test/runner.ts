@@ -3,7 +3,7 @@
 // and a failure carries a small excerpt of the page instead of a trace.
 
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describeThrottle, planConditions, slowFactor, withConditions } from '../conditions.ts';
@@ -1033,7 +1033,7 @@ let shotCounter = 0;
 function saveShot(dir: string, from: string, label: string): string {
   mkdirSync(dir, { recursive: true });
   const name = `${String(++shotCounter).padStart(3, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'test'}${extname(from) || '.jpg'}`;
-  copyFileSync(from, join(dir, name));
+  copyFileSync(from, join(dir, name), constants.COPYFILE_EXCL);
   rmSync(from, { force: true });
   return name;
 }
