@@ -32,6 +32,12 @@ expectations and write receipts. Verify the resulting page before treating a wri
 - Check a layout with `look('example.com', widths='390,1280')`. Screenshots need Chrome.
 - Call `help()` for more steps.
 
+## Local CLI workflows (development preview)
+
+- [Check the local engines]({{site}}install/#local-tests) with `agentsurf doctor --check wire,ghost`. Add `,chrome` to check a screenshot.
+- [Create editable tests]({{repo}}/blob/main/docs/STARTER.md) with `agentsurf init`. Run `agentsurf test --report results agentsurf-example` from the same folder. Look for two passing tests and open `results/index.html`.
+- [Capture a trusted local page]({{site}}capture/). Create the example with `agentsurf capture --example reef`. Preview it with `agentsurf capture reef/index.html --timeline reef/timeline.json --still 2 --out reef.jpg`. Replace `--still 2 --out reef.jpg` with `--out reef.mp4 --report reef.html` for video and an offline contact sheet. Capture requires Chromium and MP4 export also requires FFmpeg with libx264.
+
 ## Install
 
 For a local trial, run `npx -y agentsurf demo` and check for `Saturday 10 am to 4 pm`. Only run setup when asked to install. Preview the affected clients with `npx -y agentsurf setup --dry-run`.

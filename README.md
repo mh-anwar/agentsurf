@@ -45,6 +45,24 @@ Look for **2 passed**. Change the Sunday hours in `agentsurf-example/library.htm
 the tests to see the failing line. To [check your install](docs/INSTALL.md#check-it) on a temporary
 page, run `npx -y agentsurf doctor --check wire,ghost`. Add `,chrome` to check screenshots too.
 
+To review the results offline, add `--report-file results.html`. Search for a test or
+error, filter failures and open the screenshots saved by real browser tests.
+
+## Record a local demo
+
+[Capture a trusted local page](docs/CAPTURE.md) with timed keyboard input and clicks.
+The editable example includes an offline studio for recording your own six-second take.
+
+```sh
+npx -y agentsurf capture --example
+cd agentsurf-capture
+npx -y agentsurf capture index.html --timeline timeline.json --out reef.mp4 --report reef.html
+```
+
+Open `studio.html` to rehearse or `reef.html` to review the rendered frames. MP4 needs
+sandboxed Chromium and FFmpeg with libx264. For a preview without FFmpeg, replace
+`--out reef.mp4 --report reef.html` with `--still 2 --out preview.jpg`.
+
 ## Why it's better
 
 <!-- figures:why -->
@@ -147,6 +165,9 @@ Batch `open()` with a screenshot or layout check to avoid fetching the page twic
 A standard install includes no Playwright packages. The [typed steps builder](docs/STEPS.md)
 quotes dynamic inputs and batches a workflow into one call. Use `engine: 'wire'` for HTTP only,
 or choose `ghost`, `lightpanda` or `chrome` explicitly.
+
+For [typed results](docs/NATIVE-EVIDENCE.md), pass `{ evidence: true }` to `session.run()`
+to inspect find matches, assertions and write outcomes.
 
 This example assumes a trusted local Notes fixture.
 

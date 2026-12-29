@@ -431,6 +431,12 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 * **While it runs.** `--verbose` prints each test's line as it ends; otherwise stderr gets `… 12/46 done` every 15
   seconds (`--quiet` switches it off). `--report DIR` writes `DIR/index.html`: every test with its result and a
   full-page screenshot of where it ended, for tests that ran in a real browser.
+  Search across failure evidence, filter by status or sort by duration. Press `/` to
+  focus search and Escape to clear it. For a single offline file, use
+  `--report-file results.html` instead of `--report DIR`. It embeds only the images
+  linked to this run, up to 64 MiB before encoding. Folder reports keep unrelated
+  files and older images in place. Use a fresh directory for each run. Review page
+  excerpts and screenshots before sharing them. A missing requested report fails the command.
 * **One setup for the whole run.** `agentsurf test --setup 'node scripts/world.mjs' --teardown 'node scripts/unworld.mjs'`
   runs each command once, around all files; the `name=value` lines setup prints are `${name}` in every test (and
   `AW_NAME` in every command). `${worker}` is the number of the worker running the test, 0 to N-1 (`AW_WORKER`,
@@ -508,6 +514,10 @@ try {
   await pool.close();
 }
 ```
+
+Pass `{ evidence: true }` to `session.run()` for [structured observations](NATIVE-EVIDENCE.md)
+about searches, assertions and outgoing writes. A transport receipt alone cannot
+confirm that a change took effect.
 
 Omit `engine` for automatic selection. Text reads normally start with HTTP. Put a screenshot,
 layout check or role assertion in the same program as `open()` so automatic mode can use
@@ -879,6 +889,12 @@ The browser waits for fonts within the same five seconds as pictures. Video stay
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf
 itself (no external program): `saved recording: /…/demo-20261111230102.gif (25 frames, 2.9 s, 15 KB, 800x500 px)`.
 A recording belongs to the live page: it is lost if the page is closed or idle for long.
+
+For a [local MP4 demo](CAPTURE.md), try `agentsurf capture --example`. Open the generated
+`studio.html` to rehearse. From that directory, run
+`agentsurf capture index.html --timeline timeline.json --out reef.mp4 --report reef.html`.
+Use `--duration 45` for a longer video, `--show-inputs` to make keys visible or
+`--narration voice.wav` to add your own recording. MP4 output needs FFmpeg with libx264.
 
 ### CI
 

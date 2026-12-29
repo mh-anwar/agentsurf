@@ -15,6 +15,14 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 
 <p>For an offline trial after the package downloads, run <code>npx -y agentsurf demo</code>. It opens a sample library and follows a link. Look for <code>Saturday 10 am to 4 pm</code>.</p>
 
+<h2 id="local-tests">Check the local engines and run two tests</h2>
+<p>With the development CLI on your path, try these commands from the same folder. The first checks that Wire can follow a link and Ghost can click a scripted button on a temporary local page.</p>
+<div class="command"><code>agentsurf doctor --check wire,ghost</code><button type="button">Copy</button></div>
+<div class="command"><code>agentsurf init</code><button type="button">Copy</button></div>
+<div class="command"><code>agentsurf test --report results agentsurf-example</code><button type="button">Copy</button></div>
+<p>Look for <strong>2 passed</strong> and open <code>results/index.html</code>. Try changing the Sunday hours in <code>agentsurf-example/library.html</code> and run the last command again. The <a href="{{repo}}/blob/main/docs/STARTER.md">starter guide</a> shows how to update the test.</p>
+<p>For a visual walkthrough, see the <a href="../capture/">local video capture preview</a>. It uses Chromium to replay timed inputs.</p>
+
 <h2>What the setup command does</h2>
 <ul>
 <li>It copies agentsurf to <code>~/.agentsurf</code>.</li>
