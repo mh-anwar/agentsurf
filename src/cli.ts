@@ -33,6 +33,7 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
         --agent NAME[,NAME]      only these (or "all")     --dry-run     --remove
   agentsurf [mcp]                 MCP server on stdio
   agentsurf run "<program>"       run a program, print the result
+        --js FILE                run a JavaScript file in the page after the program
         -f, --file FILE          read the program from a file: steps on lines of their own or separated by ';', # comments
         -                        read it from stdin (so does -f -, and run with no program):  echo "open('x.example')" | agentsurf run -
         -s, --session NAME       session to use (default "cli"; sessions persist in ~/.agentsurf)

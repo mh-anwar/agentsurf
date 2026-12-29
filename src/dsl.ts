@@ -17,6 +17,8 @@ export interface Step {
   verb: string;
   args: Arg[];
   opts: Record<string, Arg>;
+  /** JSON source is exact. Never try to repair its escapes. */
+  jsonSource?: boolean;
   /** the step as written, for error messages */
   src: string;
 }
@@ -482,6 +484,23 @@ function parseStatement(src: string): Step | undefined {
   if (!s || s.startsWith('//') || s.startsWith('#')) return undefined;
   // expect(page.getByText('x')).toBeVisible() -> expect('x')
   s = withoutTrailingComment(s);
+  // Skip the forgiving tokenizer for generated source, which may be a large bundle.
+  const generated = /^([\w.$]+)\s*\(\s*json\s*=\s*/.exec(s);
+  const verbName = generated && canonical(generated[1].split('.').pop()!);
+  if (generated && (verbName === 'js' || verbName === 'peek' || verbName === 'init')) {
+    const verb = verbName;
+    const raw = s.slice(generated[0].length, -1);
+    let code: unknown;
+    if (s.endsWith(')') && raw.startsWith('"')) {
+      try {
+        code = JSON.parse(raw);
+      } catch {
+        // Give malformed strings and wrong argument types the same usage hint.
+      }
+    }
+    if (typeof code !== 'string' || !code.trim()) throw new AwError('bad_request', `${verb}(json=…) needs a nonempty JSON string`, 'encode the source with JSON.stringify(source)');
+    return { verb, args: [code], opts: {}, src, jsonSource: true };
+  }
   const problems: string[] = [];
   const toks = tokenize(s, problems);
   if (!toks.length) return undefined;

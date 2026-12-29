@@ -66,6 +66,6 @@ export async function localPage(url: string, roots: string[]): Promise<string> {
     throw new AwError('bad_request', `no such file: ${url.slice(0, 160)}`, "a file: URL has the full path: open('file:///home/me/page.html')");
   }
   const root = roots.find((r) => r !== sep && inside(r, real));
-  if (!root) throw new AwError('policy', `${url.slice(0, 160)} is outside the folders pages can be opened from`, 'use a file in the working directory or the downloads folder; AGENTSURF_FILES adds more folders (hidden files are never read)');
+  if (!root) throw new AwError('policy', `${url.slice(0, 160)} is outside the folders pages can be opened from`, 'set AGENTSURF_FILES=/absolute/path/to/folder before starting agentsurf, or use the working directory or downloads folder (hidden files are never read)');
   return (await serve(root)) + relative(root, real).split(sep).map(encodeURIComponent).join('/') + u.search + u.hash;
 }

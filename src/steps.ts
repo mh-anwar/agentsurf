@@ -48,15 +48,23 @@ function stateOptions(state: SurfState): Options {
 }
 
 function batch(lines: string[]): SurfSteps {
-  // Only fixed verbs and option keys enter the syntax. All caller data goes
-  // through literal(), including values passed from untyped JavaScript.
-  function add(verb: string, args: Arg[] = [], options: Options = {}): SurfSteps {
+  function append(line: string): SurfSteps {
     if (lines.length >= 40) throw new RangeError('AgentSurf accepts at most 40 steps per call');
+    return batch([...lines, line]);
+  }
+
+  function script(verb: 'js' | 'peek' | 'init', code: string): SurfSteps {
+    if (typeof code !== 'string' || !code.trim()) throw new TypeError('Expected nonblank JavaScript source');
+    if (SecretStore.hasHandles(code)) throw new TypeError('Typed steps do not accept secret handles');
+    return append(verb + '(json=' + JSON.stringify(code) + ')');
+  }
+
+  function add(verb: string, args: Arg[] = [], options: Options = {}): SurfSteps {
     const fields = args.map(literal);
     for (const [key, value] of Object.entries(options)) {
       if (value !== undefined) fields.push(key + '=' + literal(value));
     }
-    return batch([...lines, verb + '(' + fields.join(', ') + ')']);
+    return append(verb + '(' + fields.join(', ') + ')');
   }
 
   function act(verb: string, target: SurfTarget, ...values: string[]): SurfSteps {
@@ -73,6 +81,9 @@ function batch(lines: string[]): SurfSteps {
   }
 
   return Object.freeze<SurfSteps>({
+    js: code => script('js', code),
+    peek: code => script('peek', code),
+    init: code => script('init', code),
     open: url => add('open', [url]),
     back: () => add('back'),
     forward: () => add('forward'),

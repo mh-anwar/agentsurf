@@ -383,6 +383,7 @@ export class RunCtx {
   acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  navigationTimeoutMs?: number;
   /** The whole agent program consists of text reads. */
   textReads = false;
   /** A native or interactive text read can consume a complete text-only script. */
@@ -2405,7 +2406,23 @@ const VERBS: Record<string, VerbHandler> = {
     const inspect = planned === 'pixels' || planned === 'layout' || planned === 'locator';
     const hints = quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText }
       : inspect && !rc.ctx.net && !rc.ctx.emulate ? { staticRead: true } : {};
-    await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
+    // A development server may compile the page on its first request. Keep explicit timeouts.
+    const local = /^https?:$/.test(u.protocol) && /^(?:localhost\.?|127(?:\.\d+){3}|\[::1\])$/.test(u.hostname);
+    const previous = rc.ctx.timeoutMs;
+    if (local && !rc.navigationTimeoutMs && rc.rt.deps.options?.timeoutMs === undefined) {
+      const remaining = rc.since + rc.rt.opts.runTimeoutMs - Date.now();
+      rc.ctx.timeoutMs = Math.max(1, Math.min(rc.waitLeft(), remaining));
+    }
+    try {
+      await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
+    } catch (e) {
+      if (local && e instanceof AwError && e.code === 'timeout' && (!rc.ctx.signal?.aborted || rc.ctx.signal.reason?.name === 'TimeoutError')) {
+        throw new AwError('timeout', `open timed out loading ${u.host} (budget ${rc.ctx.timeoutMs} ms)`, 'check that the local server is ready. Its first request may still be compiling the page.');
+      }
+      throw e;
+    } finally {
+      rc.ctx.timeoutMs = previous;
+    }
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -3157,7 +3174,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async js(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3176,7 +3193,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
   async peek(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -4108,7 +4125,7 @@ export class RuntimeImpl implements Runtime {
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal, ask);
     if (opts.navigationTimeoutMs && steps.length === 1 && (steps[0].verb === 'open' || steps[0].verb === 'reload')) {
-      rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
+      rc.navigationTimeoutMs = rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
     }
     rc.program = program;
     rc.since = since;
@@ -4163,6 +4180,9 @@ export class RuntimeImpl implements Runtime {
           break;
         }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
+        if ((step.verb === 'js' || step.verb === 'peek') && !step.jsonSource && /SyntaxError/i.test(err.message) && /\\\\[dDsSwWbB.^$*+?()[\]{}|/]/.test(str(step.args[0]))) {
+          err.hint = `For JSON-escaped source use ${step.verb}(json=…) with JSON.stringify(source). Plain ${step.verb}() keeps regex backslashes as written.`;
+        }
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
         if (rc.interactive && (err.code === 'bad_request' || err.code === 'timeout') && (step.verb === 'wait' || LOOKS.has(step.verb))) looked = await this.lookOn(rc, steps.slice(done + 1));
@@ -4212,10 +4232,12 @@ export class RuntimeImpl implements Runtime {
     if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
     for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
-      head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
+      // Keep the error and its hint visible even when a whole bundle was supplied.
+      const show = (step: Step) => ['js', 'peek', 'init'].includes(step.verb) && step.src.length > 300 ? step.src.slice(0, 300) + '…' : step.src;
+      head.push(`✗ ${show(failed.step)} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
-      if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
+      if (notRun.length) head.push('not run: ' + notRun.map(show).join('; '));
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }

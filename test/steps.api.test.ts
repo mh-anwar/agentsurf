@@ -110,3 +110,26 @@ test('native Chrome runs a form workflow and stops the batch at the first failed
   await assert.rejects(steps().expectCount({ role: 'heading' }, 2, { timeoutMs: 0 }).run(session), /expected 2 visible/);
   await steps().expectText('Ready').expectNoText('Erased').run(session);
 });
+
+test('generated scripts round-trip exactly through typed steps and a native session', async t => {
+  const code = " \nconst value = `\${'📝'}\u2028</script>`;\r\n" + String.raw`String(/\d+/.test("123") && value.startsWith('📝'))` + '\n ';
+  const bundle = '(()=>{' + String.raw`/\d+\s*\w+/.test("123 abc");`.repeat(38000) + 'return /\\d+/.test("123")})()';
+  const batch = steps().init(code).peek(code).js(code).js(bundle);
+  assert.deepEqual(parseProgram(batch.toString()).map(step => step.args[0]), [code, code, code, bundle]);
+  assert.throws(() => steps().js('{{secret:demo}}'), /secret handles/);
+  if (!findBrowser()) return t.diagnostic('no Chromium for execution');
+  const site = await serve({ '/': '<main>Numbers</main>' });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'chrome', allowPrivate: true });
+  t.after(pool.close);
+  const page = pool.newSession();
+  const oversized = await page.run(steps().init('a'.repeat(65537)));
+  assert.match(oversized.text, /65,536 UTF-16 code units/);
+  assert.ok(oversized.text.length < 1000);
+  await page.surf(steps().init(String.raw`window.digits = /\d+/.test("123")`).open(site.url));
+  assert.match(await page.surf(steps().peek(String.raw`window.digits && /\w+/.test("abc")`)), /^true/);
+  assert.match(await page.surf(steps().js(code)), /^true/);
+  assert.match(await page.surf(steps().js(bundle)), /^true/);
+  const broken = await page.run(String.raw`js("/\\d+/.test('123'); ^")`);
+  assert.match(broken.text, /SyntaxError[\s\S]*js\(json=/);
+});
