@@ -17,7 +17,8 @@ import type { Tier } from '../types.ts';
 import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
-import { savedPath } from '../checks/shot.ts';
+import { fileOf, savedPath } from '../checks/shot.ts';
+import { parseWidths, SHOT_LINE } from '../checks/shots.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
@@ -787,15 +788,42 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         res.steps++;
         if (!o.report) continue;
         const { attach, ...rest } = step.opts;
-        const r = await rt.run(cur, stepToSource({ ...step, opts: { ...rest, save: 1 } }), { budget: 200, signal: deadline });
-        if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
-        const from = savedPath(r.text);
-        if (!r.ok || !from || !existsSync(from)) {
-          await fail(st, r.ok ? 'the screenshot was not saved' : firstError(r.text, step.src), '');
+        let path: string | undefined;
+        try {
+          path = fileOf(step).path;
+        } catch (e) {
+          await fail(st, (e as Error).message, '');
           break;
         }
-        const file = saveShot(o.report, from, `${tc.name} ${attach}`);
-        (res.shots ??= []).push({ label: String(attach), file });
+        if ((rest.pdf !== undefined && !/^(0|no|false|off)$/i.test(String(rest.pdf))) || /\.pdf$/i.test(path ?? '')) {
+          await fail(st, 'PDFs cannot be attached to a report. Omit pdf= and use a .png screenshot, or remove attach= to save a PDF.', '');
+          break;
+        }
+        const r = await rt.run(cur, stepToSource({ ...step, opts: { ...rest, save: path ?? 1 } }), { budget: 200, signal: deadline });
+        if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
+        if (!r.ok) {
+          await fail(st, firstError(r.text, step.src), '');
+          break;
+        }
+        // Named files have one "saved … (WxH)" line each. Automatic names at widths= use shotLine instead.
+        const expected = rest.widths === undefined || /^(now|current)$/i.test(String(rest.widths)) ? 1 : parseWidths(rest.widths).length;
+        const pictures: { from: string; label: string }[] = [];
+        for (const line of r.text.split('\n')) {
+          const wide = SHOT_LINE.exec(line);
+          const from = wide?.[2] ?? savedPath(line);
+          if (!from) continue;
+          const size = wide ? `(${wide[3]}x${wide[4]})` : line.slice(line.lastIndexOf('('));
+          pictures.push({ from, label: rest.widths === undefined ? String(attach) : `${attach} ${size}` });
+          if (pictures.length === expected) break;
+        }
+        if (pictures.length !== expected || pictures.some(p => !existsSync(p.from))) {
+          await fail(st, 'the screenshot was not saved', '');
+          break;
+        }
+        for (const { from, label } of pictures) {
+          const file = saveShot(o.report, from, `${tc.name} ${label}`);
+          (res.shots ??= []).push({ label, file });
+        }
         continue;
       }
       if (step.verb === 'expect' && step.opts.same !== undefined) {
