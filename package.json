@@ -2,7 +2,7 @@
   "name": "agentsurf",
   "version": "0.4.0",
   "mcpName": "io.github.mh-anwar/agentsurf",
-  "description": "Let your AI agent use the web without burning through tokens. A browser for agents: one MCP tool, several steps per call.",
+  "description": "Browser automation for AI agents with fewer tokens. Open a page, click and find the answer in one MCP call or CLI command.",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -76,6 +76,10 @@
   "keywords": [
     "mcp",
     "browser",
+    "browser-automation",
+    "mcp-server",
+    "headless-browser",
+    "cli",
     "ai-agents",
     "llm",
     "headless",

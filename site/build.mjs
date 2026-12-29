@@ -196,16 +196,16 @@ const README = {
   <img src="assets/headline-light.svg" width="860" alt="Two bar charts, {{hard.of}} tasks on {{hard.sites}} live websites. Tasks passed: agentsurf {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}}, Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}. Tokens read per task: {{hard.agentsurf.tokens}}, {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}.">
 </picture>
 
-Agents using agentsurf **finish {{hard.playwright-mcp.more}} more tasks than with Playwright MCP, on about a third of the tokens**. The biggest gap is on sites that turn other browser tools away.`, 'README lead'),
-  why: fill(`- **One call does the whole job.** Most browser tools do one thing per call, and your agent rereads everything each time. agentsurf opens the page, clicks and finds the answer in one go:
+In our WebBench run, agents using agentsurf **finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP** and read about a third as many input tokens per task at the median. On sites open to all three tools, pass rates were too close to call.`, 'README lead'),
+  why: fill(`- **Several steps share one call.** The model can ask for the price without reading each intermediate page:
 
   \`\`\`js
   open('shop.example'); click('Pricing'); find('per month')
   \`\`\`
 
 - **It gets into more sites.** On the {{hard.closed.sites}} sites in our test that block basic tools, agents finished {{hard.agentsurf.closed}} tasks with agentsurf, {{hard.chrome-devtools-mcp.closed}} with Chrome DevTools MCP and {{hard.playwright-mcp.closed}} with Playwright MCP.
-- **It costs less to run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
-- **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
+- **Model cost in this run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
+- **Check the result.** Use \`expect()\` to check the page after a click or form submission.
 - **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.`, 'README why'),
   demo: fill(`Both got it right. **agentsurf read {{demo.agentsurf.tokens}} tokens, Playwright MCP {{demo.playwright-mcp.tokens}}.** Each is the median of {{demo.repeats}} runs, and [every call is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
@@ -307,6 +307,15 @@ for (const file of walk(join(HERE, 'src/pages'))) {
   if (name !== '404.html') pages.push(path);
 }
 for (const f of ['llms.txt', 'install.md']) writeFileSync(join(OUT, f), fill(readFileSync(join(HERE, 'src', f), 'utf8'), f));
+// Match PulseMCP's catalog format for installable servers. The npm manifest
+// describes a local stdio process, so there is no hosted MCP endpoint.
+const server = JSON.parse(read('server.json'));
+const catalog = {
+  specVersion: '1.0',
+  host: { identifier: new URL(site).origin, displayName: server.title, documentationUrl: site + 'install/' },
+  entries: [{ identifier: site + 'ai-catalog.json#agentsurf', type: 'application/mcp-server+json', data: server }],
+};
+writeFileSync(join(OUT, 'ai-catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
 writeFileSync(join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${site}sitemap.xml\n`);
 writeFileSync(join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.sort().map((p) => `<url><loc>${site}${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 writeFileSync(join(OUT, '.nojekyll'), '');

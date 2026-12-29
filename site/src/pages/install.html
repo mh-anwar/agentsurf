@@ -13,7 +13,7 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <p>Look for the line about documentation examples. If your agent already has the <code>web</code> tool, it can make the same call with these arguments.</p>
 <pre class="sample" tabindex="0">{{trial.mcp}}</pre>
 
-<p>For an offline trial after the package downloads, run <code>npx -y agentsurf demo</code>. It opens a sample library, follows a link and finds Saturday’s hours.</p>
+<p>For an offline trial after the package downloads, run <code>npx -y agentsurf demo</code>. It opens a sample library and follows a link. Look for <code>Saturday 10 am to 4 pm</code>.</p>
 
 <h2>What the setup command does</h2>
 <ul>
@@ -32,7 +32,8 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 </tbody></table></div>
 
 <h2>One agent only</h2>
-<p>Each of these starts the server through <code>npx</code>, with nothing installed first. What <code>setup</code> registers starts sooner, because it does not go through <code>npx</code>.</p>
+<p>To keep the server installed for just one client, run <code>npx -y agentsurf setup --agent codex</code>. Replace <code>codex</code> with <code>claude-code</code>, <code>cursor</code> or <code>gemini</code> as needed.</p>
+<p>Each shortcut below starts the server through <code>npx</code>, with nothing installed first. What <code>setup</code> registers starts sooner, because it does not go through <code>npx</code>.</p>
 <dl class="clients">
 <dt>Cursor</dt><dd><a href="{{install.cursor}}">Add agentsurf to Cursor</a></dd>
 <dt>VS Code</dt><dd><a href="{{install.vscode}}">Add agentsurf to VS Code</a></dd>

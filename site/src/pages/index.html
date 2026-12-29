@@ -5,9 +5,28 @@ description: A browser for AI agents that does several steps in one call. In our
 <div class="wrap">
 <h1>Let your agent use the web without burning through tokens</h1>
 <div class="stack">
-<p>agentsurf opens the page, clicks and finds the answer in one call. On {{hard.sites}} live websites, agents using it finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP and read about a third of the tokens. Most of the extra tasks were on sites that turn other browser tools away.</p>
-<div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
-<p class="soft">Works with Claude Code, Codex, Cursor, VS Code, Gemini CLI and others. <a href="install/#try">Try it before setup</a> or tell your agent: “Read <a href="install.md" class="nowrap">agentsurf.mohammadanwar.dev/install.md</a> and set it up.”</p>
+<p>Open a page, click and find the answer in one MCP call or CLI command. In our WebBench run, agents read about a third as many input tokens per task at the median as with Playwright MCP.</p>
+<div class="command"><code>npx -y agentsurf demo</code><button type="button">Copy</button></div>
+<p class="soft">With Node 22.15 or newer, try a local library search. Look for “Saturday 10 am to 4 pm”. <a href="install/">Install for Claude Code, Codex, Cursor, VS Code, Gemini CLI and others</a>.</p>
+</div>
+</div>
+</section>
+
+<section>
+<div class="wrap">
+<h2>{{hard.of}} tasks on {{hard.sites}} live websites</h2>
+<div class="pair">
+<div class="stack">
+<h3>Tasks passed</h3>
+{{bars.hard.passed}}
+</div>
+<div class="stack">
+<h3>Median input tokens per task</h3>
+{{bars.hard.tokens}}
+</div>
+</div>
+<div class="stack prose" style="margin-top:2rem">
+<p>On sites open to all three tools, pass rates were too close to call. <a href="numbers/">See the method and results</a>.</p>
 </div>
 </div>
 </section>
@@ -58,28 +77,6 @@ description: A browser for AI agents that does several steps in one call. In our
 <p>Purchases, transfers and deletions ask for confirmation first. Stored passwords are typed on their own site only and never shown to the model.</p>
 <p><a href="{{repo}}/blob/main/docs/ARCHITECTURE.md">How it is built</a></p>
 </div>
-</div>
-</div>
-</section>
-
-<section>
-<div class="wrap">
-<h2>{{hard.of}} tasks on {{hard.sites}} live websites</h2>
-<div class="pair">
-<div class="stack">
-<h3>Tasks passed</h3>
-{{bars.hard.passed}}
-</div>
-<div class="stack">
-<h3>Tokens read per task</h3>
-{{bars.hard.tokens}}
-</div>
-</div>
-<div class="stack prose" style="margin-top:2rem">
-<p>agentsurf mostly pulled ahead on sites that turn other tools away. On the {{hard.open.sites}} sites open to all, the pass rates were too close to call. Speed was about the same.</p>
-<p>On {{tasks.of}} easier tasks we compared six tools. All of them passed {{tasks.lowest}} to {{tasks.highest}}, which is a tie, and agentsurf read the least: {{agentsurf.tokens}} tokens per task, against {{browser-use.tokens}} for the next best and {{playwright-mcp.tokens}} for Playwright MCP.</p>
-<p>Most of these tokens are read from the provider's cache at a lower price, so the gap in cost is smaller: {{agentsurf.cost}} per easier task for agentsurf, {{playwright-mcp.cost}} for Playwright MCP.</p>
-<p><a href="numbers/">All figures and how we tested</a>, the <a href="compare/">comparisons</a>, and the <a href="{{tasks.raw}}">raw results</a>.</p>
 </div>
 </div>
 </section>

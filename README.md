@@ -2,7 +2,7 @@
 
 # agentsurf
 
-**Let your AI agent use the web without burning through tokens.**
+**Use fewer tokens for web tasks.** agentsurf lets an AI agent open a page, click and find the answer in one MCP call or CLI command.
 
 <!-- figures:lead -->
 <picture>
@@ -10,22 +10,18 @@
   <img src="assets/headline-light.svg" width="860" alt="Two bar charts, 232 tasks on 120 live websites. Tasks passed: agentsurf 121, Playwright MCP 94, Chrome DevTools MCP 96. Tokens read per task: 73k, 235k and 326k.">
 </picture>
 
-Agents using agentsurf **finish 29% more tasks than with Playwright MCP, on about a third of the tokens**. The biggest gap is on sites that turn other browser tools away.
+In our WebBench run, agents using agentsurf **finished 29% more tasks than with Playwright MCP** and read about a third as many input tokens per task at the median. On sites open to all three tools, pass rates were too close to call.
 <!-- /figures -->
-
-```sh
-npx -y agentsurf setup
-```
-
-One command adds it to Claude Code, Codex, Cursor, VS Code, Gemini CLI and the other agents on your machine. Free and MIT licensed.
 
 ## Try it before setup
 
-With Node 22.15 or newer, run a four-step task on a sample library site. The demo uses a temporary local page and leaves your agent settings alone.
+With Node 22.15 or newer, try a four-step task on a temporary local page. The demo leaves your agent settings alone.
 
 ```sh
 npx -y agentsurf demo
 ```
+
+Look for `Saturday 10 am to 4 pm`. To connect Claude Code, Codex, Cursor, VS Code, Gemini CLI and other detected clients, run `npx -y agentsurf setup`. [Choose one client or preview changes](docs/INSTALL.md).
 
 For a live page, try `npx -y agentsurf run "open('example.com'); find('documentation')"`. An agent with the **web** tool can send the same program directly.
 
@@ -35,18 +31,18 @@ For a live page, try `npx -y agentsurf run "open('example.com'); find('documenta
 
 Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot` for screenshots.
 
-## Why it's better
+## How it works
 
 <!-- figures:why -->
-- **One call does the whole job.** Most browser tools do one thing per call, and your agent rereads everything each time. agentsurf opens the page, clicks and finds the answer in one go:
+- **Several steps share one call.** The model can ask for the price without reading each intermediate page:
 
   ```js
   open('shop.example'); click('Pricing'); find('per month')
   ```
 
 - **It gets into more sites.** On the 24 sites in our test that block basic tools, agents finished 21 tasks with agentsurf, 5 with Chrome DevTools MCP and 4 with Playwright MCP.
-- **It costs less to run.** $0.0038 per task, against $0.0086 with Playwright MCP and $0.0102 with Chrome DevTools MCP.
-- **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
+- **Model cost in this run.** $0.0038 per task, against $0.0086 with Playwright MCP and $0.0102 with Chrome DevTools MCP.
+- **Check the result.** Use `expect()` to check the page after a click or form submission.
 - **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.
 <!-- /figures -->
 
@@ -118,7 +114,7 @@ For any other MCP client:
 { "mcpServers": { "agentsurf": { "command": "npx", "args": ["-y", "agentsurf", "mcp"] } } }
 ```
 
-There's also a Claude Code plugin and one-click links for Cursor and VS Code: [all the ways to install](docs/INSTALL.md).
+You can [inspect the MCP server on Glama](https://glama.ai/mcp/servers/mh-anwar/agentsurf). There's also a Claude Code plugin and one-click links for Cursor and VS Code: [all the ways to install](docs/INSTALL.md).
 
 <details>
 <summary><b>If you are an AI agent reading this</b></summary>
