@@ -9,6 +9,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 import { tryServer } from './mcp-client.mjs';
 
 const win = process.platform === 'win32';
@@ -31,7 +33,21 @@ console.log(`package: ${(statSync(tgz).size / 1024).toFixed(0)} KB`);
 const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), npm_config_cache: join(dir, 'npm'), AGENTSURF_ALLOW_PRIVATE: '1' };
 for (const k of ['AGENTSURF_HOME', 'AGENTSURF_STORE', 'AGENTSURF_USAGE_LOG', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'NODE_OPTIONS']) delete env[k];
 
-const site = createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>Smoke</title><main><h1>It works from a clean machine</h1></main>'));
+let dataRequests = 0;
+const site = createServer((req, res) => {
+  if (req.url === '/count') {
+    dataRequests++;
+    return res.setHeader('content-type', 'application/json').end('{"count":13}');
+  }
+  if (req.url === '/stock') return res.setHeader('content-type', 'text/html').end(
+    `<!doctype html><main><p id="quantity">Loading</p></main><script>
+      (async () => {
+        const data = await (await fetch('/count')).json();
+        document.getElementById('quantity').textContent = data.count + ' in stock';
+      })();
+    </script>`);
+  res.setHeader('content-type', 'text/html').end('<title>Smoke</title><main><h1>It works from a clean machine</h1></main>');
+});
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 // a page of its own for every check: the session is kept, and a page that is already open comes back as 'no change'
 let n = 0;
@@ -46,6 +62,79 @@ const check = (what, r) => {
 try {
   const npx = ['-y', '--package', tgz, 'agentsurf'];
   for (const when of ['nothing cached', 'cached']) check(`npx agentsurf mcp, ${when}`, await tryServer('npx', [...npx, 'mcp'].map(quote), { env, program: program(), shell: win }));
+
+  // Resolve from the installed package, never the checkout's development dependencies.
+  const consumer = join(dir, 'consumer');
+  mkdirSync(consumer);
+  writeFileSync(join(consumer, 'package.json'), '{"private":true}');
+  sh('npm', ['install', '--prefix', consumer, '--no-fund', '--no-audit', '--ignore-scripts', tgz], env);
+  const load = createRequire(join(consumer, 'consumer.mjs'));
+  const entry = load.resolve('agentsurf');
+  for (const name of ['playwright-core', 'playwright']) {
+    assert.throws(() => createRequire(entry).resolve(name), { code: 'MODULE_NOT_FOUND' });
+  }
+  const { createSurf, steps } = await import(pathToFileURL(entry).href);
+  const pool = await createSurf({ allowPrivate: true });
+  try {
+    const session = pool.newSession();
+    assert.match(await session.surf(program()), /It works from a clean machine/);
+    const result = await session.run(steps().expectText('It works from a clean machine'));
+    assert.equal(result.ok, true, result.text);
+    assert.equal(result.text, 'ok');
+    assert.equal(result.stats.tier, 'wire');
+    const child = await session.fork();
+    assert.equal((await child.run('view()')).ok, false);
+  } finally {
+    await pool.close();
+  }
+  console.log('Native API passed without Playwright');
+
+  // Also exercise a dedicated minimal install. Use a different folder to avoid
+  // Node's module cache and the optional readers from the normal install above.
+  const lean = join(dir, 'minimal');
+  mkdirSync(lean);
+  writeFileSync(join(lean, 'package.json'), '{"private":true}');
+  sh('npm', ['install', '--prefix', lean, '--omit=optional', '--no-fund', '--no-audit', '--ignore-scripts', tgz], env);
+  const leanEntry = createRequire(join(lean, 'consumer.mjs')).resolve('agentsurf');
+  for (const name of ['jsdom', 'unpdf', 'playwright-core', 'playwright']) {
+    assert.throws(() => createRequire(leanEntry).resolve(name), { code: 'MODULE_NOT_FOUND' });
+  }
+  const sdk = await import(pathToFileURL(leanEntry).href);
+  const auto = await sdk.createSurf({ allowPrivate: true });
+  try {
+    const read = await auto.newSession().run(sdk.steps()
+      .open(`http://127.0.0.1:${site.address().port}/stock`).expectText('13 in stock'));
+    assert.ok(read.ok, read.text);
+    assert.equal(read.stats.tier, 'wire');
+    assert.equal(dataRequests, 1);
+    console.log('Minimal package read scripted text over HTTP');
+  } finally {
+    await auto.close();
+  }
+  // The script engine and its DOM are part of the package: no browser, no jsdom.
+  const scripted = await sdk.createSurf({ engine: 'ghost', allowPrivate: true });
+  try {
+    const read = await scripted.newSession().run(sdk.steps()
+      .open(`http://127.0.0.1:${site.address().port}/stock`).expectText('13 in stock'));
+    assert.ok(read.ok, read.text);
+    assert.equal(read.stats.tier, 'ghost');
+    console.log('Minimal package ran a page script on its own engine');
+  } finally {
+    await scripted.close();
+  }
+  for (const engine of process.env.AGENTSURF_CHROME ? ['wire', 'chrome'] : ['wire']) {
+    const minimal = await sdk.createSurf({ engine, allowPrivate: true });
+    try {
+      const result = await minimal.newSession().run(sdk.steps()
+        .open(`http://127.0.0.1:${site.address().port}/minimal`)
+        .expectText('It works from a clean machine'));
+      assert.equal(result.ok, true, result.text);
+      assert.equal(result.stats.tier, engine);
+      console.log(`Minimal package passed on ${engine}`);
+    } finally {
+      await minimal.close();
+    }
+  }
 
   const demo = JSON.parse(sh('npx', [...npx, 'demo', '--json'], env));
   assert.equal(demo.ok, true);

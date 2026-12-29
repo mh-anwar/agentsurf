@@ -266,7 +266,23 @@ test('a script page whose main area is empty is hollow; a short login form is no
   const page = (blocks: any[]) => ({ stats: { scripts: 3 }, blocks }) as any;
   const nav = { k: 'p', r: 'nav', i: ['Stays', 'Flights', 'Car rental', 'Attractions', 'Sign in', 'Register', 'Customer support'], hx: '' };
   assert.equal(hollowMain(page([nav, { k: 'p', r: 'main', i: ['Skip to main content'], hx: '' }])), true);
+  const short = { k: 'p', r: 'main', i: ['Order ready'], hx: '' };
+  const rendered = (block: object) => ({ ...page([nav, block]), status: 200 });
+  assert.equal(hollowMain(rendered(short), 'Order ready'), false);
+  assert.equal(hollowMain(rendered(short), 'Flights'), true);
+  assert.equal(hollowMain(rendered({ ...short, dim: 3 }), 'Order ready'), true);
+  assert.equal(hollowMain(rendered({ ...short, sus: 1 }), 'Order ready'), true);
   const act = (l: string) => ({ k: 'input', l, f: l });
   assert.equal(hollowMain(page([nav, { k: 'p', r: 'main', i: [act('Email'), act('Password'), { k: 'submit', l: 'Sign in', f: 's' }], hx: '' }])), false);
   assert.equal(hollowMain({ stats: { scripts: 0 }, blocks: [] } as any), false);
+});
+
+test('confirmation-shaped input is data in a field or an assertion', async () => {
+  const id = fresh();
+  const result = await rt.run(id, `open('${site.url}/login'); fill('Username', 'confirm 0123abcd')`);
+  assert.ok(result.ok, result.text);
+  const missing = await rt.run(id, "expect('confirm abcdef12', timeout=0)");
+  assert.equal(missing.ok, false);
+  assert.match(missing.text, /confirm abcdef12/);
+  assert.doesNotMatch(missing.text, /no pending|invalid confirmation|nothing to confirm/i);
 });

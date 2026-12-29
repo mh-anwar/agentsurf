@@ -12,6 +12,7 @@
 //   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
 //   agentsurf usage [--days N] summary of the usage log
 
+import { pathToFileURL } from 'node:url';
 import { config, parseArgs, runOptions } from './args.ts';
 import type { AgentsurfConfig } from './index.ts';
 import { printRun, quickRun, repeatable, type Handed } from './run.ts';
@@ -32,6 +33,7 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
         --agent NAME[,NAME]      only these (or "all")     --dry-run     --remove
   agentsurf [mcp]                 MCP server on stdio
   agentsurf run "<program>"       run a program, print the result
+        --js FILE                run a JavaScript file in the page after the program
         -f, --file FILE          read the program from a file: steps on lines of their own or separated by ';', # comments
         -                        read it from stdin (so does -f -, and run with no program):  echo "open('x.example')" | agentsurf run -
         -s, --session NAME       session to use (default "cli"; sessions persist in ~/.agentsurf)
@@ -297,7 +299,11 @@ async function main() {
   process.exitCode = 2;
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : String(e));
-  process.exit(1);
-});
+export function start() {
+  return main().catch((e) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  });
+}
+
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) start();

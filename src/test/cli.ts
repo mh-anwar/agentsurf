@@ -64,9 +64,10 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
   agentsurf test --record out.aw "open('/'); click('Sign in'); expect('Welcome')" [--base URL] [--profile NAME]
                                     run the program; if it passes (and passes again in a fresh session), write it as a test
                                     with numbered targets replaced by their visible labels
-  agentsurf test --from-playwright tests/login.spec.ts [-o tests/login.aw]
+  agentsurf test --from-playwright tests/login.spec.ts [-o tests/login.aw] [--navigation-wrappers visit,goTo]
                                     translate a Playwright Test spec into a test file (stdout without -o); what it
                                     cannot translate is kept as "# TODO: <the statement>" lines
+                                    --navigation-wrappers maps named helpers taking (page, address) to open(address)
 
   CI:          --reporter junit[=FILE]|github  also write JUnit XML (default junit.xml, in --output-dir DIR if given) and/or print
                                     GitHub Actions ::error annotations (comma-separate: --reporter junit=r.xml,github)
@@ -110,7 +111,7 @@ interface TestFlags {
 }
 
 const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-browser', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
-const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
+const VALUE = new Set(['from-playwright', 'navigation-wrappers', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
 
 function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -164,6 +165,10 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const unknown = [...Object.keys(f.str), ...f.bool].filter((k) => !BOOL.has(k) && !VALUE.has(k));
   if (unknown.length) {
     io.err(`agentsurf test: unknown option${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => '--' + k).join(', ')} (agentsurf test --help lists them)`);
+    return 2;
+  }
+  if (f.bool.has('navigation-wrappers') || (f.str['navigation-wrappers'] !== undefined && f.str['from-playwright'] === undefined)) {
+    io.err('use --navigation-wrappers visit,goTo with --from-playwright FILE');
     return 2;
   }
   if (f.str['from-playwright'] !== undefined) return fromPlaywright(f, io);
@@ -350,7 +355,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   if (durFile && cases.length > 1) cases = orderLongestFirst(cases, readDurations(durFile), (c) => durationKey(rel(c.file), c.name));
   // reordered: no setup lookahead with several workers (runner.ts lookaheadOn); the same order as the files: it stays
   opts.order = cases.some((c, i) => c !== fileOrder[i]) ? 'longest' : 'file';
-  if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record|perf)\s*\(|\b(?:requests|requests_max|console|overflow|no_overflow|audit|axe|lcp|cls|kb)\s*=/.test(st.src)))) wantImages = true;
+  if (cases.some((c) => !!c.console || c.steps.some((st) => /\b(?:screenshot|shot|overflow|audit|record|perf)\s*\(|\b(?:requests|requests_max|console|overflow|overflow_px|no_overflow|audit|axe|lcp|cls|kb)\s*=/.test(st.src)))) wantImages = true;
   const t0 = performance.now();
   if (tracing()) resetTotals();
   let server: RunningServer | undefined;
@@ -418,6 +423,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     if (opts.har?.update) for (const line of await flushHars()) io.err(`har: wrote ${rel(line)}`);
     await server?.stop();
   }
+  const executions = repeat > 1 ? results.reduce((n, r) => n + (r.skipped ? 0 : r.attempts ?? 1), 0) : undefined;
   if (repeat > 1) results = mergeRepeats(results);
   if (durFile && results) try {
     writeDurations(durFile, results.filter((r) => !r.skipped && r.ms > 0).map((r) => ({ key: durationKey(rel(r.file), r.name), ms: r.ms })));
@@ -428,6 +434,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const ms = Math.round(performance.now() - t0);
   const failOnFlaky = f.bool.has('fail-on-flaky');
   const s = summarize(results, ms, { failOnFlaky });
+  if (executions !== undefined) s.executions = executions;
   if (resources) s.resources = resources;
   if (opts.report) {
     try {
@@ -472,7 +479,9 @@ function fromPlaywright(f: TestFlags, io: { out: (s: string) => void; err: (s: s
   }
   let r: ReturnType<typeof convertPlaywright>;
   try {
-    r = convertPlaywright(source, { file: spec });
+    const navigationWrappers = f.str['navigation-wrappers']?.split(',').map((v) => v.trim());
+    if (navigationWrappers?.some((v) => !/^[a-zA-Z_$][\w$]*$/.test(v))) throw new Error('--navigation-wrappers takes comma-separated function names');
+    r = convertPlaywright(source, { file: spec, navigationWrappers });
   } catch (e) {
     io.err(`agentsurf test: ${(e as Error).message}`);
     return 2;

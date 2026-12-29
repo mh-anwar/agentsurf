@@ -36,6 +36,14 @@ export async function labelsOff(d: PageDriver): Promise<void> {
   await d.run(inPage('C.unlabel()'), { timeoutMs: 5000 }).catch(() => {});
 }
 
+export function axeExpression(o: { tags?: string[]; disable?: string[]; exclude?: string[] }): string {
+  return `axe.run(${o.exclude?.length ? JSON.stringify({ exclude: o.exclude.map((x) => [x]) }) : 'document'},${JSON.stringify({
+      resultTypes: ['violations'],
+      ...(o.tags?.length ? { runOnly: { type: 'tag', values: o.tags } } : {}),
+      ...(o.disable?.length ? { rules: Object.fromEntries(o.disable.map((id) => [id, { enabled: false }])) } : {}),
+    })}).then(r=>JSON.stringify({version:axe.version,violations:r.violations.map(v=>({id:v.id,impact:v.impact,help:v.help,count:v.nodes.length,nodes:v.nodes.slice(0,2).map(n=>({target:(n.target||[]).join(' '),html:String(n.html||'').slice(0,100)}))}))}))`;
+}
+
 /** axe-core, run in the isolated world: it reads the page's DOM and adds nothing to it. */
 async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disable?: string[]; exclude?: string[] } = {}): Promise<unknown> {
   const contextId = await d.world();
@@ -47,33 +55,28 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
     const r = await send(source + '\n;typeof axe');
     if (r.exceptionDetails || r.result?.value !== 'object') throw new AwError('internal', 'axe-core did not load in the page', 'check that the installed axe-core is a browser build (axe.min.js)');
   }
-  const r = await send(
-    `axe.run(${o.exclude?.length ? JSON.stringify({ exclude: o.exclude.map((x) => [x]) }) : 'document'},${JSON.stringify({
-      resultTypes: ['violations'],
-      ...(o.tags?.length ? { runOnly: { type: 'tag', values: o.tags } } : {}),
-      ...(o.disable?.length ? { rules: Object.fromEntries(o.disable.map((id) => [id, { enabled: false }])) } : {}),
-    })}).then(r=>JSON.stringify({version:axe.version,violations:r.violations.map(v=>({id:v.id,impact:v.impact,help:v.help,count:v.nodes.length,nodes:v.nodes.slice(0,2).map(n=>({target:(n.target||[]).join(' '),html:String(n.html||'').slice(0,100)}))}))}))`,
-    true,
-  );
+  const r = await send(axeExpression(o), true);
   if (r.exceptionDetails) throw new AwError('internal', `axe-core failed: ${String(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).split('\n')[0].slice(0, 200)}`);
   return JSON.parse(String(r.result?.value ?? '{}'));
 }
 
 export type CheckAction = { what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> };
 
+export async function runLocator(d: Pick<PageDriver, 'run'>, args: Record<string, unknown>): Promise<string> {
+  return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;self.__awc&&__awc.mark();return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+}
+
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
   const args = a.args ?? {};
   switch (a.what) {
     case 'overflow':
-      return JSON.stringify(await d.run(inPage(`C.overflow(${JSON.stringify({ clipped: !!args.clipped, max: args.max })})`), { timeoutMs: 20_000 }));
     case 'controls':
-      return JSON.stringify(await d.run(inPage('C.controls()'), { timeoutMs: 20_000 }));
     case 'audit':
-      if (typeof args.axe === 'string') return JSON.stringify(await runAxe(d, args.axe, args as { tags?: string[]; disable?: string[]; exclude?: string[] }));
-      return JSON.stringify(await d.run(inPage(`C.audit(${JSON.stringify({ rules: args.rules ?? [] })})`), { timeoutMs: 30_000 }));
+      if (a.what === 'audit' && typeof args.axe === 'string') return JSON.stringify(await runAxe(d, args.axe, args as { tags?: string[]; disable?: string[]; exclude?: string[] }));
+      return runDomCheck(d, a.what, args);
     case 'locate':
-      return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;self.__awc&&__awc.mark();return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+      return runLocator(d, args);
     case 'changed': {
       // wait for the page to change (src/eventwait.ts); with locate, run the element search right after, in the same round trip
       const o: ChangedOpts = { minMs: num(args.minMs), maxMs: num(args.maxMs), quietMs: num(args.quietMs), capMs: num(args.capMs) };
@@ -106,5 +109,16 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
       return JSON.stringify(await d.run(inPage(`C.imgdiff(${JSON.stringify(args.a)},${JSON.stringify(args.b)})`), { awaitPromise: true, timeoutMs: 30_000 }));
     default:
       throw new AwError('bad_request', `unknown check "${(a as { what: string }).what}"`);
+  }
+}
+
+export async function runDomCheck(d: Pick<PageDriver, 'run'>, what: 'overflow' | 'controls' | 'audit', args: Record<string, unknown>): Promise<string> {
+  switch (what) {
+    case 'overflow':
+      return JSON.stringify(await d.run(inPage(`C.overflow(${JSON.stringify({ clipped: !!args.clipped, max: args.max })})`), { timeoutMs: 20_000 }));
+    case 'controls':
+      return JSON.stringify(await d.run(inPage('C.controls()'), { timeoutMs: 20_000 }));
+    case 'audit':
+      return JSON.stringify(await d.run(inPage(`C.audit(${JSON.stringify({ rules: args.rules ?? [] })})`), { timeoutMs: 30_000 }));
   }
 }

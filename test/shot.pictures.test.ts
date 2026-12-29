@@ -47,6 +47,7 @@ function png(w: number, h: number, c: Rgb): Buffer {
 const FILES: Record<string, [string, Buffer]> = {
   // A one-glyph test font. An I fills the entire advance, 100 by 80 pixels at 100px.
   '/square.woff2': ['font/woff2', readFileSync(new URL('./fixtures/square.woff2', import.meta.url))],
+  '/assets/fonts.css': ['text/css', Buffer.from('@font-face{font-family:square;src:url(../square.woff2) format("woff2")}#box{width:70px;font:100px/1 square,monospace}')],
   '/red.png': ['image/png', png(300, 200, RED)],
   '/green.webp': ['image/webp', Buffer.from('UklGRiQAAABXRUJQVlA4TBcAAAAvK8ExAAdQ0Ij+BwAU6f9/iuh/6v/XAAA=', 'base64')],
   '/blue.svg': ['image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="rgb(0,0,220)"/></svg>')],
@@ -59,6 +60,8 @@ const FILES: Record<string, [string, Buffer]> = {
 const page = (body: string, head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pictures</title><style>body{margin:0}img{display:block}</style>${head}</head><body>${body}</body></html>`;
 const SITE: Record<string, string> = {
   '/font': page('I', '<style>@font-face{font-family:square;src:url(/square.woff2)}body{font:100px/1 square,monospace;color:rgb(220,0,0)}</style>'),
+  '/font-box': page('<div id="box">I</div>', '<link rel="stylesheet" href="/assets/fonts.css">'),
+  '/font-list': page('I', '<style>@font-face{font-family:square;src:local(nosuchfont),url(/square.woff2)}body{font:100px/1 square,monospace;color:rgb(220,0,0)}</style>'),
   '/plain': page('<img src="/red.png" alt="r"><img src="/green.webp" alt="g"><img src="/blue.svg" alt="b">'),
   '/css': page('<div class="bg" style="width:300px;height:200px"></div><div class="before"></div><div style="width:300px;height:200px;background:url(/blue.svg#x)"></div>', '<style>.bg{background-image:url(/purple.png)}.before::before{content:"";display:block;width:300px;height:200px;background:url("/orange.png")}</style>'),
   '/srcset': page('<img srcset="/small.png 100w, /big.png 300w" sizes="300px" alt="s"><picture><source type="image/webp" srcset="/green.webp"><img src="/red.png" alt="p"></picture>'),
@@ -116,10 +119,10 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   port = (server.address() as AddressInfo).port;
-  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' };
+  const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' };
   rt = await createAgentsurf({ store: 'memory:', ghost: false, env });
   await rt.deps.engines.chrome!.close?.();
-  rt.deps.engines.chrome = createChromeEngine({ downloadDir: dir, noSandbox: true, args: [`--host-resolver-rules=MAP *.example 127.0.0.1:${port}`] });
+  rt.deps.engines.chrome = createChromeEngine({ downloadDir: dir, args: [`--host-resolver-rules=MAP *.example 127.0.0.1:${port}`] });
 });
 
 after(async () => {
@@ -147,14 +150,43 @@ describe('pictures in a screenshot', { concurrency: false }, () => {
     asked.clear();
     await text('font-text', '/font');
     assert.equal(asked.get('/square.woff2'), undefined);
-    assert.match((await run('font-text', 'shot()')).text, /web fonts were skipped/);
-    const retry = await run('font-text', 'reload(); shot()');
+    const retry = await run('font-text', 'shot()');
+    assert.equal(asked.get('/font'), 1, 'the document was not reloaded');
+    assert.equal(asked.get('/square.woff2'), 1);
     assert.doesNotMatch(retry.text, /web fonts were skipped/);
-    await shows(retry, [[90, 40, RED]], 'font after reload');
+    await shows(retry, [[90, 40, RED]], 'font restored without reload');
     const local = await run('font-local', `engine('chrome'); open('${near('/font')}')`);
     assert.ok(local.ok, local.text);
     await shows(await run('font-local', 'shot()'), [[90, 40, RED]], 'local font');
     await shows(await run('font-far', `engine('chrome'); open('${far('/font')}'); shot()`), [[90, 40, RED]], 'remote font');
+  });
+
+  it('measures overflow with the restored font and preserves the live document', async () => {
+    asked.clear();
+    await text('font-box', '/font-box');
+    await run('font-box', `js('document.title="Unsaved"')`);
+    assert.equal(asked.get('/square.woff2'), undefined);
+    const measured = await run('font-box', "expect(css='#box', overflow_px=1, timeout=0)");
+    assert.equal(measured.ok, false, measured.text);
+    assert.match(measured.text, /overflows horizontally by 30px/);
+    assert.equal(asked.get('/square.woff2'), 1);
+    assert.equal(asked.get('/font-box'), 1);
+    const same = await run('font-box', "expect(title='Unsaved'); shot()");
+    assert.ok(same.ok, same.text);
+    assert.doesNotMatch(same.text, /web fonts were skipped/);
+    assert.equal(asked.get('/square.woff2'), 1);
+  });
+
+  it('keeps the warning for a font source list that cannot be retried individually', async () => {
+    asked.clear();
+    await text('font-list', '/font-list');
+    const fallback = await run('font-list', 'shot()');
+    assert.ok(fallback.ok, fallback.text);
+    assert.match(fallback.text, /web fonts were skipped/);
+    assert.equal(asked.get('/square.woff2'), undefined);
+    const retry = await run('font-list', 'reload(); shot()');
+    assert.doesNotMatch(retry.text, /web fonts were skipped/);
+    await shows(retry, [[90, 40, RED]], 'font list after reload');
   });
 
   it('PNG, WebP and SVG of a page opened for its text', async () => {
@@ -289,10 +321,10 @@ describe('pictures fetched for a screenshot pass the address check', () => {
     await new Promise<void>((r) => site.listen(0, '127.0.0.1', r));
     const open = `http://site.example:${(site.address() as AddressInfo).port}/`;
     const go = async (deny: string) => {
-      const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DENY: deny, AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' };
+      const env = { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DENY: deny, AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' };
       const strict = await createAgentsurf({ store: 'memory:', ghost: false, env });
       await strict.deps.engines.chrome!.close?.();
-      strict.deps.engines.chrome = createChromeEngine({ downloadDir: dir, noSandbox: true, args: ['--host-resolver-rules=MAP *.example 127.0.0.1'] });
+      strict.deps.engines.chrome = createChromeEngine({ downloadDir: dir, args: ['--host-resolver-rules=MAP *.example 127.0.0.1'] });
       try {
         const first = await strict.run('g', `engine('chrome'); open('${open}')`, { interactive: true });
         assert.ok(first.ok, first.text);

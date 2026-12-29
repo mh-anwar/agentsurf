@@ -17,6 +17,8 @@ export interface Step {
   verb: string;
   args: Arg[];
   opts: Record<string, Arg>;
+  /** JSON source is exact. Never try to repair its escapes. */
+  jsonSource?: boolean;
   /** the step as written, for error messages */
   src: string;
 }
@@ -482,6 +484,23 @@ function parseStatement(src: string): Step | undefined {
   if (!s || s.startsWith('//') || s.startsWith('#')) return undefined;
   // expect(page.getByText('x')).toBeVisible() -> expect('x')
   s = withoutTrailingComment(s);
+  // Skip the forgiving tokenizer for generated source, which may be a large bundle.
+  const generated = /^([\w.$]+)\s*\(\s*json\s*=\s*/.exec(s);
+  const verbName = generated && canonical(generated[1].split('.').pop()!);
+  if (generated && (verbName === 'js' || verbName === 'peek' || verbName === 'init')) {
+    const verb = verbName;
+    const raw = s.slice(generated[0].length, -1);
+    let code: unknown;
+    if (s.endsWith(')') && raw.startsWith('"')) {
+      try {
+        code = JSON.parse(raw);
+      } catch {
+        // Give malformed strings and wrong argument types the same usage hint.
+      }
+    }
+    if (typeof code !== 'string' || !code.trim()) throw new AwError('bad_request', `${verb}(json=…) needs a nonempty JSON string`, 'encode the source with JSON.stringify(source)');
+    return { verb, args: [code], opts: {}, src, jsonSource: true };
+  }
   const problems: string[] = [];
   const toks = tokenize(s, problems);
   if (!toks.length) return undefined;
@@ -711,7 +730,8 @@ function shape(verb: string, args: Arg[], opts: Record<string, Arg>, src: string
     delete opts.name;
   }
   // click('#buy-now') / click('css=.card .btn'): a CSS selector is the element, found with css= (never the words "buy now")
-  if (TARGETED.has(verb) && typeof args[0] === 'string' && opts.css === undefined) {
+  const explicitTarget = opts.css !== undefined || opts.label !== undefined || opts.testid !== undefined || opts.test_id !== undefined;
+  if (TARGETED.has(verb) && typeof args[0] === 'string' && !explicitTarget && opts.role === undefined) {
     if (/^\s*(\/\/|xpath\s*=)/i.test(args[0])) throw new AwError('bad_request', `XPath is not supported: ${verb}(${JSON.stringify(args[0])})`, `name the control by its text, role or a CSS selector: ${verb}('Save'), ${verb}(role='button', name='Save'), ${verb}(css='form > button')`);
     const sel = cssOf(args[0]);
     if (sel !== undefined) {
@@ -729,7 +749,7 @@ function shape(verb: string, args: Arg[], opts: Record<string, Arg>, src: string
   }
   // click('2') may mean the control numbered 2 or the one that reads "2" (a page link): the quotes are remembered
   // (not when css=, label= or testid= names the control: then the first argument is the value, fill('#zip', '02134'))
-  const named = opts.css !== undefined || opts.label !== undefined || opts.testid !== undefined || opts.test_id !== undefined;
+  const named = explicitTarget || opts.css !== undefined || opts.role !== undefined;
   if (TARGETED.has(verb) && !named && typeof args[0] === 'string' && /^\d{1,6}$/.test(args[0].trim())) opts._quoted = true;
   if (TARGETED.has(verb) && !named && args.length) args[0] = toRef(args[0]);
   if (verb === 'drag') args = args.slice(0, 2).map(toRef);

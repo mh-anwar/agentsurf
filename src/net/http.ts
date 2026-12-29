@@ -17,7 +17,8 @@ import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
 import { Agent, ProxyAgent, buildConnector } from 'undici';
-import { parseDom, parseHtml } from '../parse.ts';
+import { resolveText } from '../engines/text/document.ts';
+import { parseDom, parseHtml, parsePlainHtml } from '../parse.ts';
 import { domHost, walkPictures } from '../pictures/find.ts';
 import { importsOf, parseSheet, styleSources, type Sheet } from '../style.ts';
 import { hash } from '../tree.ts';
@@ -72,6 +73,8 @@ const MB = 1024 * 1024;
 
 interface NetStats {
   opens: number;
+  textScripts: number;
+  textRequests: number;
   hops: number;
   redirects: number;
   originRequests: number;
@@ -125,7 +128,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
   const acceptLanguage = opts.acceptLanguage ?? 'en-US,en;q=0.9';
   const retryCap = opts.retryAfterCapMs ?? 3000;
   const dnsTtl = opts.dnsCacheMs ?? 30_000;
-  const st: NetStats = { opens: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0, sheets: 0, sheetHits: 0, sheetSkips: 0, sheetFails: 0, sheetBytes: 0 };
+  const st: NetStats = { opens: 0, textScripts: 0, textRequests: 0, hops: 0, redirects: 0, originRequests: 0, bytesIn: 0, errors: 0, botWalls: 0, rateLimited: 0, retries: 0, truncated: 0, addressRefused: 0, dnsHits: 0, dnsMisses: 0, sheets: 0, sheetHits: 0, sheetSkips: 0, sheetFails: 0, sheetBytes: 0 };
 
   const cache: PageCache | undefined = !opts.cache ? undefined : 'fetch' in opts.cache && 'key' in opts.cache ? (opts.cache as PageCache) : createPageCache(opts.cache as Store, opts.cacheOptions);
   const limiter: Limiter | undefined = opts.polite === false ? undefined : opts.polite && 'acquire' in opts.polite ? (opts.polite as Limiter) : createLimiter((opts.polite as LimiterOptions) ?? {});
@@ -224,7 +227,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
   }
 
-  async function request(url: URL, method: string, headers: Record<string, string>, body: string | Uint8Array | undefined, signal: AbortSignal): Promise<RawHop> {
+  async function request(url: URL, method: string, headers: Record<string, string>, body: string | Uint8Array | undefined, signal: AbortSignal, limit = maxBody): Promise<RawHop> {
     const res = await agent.request({
       origin: url.origin,
       path: url.pathname + url.search,
@@ -257,12 +260,12 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
     const declared = parseContentType(h['content-type']).mime;
     const len = Number(h['content-length']);
-    if (Number.isFinite(len) && len > maxBody && declared && !isHtml(declared) && declared !== 'application/octet-stream' && !(h['content-encoding'] ?? '').trim()) {
+    if (Number.isFinite(len) && len > limit && declared && !isHtml(declared) && declared !== 'application/octet-stream' && !(h['content-encoding'] ?? '').trim()) {
       res.body.destroy();
-      throw new AwError('too_large', `${declared} body is ${fmtBytes(len)} (limit ${fmtBytes(maxBody)})`);
+      throw new AwError('too_large', `${declared} body is ${fmtBytes(len)} (limit ${fmtBytes(limit)})`);
     }
     const encs = (h['content-encoding'] ?? '').split(',').map((s) => s.trim().toLowerCase()).filter((s) => s && s !== 'identity');
-    const r = await readBody(res.body, encs, maxBody);
+    const r = await readBody(res.body, encs, limit);
     if (signal.aborted) throw signal.reason; // a timeout mid-body is a timeout, not a short page
     hop.body = r.buf;
     if (r.truncated) hop.truncated = true;
@@ -382,7 +385,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
             next = new URL(loc, url);
           } catch {
             events.push(`ignored bad redirect Location: ${loc.slice(0, 120)}`);
-            return await finish(ctx, signal, hop, method, events, cached, t0, req.hollow);
+            return await finish(ctx, signal, hop, method, events, cached, t0, req);
           }
           if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new AwError('unsupported', `redirect to a ${next.protocol} URL`, 'open it with an app that handles that scheme');
           if (!next.hash && url.hash) next.hash = url.hash;
@@ -406,7 +409,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
           url = next;
           continue;
         }
-        return await finish(ctx, signal, hop, method, events, cached, t0, req.hollow);
+        return await finish(ctx, signal, hop, method, events, cached, t0, req);
       }
     } catch (e) {
       st.errors++;
@@ -530,7 +533,36 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
   }
 
-  async function finish(ctx: SessionCtx, signal: AbortSignal, hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number, hollow?: NavRequest['hollow']): Promise<Loaded> {
+  // One page-initiated GET through the existing connection pool. No shared
+  // response cache, retry or redirect. The document and its data share a deadline.
+  async function textRequest(ctx: SessionCtx, url: URL, page: string, signal: AbortSignal): Promise<Uint8Array> {
+    const verdict = await ctx.guard.checkUrl(url.href, 'sub');
+    if (!verdict.ok) throw new AwError('policy', verdict.reason);
+    const headers: Record<string, string> = {
+      accept: '*/*', 'accept-language': acceptLanguage, 'accept-encoding': ACCEPT_ENCODING,
+      'user-agent': ctx.userAgent || DEFAULT_UA, referer: refererFor(page, url)!,
+    };
+    const cookie = ctx.jar.header(url.href);
+    if (cookie) headers.cookie = cookie;
+    const hop = await sending(ctx, { method: 'GET', url: url.href, own: false }, async () => {
+      const release = await limiter?.acquire(url.origin, signal);
+      try {
+        signal.throwIfAborted();
+        st.originRequests++;
+        st.textRequests++;
+        return await request(url, 'GET', headers, undefined, signal, Math.min(maxBody, MB));
+      } finally {
+        release?.();
+      }
+    });
+    if (hop.setCookie.length) ctx.jar.setFromHeaders(url.href, hop.setCookie);
+    if (hop.error) throw hop.error;
+    if (hop.truncated) throw new AwError('too_large', 'The page data exceeded the text reader’s limit');
+    if (hop.status !== 200) throw new AwError('net', `The page data request returned HTTP ${hop.status}`, "Use engine('chrome') to open it in a browser");
+    return hop.body;
+  }
+
+  async function finish(ctx: SessionCtx, signal: AbortSignal, hop: RawHop, method: 'GET' | 'POST', events: string[], cached: boolean, t0: number, req: NavRequest): Promise<Loaded> {
     const ct = parseContentType(hop.headers['content-type']);
     const mime = sniff(ct.mime, hop.body, hop.url);
     const html = isHtml(mime);
@@ -552,25 +584,41 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     };
     if (cached) out.cached = true;
     let text: string | undefined;
+    let candidate: Parameters<typeof resolveText>[0] | undefined;
     if (html) {
       text = decodeBody(hop.body, ct.charset, true).text;
-      const dom = parseDom(text);
-      const sources = styleSources(dom, hop.url);
-      const hrefs = sources.sources.flatMap((x) => (x.href ? [x.href] : []));
-      // an empty shell goes on to a script engine: its stylesheets (seconds, on some sites) would be read for nothing
-      const bare = hollow && hrefs.length && thinText(dom) ? parseHtml(text, { dom, url: hop.url, sheets: new Map(), sources }) : undefined;
-      if (bare && hollow!(bare, hop.status)) {
-        st.sheetSkips++;
-        out.doc = bare;
-      } else {
-        const sheets = await loadSheets(ctx, hrefs, hop.url, signal);
-        let unread = 0;
-        for (const v of sheets.values()) if (!v) unread++;
-        if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
-        out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
-      }
       if (method === 'GET' && !hop.truncated && !hop.error) out.fetched = { url: hop.url, status: hop.status, headers: out.headers!, bytes: hop.body };
-      out.pictures = () => walkPictures(domHost(dom, hop.url));
+      const plain = parsePlainHtml(text);
+      if (plain) {
+        out.doc = plain;
+        out.pictures = () => ({ base: hop.url, items: [] });
+      } else {
+        const dom = parseDom(text);
+        const sources = styleSources(dom, hop.url);
+        const hrefs = sources.sources.flatMap((x) => (x.href ? [x.href] : []));
+        // an empty shell goes on to a script engine: its stylesheets (seconds, on some sites) would be read for nothing
+        const bare = req.hollow && hrefs.length && thinText(dom) ? parseHtml(text, { dom, url: hop.url, sheets: new Map(), sources }) : undefined;
+        if (bare && await req.hollow!(bare, hop.status)) {
+          st.sheetSkips++;
+          out.doc = bare;
+        } else {
+          const sheets = await loadSheets(ctx, hrefs, hop.url, signal);
+          let unread = 0;
+          for (const v of sheets.values()) if (!v) unread++;
+          if (unread) events.push(`${unread} stylesheet${unread > 1 ? 's' : ''} could not be read: text only ${unread > 1 ? 'they hide' : 'it hides'} may show here`);
+          out.doc = parseHtml(text, { dom, url: hop.url, sheets, sources });
+        }
+        out.pictures = () => walkPictures(domHost(dom, hop.url));
+        // An automatic read can consume one inline text script. Explicit engine
+        // choices, partial responses, external styles and policy decisions stay
+        // on the normal route. Never use a redirected page to restore a profile.
+        if (req.resolveText && out.fetched && hop.status === 200 && method === 'GET' && new URL(req.url).href === hop.url &&
+            ct.mime === 'text/html' && text.length <= 128 * 1024 && /^\s*<!doctype\s+html\s*>/i.test(text) &&
+            text.includes('textContent') && !text.includes('\0') && !sources.sources.length && out.doc.meta.scripts === 1 &&
+            (out.doc.meta.jsBytes ?? 0) <= 8192 && !ctx.net && !ctx.own && !ctx.emulate &&
+            !Object.keys(ctx.storage[new URL(hop.url).origin] ?? {}).length &&
+            !['content-security-policy', 'referrer-policy', 'refresh', 'content-disposition'].some(k => k in hop.headers)) candidate = dom;
+      }
     } else if (isTextual(mime)) {
       text = decodeBody(hop.body, ct.charset, mime.includes('xml')).text;
       out.body = { text };
@@ -587,6 +635,9 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       // (a short Retry-After was already waited for once, in originRequest)
       st.rateLimited++;
       events.push(rateLimitNote(hop.headers['retry-after']));
+    }
+    if (!wall && candidate && out.doc && req.resolveText!(out.doc, hop.status)) {
+      if (await resolveText(candidate, out.doc, hop.url, url => textRequest(ctx, url, hop.url, signal))) st.textScripts++;
     }
     if (events.length) out.events = events;
     out.ms = Math.round(performance.now() - t0);

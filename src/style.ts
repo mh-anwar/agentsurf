@@ -1670,6 +1670,8 @@ let serial = 0;
 
 /** the rules of a set of sheets, indexed: built once per set (the sheets are cached by URL, the set per site) */
 interface Built {
+  /** Ancestor tokens tested by at least one selector, including pseudo-elements. */
+  needs: Set<string>;
   sheets: Sheet[];
   quirks: boolean;
   index: Map<string, Indexed[]>;
@@ -1709,6 +1711,7 @@ export class Styler {
   private readonly inlineCache = new Map<string, Decl[]>();
   private readonly under = [new Map<any, Painter[] | null>(), new Map<any, Painter[] | null>()];
   private readonly stands = new WeakMap<any, Stand>();
+  private readonly needs: Set<string>;
   /** ids, classes and tags of the elements being visited (the ancestors of the next one), with counts */
   private anc = new Map<string, number>();
   private readonly sindex: Map<string, Indexed[]>;
@@ -1726,7 +1729,7 @@ export class Styler {
     const shared = sheets.length > 0;
     let b = shared ? built.get(sheets[0])?.find((x) => x.quirks === this.quirks && x.sheets.length === sheets.length && x.sheets.every((s, i) => s === sheets[i])) : undefined;
     if (!b) {
-      b = { sheets, quirks: this.quirks, index: new Map(), any: [], dark: false, varVals: new Map(), dyn: new Map(), hindex: new Map(), hany: [], sindex: new Map(), sany: [] };
+      b = { needs: new Set(), sheets, quirks: this.quirks, index: new Map(), any: [], dark: false, varVals: new Map(), dyn: new Map(), hindex: new Map(), hany: [], sindex: new Map(), sany: [] };
       this.varVals = b.varVals;
       this.build(b);
       if (shared) {
@@ -1736,6 +1739,7 @@ export class Styler {
         built.set(sheets[0], list);
       }
     }
+    this.needs = b.needs;
     this.index = b.index;
     this.any = b.any;
     this.hindex = b.hindex;
@@ -1799,6 +1803,7 @@ export class Styler {
         if ('href' in it) continue;
         const li = it.layer === null ? 1000 : Math.max(0, layers.indexOf(it.layer));
         const rule = this.quirks && it.need ? { ...it, need: it.need.map((t) => (t.charCodeAt(0) < 65 ? t.toLowerCase() : t)) } : it;
+        if (rule.need) for (const token of rule.need) b.needs.add(token);
         const ix: Indexed = { rule, h: rule.hmask, order: order++, layer: li, fn: undefined, at: 0, hit: false };
         if (it.side) {
           const k = this.keyOf(it);
@@ -2084,6 +2089,7 @@ export class Styler {
   private tokens(el: any, d: 1 | -1) {
     const a = el.attribs;
     const bump = (k: string) => {
+      if (!this.needs.has(k)) return;
       const n = (this.anc.get(k) ?? 0) + d;
       if (n > 0) this.anc.set(k, n);
       else this.anc.delete(k);
@@ -2096,13 +2102,13 @@ export class Styler {
 
   /** after visit(), once the element's descendants are visited */
   leave(el: any) {
-    if (this.active) this.tokens(el, -1);
+    if (this.active && this.needs.size && el.children?.length) this.tokens(el, -1);
   }
 
   /** the verdict for one element, given what its parent passes on; call leave(el) after its descendants */
   visit(el: any, up: Styled): Verdict {
     const v = this.verdict(el, up);
-    if (this.active) this.tokens(el, 1);
+    if (this.active && this.needs.size && el.children?.length) this.tokens(el, 1);
     return v;
   }
 
@@ -2114,6 +2120,9 @@ export class Styler {
     if (!up.vis) need |= G_VIS;
     if (up.fs === 0 || up.fs !== up.fs) need |= G_FS;
     if (up.ink || up.dark) need |= G_INK | (up.dark ? G_BG : 0);
+    // With no matching hiding declarations or inherited risks, the only non-inherited
+    // property to clear is display. The common case can use the parent's state directly.
+    if (!need && up.fs > 2 && !up.disp && !up.low && !up.faint) return { hide: 0, ownHidden: false, doubt: 0, st: up };
     for (const g of [G_OP, G_TF, G_OFF, G_SIZE]) if (need & g) need |= DEPS[g];
     // colours are resolved on their own (inkOf, behindOf)
     const box = need & ~(G_INK | G_BG);

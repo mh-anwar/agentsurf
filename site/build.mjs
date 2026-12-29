@@ -100,14 +100,17 @@ const pageIds = ['agentsurf', 'playwright-mcp', 'chrome-devtools-mcp', 'agent-br
 /** What a call was, as one readable line. */
 const callText = (c) => (c.tool === 'web' ? c.input.run : `${c.tool}(${Object.values(c.input).map((v) => String(v).replace(/\s+/g, ' ')).join(', ')})`).trim();
 const firstSentence = (s) => s.replace(/\*\*/g, '').split('\n')[0].match(/^.*?[a-z\d)]\.(?=\s|$)/)?.[0] ?? s;
-const lane = (id, after) => {
+// The recording as a depth chart: a turn is as tall as what the model read in it, so a tool that reads more goes deeper.
+const lane = (id) => {
   const r = demoRun[id];
   const turns = r.turnLog.map((t, i) => {
     const said = i === r.turnLog.length - 1 ? `<span class="said">${esc(firstSentence(t.text))}</span>` : '';
-    return `<li class="turn" style="--read:${(t.inputTokens / 1000).toFixed(3)};--lines:${t.calls.length > 1 ? 2 : t.inputTokens > 9000 ? 4 : 3}"><span class="n">read ${k1(t.inputTokens)}</span>${said}${t.calls.map((c) => `<code>${esc(callText(c))}</code>`).join('')}</li>`;
+    return `<li style="--read:${(t.inputTokens / 1000).toFixed(3)};--lines:${t.calls.length > 1 ? 2 : 3}"><span class="n">reads ${k1(t.inputTokens)}</span>${said}${t.calls.map((c) => `<code>${esc(callText(c))}</code>`).join('')}</li>`;
   }).join('\n');
-  return `<div class="lane"><h3>${NAMES[id]}</h3><p class="sum"><b>${k(r.totalInputTokens)} tokens</b>${r.toolCalls} calls in ${r.turnLog.length} turns, ${s1(r.durationMs / 1000)} s</p><ol class="turns">${turns}</ol>${after}</div>`;
+  return `<div class="lane"><h3>${NAMES[id]}</h3><ol>${turns}</ol><p class="sum"><b>${k(r.totalInputTokens)} tokens</b> ${r.toolCalls} calls, ${s1(r.durationMs / 1000)} s</p></div>`;
 };
+const deepest = Math.max(...Object.values(demoRun).map((r) => r.totalInputTokens)) / 1000;
+const marks = Array.from({ length: Math.floor(deepest / 10) }, (_, i) => `<span style="--at:${(i + 1) * 10}">${(i + 1) * 10}k</span>`).join('');
 const demoLog = (id) => demoRun[id].turnLog.map((t, i) => `<div class="log stack"><h3>Turn ${i + 1}: read ${t.inputTokens.toLocaleString('en-US')} tokens, ${t.cachedTokens.toLocaleString('en-US')} of them from the cache</h3>${t.text ? `<p>${esc(t.text.replace(/\*\*/g, '')).replace(/\n+/g, '<br>')}</p>` : ''}${t.calls.map((c) => `<pre class="sample" tabindex="0"><b>${esc(c.tool === 'web' ? c.input.run : `${c.tool} ${JSON.stringify(c.input, null, 1)}`)}</b>\n\n${esc(c.reply)}</pre>`).join('')}</div>`).join('\n');
 
 const versus = (id) => table(['', 'agentsurf', NAMES[id]], [
@@ -157,8 +160,7 @@ const V = {
   'bars.seconds': bars('Median seconds per task', byTokens, (t) => T[t].seconds, (t) => s1(T[t].seconds)),
   'bars.hard.passed': bars(`Tasks passed of ${H.all.of}`, HT, (t) => H.all.tools[t].passed, (t) => H.all.tools[t].passed),
   'bars.hard.tokens': bars('Median tokens read per task', HT, (t) => H.all.tools[t].tokens, (t) => k(H.all.tools[t].tokens)),
-  'lane.agentsurf': lane('agentsurf', '<div class="spare"><img src="assets/wave.webp" width="600" height="640" alt=""></div>'),
-  'lane.playwright': lane('playwright-mcp', ''),
+  'lane.agentsurf': lane('agentsurf'), 'lane.playwright': lane('playwright-mcp'), 'depth.marks': marks,
   'log.agentsurf': demoLog('agentsurf'), 'log.playwright': demoLog('playwright-mcp'),
   'sample.call': esc(demoRun.agentsurf.turnLog[0].calls[0].input.run),
   'sample.reply': esc(demoRun.agentsurf.turnLog[0].calls[0].reply.split('\n').slice(0, 10).join('\n')),
@@ -196,17 +198,17 @@ const README = {
   <img src="assets/headline-light.svg" width="860" alt="Two bar charts, {{hard.of}} tasks on {{hard.sites}} live websites. Tasks passed: agentsurf {{hard.agentsurf.passed}}, Playwright MCP {{hard.playwright-mcp.passed}}, Chrome DevTools MCP {{hard.chrome-devtools-mcp.passed}}. Tokens read per task: {{hard.agentsurf.tokens}}, {{hard.playwright-mcp.tokens}} and {{hard.chrome-devtools-mcp.tokens}}.">
 </picture>
 
-Agents using agentsurf **finish {{hard.playwright-mcp.more}} more tasks than with Playwright MCP, on about a third of the tokens**. The biggest gap is on sites that turn other browser tools away.`, 'README lead'),
-  why: fill(`- **One call does the whole job.** Most browser tools do one thing per call, and your agent rereads everything each time. agentsurf opens the page, clicks and finds the answer in one go:
+In our WebBench run, agents using agentsurf **finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP** and read about a third as many input tokens per task at the median. On sites open to all three tools, pass rates were too close to call.`, 'README lead'),
+  why: fill(`- **Several steps share one call.** The model can ask for the price without reading each intermediate page:
 
   \`\`\`js
   open('shop.example'); click('Pricing'); find('per month')
   \`\`\`
 
 - **It gets into more sites.** On the {{hard.closed.sites}} sites in our test that block basic tools, agents finished {{hard.agentsurf.closed}} tasks with agentsurf, {{hard.chrome-devtools-mcp.closed}} with Chrome DevTools MCP and {{hard.playwright-mcp.closed}} with Playwright MCP.
-- **It costs less to run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
-- **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
-- **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.`, 'README why'),
+- **Model cost in this run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
+- **Check the result.** Use \`expect()\` to check the page after a click or form submission.
+- **It's light.** Static pages use plain HTTP. Pages built by JavaScript run on agentsurf's own page engine, which is part of the package. Chrome starts for screenshots and layout checks.`, 'README why'),
   demo: fill(`Both got it right. **agentsurf read {{demo.agentsurf.tokens}} tokens, Playwright MCP {{demo.playwright-mcp.tokens}}.** Each is the median of {{demo.repeats}} runs, and [every call is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
     fill('**{{hard.of}} real tasks on {{hard.sites}} live websites:**', 'README hard'), '',
@@ -307,6 +309,15 @@ for (const file of walk(join(HERE, 'src/pages'))) {
   if (name !== '404.html') pages.push(path);
 }
 for (const f of ['llms.txt', 'install.md']) writeFileSync(join(OUT, f), fill(readFileSync(join(HERE, 'src', f), 'utf8'), f));
+// Match PulseMCP's catalog format for installable servers. The npm manifest
+// describes a local stdio process, so there is no hosted MCP endpoint.
+const server = JSON.parse(read('server.json'));
+const catalog = {
+  specVersion: '1.0',
+  host: { identifier: new URL(site).origin, displayName: server.title, documentationUrl: site + 'install/' },
+  entries: [{ identifier: site + 'ai-catalog.json#agentsurf', type: 'application/mcp-server+json', data: server }],
+};
+writeFileSync(join(OUT, 'ai-catalog.json'), JSON.stringify(catalog, null, 2) + '\n');
 writeFileSync(join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${site}sitemap.xml\n`);
 writeFileSync(join(OUT, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.sort().map((p) => `<url><loc>${site}${p}</loc></url>`).join('\n')}\n</urlset>\n`);
 writeFileSync(join(OUT, '.nojekyll'), '');

@@ -849,7 +849,7 @@ const init: VerbHandler = async (rc, step) => {
   // the same gate as js(): a script that runs in every page is at least as powerful
   const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
   if (!v.ok) throw new AwError('policy', v.reason);
-  if (code.length > 64 * 1024) throw new AwError('too_large', 'an init script is limited to 64 KB');
+  if (code.length > 64 * 1024) throw new AwError('too_large', 'an init script is limited to 65,536 UTF-16 code units');
   const note = await pinChrome(rc, 'init scripts', true);
   const n = netOf(rc);
   const list = (n.init ??= []);

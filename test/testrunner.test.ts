@@ -14,7 +14,7 @@ import { startSite, type TestSite } from './core.site.ts';
 import { startFarm, type Farm } from '../bench/sites/farm.ts';
 import { parseTestFile } from '../src/test/parse.ts';
 import { testCommand } from '../src/test/cli.ts';
-import { stepToSource, resolveUrl } from '../src/test/runner.ts';
+import { runCase, stepToSource, resolveUrl } from '../src/test/runner.ts';
 
 // runs here must not read or leave an engine memory file in the repository
 process.env.AGENTSURF_TEST_MEMORY = '0';
@@ -378,5 +378,59 @@ test('engine memory: a later test opens a page on the engine an earlier one had 
     assert.equal(hits('/m1') - before, 1, 'the next run starts on the remembered engine');
   } finally {
     process.env.AGENTSURF_TEST_MEMORY = '0';
+  }
+});
+
+test('converted URL patterns preserve encoded spaces, literal plus signs, flags and failures', async () => {
+  const spec = join(dir, 'pattern.spec.ts');
+  const output = join(dir, 'pattern.aw');
+  const io = { out: (_: string) => {}, err: (_: string) => {} };
+  for (const q of ['red+fox', 'red%20fox', 'redXfox']) {
+    writeFileSync(spec, `test("query", async ({ page }) => {
+      await visit(page, "/products?q=${q}");
+      await expect(page).toHaveURL(/[?&]q=RED(?:\\+|%20)FOX$/i);
+    });`);
+    assert.equal(await testCommand(['--from-playwright', spec, '--navigation-wrappers', 'visit,goTo', '-o', output], io), 0);
+    const converted = readFileSync(output, 'utf8');
+    assert.doesNotMatch(converted, /TODO/);
+    assert.match(converted, /url_regex=/);
+    const r = await run({ 'check.aw': converted }, ['--base', site.url, '--engine', 'wire']);
+    assert.equal(r.code, q === 'redXfox' ? 1 : 0, r.out + r.err);
+  }
+  assert.equal(await testCommand(['--from-playwright', spec, '--navigation-wrappers', 'vis.it'], io), 2);
+  for (const p of ["url_regex='/[/'", "url_regex='/a/g'", "url_regex='/a/', url='/products'"]) {
+    const r = await ex(`open('${site.url}/products'); expect(${p})`);
+    assert.equal(r.ok, false);
+    assert.match(r.text, /url_regex/);
+  }
+});
+
+test('repeat reports actual executions separately from cases, omitting skips', async () => {
+  const files = { 'repeat.aw': "## one\nopen('/')\n## two\nopen('/products')\n## omitted\n# skip: later\nopen('/never')\n" };
+  const args = ['--repeat', '3', '--base', site.url, '--engine', 'wire'];
+  const r = await run(files, args);
+  assert.match(r.out, /2 passed, 1 skipped, 6 executions/);
+  const j = JSON.parse((await run(files, [...args, '--json'])).out);
+  assert.equal(j.executions, 6);
+  assert.equal(j.passed, 2);
+  assert.equal(j.skipped, 1);
+});
+
+test('explicit test deadline gives cold navigations the remaining time without extending assertion waits', async () => {
+  const times: number[] = [];
+  const previous = rt.deps.beforeProgram;
+  rt.deps.beforeProgram = async (rc, steps) => {
+    if (['open', 'reload', 'expect'].includes(steps[0].verb)) times.push(rc.ctx.timeoutMs);
+  };
+  try {
+    const [tc] = parseTestFile(`# timeout: 60\n# expect-timeout: 10\nopen('${lateUrl}/'); reload(); expect('Dashboard')`, 'cold.aw');
+    const result = await runCase(rt, tc, { workers: 1, timeoutMs: 30_000, excerptTokens: 100 });
+    assert.ok(result.ok, JSON.stringify(result.failure));
+    assert.equal(times.length, 3);
+    assert.ok(times[0] > 50_000 && times[0] <= 60_000);
+    assert.ok(times[1] > 50_000 && times[1] <= times[0]);
+    assert.equal(times[2], 20_000);
+  } finally {
+    rt.deps.beforeProgram = previous;
   }
 });

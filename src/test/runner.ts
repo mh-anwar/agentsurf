@@ -285,14 +285,14 @@ export async function runHook(cmd: string, env: Record<string, string | undefine
  * emulation, clicks at a point, page tools). The light engines (ghost, lightpanda) have no layout and no pixels; this
  * decides where a test starts, so it names every verb they cannot serve.
  */
-export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
+export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|overflow_px|no_overflow|audit|axe|console|requests|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
 
 /**
  * What no light engine can do at all: pixels and layout (screenshots, overflow and accessibility audits, geometry, clicks at a
  * point, device emulation). A test pinned to lightpanda that has one is refused up front; NEEDS_BROWSER is wider (it also
  * holds what the light engines read wrongly or lack, like elements by role, which lightpanda hands to chrome by itself).
  */
-const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|css|visible|hidden|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb)\s*=/;
+const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|overflow_px|no_overflow|audit|axe|css|visible|hidden|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb)\s*=/;
 
 /** Why a test pinned to lightpanda cannot run there (not installed, or it needs layout or pixels), or undefined. */
 export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: Pick<TestCase, 'console' | 'steps' | 'viewport'>, pinnedBy: string): Promise<string | undefined> {
@@ -503,7 +503,9 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   // With `# expect-timeout:` the two are separate: that is the wait of one assertion, `# timeout:` the limit of the test.
   const expectMs = tc.expectTimeoutMs ?? tc.timeoutMs;
   const limitMs = o.timeoutSet ? o.timeoutMs : Math.round(o.timeoutMs * testSlowness(tc));
-  const deadline = AbortSignal.timeout(tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? limitMs) : Math.max(limitMs, (tc.timeoutMs ?? 0) * 4));
+  const testMs = tc.expectTimeoutMs !== undefined ? (tc.timeoutMs ?? limitMs) : Math.max(limitMs, (tc.timeoutMs ?? 0) * 4);
+  const deadline = AbortSignal.timeout(testMs);
+  const explicitLimit = o.timeoutSet || (tc.expectTimeoutMs !== undefined && tc.timeoutMs !== undefined);
   // `# soft: on` or expect(…, soft=1): a failing assertion is kept and the test goes on; all are reported together
   const soft: { st: TestStep; message: string }[] = [];
   const origins = new Set<string>();
@@ -513,7 +515,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   const tiers: string[] = [];
   // the condition the test runs under (`# emulate:`, --throttle, --matrix …): set before its first step; a lost network after its first page
   const cond = planConditions(tc.emulate);
-  const emulated = !!cond.start || cond.offline;
+  const emulated = !!tc.viewport || !!cond.start || cond.offline;
   const pin0 = o.engine ?? tc.engine;
   // only Chrome is emulated: a test pinned to a light engine moves there and says so (firefox, webkit: refused below)
   const engine = emulated && pin0 && pin0 !== 'auto' && !isBrowser(pin0 as Tier) ? 'chrome' : pin0;
@@ -549,7 +551,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
   }
   if (engine && engine !== 'auto') steps.push({ line: tc.line, src: `engine(${JSON.stringify(engine)})` });
   if (tc.profile) steps.push({ line: tc.line, src: `profile(${JSON.stringify(tc.profile)})` });
-  if (tc.viewport && rt.verbHandler('viewport')) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
+  if (tc.viewport) steps.push({ line: tc.line, src: `viewport(${JSON.stringify(tc.viewport)})` });
   const emulateSrc = cond.start && stepToSource({ verb: 'emulate', args: [], opts: cond.start, src: '' });
   if (emulateSrc) steps.push({ line: tc.line, src: emulateSrc });
   if (harSrc) steps.push({ line: tc.line, src: harSrc });
@@ -814,7 +816,11 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       // AGENTSURF_TEST_LAZY=1: an action may return once dispatched when the next step is one that catches up with it
       const lazy = LAZY_ON() && !snap && lazyNext(steps[si + 1]?.src);
       if (acting) lazyAct = lazy ? lastAct : undefined;
-      const runStep = () => rt.run(cur, src, { budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js' });
+      const runStep = () => rt.run(cur, src, {
+        budget: snap ? 1500 : o.excerptTokens, signal: deadline, label: `line ${st.line}`, lazy, value: step.verb === 'js',
+        navigationTimeoutMs: explicitLimit && (step.verb === 'open' || step.verb === 'reload')
+          ? Math.max(1, Math.floor(testMs - (performance.now() - t0))) : undefined,
+      });
       // AGENTSURF_TEST_TRACE=1: how long each step took and where the time went (src/trace.ts), on stderr
       let r: Awaited<ReturnType<typeof runStep>>;
       if (tracing()) {
@@ -954,7 +960,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         const r2 = await rt.deps.store.get<SessionRecord>(SESSION_NS, other);
         await rt.deps.store.del(SESSION_NS, other);
         rt.hinted.delete(other);
-        const ids2 = [other, ...(r2?.tabs ?? []).map((t) => liveId({ id: other }, t.n)), ...(r2?.tab ? [liveId({ id: other }, r2.tab)] : [])];
+        const ids2 = rt.forgetPages(other, [...(r2?.tabs ?? []).map((t) => liveId({ id: other }, t.n)), ...(r2?.tab ? [liveId({ id: other }, r2.tab)] : [])]);
         await Promise.all(Object.values(rt.deps.engines).flatMap((e) => (e && e.tier !== 'wire' ? ids2.map((id) => e.release(id).catch(() => {})) : [])));
       } catch {}
     }
@@ -971,7 +977,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     } catch {}
     // the test's browser pages (one per tab) are closed now, not when they go idle: a suite holds
     // only as many browser contexts as it has workers
-    const ids = [sid, ...(rec?.tabs ?? []).map((t) => liveId({ id: sid }, t.n)), ...(rec?.tab ? [liveId({ id: sid }, rec.tab)] : [])];
+    const ids = rt.forgetPages(sid, [...(rec?.tabs ?? []).map((t) => liveId({ id: sid }, t.n)), ...(rec?.tab ? [liveId({ id: sid }, rec.tab)] : [])]);
     await Promise.all(Object.values(rt.deps.engines).flatMap((e) => (e && e.tier !== 'wire' ? ids.map((id) => e.release(id).catch(() => {})) : [])));
     res.ms = Math.round(performance.now() - t0);
     if (tracing()) {
@@ -1203,7 +1209,7 @@ const choosesEngine = (tc: TestCase) => tc.steps.some((st) => /\bengine\s*\(/.te
 function needsBrowser(tc: TestCase, engine: string | undefined): boolean {
   if (engine) return isBrowser(engine as Tier);
   const c = planConditions(tc.emulate);
-  return !!tc.console || !!c.start || c.offline || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
+  return !!tc.console || !!tc.viewport || !!c.start || c.offline || tc.steps.some((st) => NEEDS_BROWSER.test(st.src));
 }
 
 export interface RunPlan {
@@ -1461,6 +1467,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
       out.push(stepToSource(portable));
     }
   } finally {
+    await rt.letGo(sid);
     await rt.deps.store.del(SESSION_NS, sid).catch(() => {});
   }
   const body = out;

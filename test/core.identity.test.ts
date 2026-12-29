@@ -66,3 +66,29 @@ test('near= with an item that is not on the page does not press the one button t
   // other wording for what is there
   assert.equal(at('toaster, larch'), 'Add to basket');
 });
+
+test('repeated forms count only earlier submissions with the same product, even in folded rows', () => {
+  const html = [1, 2, 1, 3, 2, 1].map((id, i) =>
+    `<div><h3>Item ${id} for every table</h3><form method="post" action="/cart/add?campaign=${i}">
+      <input type="hidden" name="id" value="${id}"><button>Add to cart</button></form></div>`).join('');
+  const page = compile(parseHtml(html), 'https://shop.example/', { tier: 'wire' });
+  assert.deepEqual(page.forms.map(f => f.key.split('#')[1]), ['0', '0', '1', '0', '1', '2']);
+  assert.ok(page.blocks.every(b => b.k === 'row'));
+  const acts = page.blocks.flatMap(b => b.i).filter((x): x is Act => typeof x !== 'string');
+  assert.deepEqual(acts.map(x => x.form), [0, 1, 2, 3, 4, 5]);
+  assert.equal(new Set(acts.map(x => x.f)).size, 6);
+});
+
+test('extending a link name promotes the earliest remaining label for later comparisons', () => {
+  const html = '<nav>' + ['A', 'Two', 'About', 'Two', 'Two more', 'About…'].map(l => `<a href="/a">${l}</a>`).join('') + '</nav>';
+  const page = compile(parseHtml(html), 'https://shop.example/', { tier: 'wire' });
+  const acts = page.blocks.flatMap(b => b.i).filter((x): x is Act => typeof x !== 'string');
+  assert.deepEqual(acts.map(x => x.l), ['About', 'Two more']);
+});
+
+test('a submit button with the same destination contributes a name without counting as a link', () => {
+  const html = '<form><button formaction="/a">About</button> <a href="/a">Map</a> <a href="/a">About</a></form>';
+  const page = compile(parseHtml(html), 'https://shop.example/', { tier: 'wire' });
+  const acts = page.blocks.flatMap(b => b.i).filter((x): x is Act => typeof x !== 'string');
+  assert.deepEqual(acts.map(x => [x.k, x.l]), [['button', 'About'], ['link', 'Map']]);
+});

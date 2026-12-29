@@ -187,9 +187,19 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
   // backends that understand site: get the query as typed; the rest get it stripped (and we post-filter)
   const queryFor = (p: Provider) => (p.siteOp ? pq.raw : pq.text || pq.raw);
 
-  /** with site:, what a provider answered from other sites is no answer: the next one is asked, and the browser */
-  const inSite = (res: SearchResult[]) => (pq.sites.length ? res.filter((r) => pq.sites.some((s) => underDomain(hostOf(r.url), s))) : res);
-  const strays = (res: SearchResult[]) => `all ${res.length} results were outside ${pq.sites.map((s) => 'site:' + s).join(' ')}`;
+  // Apply both operators before judging the answer, deciding whether to ask another provider or
+  // combining URL variants (an excluded mobile subdomain may share a key with the allowed host).
+  const inSite = (res: SearchResult[]) => {
+    if (!pq.sites.length && !pq.notSites.length) return res;
+    return res.filter((r) => {
+      const h = hostOf(r.url);
+      return (!pq.sites.length || pq.sites.some((s) => underDomain(h, s))) && !pq.notSites.some((s) => underDomain(h, s));
+    });
+  };
+  const strays = (res: SearchResult[]) => {
+    const filters = [...pq.sites.map((s) => 'site:' + s), ...pq.notSites.map((s) => '-site:' + s)];
+    return `all ${res.length} results were ${pq.notSites.length ? 'excluded by' : 'outside'} ${filters.join(' ')}`;
+  };
 
   const big = (r: Run) => r.p.kind === 'web' && !SECOND_RATE.has(r.p.family!);
   /** stops the browser's search when a plain one was answered well after all */
@@ -286,23 +296,24 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
       usedFamilies.add(p.family!);
       const job = Promise.resolve().then(() => p.search(queryFor(p), { n: perN, fetch: opts.fetch }));
       timeout(job, ms, p.name).then(
-        (res) => {
+        (all) => {
           if (done) return;
+          const res = Array.isArray(all) ? inSite(all) : [];
           pending.delete(p.name);
           state.ok(p.family!);
-          if (isWeb && Array.isArray(res) && offTopic(res, pq.text)) {
+          if (isWeb && offTopic(res, pq.text)) {
             failed.push({ name: p.name, why: `answered with ${res.length} results about something else` });
             state.strike(p.family!);
             refusal(p);
             fallback();
-          } else if (Array.isArray(res) && res.length && !inSite(res).length) {
-            failed.push({ name: p.name, why: strays(res) });
+          } else if (Array.isArray(all) && all.length && !res.length) {
+            failed.push({ name: p.name, why: strays(all) });
             if (isWeb) {
               refusal(p);
               fallback();
             }
-          } else if (Array.isArray(res) && res.length) {
-            runs.push({ p, weight, results: inSite(res), ms: Date.now() - at });
+          } else if (res.length) {
+            runs.push({ p, weight, results: res, ms: Date.now() - at });
             if (isWeb && ++webOk === 1 && graceMs >= 0) graceTimer = setTimeout(finish, graceMs);
           } else {
             failed.push({ name: p.name, why: 'no results' });
@@ -341,15 +352,7 @@ export async function search(q: string, opts: SearchOptions): Promise<SearchOutp
   if (runs.some(big)) giveUp.abort();
   else await askBrowser();
 
-  let results = dropStrays(fuse(runs), pq.text);
-  if (pq.sites.length || pq.notSites.length) {
-    const before = results.length;
-    results = results.filter((r) => {
-      const h = hostOf(r.url);
-      return (!pq.sites.length || pq.sites.some((s) => underDomain(h, s))) && !pq.notSites.some((s) => underDomain(h, s));
-    });
-    if (before && !results.length) failed.push({ name: 'search', why: `all ${before} results were outside ${pq.sites.map((s) => 'site:' + s).join(' ')}` });
-  }
+  const results = dropStrays(fuse(runs), pq.text);
   const used = [...providers.filter((p) => runs.some((r) => r.p.name === p.name)).map((p) => p.name), ...runs.filter((r) => r.p.name.endsWith(' (browser)')).map((r) => r.p.name)];
   return { results: results.slice(0, n), used, failed };
 }
@@ -372,8 +375,11 @@ export function fuse(runs: { p: { name: string }; weight: number; results: Searc
         a = { score: 0, best: -1, r, snippets: [], sources: [], first: order++, https: undefined };
         acc.set(key, a);
       }
-      a.score += s;
-      if (!a.sources.includes(run.p.name)) a.sources.push(run.p.name);
+      // Only the highest rank per source votes. Later variants can still improve the snippet or URL.
+      if (!a.sources.includes(run.p.name)) {
+        a.score += s;
+        a.sources.push(run.p.name);
+      }
       if (r.snippet) a.snippets.push(r.snippet);
       if (r.url.startsWith('https:')) a.https ??= r.url;
       if (s > a.best) {

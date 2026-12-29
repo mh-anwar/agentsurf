@@ -66,15 +66,24 @@ async function programOf(f: Flags): Promise<string | undefined> {
     process.exitCode = 2;
     return undefined;
   };
+  if (f.js !== undefined && (typeof f.js !== 'string' || !f.js || f.js === '-')) return bad('agentsurf run: --js needs a JavaScript file');
   if (f.file === true || (f.file && given)) return bad(f.file === true ? 'agentsurf run: -f needs a file (or - for stdin)' : 'agentsurf run: give the program as an argument or with -f, not both');
   const from = typeof f.file === 'string' ? f.file : given;
   let program = given;
-  if (from === '-' || (!from && !process.stdin.isTTY)) program = await readStdin();
+  if (from === '-' || (!from && !f.js && !process.stdin.isTTY)) program = await readStdin();
   else if (f.file) {
     try {
       program = readFileSync(from, 'utf8').replace(/^\ufeff/, '');
     } catch (e) {
       return bad(`agentsurf run: cannot read ${from}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
+    }
+  }
+  if (typeof f.js === 'string') {
+    try {
+      const code = readFileSync(f.js, 'utf8');
+      program += '\njs(json=' + JSON.stringify(code) + ')';
+    } catch (e) {
+      return bad(`agentsurf run: cannot read ${f.js}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
     }
   }
   return program.trim() ? program : bad('usage: agentsurf run "<program>"   (or -f FILE, or - for stdin)');

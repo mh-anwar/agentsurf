@@ -13,6 +13,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
+import { browserNeed, type BrowserNeed, LAYOUT_JS } from './navigation.ts';
 import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
@@ -26,7 +27,7 @@ import { arranged } from './arranged.ts';
 import { actText, blockText, words } from './blocks.ts';
 import { compile, TRUNCATED } from './compile.ts';
 import { DEVICES, findDevice } from './devices.ts';
-import { BUDGET_KEYS, CHECK_KEYS } from './checks/keys.ts';
+import { BUDGET_KEYS, CHECK_KEYS, wantsLocator } from './checks/keys.ts';
 import { parseProgram, VERBS as DSL_VERBS, type Arg, type Step } from './dsl.ts';
 import { redactProgram, withoutFields, writeBug } from './usage.ts';
 import { helpText } from './help.ts';
@@ -37,6 +38,7 @@ import { describeProfile, loadProfile, parseProfile, saveProfile } from './profi
 import { archiveHint, copyNote, copyOf } from './archive.ts';
 import { blockedLine, detectBotWall, refusal } from './net/botwall.ts';
 import { registrable } from './net/psl.ts';
+import { decideLogin, type LoginStage } from './guard/login.ts';
 import { liveStep } from './guard/actions.ts';
 import { chose, noOption, pickOption } from './options.ts';
 import { nameScore } from './names.ts';
@@ -53,7 +55,7 @@ import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
 import { isToolsEvent } from './webmcpline.ts';
-import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
+import { keyedTarget, locateTarget, pressText, textTarget } from './checks/expectloc.ts';
 import { actByFp, allActs, liveId, checkoutSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
@@ -95,6 +97,10 @@ import {
 } from './types.ts';
 
 export interface RuntimeDeps {
+  /** Typed callers request a page explicitly with view(). */
+  compactAssertions?: boolean;
+  /** Sync a test page that can also be changed outside this runtime. */
+  beforeProgram?: (rc: RunCtx, steps: readonly Step[]) => Promise<void>;
   store: Store;
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
@@ -154,14 +160,14 @@ export interface RuntimeOptions {
   lightpandaTryMs?: number;
   /**
    * which engine fills the one light script engine slot between wire and the real browser (AGENTSURF_LIGHT): ghost (default),
-   * lightpanda (ghost when its binary is not installed), or auto (for now the same as lightpanda). There is never more
+   * lightpanda (ghost when its binary is not installed), or auto (the same as ghost). There is never more
    * than one light rung: a page that needs a browser never pays both light engines' try time.
    */
   light?: LightChoice;
 }
 
 export type LightChoice = 'ghost' | 'lightpanda' | 'auto';
-/** The baseline light slot. Interactive text reads can also use an installed Lightpanda (RunCtx.lightSlot). */
+/** The baseline light slot. Lightpanda is used only when it is asked for. */
 export const DEFAULT_LIGHT: LightChoice = 'ghost';
 
 export type BrowserTier = 'chrome' | 'firefox' | 'webkit';
@@ -197,29 +203,25 @@ export const isBrowser = (t: Tier | undefined): t is BrowserTier => t === 'chrom
 /** a light script engine (JS + DOM, no pixels): the ladder's one slot between wire and the real browser */
 export const isLight = (t: Tier | undefined): t is 'ghost' | 'lightpanda' => t === 'ghost' || t === 'lightpanda';
 
-/**
- * Why this light engine is unlikely to read the page in good time (see ghostUnfit), or undefined. Lightpanda is not
- * slow on large script bundles the way ghost (jsdom) is, so only the script challenge rules it out up front.
- */
+/** Why this light engine is unlikely to read the page in good time (see ghostUnfit), or undefined. */
 export function lightUnfit(tier: Tier, p: Pick<Page, 'status' | 'stats'>): string | undefined {
   if (tier === 'ghost') return ghostUnfit(p);
   return p.status === 202 && p.stats?.scripts ? 'a script challenge' : undefined;
 }
 
 /**
- * Why the light script engine (ghost, jsdom) is unlikely to read this page in good time, judged from the page as fetched
- * without scripts, or undefined when it is worth a try. Ghost is a clear win on small script-built pages; on a large
- * application (hundreds of KB of inline code, dozens of scripts) or behind a script challenge it spends many seconds,
- * or runs out of memory, before a real browser is tried anyway.
+ * Why the light script engine is unlikely to read this page in good time, judged from the page as fetched without
+ * scripts, or undefined when it is worth a try. It has seconds, not the whole call (ghostTryMs); a page of this size
+ * would use them up before a real browser is tried anyway. bench/apps has pages below these limits.
  */
 export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefined {
   const st = p.stats;
   if (!st?.scripts) return undefined;
   // 202 + scripts: an interstitial that computes a token and reloads (bot challenges); the real page behind it is unknown
   if (p.status === 202) return 'a script challenge';
-  if (st.scripts >= 40) return `${st.scripts} scripts`;
-  if ((st.js ?? 0) >= 150_000) return `${Math.round((st.js ?? 0) / 1000)} KB of inline script`;
-  if (st.bytes >= 600_000 && st.scripts >= 8) return `a ${Math.round(st.bytes / 1000)} KB page with ${st.scripts} scripts`;
+  if (st.scripts >= 80) return `${st.scripts} scripts`;
+  if ((st.js ?? 0) >= 600_000) return `${Math.round((st.js ?? 0) / 1000)} KB of inline script`;
+  if (st.bytes >= 2_000_000 && st.scripts >= 8) return `a ${Math.round(st.bytes / 1000)} KB page with ${st.scripts} scripts`;
   return undefined;
 }
 
@@ -279,7 +281,7 @@ const LATE_TARGET_MS = 1200;
 const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
 /** steps that only look: they are still worth running after one of them, or a wait, found nothing */
 const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies', 'url', 'html']);
-// Only these steps can share the automatic Lightpanda path. New verbs and programs that act or measure
+// Only these steps can share the automatic path through the light engine. New verbs and programs that act or measure
 // keep their usual browser, so filling a field and then taking a screenshot never requires a second navigation.
 const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 'records', 'url', 'html']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
@@ -338,6 +340,8 @@ export class RunCtx {
   lastStep = false;
   /** the step after the one now running */
   next?: Step;
+  /** The first browser requirement following this open, if known. */
+  need?: BrowserNeed;
   /** this run opened a page only to search from it: its scripts were not run, or it was not loaded at all (went: the words) */
   passed?: { url: string; went?: string };
   images: { mime: string; data: string }[] = [];
@@ -375,8 +379,12 @@ export class RunCtx {
   acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  navigationTimeoutMs?: number;
   /** The whole agent program consists of text reads. */
   textReads = false;
+  /** A native or interactive text read can consume a complete text-only script. */
+  textScripts = false;
+  readyText?: string;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
@@ -521,7 +529,7 @@ export class RunCtx {
     noteTools(this, page, loaded, tier);
     if (loaded.cached) page.notes.push('from shared cache');
     if (loaded.pictures) keepPictures(page, loaded.pictures);
-    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell)) await this.inlineFrames(page);
+    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell && await this.nextTier('wire'))) await this.inlineFrames(page);
     return page;
   }
 
@@ -581,10 +589,18 @@ export class RunCtx {
     this.stale = true;
   }
 
+  hasProfileStorage(url: string): boolean {
+    if (!this.rec.profileStorage?.length) return false;
+    const origin = originOf(url);
+    return this.rec.profileStorage.includes(origin) && Object.keys(this.rec.storage[origin] ?? {}).length > 0;
+  }
+
   async pickTier(url: string): Promise<Tier> {
     const forced = this.rec.engine ?? this.rt.opts.defaultEngine;
     if (forced && (await this.rt.available(forced))) return forced;
-    const t = await this.learnedTier(url);
+    let t = await this.learnedTier(url);
+    // A public shell can look complete even though only the page's scripts can restore this account.
+    if (t === 'wire' && this.hasProfileStorage(url)) t = (await this.nextTier('wire')) ?? t;
     // the light script engine already did badly on this site in this process: start in the real browser
     if (isLight(t) && this.rt.misfits(t).has(originOf(url))) return (await this.nextTier(t)) ?? t;
     return t;
@@ -601,6 +617,18 @@ export class RunCtx {
     return !!(r.own || r.signedIn || r.net?.har || r.emulate || this.rt.opts.emulate);
   }
 
+  /** Call on a fresh session or release any live page afterwards. */
+  applyProfile(name: string, p: ReturnType<typeof parseProfile>): void {
+    // said once, on the next page: a sign-in saved for another host does nothing here
+    this.rec.profileCheck = { name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
+    const origins = Object.keys(p.storage).filter((origin) => /^https?:\/\//.test(origin));
+    if (origins.length) this.rec.profileStorage = [...new Set([...(this.rec.profileStorage ?? []), ...origins])];
+    this.signedIn([...this.rec.profileCheck.domains, ...origins]);
+    this.rec.opened = undefined;
+    this.jar.merge(p.cookies);
+    for (const [origin, items] of Object.entries(p.storage)) this.rec.storage[origin] = { ...items };
+  }
+
   /** Remember that this session now holds a sign-in, at the site of the open page or at these hosts. */
   signedIn(hosts?: string[]): void {
     this.rec.signedIn = true;
@@ -610,19 +638,19 @@ export class RunCtx {
     this.rec.signedAt = [...new Set([...(this.rec.signedAt ?? []), ...hosts.map(siteOf)])].filter(Boolean).slice(-40);
   }
 
-  /** Installed Lightpanda is a good first script engine for text. Never replace a chosen engine or browser identity. */
+  /** Our own script engine reads text sooner than a browser starts. Never replace a chosen engine or browser identity. */
   private async lightRead(): Promise<boolean> {
     const options = this.rt.deps.options;
     if (!this.textReads || options?.light || options?.browser || options?.defaultEngine || options?.userBrowser || options?.userAgent) return false;
     if (this.rec.engine || this.rec.net || this.keepsIdentity()) return false;
-    return this.rt.available('lightpanda');
+    return this.rt.available('ghost');
   }
 
   /** A page never runs through both light engines. */
   async lightSlot(): Promise<Tier | undefined> {
     const slot = this.rt.ladder.find(isLight);
     if (!slot) return undefined;
-    if (await this.lightRead()) return 'lightpanda';
+    if (await this.lightRead()) return 'ghost';
     if (await this.straightUp()) return undefined;
     if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
     return (await this.rt.available('ghost')) ? 'ghost' : undefined;
@@ -708,16 +736,24 @@ export class RunCtx {
   }
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
-  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; push?: boolean; checked?: boolean; passing?: boolean }): Promise<void> {
+  async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; planned?: BrowserNeed; push?: boolean; checked?: boolean; passing?: boolean; searchProbe?: Loaded }): Promise<void> {
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
       if (!v.ok) throw new AwError('policy', v.reason);
       if (v.warn) this.note(v.warn);
     }
+    // Account navigations can cross an authorization boundary without changing
+    // the URL. Do not quote removed lines from the previous document.
+    if (method === 'GET' && this.baseline && (this.rec.signedIn || this.rec.own || this.rt.opts.userBrowser || this.jar.has(req.url))) this.baseline = undefined;
     // `tier` pins the engine; `from` only says where to start (escalation may still go further up)
     let tier = o?.tier ?? o?.from ?? (method === 'GET' ? await this.pickTier(req.url) : 'wire');
+    // A screenshot or layout request says nothing about what a future text read needs.
+    if (o?.planned) this.rt.count('planned_' + o.planned);
     const pinned = !!o?.tier || !!this.rec.engine;
+    // A same-call site search has already fetched this GET. Never substitute it for a selected
+    // script engine, a redirect target, or any subsequent navigation.
+    let probe = tier === 'wire' && method === 'GET' ? o?.searchProbe : undefined;
     const before = this.rec.page?.tier;
     let page: Page;
     const tried = new Set<Tier>();
@@ -726,7 +762,13 @@ export class RunCtx {
     let asFile = false;
     // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
     let have: FetchedDoc | undefined;
-    const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
+    // Discover drivers only when a document actually needs one.
+    const climbs = method === 'GET' && !pinned;
+    const options = this.rt.deps.options;
+    const textScript = climbs && this.textScripts && !o?.passing && !o?.planned && !this.rec.own &&
+      !this.ctx.net && !this.ctx.emulate && !this.ctx.pictures && !this.rt.opts.userBrowser &&
+      !options?.light && !options?.defaultEngine && !options?.browser && !options?.userAgent &&
+      !this.hasProfileStorage(req.url);
     // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
     let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
     // a real browser was shown a wall and another one is asked: what the first one got, for when the other does not work here
@@ -753,12 +795,19 @@ export class RunCtx {
       try {
         needHarEngine(!!this.rec.net?.har, tier);
         const eng = this.engine(tier);
-        if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
+        if (probe) {
+          loaded = probe;
+          probe = undefined;
+        } else if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? {
+          ...req,
+          hollow: async (doc, status) => goesUp(doc, status) && !!(await this.nextTier('wire')),
+          resolveText: textScript && !asFile ? goesUp : undefined,
+        } : req));
         else loaded = await eng.open(this.ctx, have ? { ...req, url: have.url, have } : req);
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
         // Lightpanda also hands the page on when it fails for its own reasons (a crash, a DevTools command it lacks).
-        // So does the built-in one when its page process will not start (jsdom not readable where it was installed).
+        // So does the built-in one when its page process will not start (its files not readable where it was installed).
         const engineFault = e instanceof AwError && e.code === 'internal' && isLight(tier) || tier === 'lightpanda' && !(e instanceof AwError && (e.code === 'policy' || e.code === 'net' || e.code === 'bad_request'));
         // the machine's own network came or went (Wi-Fi, a VPN): nothing to do with the site, and over in a moment
         if (e instanceof AwError && NET_BLIP.test(e.message) && !blipped && method === 'GET' && !outer?.aborted) {
@@ -790,7 +839,7 @@ export class RunCtx {
         this.ctx.timeoutMs = fullMs;
         if (cut) this.ctx.signal = outer;
       }
-      this.fetches++;
+      if (loaded !== o?.searchProbe) this.fetches++;
       // A redirect written into the page (<meta http-equiv=refresh>; Next.js streams one when a server
       // component redirects after the response has started). A browser follows it; without scripts we must.
       const hop = tier === 'wire' && method === 'GET' && hops < 4 ? loaded.doc?.meta.refresh : undefined;
@@ -833,7 +882,7 @@ export class RunCtx {
         tier = 'wire';
         break;
       }
-      const hollow = isLight(tier) && !loaded.escalate && hollowMain(page);
+      const hollow = isLight(tier) && !loaded.escalate && hollowMain(page, req.readyText);
       // a wall or script challenge seen without a browser: lightpanda, whose user agent cannot be changed, is not worth a try there
       if (tier === 'wire' && method === 'GET' && this.rt.deps.engines.lightpanda && (this.wallSeen || lightUnfit('lightpanda', page))) this.rt.lightMisfit('lightpanda', originOf(req.url), originOf(loaded.url));
       // a real browser that is shown a bot wall: another browser engine may be let through
@@ -843,7 +892,7 @@ export class RunCtx {
         const alt = await this.otherBrowser(tried);
         this.rt.count('browser_walls');
         if (alt) {
-          this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
+          if (!o?.planned) this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: false, shell: false, ms: loaded.ms });
           this.note(`${tier} was shown a bot wall (${wall}); retried in ${alt}`);
           await this.engine(tier).release(this.ctx.id).catch(() => {});
           walled = { page, tier, wall };
@@ -881,7 +930,7 @@ export class RunCtx {
       // 402 and 429 are the site's answer, not a page that failed to render: another engine would be refused too
       const failed = !!loaded.escalate || (loaded.status !== 429 && loaded.status !== 402 && (!!page.shell || hollow));
       // learned for the URL that was asked for (where the next open of it looks), never for the site a redirect landed on
-      this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
+      if (!o?.planned) this.rt.deps.atlas?.observe({ type: 'load', origin: originOf(req.url), url: req.url, tier, ok: !failed, shell: !!page.shell, ms: loaded.ms });
       if (!failed) break;
       // the next step searches the site, and this HTML says where: no browser has to draw the page first
       if (o?.passing && tier === 'wire' && loaded.status === 200 && !this.wallSeen && knowsSearch(page)) {
@@ -938,9 +987,9 @@ export class RunCtx {
     }
     if (before && before !== 'wire' && before !== tier) await this.engine(before).release(this.ctx.id).catch(() => {});
     // an engine the agent pinned says nothing about what the site needs: after engine('auto') the choice is made afresh
-    if (tier !== 'wire' && method === 'GET' && !this.rec.engine && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
+    if (!o?.planned && tier !== 'wire' && method === 'GET' && !this.rec.engine && /^https?:/.test(page.url) && (this.rt.ladder.includes(tier) || isLight(tier) || tried.size > 1)) (this.rec.tiers ??= {})[originOf(page.url)] = tier;
     // nor does it teach the run's shared per-page memory (rt.tierHints) where the page starts for the tests after this one
-    if (tier !== 'wire' && method === 'GET' && !this.rec.engine && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
+    if (!o?.planned && tier !== 'wire' && method === 'GET' && !this.rec.engine && this.rt.hinted.has(this.rec.id.split('~')[0])) this.rt.tierHints.set(hintKey(req.url), tier);
     if (loaded_meta(page) && this.rt.deps.atlas) {
       this.rt.deps.atlas.observe({ type: 'forms', origin: originOf(page.url), url: page.url, forms: page.forms });
       this.rt.deps.atlas.observe({ type: 'meta', origin: originOf(page.url), url: page.url, links: page.meta?.links ?? [], markdown: page.kind === 'markdown' });
@@ -1191,6 +1240,7 @@ export class RunCtx {
     if (at < 0) throw new AwError('bad_request', `there is no tab ${n}`, 'tabs() lists them');
     const [gone] = rec.tabs!.splice(at, 1);
     if (!rec.tabs!.length) rec.tabs = undefined;
+    this.rt.prePages.delete(liveId(rec, n));
     if (gone.page && gone.page.tier !== 'wire') {
       await this.engine(gone.page.tier).release(liveId(rec, n)).catch(() => {});
       this.keepGone();
@@ -1515,10 +1565,6 @@ async function refillDirty(rc: RunCtx, dirty: Record<string, string>): Promise<v
     await rc.live(action).catch(() => {});
   }
 }
-
-/** Load the current page in the chrome engine when it is not already there (verbs that only a browser can do). */
-/** layout and style reads: Lightpanda has no layout, so these return made-up values there */
-const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
 
 /** Does this parse as js() would run it: as it is, or as a function's body? Compiled only, never run. */
 function parses(code: string): boolean {
@@ -2191,7 +2237,7 @@ const LIGHT_DO = new Set(['fill', 'select', 'check', 'hover']);
 const LAZY_STEPS = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'press']);
 /** how long a lazy expect looks without settling before it falls back to the settled reads */
 const LAZY_EXPECT_MS = 2000;
-const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
+const NOT_POSITIVE = ['url_regex', 'overflow_px', 'not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
 
 /**
  * Can this expect() run while a lazy action is pending? 'text': text, url=, title=, heading (src/runtime.ts lazyExpect);
@@ -2307,6 +2353,23 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
   }
 }
 
+// A password prompt and a masked second-factor input can both have type=password.
+// Inspect form labels and the primary heading only. Help articles and settings links
+// elsewhere on an account page are not a challenge.
+function loginSignals(p: Page, acts: Resolved[]) {
+  const primary = p.blocks.find((b) => b.k === 'h' && b.lv === 1 && (b.r === 'main' || b.r === 'other' || b.r === 'dialog'));
+  const headings = [p.title, primary && blockText(primary)].filter((x): x is string => !!x).map(lc);
+  const verification = /^(?:two[- ](?:step|factor) (?:verification|authentication)|multi[- ]factor authentication|verify (?:your identity|it['’]s you)|check your (?:phone|email|device|inbox)|approve (?:this |your )?(?:sign[- ]?in|login)|enter (?:a |the |your )?(?:verification |security |one[- ]time )?code|use (?:a |your )?(?:passkey|security key)|(?:mfa|2fa) (?:required|challenge))\b/i;
+  const code = /\b(?:(?:verification|security|authenticator|authentication|recovery|backup|sms|2fa|mfa) code|one[ -]?time (?:code|pass(?:word|code)?)|[th]?otp|2fa|mfa)\b/i;
+  const challenge = headings.some((h) => verification.test(h)) || acts.some(({ act }) => {
+    if (act.k !== 'input' || act.dis) return false;
+    const field = act.form !== undefined && act.fi !== undefined ? p.forms[act.form]?.fields[act.fi]?.name : '';
+    return [act.l, ...(act.al ?? []), field].some((label) => label && code.test(label.replace(/[_-]/g, ' ')));
+  });
+  const rejected = p.status >= 400 || headings.some((h) => /^(?:(?:sign[- ]?in|log[- ]?in|authentication) (?:failed|denied|unsuccessful)|access denied|invalid credentials|(?:incorrect|wrong|invalid) (?:email|password|user ?name))\b/i.test(h));
+  return { challenge, rejected };
+}
+
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
@@ -2323,11 +2386,39 @@ const VERBS: Record<string, VerbHandler> = {
       rc.stale = true;
       return;
     }
+    if (truthy(step.opts.fresh) || truthy(step.opts.reload)) rc.baseline = undefined;
     // a search engine's results page: plain requests get an empty shell, a challenge, or answers to another question
     const engineUrl = searchEngineQuery(u) && !rc.rec.engine && (await rc.rt.available('chrome').catch(() => false));
     const words = searchNext(rc, url);
     if (words && (await straightToSearch(rc, url, words))) return;
-    await rc.navigate({ url }, engineUrl ? { from: 'chrome' } : words ? { passing: true } : undefined);
+    // Start in the browser when this document itself will need it. Leave explicit
+    // choices, attached browsers and non-web addresses on their existing routes.
+    const planned = rc.need && !rc.rec.engine && !rc.rt.opts.defaultEngine && !rc.rt.deps.options?.light && !rc.rec.own && !rc.rt.opts.userBrowser &&
+      rc.rt.opts.browser === 'chrome' && /^https?:$/.test(u.protocol) && await rc.rt.available('chrome') ? rc.need : undefined;
+    // The positive text hint only shortens settling. It must never change the selected engine.
+    const quickRead = rc.textReads && !rc.rec.own && !rc.rt.opts.userBrowser && !rc.ctx.emulate && !rc.rec.engine &&
+      !rc.ctx.net && !rc.hasProfileStorage(url);
+    // A fully loaded inert document also needs no script quiet window before inspection.
+    const inspect = planned === 'pixels' || planned === 'layout' || planned === 'locator';
+    const hints = quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText }
+      : inspect && !rc.ctx.net && !rc.ctx.emulate ? { staticRead: true } : {};
+    // A development server may compile the page on its first request. Keep explicit timeouts.
+    const local = /^https?:$/.test(u.protocol) && /^(?:localhost\.?|127(?:\.\d+){3}|\[::1\])$/.test(u.hostname);
+    const previous = rc.ctx.timeoutMs;
+    if (local && !rc.navigationTimeoutMs && rc.rt.deps.options?.timeoutMs === undefined) {
+      const remaining = rc.since + rc.rt.opts.runTimeoutMs - Date.now();
+      rc.ctx.timeoutMs = Math.max(1, Math.min(rc.waitLeft(), remaining));
+    }
+    try {
+      await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
+    } catch (e) {
+      if (local && e instanceof AwError && e.code === 'timeout' && (!rc.ctx.signal?.aborted || rc.ctx.signal.reason?.name === 'TimeoutError')) {
+        throw new AwError('timeout', `open timed out loading ${u.host} (budget ${rc.ctx.timeoutMs} ms)`, 'check that the local server is ready. Its first request may still be compiling the page.');
+      }
+      throw e;
+    } finally {
+      rc.ctx.timeoutMs = previous;
+    }
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -2341,7 +2432,9 @@ const VERBS: Record<string, VerbHandler> = {
           return '';
         }
       })();
-      if (host && pc.domains.length && !pc.domains.some((d) => host === d || host.endsWith('.' + d))) rc.note(`profile '${pc.name}' has no cookies for ${host} (it has ${pc.domains.slice(0, 4).join(', ')}): pages here open signed out`);
+      if (rc.hasProfileStorage(rc.page.url)) {
+        if (rc.page.tier === 'wire') rc.note('HTTP cannot apply saved localStorage. This page may be signed out.');
+      } else if (host && pc.domains.length && !pc.domains.some((d) => host === d || host.endsWith('.' + d))) rc.note(`profile '${pc.name}' has no cookies for ${host} (it has ${pc.domains.slice(0, 4).join(', ')}): pages here open signed out`);
     }
     const eq = rc.wallSeen ? searchEngineQuery(u) : undefined;
     if (eq) {
@@ -2543,7 +2636,13 @@ const VERBS: Record<string, VerbHandler> = {
     // standings). "No match" is only true once they have run. (A saved copy's scripts have no site to ask: 20 s for nothing.)
     if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !copyOf(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
       await rc.escalate(`'${q}' is not in the page without its scripts`);
-      if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
+      // A timer can fire just after the network becomes quiet, without a loading label.
+      // Give a new live page one chance to change on a miss, then use the normal search path.
+      if (rc.isLive() && !someLoading(rc.page) && !rank(rc.page, q).length && !rc.ctx.signal?.aborted) {
+        const wake = await waitForChange(rc, { intervalMs: 200, attempt: 0, end: Date.now() + 200 });
+        if (wake.changed && !rc.ctx.signal?.aborted) await rc.reread();
+      }
+      if (rc.page.tier !== 'wire') return VERBS.find(rc, step);
       return void show(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining), rc.page);
     }
     if (r.miss) {
@@ -2588,10 +2687,14 @@ const VERBS: Record<string, VerbHandler> = {
       // on a results page already, a new search would drop the filters and the sort order the agent has set there
       if (url && pathOf(url) !== pathOf(p.url)) {
         try {
+          await rc.outflow(q, originOf(url));
+          const verdict = await rc.guard.checkStep({ verb: 'open', origin: here, dest: url, method: 'GET' });
+          if (!verdict.ok) return void show(r, searched);
+          if (verdict.warn) rc.note(verdict.warn);
           const probe = await rc.engine('wire').open(rc.ctx, { url });
           rc.fetches++;
           if (probe.doc && namesLink(compile(probe.doc, probe.url, { tier: 'wire' }), q)) {
-            await rc.navigate({ url });
+            await rc.navigate({ url }, { checked: true, searchProbe: probe });
             const found = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
             if (!found.miss && !found.partial && namesLink(rc.page, q)) {
               rc.note(`'${q}' is not on ${p.url}; this is the site's own search for it (back() returns)`);
@@ -2627,7 +2730,8 @@ const VERBS: Record<string, VerbHandler> = {
     const o = step.opts;
     const own = step.args.length ? str(step.args[step.args.length - 1]) : '';
     const not = o.not !== undefined ? String(o.not) : undefined;
-    const url = o.url !== undefined ? String(o.url) : undefined;
+    if (o.url !== undefined && o.url_regex !== undefined) throw new AwError('bad_request', 'choose either url or url_regex');
+    const url = o.url_regex !== undefined ? urlPattern(String(o.url_regex)) : o.url !== undefined ? String(o.url) : undefined;
     const title = o.title !== undefined ? String(o.title) : undefined;
     const nWant = o.n ?? o.count;
     // expect(overflow=0, audit=0, console=0, requests=0, lcp=2500): the page checks of src/checks, the budgets of src/perf.ts
@@ -2639,8 +2743,8 @@ const VERBS: Record<string, VerbHandler> = {
     // expect(role='button', name='Save', disabled=1), expect(checked='Kiosk'), expect('Saved', in='dialog'): src/checks/expectloc.ts
     const locKeys: readonly string[] = CHECK_KEYS;
     const locOpts = Object.fromEntries(Object.entries(o).filter(([k]) => !locKeys.includes(k)));
-    if (wantsLocator(locOpts, rc.rec) && (own || not !== undefined || Object.keys(locOpts).some((k) => !['url', 'title', 'timeout', 'n', 'count'].includes(k)))) {
-      const { url: _u, title: _t, ...lo } = locOpts;
+    if (wantsLocator(locOpts, rc.rec) && (own || not !== undefined || Object.keys(locOpts).some((k) => !['url', 'url_regex', 'title', 'timeout', 'n', 'count'].includes(k)))) {
+      const { url: _u, url_regex: _r, title: _t, ...lo } = locOpts;
       await rc.rt.verbHandler('expect_loc')!(rc, { ...step, opts: lo as Record<string, Arg> });
       if (url === undefined && title === undefined) return;
       return checkExpect(rc.page, { own: '', url, title });
@@ -3066,7 +3170,7 @@ const VERBS: Record<string, VerbHandler> = {
   },
 
   async js(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "js needs code: js('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3085,7 +3189,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   /** peek('code'): js() for code that only reads the page: the answer, with no settling and no page read after it */
   async peek(rc, step) {
-    const code = mendScript(str(step.args[0]));
+    const code = step.jsonSource ? str(step.args[0]) : mendScript(str(step.args[0]));
     if (!code.trim()) throw new AwError('bad_request', "peek needs code: peek('document.title')");
     const p = rc.rec.page;
     const v = await rc.guard.checkStep({ verb: 'js', origin: p ? originOf(p.url) : undefined, text: code });
@@ -3252,35 +3356,65 @@ const VERBS: Record<string, VerbHandler> = {
     const start = step.opts.url !== undefined ? str(step.opts.url) : rc.rec.page && bound(rc.rec.page.url) ? undefined : origins.find((o) => !o.includes('*'));
     if (start) await rc.verb('open', [/^https?:/.test(start) ? start : 'https://' + start]);
     else if (!rc.rec.page) throw new AwError('bad_request', `'${name}' is bound to ${origins.join(', ') || 'no site'}: say where to sign in with login('${name}', url='https://…')`);
-    const inputs = () => allActs(rc.page).filter((r) => r.act.k === 'input' && !r.act.dis);
-    const password = () => inputs().find((r) => r.act.type === 'password');
-    const userField = (pw?: Resolved) =>
-      inputs().filter((r) => r.act.type !== 'password' && (!r.act.type || /^(text|email|tel)$/.test(r.act.type)) && (pw ? r.act.form === pw.act.form && r.index <= pw.index : /user|e-?mail|login|account|phone|identifier/i.test(r.act.l + ' ' + (r.act.al ?? []).join(' ')))).pop();
-    if (!password() && !userField()) {
-      // a home page: follow its sign-in link
-      const link = allActs(rc.page).find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
-      if (link) await rc.verb('click', [rc.refs.of(link.act)]);
+    let stage: LoginStage = 'start';
+    for (;;) {
+      const p = rc.page;
+      const acts = allActs(p);
+      const inputs = acts.filter((r) => r.act.k === 'input' && !r.act.dis);
+      const pw = inputs.find((r) => r.act.type === 'password');
+      const u = inputs.filter((r) => r.act.type !== 'password' && (!r.act.type || /^(text|email|tel)$/.test(r.act.type)) &&
+        (pw ? r.act.form === pw.act.form && r.index <= pw.index : /user|e-?mail|login|account|phone|identifier/i.test(r.act.l + ' ' + (r.act.al ?? []).join(' ')))).pop();
+      const link = acts.find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
+      const form = (pw ?? u)?.act.form;
+      const destinationBound = form === undefined || (bound(p.forms[form].action) &&
+        acts.every(({ act }) => act.form !== form || act.k !== 'button' || !act.href || act.dis || bound(act.href)));
+      const decision = decideLogin(stage, {
+        ...loginSignals(p, acts), bound: bound(p.url), destinationBound,
+        link: !!link, username: !!u, userAvailable: !!user, password: !!pw,
+        sameField: !!rc.rec.lastField && rc.rec.lastField === (pw ?? u)?.act.f,
+      });
+      switch (decision.action) {
+        case 'follow':
+          await rc.verb('click', [rc.refs.of(link!.act)]);
+          break;
+        case 'fillUser':
+          await rc.verb('fill', [rc.refs.of(u!.act), user!]);
+          break;
+        case 'fillPassword':
+          if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
+          rc.signedIn();
+          await rc.verb('fill', [rc.refs.of(pw!.act), `{{secret:${name}}}`]);
+          break;
+        case 'submitUser':
+        case 'submitPassword':
+          await rc.verb('submit');
+          break;
+        case 'verify': {
+          rc.stale = false;
+          const own = (rc.rec.own || rc.rt.opts.userBrowser) && isBrowser(p.tier) && rc.isLive();
+          throw new AwError('blocked', 'sign-in verification required',
+            own ? "handoff('Please finish signing in') in this session, then verify the account"
+              : 'Let the user finish verification directly. Keep this session and check the account before continuing. Do not ask for a code in chat.');
+        }
+        case 'refused':
+          throw new AwError('blocked', 'the site rejected the sign-in', 'Check the account and sign-in method before trying again.');
+        case 'unbound':
+          throw new AwError('policy', `the sign-in form is on ${originOf(p.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
+        case 'unsafeDestination':
+          throw new AwError('policy', 'the sign-in form sends data outside the allowed sites for this credential');
+        case 'missingUser':
+          throw new AwError('bad_request', `this form asks for a user name, and none is stored for '${name}'`, `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER`);
+        case 'missingForm':
+          throw new AwError('bad_request', `no sign-in form on ${originOf(p.url)}`, `login('${name}', url='the sign-in page')`);
+        case 'changed':
+          throw new AwError('blocked', 'the sign-in form changed', 'Check the sign-in method with the user before continuing.');
+        case 'stillShowing':
+          throw new AwError('blocked', 'the sign-in form is still showing', 'Check the page before trying again.');
+        case 'submitted':
+          return rc.note(`submitted sign-in '${name}', verify the account before acting`);
+      }
+      stage = decision.next;
     }
-    if (!bound(rc.page.url)) throw new AwError('policy', `the sign-in form is on ${originOf(rc.page.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
-    let pw = password();
-    if (!pw) {
-      // user name first, password on the next page
-      const u = userField();
-      if (!u || !user) throw new AwError('bad_request', u ? `this form asks for a user name, and none is stored for '${name}'` : `no sign-in form on ${rc.page.url}`, u ? `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER` : `login('${name}', url='the sign-in page')`);
-      await rc.verb('fill', [rc.refs.of(u.act), user]);
-      await rc.verb('submit');
-      pw = password();
-      if (!pw) throw new AwError('bad_request', `after the user name, ${rc.page.url} shows no password field`, 'view() shows what it asks for');
-    } else {
-      const u = userField(pw);
-      if (u && user) await rc.verb('fill', [rc.refs.of(u.act), user]);
-      else if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
-    }
-    rc.signedIn();
-    await rc.verb('fill', [rc.refs.of(pw.act), `{{secret:${name}}}`]);
-    await rc.verb('submit');
-    if (password()) rc.note('the sign-in form is still showing: the page says why');
-    else rc.note(`signed in as '${name}'`);
   },
 
   /** profile('name') loads a saved sign-in (Playwright storageState file); save=1 writes the current one */
@@ -3307,18 +3441,13 @@ const VERBS: Record<string, VerbHandler> = {
       }
       p = parseProfile(text);
     } else p = loadProfile(name, undefined, rc.tenant);
-    // said once, on the next page: a sign-in saved for another host does nothing here
-    rc.rec.profileCheck = { name: file ?? name, domains: [...new Set(p.cookies.map((c) => c.domain.replace(/^\./, '')))] };
-    rc.signedIn(rc.rec.profileCheck.domains);
-    // a live page from before the sign-in still shows the signed-out state: load it again (its console is kept)
     const page = rc.rec.page;
-    rc.jar.merge(p.cookies);
-    for (const [origin, items] of Object.entries(p.storage)) rc.rec.storage[origin] = { ...items };
+    rc.applyProfile(file ?? name, p);
     if (page && page.tier !== 'wire') {
       await rc.engine(page.tier).release(rc.ctx.id).catch(() => {});
       rc.keepGone();
     }
-    rc.note(`signed in with '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
+    rc.note(`loaded profile '${name}': ${describeProfile(p)}` + (page && page.method === 'GET' && /^https?:/.test(page.url) ? '; open a page to use it' : ''));
   },
 
   async engine(rc, step) {
@@ -3673,7 +3802,7 @@ export class RuntimeImpl implements Runtime {
     const o = deps.options ?? {};
     const light = o.light ?? DEFAULT_LIGHT;
     // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
-    this.ladder = ['wire', light !== 'ghost' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
+    this.ladder = ['wire', light === 'lightpanda' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,
@@ -3746,6 +3875,8 @@ export class RuntimeImpl implements Runtime {
   }
 
   async close(): Promise<void> {
+    this.prePages.clear();
+    this.held.clear();
     await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
@@ -3792,10 +3923,17 @@ export class RuntimeImpl implements Runtime {
     return [...this.held].map(([session, h]) => ({ session, pages: h.ids.filter((id) => engines.some((e) => e?.live?.(id))).length, busy: this.locks.has(session) })).filter((x) => x.pages);
   }
 
+  /** Discard process-local snapshots even if the browser page was already evicted. */
+  forgetPages(session: string, known: string[] = []): string[] {
+    const ids = new Set([session, ...known, ...(this.held.get(session)?.ids ?? [])]);
+    this.held.delete(session);
+    for (const id of ids) this.prePages.delete(id);
+    return [...ids];
+  }
+
   /** Close the session's pages here. Its record stays: the next run opens the page again from it. */
   async letGo(session: string): Promise<void> {
-    const ids = this.held.get(session)?.ids ?? [];
-    this.held.delete(session);
+    const ids = this.forgetPages(session);
     for (const id of ids) for (const e of Object.values(this.deps.engines)) if (e?.live?.(id)) await e.release(id).catch(() => {});
   }
 
@@ -3869,8 +4007,10 @@ export class RuntimeImpl implements Runtime {
     if (step.verb !== 'confirm') {
       let tok = step.opts.confirm;
       // submit('confirm 1a2b3c4d') too: the refusal text read as an argument
-      const i = step.args.findIndex((a) => typeof a === 'string' && /^confirm\s+[0-9a-f]{6,}$/i.test(a.trim()));
-      if (tok === undefined && i >= 0) [tok] = step.args.splice(i, 1);
+      // Never interpret user data (field values, searches, assertion text) as approval.
+      const last = step.args.at(-1);
+      const admitsApproval = step.verb === 'submit' || (step.verb === 'click' && step.args.length > 1);
+      if (tok === undefined && admitsApproval && typeof last === 'string' && /^confirm\s+[0-9a-f]{6,}$/i.test(last.trim())) tok = step.args.pop()!;
       if (tok !== undefined) {
         await VERBS.confirm(rc, { verb: 'confirm', args: [tok], opts: {}, src: step.src });
         delete step.opts.confirm;
@@ -3880,7 +4020,9 @@ export class RuntimeImpl implements Runtime {
     if (rc.rec.lazy) await lazyGate(rc, step);
     if (!rc.rec.lazy) rc.ctx.step = own;
     // a step inside within(...), with in='…', or aimed by label=: found by the in-page locator
-    if (AIMED.has(step.verb) && rc.rec.page && (step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
+    const keyedValue = step.args.length === 1 && (step.opts.testid !== undefined || step.opts.test_id !== undefined)
+      && ['fill', 'select', 'upload', 'drop'].includes(step.verb);
+    if (AIMED.has(step.verb) && rc.rec.page && (keyedValue || (step.opts.role !== undefined && step.opts.exact !== undefined) || step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
       const n = (await locateTarget(rc, step, { must: true }))!;
       return aimedStep(rc, step, handler, n);
     }
@@ -3978,6 +4120,9 @@ export class RuntimeImpl implements Runtime {
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal, ask);
+    if (opts.navigationTimeoutMs && steps.length === 1 && (steps[0].verb === 'open' || steps[0].verb === 'reload')) {
+      rc.navigationTimeoutMs = rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
+    }
     rc.program = program;
     rc.since = since;
     current = rc;
@@ -3986,7 +4131,15 @@ export class RuntimeImpl implements Runtime {
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
     rc.ctx.pictures = wantsPictures(steps);
-    rc.textReads = rc.interactive && steps.every((step) => TEXT_READS.has(step.verb));
+    // The final positive assertion is a readiness signal. Never shorten the wait for an absence,
+    // a count, a later action or a visual check. The assertion still runs on the compiled page.
+    const goal = steps[1];
+    const positive = steps.length === 2 && steps[0].verb === 'open' && goal.verb === 'expect' &&
+      goal.args.length === 1 && !Object.keys(goal.opts).length && typeof goal.args[0] === 'string' ? goal.args[0].trim() : '';
+    if (rc.interactive && positive.length >= 4 && positive.length <= 200 && !positive.includes('{{')) rc.readyText = positive;
+    const readSteps = steps.every(step => TEXT_READS.has(step.verb));
+    rc.textReads = !!rc.readyText || (rc.interactive && readSteps);
+    rc.textScripts = rc.textReads || (!!opts.textScripts && (readSteps || !!positive));
     rc.tenant = opts.tenant;
     rc.files = opts.files;
     if (opts.evidence) rc.evidence = new Evidence();
@@ -4005,8 +4158,10 @@ export class RuntimeImpl implements Runtime {
       }
       rc.evidence?.begin(rc.ctx.writes);
       try {
+        if (!done && this.deps.beforeProgram) await this.deps.beforeProgram(rc, steps);
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
+        rc.need = step.verb === 'open' ? browserNeed(steps, done + 1) : undefined;
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
         rc.acted = ACTS.has(step.verb);
@@ -4021,6 +4176,9 @@ export class RuntimeImpl implements Runtime {
           break;
         }
         const err = e instanceof AwError ? e : new AwError('internal', shortError(e));
+        if ((step.verb === 'js' || step.verb === 'peek') && !step.jsonSource && /SyntaxError/i.test(err.message) && /\\\\[dDsSwWbB.^$*+?()[\]{}|/]/.test(str(step.args[0]))) {
+          err.hint = `For JSON-escaped source use ${step.verb}(json=…) with JSON.stringify(source). Plain ${step.verb}() keeps regex backslashes as written.`;
+        }
         failed = { step, err };
         // a look or a wait that found nothing changed nothing: the looks right after it still tell the agent what is there
         if (rc.interactive && (err.code === 'bad_request' || err.code === 'timeout') && (step.verb === 'wait' || LOOKS.has(step.verb))) looked = await this.lookOn(rc, steps.slice(done + 1));
@@ -4033,6 +4191,7 @@ export class RuntimeImpl implements Runtime {
         await rc.catchUp();
       } catch (e) {
         rec.lazy = undefined;
+        this.prePages.delete(rc.ctx.id);
         if (!failed) {
           done--;
           failed = { step: steps[steps.length - 1], err: e instanceof AwError ? e : new AwError('internal', shortError(e)) };
@@ -4043,6 +4202,10 @@ export class RuntimeImpl implements Runtime {
     if (failed) this.count('errors');
     for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
+    if (this.deps.compactAssertions && !failed && steps.at(-1)?.verb === 'expect') {
+      if (steps.length === 1) rc.emit('ok');
+      else rc.stale = false; // the step summary below already reports success
+    }
     const evidence = rc.evidence?.finish(rc.ctx.writes);
     const sent = rc.interactive && rc.ctx.writes?.receipt();
     // one view of where the agent ended up, unless the last thing it did was already an observation
@@ -4052,7 +4215,7 @@ export class RuntimeImpl implements Runtime {
       try {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
-        const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
+        const prev = pg.status === 401 || pg.status === 403 || failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
         viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev, keepHeader: !!sent }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
@@ -4065,10 +4228,12 @@ export class RuntimeImpl implements Runtime {
     if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
     for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
     if (failed) {
-      head.push(`✗ ${failed.step.src} — ${failed.err.message}`);
+      // Keep the error and its hint visible even when a whole bundle was supplied.
+      const show = (step: Step) => ['js', 'peek', 'init'].includes(step.verb) && step.src.length > 300 ? step.src.slice(0, 300) + '…' : step.src;
+      head.push(`✗ ${show(failed.step)} — ${failed.err.message}`);
       if (failed.err.hint) head.push(failed.err.hint);
       const notRun = steps.slice(done + 1 + looked);
-      if (notRun.length) head.push('not run: ' + notRun.map((s) => s.src).join('; '));
+      if (notRun.length) head.push('not run: ' + notRun.map(show).join('; '));
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
     }
@@ -4174,12 +4339,15 @@ const showsKeys = (page: Page): boolean => {
 };
 
 /** Site chrome (nav, header, footer) rendered but the main area is next to empty: its content failed to load. */
-export function hollowMain(page: Page): boolean {
+export function hollowMain(page: Page, readyText?: string): boolean {
   if (!page.stats.scripts) return false;
   let words = 0;
   let acts = 0;
   for (const b of page.blocks) {
     if (b.r !== 'main' && b.r !== 'dialog') continue;
+    // A short page can still have rendered the exact text the caller asked for.
+    // Never use a title, URL, menu or uncertain text as evidence for this shortcut.
+    if (readyText && page.status === 200 && !b.sus && !b.dim && lc(blockText(b)).includes(lc(readyText))) return false;
     for (const x of b.i) {
       if (typeof x === 'string') words += x.split(/\s+/).filter(Boolean).length;
       else {
@@ -4270,7 +4438,7 @@ const UNDER_WAY = /\b(?:pending|processing|in progress|queued|running|waiting|lo
 
 const EXPECT_TIMEOUT_MS = 5000;
 
-function checkExpect(p: Page, c: { own: string; not?: string; url?: string; title?: string; nWant?: Arg; heading?: { level?: number } }): void {
+function checkExpect(p: Page, c: { own: string; not?: string; url?: string | RegExp; title?: string; nWant?: Arg; heading?: { level?: number } }): void {
   const { not, url, title, nWant } = c;
   let own = c.own;
   if (c.heading) {
@@ -4300,7 +4468,7 @@ function checkExpect(p: Page, c: { own: string; not?: string; url?: string; titl
     }
     return c;
   };
-  if (url !== undefined && !urlMatches(p.url, url)) throw new AwError('bad_request', `the address is ${shortUrl(p.url)}, expected ${url}`);
+  if (url !== undefined && !urlMatches(p.url, url)) throw new AwError('bad_request', `the address is ${url instanceof RegExp ? shortUrl(p.url).split(/[?#]/, 1)[0] : shortUrl(p.url)}, expected ${url}`);
   if (title !== undefined && !lc(p.title).includes(lc(title))) throw new AwError('bad_request', `the title is '${p.title}', expected '${title}'`);
   if (not !== undefined && (lc(p.title).includes(lc(not)) || occurrences(not) > 0)) throw new AwError('bad_request', `'${not}' is on the page but should not be`);
   if (own) {
@@ -4320,8 +4488,28 @@ function shortUrl(u: string): string {
   }
 }
 
+// Keep pattern matching bounded even on a very long, site-controlled address.
+const testAddress = new Script('new RegExp(source, flags).test(address)');
+
+function urlPattern(value: string): RegExp {
+  const m = /^\/(.*)\/([imsu]*)$/s.exec(value);
+  if (m) {
+    try {
+      return new RegExp(m[1], m[2]);
+    } catch {}
+  }
+  throw new AwError('bad_request', "url_regex needs a valid '/pattern/flags' with optional i, m, s or u flags");
+}
+
 /** '/path' compares the path (and query when given), 'a*b' is a glob over the whole address, anything else is a substring. */
-export function urlMatches(actual: string, pat: string): boolean {
+export function urlMatches(actual: string, pat: string | RegExp): boolean {
+  if (pat instanceof RegExp) {
+    try {
+      return testAddress.runInNewContext({ source: pat.source, flags: pat.flags, address: actual }, { timeout: 50 });
+    } catch {
+      throw new Error('URL pattern took too long to match');
+    }
+  }
   let u: URL;
   try {
     u = new URL(actual);

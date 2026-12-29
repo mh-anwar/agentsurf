@@ -30,6 +30,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund # also builds dist/
       - run: npx tsc --noEmit
+      - run: npm run verify
       - run: node scripts/smoke-build.mjs
       - run: npm pack --ignore-scripts
       - run: node scripts/mcpb.mjs agentsurf-*.tgz
@@ -63,6 +64,9 @@ jobs:
       # the browser the tests are written against, in the version that package-lock.json pins; the runner's own full
       # Chrome also asks every site for /favicon.ico, which tests that count failed requests would see
       - run: npx playwright-core install chromium-headless-shell
+      # Ubuntu's AppArmor keeps programs it does not know from making user namespaces, which Chromium's sandbox is built
+      # on. The tests run with the sandbox on, so it is allowed here, on a machine that is thrown away afterwards.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: node --test --test-concurrency=4 --test-shard=${{ matrix.shard }}/8 test/*.test.ts
         env:
           CI: '' # `agentsurf test` reads it as --ci, and its own tests are about both

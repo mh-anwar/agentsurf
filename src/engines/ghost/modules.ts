@@ -5,6 +5,7 @@
 // --experimental-vm-modules, which the engine passes to the page process).
 
 import vm from 'node:vm';
+import { pageErrorBridge } from './page-error.ts';
 
 export interface ModuleHost {
   ctx: object;
@@ -29,7 +30,13 @@ const MAX_MODULES = 2000;
 
 export class ModuleLoader {
   private host: ModuleHost;
-  private map: ImportMap = { imports: {}, scopes: {} };
+  private readonly safeError: (value: unknown) => unknown;
+  private readonly parseJson: (text: string) => unknown;
+  private readonly cssFallback: () => unknown;
+  private readonly wrapResolve: (resolve: (s: string) => string | undefined) => (s: string) => string;
+  private importMapEntries = 0;
+  private importMapChars = 0;
+  private map: ImportMap = { imports: Object.create(null), scopes: Object.create(null) };
   private cache = new Map<string, Promise<vm.Module>>();
   /** module → URL it was fetched from (after redirects), for relative resolution */
   private urls = new WeakMap<vm.Module, string>();
@@ -44,6 +51,25 @@ export class ModuleLoader {
 
   constructor(host: ModuleHost) {
     this.host = host;
+    this.safeError = pageErrorBridge(host.ctx);
+    // These factories capture page intrinsics before any page script can replace them.
+    const options = { parsingContext: host.ctx };
+    this.parseJson = vm.compileFunction('return JSON.parse', [], options)() as typeof this.parseJson;
+    this.cssFallback = vm.compileFunction(`
+      const PromiseResolve = Promise.resolve.bind(Promise);
+      return () => {
+        const sheet = { cssRules: [], replace: () => PromiseResolve(sheet), replaceSync() {} };
+        return sheet;
+      };
+    `, [], options)() as typeof this.cssFallback;
+    this.wrapResolve = vm.compileFunction(`
+      const toString = String, PageTypeError = TypeError;
+      return (resolve) => (specifier) => {
+        const url = resolve(toString(specifier));
+        if (url === undefined) throw new PageTypeError('Failed to resolve module specifier');
+        return url;
+      };
+    `, [], options)() as typeof this.wrapResolve;
   }
 
   get count(): number {
@@ -51,6 +77,8 @@ export class ModuleLoader {
   }
 
   addImportMap(text: string, base: string): void {
+    if (this.importMapChars + text.length > 1 << 20) return;
+    this.importMapChars += text.length;
     let raw: any;
     try {
       raw = JSON.parse(text);
@@ -58,13 +86,16 @@ export class ModuleLoader {
       this.host.report(new this.host.win.SyntaxError('import map is not valid JSON'), base);
       return;
     }
+    if (!raw || typeof raw !== 'object') return;
     const norm = (o: any, b: string): Record<string, string> => {
-      const out: Record<string, string> = {};
+      const out: Record<string, string> = Object.create(null);
       if (!o || typeof o !== 'object') return out;
       for (const k of Object.keys(o)) {
+        if (this.importMapEntries >= MAX_MODULES) break;
         if (typeof o[k] !== 'string') continue;
         try {
           out[k] = new URL(o[k], b).href;
+          this.importMapEntries++;
         } catch {}
       }
       return out;
@@ -73,6 +104,8 @@ export class ModuleLoader {
     if (raw.scopes && typeof raw.scopes === 'object')
       for (const s of Object.keys(raw.scopes)) {
         try {
+          if (this.importMapEntries >= MAX_MODULES) break;
+          this.importMapEntries++;
           this.map.scopes[new URL(s, base).href] = norm(raw.scopes[s], base);
         } catch {}
       }
@@ -150,6 +183,8 @@ export class ModuleLoader {
       await this.link(m);
       await this.evaluate(m);
       return m;
+    } catch (e) {
+      throw this.safeError(e);
     } finally {
       host.busy(-1);
     }
@@ -211,16 +246,17 @@ export class ModuleLoader {
     const r = await host.fetchText(url);
     if (r.status < 200 || r.status >= 300) throw new host.win.TypeError(`module ${shortUrl(url)} answered HTTP ${r.status}`);
     if (type === 'json') {
-      const win = host.win;
+      const parse = this.parseJson;
       const text = r.text;
       const m = new vm.SyntheticModule(['default'], function (this: any) {
-        this.setExport('default', win.JSON.parse(text));
+        this.setExport('default', parse(text));
       }, { context: host.ctx as any, identifier: r.url });
       this.urls.set(m, r.url);
       return m;
     }
     if (type === 'css') {
       const win = host.win;
+      const fallback = this.cssFallback;
       const text = r.text;
       const m = new vm.SyntheticModule(['default'], function (this: any) {
         let sheet: any = null;
@@ -228,7 +264,7 @@ export class ModuleLoader {
           sheet = new win.CSSStyleSheet();
           sheet.replaceSync(text);
         } catch {
-          sheet = { cssRules: [], replace: () => Promise.resolve(sheet), replaceSync() {} };
+          sheet = fallback();
         }
         this.setExport('default', sheet);
       }, { context: host.ctx as any, identifier: r.url });
@@ -245,7 +281,14 @@ export class ModuleLoader {
       identifier: id,
       initializeImportMeta: (meta: any) => {
         meta.url = base;
-        meta.resolve = (s: string) => this.resolve(String(s), base);
+        meta.resolve = this.wrapResolve((specifier) => {
+          try {
+            const url = this.resolve(specifier, base);
+            return typeof url === 'string' ? url : undefined;
+          } catch {
+            return undefined;
+          }
+        });
       },
       importModuleDynamically: ((spec: string, _ref: unknown, attrs: unknown) => this.dynamic(spec, base, attrs)) as any,
     });

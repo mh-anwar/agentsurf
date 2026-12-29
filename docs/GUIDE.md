@@ -110,21 +110,37 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `look('localhost:3000', widths='390,1280')` | check a page in one step: a picture per width, layout faults, console errors, failed requests ([more](#checking-a-page-in-one-step)) |
 | `data()` · `data('products', find='words', page=2)` | the JSON rows the page's own scripts loaded, filtered or asked again with another query ([more](#the-data-behind-a-page)) |
 | `memory()` · `memory(clear=1)` | what is remembered of this site, and forgetting it ([more](#what-is-remembered-of-a-site)) |
-| `js('code')` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
+| `js('code')` · `js(json="…")` · `console()` · `network('words', failed=1, body=1)` | run JavaScript in the page and show its value: a string as it is, anything else as compact JSON; then the page only if the script changed it, as what changed. What the page logged and requested |
 | `click(t, double=1)` · `click(t, button='right')` · `drag(a, b)` · `forward()` · `dialog('dismiss')` | more input; how alert/confirm boxes are answered |
 | `emulate('iPhone 15')` · `emulate(390, 844, locale='fr-FR', tz='Europe/Paris', geo='48.8,2.3', dark=1)` | device, viewport, locale, timezone, location, dark mode; `emulate()` resets |
 | `emulate(throttle='slow3g', cpu='mid')` · `perf()` | a slow network and CPU (see Bad conditions); how the page performed |
 | `tabs()` · `tab('new', url)` · `tab(2)` · `tab('close')` · `tab('close', 2)` | several pages open in one session; they share its cookies, each keeps its own page, history and live state (at most 8) |
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
-| `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
+| `login('name')` · `login('name', url='https://site/login')` | submit a stored credential on its configured site (see Configuration). Handles forms that ask for the user name first |
 | `tools()` · `tools('name')` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents; `call` runs one and shows its answer and what changed ([more](#tools-a-page-publishes)) |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
 | `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
 
+Handwritten `js('…')` keeps regex backslashes. For generated steps on stdin, use
+`'js(json=' + JSON.stringify(source) + ')'` (also `peek` and `init`), or pass `steps().js(source)` to a native session.
+`agentsurf run --js bundle.js "open('about:blank')"` runs the file after the program.
+CLI stdin, `js` and `peek` have no separate source limit. A program takes at most 40 steps.
+MCP limits the whole program to 100,000 UTF-16 code units and `init` limits each decoded script to 65,536.
+
 In the view, `[label]12` is clickable, `{label="value"}13` is fillable, `{label: *A|B}14` is a select and
 `{[x] label}15` is a checkbox. Numbers stay valid for the whole session. Calling again on the same page shows only
 what changed.
+
+### Verify the account before acting
+
+`login('shop'); expect('My orders')` checks for account content after submitting a stored credential.
+Choose a marker specific to the expected account. A successful submission alone cannot confirm a sign-in.
+The [sign-in controller](VERIFICATION.md) checks the origin and declared form destinations before typing and
+submitting. Recognized verification challenges and rejected forms stop the program. The page stays in the session.
+For sign-ins that need a person's approval, start in their browser with `engine('mine')` and the extension.
+If a challenge appears there, use `handoff('Please finish signing in')` in a new call in the same session.
+Check the account again after the page changes. Keep verification codes out of chat and programs.
 
 ### Widgets that are not plain HTML
 
@@ -388,8 +404,13 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
 * **Soft assertions.** `# soft: on`, or `expect(…, soft=1)` for one assertion: a failing `expect` is kept and the test
   goes on. The report gives the first failure and one `also line N: …` per other failure.
 * **Waits and limits.** `# expect-timeout: 5` is how long one assertion waits for late content; with it, `# timeout:`
-  is only the limit of the whole test. Without it `# timeout:` is the assertion wait, as before. On a throttled test the
+  is only the limit of the whole test. An explicit test limit (the two headers together, or `--timeout`)
+  lets `open()` and `reload()` use the remaining test budget up to the runtime call limit, including
+  a cold server's initial compilation. Without `# expect-timeout:`, `# timeout:` is the assertion wait. On a throttled test the
   limits nobody set are longer (see Bad conditions).
+* **Viewport.** Put `# viewport: 360x740` at the top of a test or file to set the browser's width and
+  height in CSS pixels before opening a page. Both dimensions must be between 100 and 4000. This uses
+  Chrome. To emulate a mobile device as well, use `# emulate: device='iPhone 15'` instead.
 * **Slow networks, slow CPUs, offline.** `--throttle`, `--cpu`, `--device`, `--matrix`, `# emulate:` and `# conditions:`:
   see [Bad conditions](#bad-conditions-slow-networks-slow-cpus-failing-requests-budgets).
 * **A fresh sign-in per run.** A `# setup:` command that makes a session writes a Playwright storageState file and
@@ -457,12 +478,143 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
   a confirm.
 * **Exit code** 0 all passed, 1 a failure, 2 bad usage.
 
+### Native TypeScript sessions
+
+Install `agentsurf` and import from the package root. Chrome runs on demand through the
+Chrome DevTools Protocol. No Playwright package or browser download is required for HTTP reads.
+Use an installed Chrome or Chromium for interactive pages. Set `AGENTSURF_CHROME` if discovery
+misses it. The native API requires the Chrome sandbox.
+
+A dedicated Node project can install just the core with `npm install --omit=optional agentsurf`.
+This leaves out the PDF reader and still supports HTTP, the built-in page engine and direct Chrome. npm applies
+that flag to the whole install, so check your project's other dependencies before using it.
+The standard install includes the optional readers and does not install Playwright.
+
+```ts
+import { createSurf } from 'agentsurf';
+
+const pool = await createSurf({ engine: 'chrome', allowPrivate: true });
+try {
+  const member = pool.newSession();
+  const guest = pool.newSession();
+  await member.surf("open('http://127.0.0.1:3000/'); click('Enter'); expect('Signed in')");
+  await guest.surf("open('http://127.0.0.1:3000/'); expect('Guest')");
+  console.log(await member.surf('view()'));
+} finally {
+  await pool.close();
+}
+```
+
+Omit `engine` for automatic selection. Text reads normally start with HTTP. Put a screenshot,
+layout check or role assertion in the same program as `open()` so automatic mode can use
+Chrome from the first request. If the URL works only once and you need to inspect it across
+calls, choose `engine: 'chrome'` before opening it. Only set `allowPrivate` for trusted
+local fixtures. Pass `viewport: { width: 360, height: 740 }` for a sized Chrome page. A named
+engine disables the other script engines for the whole pool, including explicit switches.
+HTTP remains available for networking. Missing engines fail at creation.
+
+| Engine | Use it for |
+| --- | --- |
+| `wire` | HTTP only. Scripts cannot run and a browser cannot launch. |
+| `ghost` | The built-in page engine: JavaScript and our own DOM, without layout or pixels. |
+| `lightpanda` | An installed Lightpanda process. Set `AGENTSURF_LIGHTPANDA` to its executable if needed. |
+| `chrome` | Sandboxed Chrome via direct CDP for layout, pixels and full browser interaction. |
+
+Choose `budget` from 200 to 30,000 estimated output tokens. Each session keeps its own in-memory sign-in state. Sessions
+can share a browser process and run concurrently. Calls within a session run in order.
+`surf` returns text and throws on a failed step. Close individual sessions with `await member.close()`
+to release their pages early. Pool shutdown waits for queued work. Successful calls ending in `expect`
+return `ok` or a step summary and any explicitly requested output. Use `view()` for page text.
+
+Use `pool.newSession({ storageState })` to start with an existing test account. The object
+accepts cookies and per-origin local storage in the same format as a Playwright storage state
+export. It is copied in memory. Treat it as a credential and keep it out of logs and source control.
+Pass the parsed object with a `cookies` or `origins` array. File paths, malformed entries and
+partitioned cookies raise an error before a native session starts. Use `newSession()` for a guest.
+The native API does not expose Playwright page objects or import IndexedDB.
+
+To work in parallel after signing in, use `const second = await member.fork()` and open a
+page in the new session. This copies the last saved cookies and local storage in memory, in
+order with other calls on the parent. It starts with no tabs, page history, approvals, pending
+writes or network routes. Changes in either browser context stay local to that context. Both
+still use the same server-side account, so a server logout can invalidate both sessions.
+
+For structured results, `await session.run(program, { budget: 500, signal })` returns
+`{ ok, text, stats, images? }`. Both `run` and `surf` accept an optional AbortSignal and budget
+and accept a string or a [typed batch](STEPS.md). A failed step returns `ok: false` through
+`run` and throws through `surf`. Invalid options or a closed session reject either call.
+Check `stats.tier` for the last page engine and `stats.steps`, `stats.ms`, `stats.tokens` and
+`stats.fetches` for completed steps, elapsed time, estimated text tokens and runtime fetches.
+Fetches exclude browser subresources. Explicit `shot()` results include base64 images. Keep
+text and images from signed-in pages private.
+
+### TypeScript tests on one live page
+
+Use `agentsurf/test` from a Node test runner such as Vitest. The entry point exposes `chromium`,
+`firefox`, `webkit`, `devices`, `playwrightVersion`, `createSurfTest`, and `expect`. It also exports
+the types `Browser`, `BrowserContext`, `BrowserContextOptions`, `Page`, `Locator` and `LaunchOptions`.
+This compatibility API uses Playwright internally, including for Chromium. When upgrading from
+a build that installed the driver automatically, run `npm install -D playwright-core@1.66.1`
+or switch to the native sessions above. Browser executables are separate. The Chromium
+launcher enforces sandboxing. Use `playwrightVersion` to select a matching browser image in CI.
+
+```ts
+import { createSurfTest, devices, expect as base, webkit } from 'agentsurf/test';
+
+const expect = base.configure({ timeout: 10_000 });
+const browser = await webkit.launch();
+try {
+  const { page, surf, close } = await createSurfTest(browser, {
+    context: { ...devices['iPhone 15'], baseURL: 'https://example.test' },
+  });
+  try {
+    await page.goto('/account');
+    await page.getByLabel('Name').fill('River');
+    await expect(page.getByRole('button', { name: 'Save' })).toBeInViewport();
+    await surf("click('Save'); expect('Saved', in='main')");
+    await expect.poll(() => page.locator('.pending').count()).toBe(0);
+  } finally {
+    await close();
+  }
+} finally {
+  await browser.close();
+}
+```
+
+Share a browser per worker and keep database setup and teardown in your runner. Each `createSurfTest`
+gets its own context, page and in-memory session. An existing Playwright browser also works.
+Pass `context.storageState` to restore a test account, and `allowPrivate: true` for a local server.
+Use the returned `context` for `setOffline`, `grantPermissions` and `route`, and `page` for
+`waitForResponse`, keyboard, clock and downloads. These handles give trusted code direct browser
+access. Service workers are blocked. `close()` leaves the worker's browser running.
+
+Await each call in order. `surf(program)` returns output text and throws on failure. Live locator
+checks read the page directly. Successful calls ending in `expect` omit the automatic page dump.
+Add `view()` for page text. Install `axe-core` in your project to run
+`await surf("expect(axe=0, tags='wcag2a,wcag2aa', impact='serious')")`. Both serious and critical
+violations count. On typed fixtures axe runs in the test page and restores its previous global afterward.
+
+The [available matchers](../src/test/assertions.d.mts) include retrying locator and page checks,
+`.not`, deep and numeric comparisons, and asynchronous polling. The default timeout is five seconds.
+Zero means no deadline. String URLs require the full address. Accessible-name checks need a semantic
+role. Snapshots, soft assertions and asymmetric matchers are outside this API.
+
 ### Converting a Playwright spec
 
 `agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw` translates a Playwright Test file into a test
 file (without `-o` it prints it, and the summary goes to stderr): `converted 70 steps in 9 tests, 31 TODO`. Nothing is
 dropped without a trace: a statement it cannot translate is kept as `# TODO: <the statement as written>`, in its place.
 It reads the spec with its own small parser (no TypeScript compiler needed) and never runs it.
+
+Use `--navigation-wrappers visit,goTo` only for helpers that just navigate. This turns `visit(page, '/orders')`
+into `open('/orders')`. Any other behavior inside the helper is lost. Leave helpers that also sign in or
+prepare data undeclared so they stay visible as TODOs.
+
+`expect(url_regex='/orders[?]id=\d+$/i')` checks the entire address using a JavaScript regular expression
+(optional flags `i`, `m`, `s`, `u`). Use anchors to require an exact match.
+`expect('Highest', in='region:Summary >> row:/^Overall rating/')` checks text inside a particular row.
+`expect(role='region', name='Summary', overflow_px=1)` allows up to one pixel of horizontal overflow
+on a single visible region.
 
 ```ts
 test('report a problem', async ({ page }) => {
@@ -497,7 +649,7 @@ expect(role='dialog', name='Report a problem', hidden=1)
 | `dialog.getByRole(…)` · `getByRole('row').filter({ hasText: 'Ada' }).getByRole(…)` · `.first()` / `.nth(i)` | `in='dialog:Name'` · `in='row:Ada'` · `nth=1` / `nth=i+1` |
 | `.click` (`dblclick`, `button: 'right'`) · `.fill` · `.check` · `.uncheck` · `.selectOption` · `.press` · `.setInputFiles` · `.hover` · `.clear` | `click` (`double=1`, `button='right'`) · `fill` · `check` · `uncheck` · `select` · `press(key, target)` · `upload` · `hover` · `fill(t, '')` |
 | `toBeVisible` · `toBeHidden` · `toHaveText` / `toContainText` · `toHaveValue` · `toBeChecked` · `toBeDisabled` / `toBeEnabled` · `toBeFocused` · `toHaveCount` · `toBeEmpty` · `toHaveAttribute` | the locator's keywords plus `hidden=1` · `text=` · `value=` · `checked=1` · `disabled=1` / `enabled=1` · `focused=1` · `n=` · `empty=1` · `attr='k=v'`; on plain text: `expect('x')`, `expect(not='x')` |
-| `expect(page).toHaveURL(/\/login/)` · `toHaveTitle` · `toHaveScreenshot('home.png')` · `expect.soft` · `{ timeout: 10000 }` | `expect(url='/login')` (`\d+`, `.*`, `[^/]+` become `*`) · `expect(title=…)` · `screenshot('home')` · `soft=1` · `timeout=10` |
+| `expect(page).toHaveURL(/\/login/)` · `toHaveTitle` · `toHaveScreenshot('home.png')` · `expect.soft` · `{ timeout: 10000 }` | `expect(url_regex='/\/login/')` · `expect(title=…)` · `screenshot('home')` · `soft=1` · `timeout=10` |
 | a custom fixture's `world.email` · `baseURL` · a `const` in the spec | `${email}` (a file-level TODO says which names a `# setup:` command must print) · `${base}` · its value |
 
 What stays a TODO: the spec's own helper functions (`signInAs(...)`), `page.evaluate`, `context.*` (cookies),
@@ -706,7 +858,8 @@ keeps what was drawn on it, so one drawn while pictures were blocked may lack th
 `reload(); shot()` in one call. `js()` that measures elements says when pictures still have the blank one's size.
 Web fonts load alongside pictures on local pages and in programs that open a page for a visual check. For a specific
 viewport, run `emulate(1440, 900); open('example.com'); shot()`. If an earlier call opened the page for text and
-skipped fonts, the screenshot warns about fallback text. Use `reload(); shot()` together to fetch the fonts.
+skipped fonts, Chromium retries same-origin fonts with one source in readable CSS before capture or
+layout checks. It keeps unsaved edits. If fonts remain missing, the warning suggests `reload(); shot()`.
 The browser waits for fonts within the same five seconds as pictures. Video stays off.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
@@ -752,6 +905,8 @@ agentsurf test --last-failed                   rerun only what failed last time
   `~ name  file:line flaky (passed on attempt 2): <step> — <first error>`, and the summary counts it apart
   (`✓ 41 passed, 1 flaky`). `--repeat N` runs every test N times to find flaky ones: some runs failing is
   `flaky (failed 2 of 10 runs)`, all failing is a failure. Each `# each:` instance counts on its own.
+  With repeats, summaries separate cases from executions. Eight passing cases run three times give
+  `8 passed, 24 executions`. The JSON summary includes `executions`, counting retries and excluding skips.
   `--fail-on-flaky` makes a flaky test fail the run (exit 1). `--json` carries `attempts`, `flaky` and the
   `firstFailure` of each such test, and with `--repeat` its `runs` and `failedRuns`.
 
@@ -1337,8 +1492,8 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
 | `AGENTSURF_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentsurf/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
 | `AGENTSURF_PROXY=http://host:port` (or `socks5://…`), `AGENTSURF_VIEWPORT=1280x800`, `AGENTSURF_DEVICE='iPhone 15'`, `AGENTSURF_IGNORE_HTTPS_ERRORS=1`, `AGENTSURF_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentsurf/downloads`; the path is shown to the agent) |
-| `AGENTSURF_GHOST_TRY_MS=5000`, `AGENTSURF_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTSURF_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
-| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | choose the script engine between plain HTTP and a full browser. With this unset, interactive text reads use installed Lightpanda when scripts are needed. Explicit `ghost` keeps that engine in the ladder. Explicit `lightpanda` and `auto` use Lightpanda for other eligible calls too, falling back to ghost when unavailable |
+| `AGENTSURF_GHOST_TRY_MS=5000`, `AGENTSURF_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 80+ scripts, 600 KB+ of inline script, or is 2 MB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTSURF_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
+| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | choose the script engine between plain HTTP and a full browser. With this unset, interactive text reads use the built-in engine (`ghost`) when scripts are needed, and other calls a full browser. `ghost` and `auto` use the built-in engine for other eligible calls too. `lightpanda` uses an installed Lightpanda instead, falling back to `ghost` |
 | `AGENTSURF_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
 | `AGENTSURF_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTSURF_GHOST_TRY_MS`) |
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
@@ -1351,9 +1506,57 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_USAGE_LOG=/file`, `AGENTSURF_USAGE_TEST=1` | keep a usage log, one JSON line per run over the shell or MCP; `agentsurf usage` sums it up. A line has the time, the agentsurf version, `shell` or `mcp`, a random id shared by the runs of one session and used nowhere else, the site's host, the step names, whether it worked, engine, size and duration, and for a failure its wording with quoted text and numbers masked. Never page content, what was typed, or an address past the host. The second marks runs of a benchmark or a test, which the summary leaves out (set by agentsurf's own; assumed under `node --test`) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
+## Built-in text updates
+
+Automatic agent and native reads can finish a small script-built page over
+HTTP. For example, a warehouse page can replace a loading label with its
+latest stock count.
+
+```html
+<!doctype html>
+<main><p id="stock">Loading</p></main>
+<script>
+  fetch('/inventory').then(r => r.json()).then(data => {
+    document.getElementById('stock').textContent = data.count + ' in stock';
+  });
+</script>
+```
+
+The reader recognizes the whole script without evaluating JavaScript. It
+supports literal text and a single same-origin GET returning JSON or text,
+including an immediately invoked async arrow with an awaited fetch. It can
+update up to 16 distinct text elements by ID. JSON selection uses named
+fields and numeric indexes. Text stays text even if it contains markup.
+
+This path applies to small HTML documents that need scripts, with a
+single plain inline script and no styles, custom networking, emulation
+or saved local storage for that origin. Unrecognized documents keep the
+usual engine selection. An explicit engine keeps its own behavior.
+Use Chrome for a live DOM, application logic, layout or screenshots.
+
+The document and data request share a timeout. The data request uses
+the session's cookies and URL policy. It skips the shared response cache.
+A redirect, non-200 status, invalid JSON, missing field or size limit
+ends the read with an error. AgentSurf avoids sending the same request
+again through a browser. The runtime metrics `wire_textScripts` and
+`wire_textRequests` count completed updates and attempted data requests.
+See [measurements and scope](../bench/text/README.md).
+
+## The built-in page engine
+
+Pages that need JavaScript but no picture run on agentsurf's own engine, called `ghost`: V8 from Node and a DOM, HTML parser and CSS cascade written for agents. It is part of the package. There is no browser to download and no server to run.
+
+**When it is used.** An agent program made up of `open`, `read`, `find`, `view`, `links`, `outline`, `records`, `url` and `html` uses it when plain HTTP is not enough, for example `open('shop.example'); find('shipping')`. Test runs use it by default, and so does everything else when there is no browser. `engine('ghost')` pins it. A page that comes back empty, fails or takes too long there moves to a full browser.
+
+**What it does.** Framework apps, ES modules and import maps, custom elements and shadow DOM, forms and validation, `:hover`, media queries, `fetch` and XHR, storage, history, and frames from the page's own site (their markup, without their scripts). Timers run on a virtual clock, so a page that waits three seconds is ready in milliseconds.
+
+**What it does not do.** Pixels, layout and measured sizes, WebGL, WebSockets, uploads and downloads. Container queries are answered from the window's width. Those pages and steps go to Chrome.
+
+How it was measured, on apps other people wrote: [bench/apps](../bench/apps/README.md).
+
 ## Lightpanda engine (optional)
 
-[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it for the light slot, the step between plain HTTP and Chrome. Once installed, it can read script-built pages automatically. Nothing downloads on its own, and never during a `web` call.
+[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it in place of its [built-in page engine](#the-built-in-page-engine) when you ask for it. It is never chosen automatically, and nothing downloads on its own.
 
 **Install.** It is a separate program, so agentsurf downloads Lightpanda's release binary on request (about 77 MB, pinned version, checked against a sha256 before it is kept):
 
@@ -1368,7 +1571,7 @@ agentsurf setup --with-lightpanda   # the same install, as part of setup
 
 agentsurf looks for the binary in this order: `AGENTSURF_LIGHTPANDA=/path`, the managed copy, then `lightpanda` on `PATH`. `AGENTSURF_LIGHTPANDA=0` turns the engine off. Linux and macOS (x86_64, aarch64) have release binaries; elsewhere use Chrome.
 
-**Automatic use.** An agent program made up of `open`, `read`, `find`, `view`, `links`, `outline`, `records`, `url` and `html` can use Lightpanda when plain HTTP needs scripts. For example, `open('shop.example'); find('shipping')` can use it. A known browser-only site, a signed-in session, custom networking or browser settings, or a program with actions or screenshots keeps its usual routing. A page that comes back empty or fails in Lightpanda can still move to a full browser. Without Lightpanda, agent reads use a full browser when available and ghost otherwise. Test runs keep ghost as their default light engine. Set `AGENTSURF_LIGHT=lightpanda` to prefer Lightpanda for all eligible programs. A session can also pin it: `engine('lightpanda')`. `AGENTSURF_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
+**Using it.** `engine('lightpanda')` pins it for a session, and `AGENTSURF_LIGHT=lightpanda` prefers it for all eligible programs. A signed-in session, custom networking or browser settings keep their usual routing. A page that comes back empty or fails in Lightpanda can still move to a full browser. `AGENTSURF_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. What was measured is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md) and [bench/apps](../bench/apps/README.md).
 
 **What moves to Chrome.** The runtime sends a step to Chrome before running it when Lightpanda cannot do it: screenshots, clicks and wheel scrolls at x,y, `pdf()`, `emulate(...)`, page checks that read layout, and `js()` / `peek()` code that reads layout or computed style (its boxes are made up). Downloads are refused by the engine itself (`engine('chrome')` does them). The research note also records that iframes, popups and JavaScript dialogs do not work in Lightpanda 1.0.7, so a page that depends on them reads better in Chrome. A session that holds a sign-in (`profile()`, `login()`, a typed secret) or emulates a device is never moved into Lightpanda automatically: its user agent is fixed to `Lightpanda/1.0`.
 

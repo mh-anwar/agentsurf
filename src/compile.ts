@@ -11,7 +11,7 @@
 //   - what a sighted user cannot see (dropped, and counted so the agent is told)
 
 import { actionTemplate } from './sitesearch.ts';
-import { gridsToTables, joinFrozenTables } from './frozen.ts';
+import { prepareTables } from './frozen.ts';
 import { hash, squash, type Doc, type LNode } from './tree.ts';
 import { actText, blockHash, blockText, linkAct, words } from './blocks.ts';
 import type { Act, Block, BlockKind, Field, FormDef, Inline, Page, Region, Tier } from './types.ts';
@@ -125,11 +125,12 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
   const base = (meta.base && resolveUrl(meta.base, pageUrl)) || pageUrl;
   const pageNoHash = pageUrl.split('#')[0];
 
-  gridsToTables(doc.root);
-  joinFrozenTables(doc.root);
+  prepareTables(doc.root);
 
   const blocks: Block[] = [];
   const forms: FormDef[] = [];
+  // A catalogue may have one form per product. Number only earlier forms with this submission identity.
+  const formCounts = new Map<string, number>();
   const notes: string[] = [];
   let hiddenChars = 0;
   let hiddenRuns = 0;
@@ -649,6 +650,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (n.n !== undefined) act.n = n.n;
     if ('disabled' in a) act.dis = true;
     const al = [a.placeholder, a['aria-label'], a.title].map((x) => clip(squash(x ?? ''), 80)).filter((x, i, xs) => x && x !== act.l && xs.indexOf(x) === i);
+    // Keep the semantic label even on masked code fields with only a generic prompt.
+    if (act.k === 'input' && /(?:^|\s)one-time-code(?:\s|$)/i.test(a.autocomplete ?? '')) al.push('one-time code');
     if (al.length) act.al = al;
     if (form >= 0 && fi >= 0 && !forms[form].js) {
       act.form = form;
@@ -842,8 +845,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
           width ||= tds.length;
           if (tds.length !== width || width < 3 || hasTag(c, TR)) return false;
           rows++;
-          tds.forEach((d, i) => (used[i] ||= wc(d) > 0 || containsInteractive(d)));
-          if (tds.some((d) => wc(d) > 40)) return false;
+          for (let i = 0; i < tds.length; i++) {
+            const d = tds[i];
+            // A text-only cell needs no subtree memo or interactivity scan.
+            const leaf = d.c?.length === 1 && d.c[0].t === '#text';
+            const count = leaf ? words(d.c![0].x ?? '') : wc(d);
+            if (count > 40) return false;
+            used[i] ||= count > 0 || (!leaf && containsInteractive(d));
+          }
         }
       }
       return true;
@@ -948,6 +957,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       return;
     }
     flush();
+    // Once the view is full, plain data cells cannot add actions, fields or hidden text.
+    // Keep walking structured rows for those side effects even after the block cap.
+    if (blocks.length >= maxBlocks && !live && !n.p && tableG.data && !tableG.head && !tableG.carry.size && !tableG.tops.length &&
+        n.c?.every((c) => c.t === 'td' && !c.a && !c.h && !c.p && c.c?.length === 1 && c.c[0].t === '#text')) return;
     if ((hasTag(n, TR) && !namePlate(n)) || (!tableG.data && wc(n) > 160)) {
       flushHead();
       return walkChildren(n); // layout row
@@ -974,7 +987,14 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       }
       if (c.t === 'td' && c.a?.role !== 'columnheader') allTh = false;
       nth++;
-      let ci = c.sr ? [] : capture(() => walkChildren(c), ' ');
+      let ci: Inline[];
+      if (c.sr) ci = [];
+      else if (!c.q && c.c?.length === 1 && c.c[0].t === '#text') {
+        // The capture buffer would collapse the same whitespace twice for a single string.
+        const value = squash(c.c[0].x ?? '');
+        ci = value ? [value] : [];
+        if (value) gap = false;
+      } else ci = capture(() => walkChildren(c), ' ');
       // a cell to press: a day of a calendar, a column's name that sorts by it
       if (c.p && c.n !== undefined && !n.p && ci.length && wc(c) <= 12 && !ci.some((x) => typeof x !== 'string')) ci = [mkClick(c, c.a ?? EMPTY, clip(inlineToText(ci)), 'click')];
       if (t.data) {
@@ -1045,7 +1065,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       if (x.c && x.t !== 'form') for (const c of x.c) scan(c);
     })({ ...n, t: 'div' });
     const keyBase = method + ' ' + path + (hidden.length ? ' ' + hash(hidden.sort().join('&')) : '');
-    const ordinal = forms.filter((f) => f.key.startsWith(keyBase + '#')).length;
+    const ordinal = formCounts.get(keyBase) ?? 0;
+    formCounts.set(keyBase, ordinal + 1);
     const def: FormDef = { key: keyBase + '#' + ordinal, action, method, enctype: (a.enctype ?? 'application/x-www-form-urlencoded').toLowerCase(), fields: [] };
     if (js) def.js = true;
     if (flat) {
@@ -1752,23 +1773,41 @@ function postProcess(blocks: Block[]): Block[] {
   return out;
 }
 
-/** Within one line, a second link to the same place adds nothing: keep the first, demote the rest to text. */
+/** Compare each repeated link with the earliest surviving name for that address on this line. */
 function dedupeLinks(b: Block) {
-  let seen: Set<string> | undefined;
+  let seen: Map<string, { positions: number[]; head: number; linked: boolean }> | undefined;
+  let hasLink = false;
   for (let i = 0; i < b.i.length; i++) {
     const x = b.i[i];
-    if (typeof x === 'string' || x.k !== 'link' || !x.href) continue;
-    seen ??= new Set();
-    if (seen.has(x.href)) {
-      const first = b.i.find((y) => typeof y !== 'string' && y.href === x.href) as Act;
-      // same place, same (or contained) name: drop it. Same place under a different name: both stay.
+    if (typeof x === 'string' || !x.href) continue;
+    // A submit button can have the same destination. It can be the first name, but only links trigger deduplication.
+    const link = x.k === 'link';
+    hasLink ||= link;
+    seen ??= new Map();
+    const entry = seen.get(x.href);
+    if (!entry) {
+      seen.set(x.href, { positions: [i], head: 0, linked: link });
+      continue;
+    }
+    if (link && entry.linked) {
+      const at = entry.positions[entry.head];
+      const first = b.i[at] as Act;
       const fa = first.l.toLowerCase().replace(/[.\u2026\s]+$/, '');
       const xa = x.l.toLowerCase().replace(/[.\u2026\s]+$/, '');
-      if (fa.includes(xa)) b.i[i] = '';
-      else if (xa.includes(fa)) b.i[b.i.indexOf(first)] = '';
-    } else seen.add(x.href);
+      if (fa.includes(xa)) {
+        b.i[i] = '';
+        continue;
+      }
+      if (xa.includes(fa)) {
+        b.i[at] = '';
+        // A distinct name between the two links now wins the next comparison.
+        entry.head++;
+      }
+    }
+    entry.positions.push(i);
+    entry.linked ||= link;
   }
-  if (seen) {
+  if (hasLink) {
     // tidy the holes left by removed duplicates
     const cleaned: Inline[] = [];
     for (const x of b.i) {

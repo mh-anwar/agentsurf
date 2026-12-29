@@ -1,4 +1,4 @@
-// Agent actions against a live jsdom window, with the event sequences real pages listen for.
+// Agent actions against a live window, with the event sequences real pages listen for.
 // Runs in the page process. Every function here is synchronous page-code dispatch; the caller
 // runs it under the CPU guard and settles the page afterwards.
 
@@ -17,6 +17,8 @@ export class ActError extends Error {
 export interface ActEnv {
   win: any;
   note(kind: string, msg: string): void;
+  /** the pointer is on this element now: what :hover shows */
+  hover(el: any): void;
 }
 
 const TEXTY = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'password', 'number', 'date', 'datetime-local', 'month', 'week', 'time', 'color', 'range']);
@@ -73,6 +75,7 @@ function mouse(env: ActEnv, el: any, type: string, extra?: Record<string, unknow
 /** hovering: leave the previous target, enter this one */
 export function hover(env: ActEnv, el: any, state: { hovered: any }): void {
   const prev = state.hovered;
+  env.hover(el);
   if (prev && prev !== el && prev.isConnected) {
     mouse(env, prev, 'pointerout');
     mouse(env, prev, 'pointerleave');
@@ -329,6 +332,13 @@ function implicitSubmit(env: ActEnv, input: any, state: { hovered: any }): void 
   if (blocking.length <= 1) form.requestSubmit();
 }
 
+/** the element that has the focus, inside shadow trees too */
+const focused = (doc: any): any => {
+  let a = doc.activeElement;
+  while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return a;
+};
+
 export function press(env: ActEnv, el: any | null, spec: string, state: { hovered: any }): void {
   const win = env.win;
   const doc = win.document;
@@ -337,7 +347,7 @@ export function press(env: ActEnv, el: any | null, spec: string, state: { hovere
     const t = focusTarget(el);
     if (t && doc.activeElement !== t) t.focus();
   }
-  const target = el || doc.activeElement || doc.body;
+  const target = el || focused(doc) || doc.body;
   if (!target) return;
   const proceed = key(env, target, 'keydown', k);
   if (proceed && (k.charCode || k.key === 'Enter') && !k.ctrl && !k.meta) key(env, target, 'keypress', k);
@@ -367,5 +377,5 @@ export function press(env: ActEnv, el: any | null, spec: string, state: { hovere
     }
   }
   if (target.isConnected) key(env, target, 'keyup', k);
-  else if (doc.activeElement) key(env, doc.activeElement, 'keyup', k);
+  else if (doc.activeElement) key(env, focused(doc), 'keyup', k);
 }

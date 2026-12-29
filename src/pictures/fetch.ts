@@ -8,7 +8,7 @@ import { createWriteStream, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { downloadName } from '../engines/chrome/page.ts';
+import { downloadName } from '../net/download-name.ts';
 import { decoder, netError, rateLimitNote, refererFor, type WireEngine } from '../net/http.ts';
 import { isHtml, parseContentType, sniff } from '../net/decode.ts';
 import { preemptiveBasic, sessionHeaders } from '../netcontrol.ts';

@@ -51,7 +51,7 @@ fill('Email', 'a@b.co')
 fill('Password', 'it\\'s secret')
 click('Sign in', role='button')
 expect('Today', role='heading', level=1)
-expect(url='/dashboard')
+expect(url_regex='/\\/dashboard/')
 expect(title='Dashboard')
 `,
   );
@@ -283,9 +283,9 @@ press('Escape')
 dialog('accept')
 dialog('dismiss')
 expect(url='*/home')
-expect(url='/orders/*')
+expect(url_regex='/\\/orders\\/\\d+$/')
 expect(url='http://localhost:3000/cart')
-expect(url='checkout')
+expect(url_regex='/checkout/')
 # (page.waitForLoadState('networkidle'): not needed, agentsurf steps wait for what they need)
 # (page.waitForTimeout(500): not needed, agentsurf steps wait for what they need)
 shot(full=1, save=1)
@@ -725,4 +725,53 @@ test('codePattern: the regexes that are ${mail.code}', () => {
   assert.equal(codePattern('\\d{6,10}'), undefined);
   assert.equal(codePattern('\\d+'), undefined);
   assert.equal(codePattern('code: (\\d{6})'), undefined);
+});
+
+test('configured navigation, URL regexes and scoped names from a constant loop round trip', () => {
+  const source = String.raw`
+    import { visit } from './helpers';
+    const sections = ['Pricing', 'Availability'] as const;
+    test('catalog', async ({ page }) => {
+      await visit(page, '/catalog');
+      await expect(page).toHaveURL(/[?&]q=red(?:\+|%20)chair/i);
+      const region = page.getByRole('region', { name: 'Catalog' });
+      for (const name of sections) {
+        await expect(region.getByRole('link', { name: new RegExp('^' + name) })).toBeVisible();
+      }
+      await expect(region.getByRole('row', { name: /^Rating/ }).getByText('Best', { exact: false })).toBeVisible();
+      expect(await region.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    });
+  `;
+  assert.match(conv(source).text, /# TODO: await visit/);
+  const r = convertPlaywright(source, { navigationWrappers: ['visit'] });
+  assert.equal(r.todos, 0, r.text);
+  assert.equal(body(r.text), String.raw`
+## catalog
+open('/catalog')
+expect(url_regex='/[?&]q=red(?:\+|%20)chair/i')
+expect(role='link', name='/^Pricing/', in='region:Catalog')
+expect(role='link', name='/^Availability/', in='region:Catalog')
+expect('Best', in='region:Catalog >> row:/^Rating/')
+expect(role='region', name='Catalog', overflow_px=1)
+`);
+  readsBack(r.text);
+  assert.equal(parseProgram(r.text.split('\n').find(line => line.startsWith('expect(url_regex'))!)[0].opts.url_regex, String.raw`/[?&]q=red(?:\+|%20)chair/i`);
+});
+
+test('non-navigation calls, unsupported patterns and other measurements remain explicit TODOs', () => {
+  const r = convertPlaywright(`
+    test('unknown', async ({ page }) => {
+      await visit(page, '/catalog', { extra: true });
+      await visit(page.locator('main'), '/catalog');
+      await expect(page).toHaveURL(/path/g);
+      await expect(page).toHaveURL(new RegExp('['));
+      await expect(page.getByRole('link', { name: new RegExp(dynamic()) })).toBeVisible();
+      const card = page.getByTestId('card');
+      expect(await card.evaluate(el => el.clientWidth - el.scrollWidth)).toBeLessThanOrEqual(1);
+      expect(await card.evaluate(el => el.scrollWidth - other.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await card.evaluate(el => { sideEffect(); return el.scrollWidth - el.clientWidth; })).toBeLessThanOrEqual(1);
+      await expect(page.getByRole('row', {name:'A >> B'}).getByText('C')).toBeVisible();
+    });
+  `, { navigationWrappers: ['visit'] });
+  assert.deepEqual([r.steps, r.todos], [0, 9], r.text);
 });

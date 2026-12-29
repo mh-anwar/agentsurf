@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findBrowser } from '../src/engines/chrome/launch.ts';
 
 const cli = join(import.meta.dirname, '..', 'src', 'cli.ts');
 let dir = '';
@@ -72,4 +73,18 @@ test('shell help exposes the tool and its focused topics without a running sessi
   assert.match(run(['help', 'topics']).out, /shots - /);
   assert.match(run(['help', 'shot']).out, /emulate\(1440, 900\)/);
   assert.match(run(['help', 'constructor']).out, /no help topic/);
+});
+
+test('generated JavaScript on stdin and --js FILE preserve regex escapes', () => {
+  const source = String.raw`/\d+/.test("123");`.repeat(60000) + String.raw`String(/\d+/.test("123"))`;
+  const file = join(dir, 'script.js');
+  writeFileSync(file, source);
+  assert.match(run(['run', '--js']).err, /needs a JavaScript file/);
+  assert.match(run(['run', '--js', file + '.missing']).err, /cannot read/);
+  if (!findBrowser()) return;
+  const open = "engine('chrome'); open('about:blank')";
+  for (const result of [run(['run', '-'], open + '; js(json=' + JSON.stringify(source) + ')'), run(['run', '--js', file, open])]) {
+    assert.equal(result.code, 0, result.err + result.out);
+    assert.match(result.out, /\btrue\b/);
+  }
 });

@@ -1,0 +1,57 @@
+namespace align
+
+// The exact suffix-length matrix and traceback from the old alignLines.
+fn pairs(a: [u32], b: [u32]) -> Vec<u64> {
+    let w = b.len() + 1
+    let lengths = Vec.filled<u16>((a.len() + 1) * w, 0)
+    for i in 0..a.len() {
+        let x = a.len() - i - 1
+        for j in 0..b.len() {
+            let y = b.len() - j - 1
+            let k = x * w + y
+            let size = if a[x] == b[y] {
+                lengths[k + w + 1] + 1
+            } else {
+                std.num.max(lengths[k + w], lengths[k + 1])
+            }
+            lengths[k] = size
+        }
+    }
+    let trace = Vec.new<u64>()
+    let x: u64 = 0
+    let y: u64 = 0
+    while x < a.len() && y < b.len() {
+        if a[x] == b[y] {
+            trace.push(x)
+            trace.push(y)
+            x += 1
+            y += 1
+        } else if lengths[(x + 1) * w + y] >= lengths[x * w + y + 1] {
+            x += 1
+        } else {
+            y += 1
+        }
+    }
+    trace
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Clock, std.sys.Env } fails { std.sys.IoError } {
+    let shift: u32 = if std.os.args()[0] == "37" { 37 } else { 0 }
+    let a = Vec.new<u32>()
+    let b = Vec.new<u32>()
+    for i in 0..1900 {
+        a.push(i.to_u32())
+        b.push((i.to_u32() + shift) % 1900)
+    }
+    for _ in 0..20 {
+        let start = std.time.Timer.start()
+        let trace = pairs(a, b)
+        let ns = start.elapsed_ns()
+        let line = "$ns"
+        for at in trace {
+            line.push(" $at")
+        }
+        line.push("\n")
+        std.sys.Stdio.write_out(line)?
+    }
+}

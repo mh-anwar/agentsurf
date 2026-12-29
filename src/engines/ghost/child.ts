@@ -1,5 +1,5 @@
-// The page process. One per live page: it holds a jsdom window, runs the page's scripts on a
-// virtual clock, and answers load / act / snapshot requests from the engine over IPC.
+// The page process. One per live page: it holds a window (our own DOM, or jsdom to compare against,
+// see view.ts), runs the page's scripts on a virtual clock, and answers load / act / snapshot requests from the engine over IPC.
 //
 // Started by the engine with --max-old-space-size (memory cap), --experimental-vm-modules
 // (ES modules) and Node's permission model (no fs writes, no child processes, no workers).
@@ -8,11 +8,9 @@
 import vm from 'node:vm';
 import { Clock, bindLineage } from './clock.ts';
 import type { SettleHooks } from './clock.ts';
-import { installSurface } from './surface.ts';
-import type { SurfaceHooks } from './surface.ts';
+import type { View, ViewHost } from './view.ts';
 import { extractPage, nodeById } from '../../inpage/extract.ts';
 import { picturesExpr } from '../../pictures/find.ts';
-import { jsdom, idl, reportException, installPatches, register } from './patches.ts';
 import { ModuleLoader } from './modules.ts';
 import { ActError, click, fill, select, check, press, hover } from './actions.ts';
 import type { ActMsg, FromChild, LoadMsg, Limits, NavIntent, NetKind, NetReply, PageResult, SnapMsg, ToChild } from './protocol.ts';
@@ -23,7 +21,14 @@ const send = (m: FromChild) => {
   if (process.connected) process.send!(m);
 };
 
-installPatches();
+// loaded now, while this process waits for a page
+const ownDom = process.env.AGENTSURF_GHOST_DOM !== 'jsdom';
+const own = ownDom ? await import('./own.ts') : undefined;
+const open: (msg: LoadMsg, host: ViewHost) => View = own ? own.openOwn : (await import('./jsdom.ts')).openJsdom;
+/** the extractor, compiled once for all pages of this process */
+const extractor = new vm.Script('(' + extractPage.toString() + ')', { filename: 'agentsurf:extract' });
+own?.warm();
+let pages = 0;
 
 // page code may leave promises rejected or throw from host callbacks: that is the page's
 // problem, never a reason for this process to exit
@@ -48,17 +53,15 @@ interface Pending {
 let rids = 0;
 
 class Page {
+  view!: View;
   win: any;
-  dom: any;
-  ctx: object;
   clock = new Clock();
   url: string;
   status: number;
   limits: Limits;
   cpuMs: number;
   idBase: number;
-  hooks!: SurfaceHooks;
-  modules: ModuleLoader;
+  modules!: ModuleLoader;
   state = { hovered: null as any };
   events: string[] = [];
   errors: string[] = [];
@@ -75,7 +78,6 @@ class Page {
   private pending = new Map<number, Pending>();
   private queued: (() => void)[] = [];
   private wake: (() => void) | null = null;
-  private stylesOn: boolean;
   private probe = '__awprobe' + Math.random().toString(36).slice(2, 10);
   private extractFn: any = null;
   private consoleErrors = 0;
@@ -89,56 +91,38 @@ class Page {
     this.cpuMs = msg.limits.cpuMs;
     this.idBase = msg.idBase;
     this.cookie = msg.cookie;
-    this.stylesOn = msg.styles;
-    const self = this;
-    const vc = new jsdom.VirtualConsole();
-    vc.on('jsdomError', (e: any) => this.jsdomError(e));
-    vc.on('error', (...a: unknown[]) => this.consoleError(a));
-    const contentType = /charset=/i.test(msg.contentType) ? msg.contentType : 'text/html';
-    this.modules = null as any;
-    this.ctx = null as any;
-    this.dom = new jsdom.JSDOM(Buffer.from(msg.html.buffer, msg.html.byteOffset, msg.html.byteLength), {
-      url: msg.url,
-      referrer: msg.referrer || undefined,
-      contentType: /xhtml|\+xml/i.test(contentType) ? contentType : contentType.replace(/^[^;]*/, 'text/html'),
-      runScripts: 'dangerously',
-      pretendToBeVisual: true,
-      storageQuota: 5_000_000,
-      virtualConsole: vc,
-      resources: { interceptors: [jsdom.requestInterceptor((req: Request, info: { element: any }) => self.intercept(req, info.element))] },
-      beforeParse(win: any) {
-        self.win = win;
-        self.boot(win, msg);
-      },
+    this.view = open(msg, {
+      clock: this.clock,
+      cpuMs: this.cpuMs,
+      modules: () => this.modules,
+      navigate: (intent) => this.navigate(intent),
+      note: (kind, m) => this.note(kind, m),
+      error: (m) => this.error(m),
+      consoleError: (a) => this.consoleError(a),
+      uncaught: (e) => this.uncaught(e),
+      cpuKilled: () => this.cpuKilled(),
+      request: (spec, cb) => this.request(spec, cb),
+      abort: (rid) => this.abort(rid),
+      getCookie: () => this.cookie,
+      setCookie: (v) => this.setCookie(v),
+      busy: (d) => (this.work += d),
+      importMap: (text) => this.modules.addImportMap(text, String(this.win.document.baseURI)),
+      dynamicImport: (spec, referrer, attrs) => this.modules.dynamic(spec, referrer, attrs),
+      ready: (win, ctx) => this.boot(win, ctx),
     });
+    this.view.start();
   }
 
-  /** before the parser runs: surface, storage, identity, hooks */
-  private boot(win: any, msg: LoadMsg): void {
-    // the window jsdom hands to beforeParse is the contextified global (=== getInternalVMContext())
-    this.ctx = win;
-    const host = this.hostApi();
-    const streams: Record<string, unknown> = {};
-    for (const k of ['ReadableStream', 'WritableStream', 'TransformStream', 'TextEncoderStream', 'TextDecoderStream', 'CompressionStream', 'DecompressionStream', 'ByteLengthQueuingStrategy', 'CountQueuingStrategy'])
-      if ((globalThis as any)[k]) streams[k] = (globalThis as any)[k];
-    const install = win.eval('(' + installSurface.toString() + ')');
-    this.hooks = install(win, host, { idBase: msg.idBase, streams });
-    try {
-      Object.defineProperty(win.navigator, 'userAgent', { get: () => msg.userAgent, configurable: true });
-      Object.defineProperty(win.navigator, 'appVersion', { get: () => msg.userAgent.replace(/^Mozilla\//, ''), configurable: true });
-    } catch {}
-    for (const [store, data] of [['localStorage', msg.local], ['sessionStorage', msg.session]] as const)
-      for (const k of Object.keys(data || {}))
-        try {
-          win[store].setItem(k, String(data[k])); // (about:blank has none: reading it throws there, as in a browser)
-        } catch {}
+  /** before the parser runs */
+  private boot(win: any, ctx: object): void {
+    this.win = win;
     // the extractor asks "does a script listen for clicks here?" with this event
     win.addEventListener(this.probe, (e: any) => {
       e.stopImmediatePropagation();
-      if (listensForClick(e.target)) e.preventDefault();
+      if (listensForClick(this.view, e.target)) e.preventDefault();
     }, true);
     this.modules = new ModuleLoader({
-      ctx: this.ctx,
+      ctx,
       win,
       cpuMs: this.cpuMs,
       fetchText: (url) => this.fetchText(url),
@@ -149,10 +133,9 @@ class Page {
       cpuKilled: () => this.cpuKilled(),
       busy: (d) => (this.work += d),
     });
-    register(this, this.ctx);
   }
 
-  // ───────────── HookedPage ─────────────
+  // ───────────── what the page asks for ─────────────
   navigate(intent: NavIntent): void {
     if (this.destroyed) return;
     this.nav = intent;
@@ -173,67 +156,6 @@ class Page {
 
   cpuKilled(): void {
     this.cpuKills++;
-  }
-
-  dynamicImport(spec: string, referrer: string, attrs: unknown): Promise<any> {
-    return this.modules.dynamic(spec, referrer, attrs);
-  }
-
-  importMap(text: string): void {
-    this.modules.addImportMap(text, String(this.win.document.baseURI));
-  }
-
-  moduleScript(elImpl: any, parserInserted: boolean): void {
-    const el = idl.wrapperForImpl(elImpl);
-    const docImpl = elImpl._ownerDocument;
-    const srcAttr = el.getAttribute('src');
-    let src: string | null = null;
-    if (srcAttr !== null) {
-      try {
-        src = new URL(srcAttr, String(this.win.document.baseURI)).href;
-      } catch {
-        return;
-      }
-    }
-    const inline = src === null ? el.textContent : null;
-    const base = String(this.win.document.baseURI);
-    const run = () => this.modules.runScript(el, inline, src, base);
-    if (parserInserted && !el.hasAttribute('async') && Array.isArray(docImpl._scriptsToExecuteAfterParsing)) {
-      // deferred like the spec says: in document order, after parsing, before DOMContentLoaded
-      this.work++;
-      // module scripts run one after the other, but their fetching need not
-      if (src !== null) this.modules.preload(src);
-      docImpl._scriptsToExecuteAfterParsing.push({ ready: null, execute: () => run().finally(() => this.work--) });
-    } else {
-      const release = typeof docImpl._delayLoadEvent === 'function' ? docImpl._delayLoadEvent() : () => {};
-      run().finally(release);
-    }
-  }
-
-  // ───────────── host API lent to the surface ─────────────
-  private hostApi(): any {
-    const clock = this.clock;
-    return {
-      timer: (kind: any, delay: number, fn: () => void, repeat: boolean) => clock.add(kind, delay, fn, repeat),
-      cancel: (id: number, kind: any) => clock.cancel(id, kind),
-      now: () => clock.dateNow(),
-      perf: () => clock.now(),
-      note: (kind: string, msg: string) => this.note(kind, msg),
-      getCookie: () => this.cookie,
-      setCookie: (v: string) => this.setCookie(v),
-      fetch: (spec: any, cb: (err: string | null, r?: any) => void) => this.request(spec, cb),
-      abort: (rid: number) => this.abort(rid),
-      json: (v: unknown) => JSON.stringify(v),
-      subtle: (m: string, args: any[], cb: (err: string | null, v?: any) => void) => {
-        const subtle: any = (globalThis.crypto as any).subtle;
-        Promise.resolve()
-          .then(() => subtle[m](...args))
-          .then(
-            (v: any) => this.deliver(() => cb(null, v)),
-            (e: any) => this.deliver(() => cb(String((e && e.message) || e))),
-          );
-      },
-    };
   }
 
   private setCookie(v: string): void {
@@ -307,30 +229,6 @@ class Page {
     if (w) w();
   }
 
-  /** jsdom's own loads (scripts, stylesheets, frames) */
-  private async intercept(req: Request, element: any): Promise<Response> {
-    const tag = element && element.localName ? String(element.localName) : '';
-    let kind: NetKind | null = null;
-    if (tag === 'script') kind = 'script';
-    else if (tag === 'link' && this.stylesOn && /(^|\s)stylesheet(\s|$)/i.test(String(element.getAttribute && element.getAttribute('rel')))) kind = 'style';
-    if (!kind) {
-      // images, fonts, media, frames: never fetched
-      if (tag === 'iframe' || tag === 'frame') return new Response('<!doctype html><title></title>', { headers: { 'content-type': 'text/html' } });
-      if (tag === 'link') return new Response('', { headers: { 'content-type': 'text/css' } });
-      if (!tag) throw new TypeError('this request is not available in the ghost engine');
-      return new Response(null, { status: 204 });
-    }
-    const body = req.method !== 'GET' && req.method !== 'HEAD' ? new Uint8Array(await req.arrayBuffer()) : null;
-    const headers: [string, string][] = [];
-    req.headers.forEach((v, k) => headers.push([k, v]));
-    const r = await new Promise<NetReply>((resolve) => {
-      const rid = this.request({ kind, url: req.url, method: req.method, headers, body, credentials: 'include', mode: 'no-cors' }, (err, res) => resolve(err ? { t: 'netr', rid, error: err } : { t: 'netr', rid, ...res }));
-    });
-    if (r.error) throw new TypeError(r.error);
-    const status = r.status && r.status >= 200 && r.status <= 599 ? r.status : 502;
-    return new Response(status === 204 || status === 205 || status === 304 ? null : (r.body as any), { status, headers: (r.headers || []).filter(([k]) => k !== 'content-encoding' && k !== 'content-length') });
-  }
-
   private fetchText(url: string): Promise<{ url: string; status: number; text: string; type: string }> {
     return new Promise((resolve, reject) => {
       if (/^data:/i.test(url)) {
@@ -360,29 +258,18 @@ class Page {
 
   uncaught(e: unknown): void {
     if (this.destroyed) return;
+    try {
+      if (this.view.rejected(e)) return;
+    } catch {}
     const msg = e && typeof e === 'object' && 'message' in e ? `${(e as any).name || 'Error'}: ${(e as any).message}` : String(e);
     this.error('uncaught (in promise) ' + msg);
   }
 
   report(e: unknown, url: string): void {
     try {
-      reportException(this.win, e, url);
+      this.view.report(e, url);
     } catch {
       this.uncaught(e);
-    }
-  }
-
-  private jsdomError(e: any): void {
-    const type = e && e.type;
-    const msg = String((e && e.message) || e);
-    if (type === 'unhandled-exception') {
-      const detail = e.cause || e.detail;
-      this.error(detail && detail.message ? `${detail.name || 'Error'}: ${detail.message}` : msg);
-    } else if (type === 'resource-loading') {
-      const url = e.url || (msg.match(/https?:\/\/\S+/) || [''])[0];
-      if (url) this.error('could not load ' + url + (e.cause && e.cause.message ? ' (' + e.cause.message + ')' : ''));
-    } else if (type === 'not-implemented') {
-      if (/navigation|traversing/.test(msg)) return;
     }
   }
 
@@ -452,7 +339,7 @@ class Page {
         },
         guard: (fn) => this.guard(fn),
         until,
-        busy: () => !this.gaveUpNet && (this.work > 0 || this.win.document.readyState !== 'complete' || this.historyBusy()),
+        busy: () => !this.gaveUpNet && (this.work > 0 || this.win.document.readyState !== 'complete' || this.view.travelling()),
       };
       const st = await this.clock.settle(hooks);
       if (!this.nav && st.stop !== 'closed') this.metaRefresh();
@@ -460,17 +347,6 @@ class Page {
     } finally {
       this.settling = false;
     }
-  }
-
-  private backFrom = -1;
-  private historyBusy(): boolean {
-    if (this.backFrom < 0) return false;
-    const sh = this.win._sessionHistory;
-    if (!sh || sh._currentIndex !== this.backFrom) {
-      this.backFrom = -1;
-      return false;
-    }
-    return true;
   }
 
   private metaRefresh(): void {
@@ -500,26 +376,13 @@ class Page {
 
   extract(): { doc: { root: LNode; meta: any }; nodes: number; truncated: boolean; words: number } {
     const win = this.win;
-    if (!this.extractFn) this.extractFn = win.eval('(' + extractPage.toString() + ')');
+    if (!this.extractFn) this.extractFn = extractor.runInContext(this.view.ctx as vm.Context);
     let out: any = null;
-    const geom0 = this.hooks.stats.geom;
-    // jsdom caches the full cascade of every element it resolves (~8 KB each) and the extractor
-    // resolves all of them: drop the cache every few thousand elements so the peak stays bounded
-    const docImpl = idl.implForWrapper(win.document);
-    const gcs = win.getComputedStyle;
-    let calls = 0;
-    const bounded = function (this: any, el: any, pseudo?: any) {
-      if (++calls % 2000 === 0 && docImpl._styleCache) docImpl._styleCache.elements = null;
-      return gcs.call(win, el, pseudo);
-    };
-    guardCtx.f = () => {
-      win.getComputedStyle = bounded;
-      try {
-        out = this.extractFn(win, { layout: false, maxNodes: this.limits.maxNodes, probe: this.probe });
-      } finally {
-        win.getComputedStyle = gcs;
-      }
-    };
+    const { hooks } = this.view;
+    const geom0 = hooks.stats.geom;
+    guardCtx.f = () => this.view.styles(() => {
+      out = this.extractFn(win, { layout: false, cascade: ownDom, maxNodes: this.limits.maxNodes, probe: this.probe });
+    });
     // our own code, but it runs page getters: bounded by what is left of the operation
     const left = this.opEnd - performance.now() + 2000;
     try {
@@ -529,9 +392,7 @@ class Page {
       throw e;
     } finally {
       guardCtx.f = null;
-      this.hooks.stats.geom = geom0;
-      // and drop what is left: jsdom rebuilds what page code needs on demand
-      if (docImpl._styleCache) docImpl._styleCache.elements = null;
+      hooks.stats.geom = geom0;
     }
     if (!out || !out.root) throw new ActError('internal', 'the page could not be read');
     // clone out of the page realm: plain data only
@@ -560,7 +421,7 @@ class Page {
   ownSocket = false;
 
   escalation(words: number, acts: boolean): string | undefined {
-    const s = this.hooks.stats;
+    const s = this.view.hooks.stats;
     if (this.failedModule) return 'a JavaScript module could not be loaded: ' + this.failedModule;
     if (this.cpuKills) return `a script ran longer than ${this.cpuMs} ms and was stopped`;
     if (s.webgl) return 'the page draws with WebGL';
@@ -632,7 +493,7 @@ class Page {
 
   act(a: Action): { minMs?: number; until?: () => boolean; noHistory?: boolean } {
     const win = this.win;
-    const env = { win, note: (k: string, m: string) => this.note(k, m) };
+    const env = { win, note: (k: string, m: string) => this.note(k, m), hover: (el: any) => this.view.hover(el) };
     const target = (n: number) => {
       const el = nodeById(win, n);
       if (!el) throw new ActError('stale', `element ${n} is no longer on the page`, 're-read the page and pick it again');
@@ -670,7 +531,7 @@ class Page {
         return {};
       case 'scroll': {
         const y = a.to === 'top' ? 0 : a.to === 'bottom' ? 100000 + win.scrollY : Math.max(0, +a.to || 0);
-        run(() => this.hooks.scrolled(y));
+        run(() => this.view.hooks.scrolled(y));
         return {};
       }
       case 'wait': {
@@ -687,12 +548,9 @@ class Page {
         run(() => (this.value = win.eval(`JSON.stringify(${picturesExpr('window', false)})`)));
         return {};
       case 'back': {
-        const sh = win._sessionHistory;
-        if (sh && sh._currentIndex > 0) {
-          this.backFrom = sh._currentIndex;
-          run(() => win.history.back());
-          return {};
-        }
+        let went = false;
+        run(() => (went = this.view.back()));
+        if (went) return {};
         return { noHistory: true };
       }
       default:
@@ -710,16 +568,14 @@ class Page {
     this.queued = [];
     this.wakeUp();
     try {
-      this.win.close();
+      this.view.close();
     } catch {}
   }
 }
 
-function listensForClick(el: any): boolean {
+function listensForClick(view: View, el: any): boolean {
   try {
-    const impl = idl.implForWrapper(el);
-    const ls = impl && impl._eventListeners;
-    if (ls && ((ls.click && ls.click.length) || (ls.mousedown && ls.mousedown.length) || (ls.pointerdown && ls.pointerdown.length) || (ls.mouseup && ls.mouseup.length))) return true;
+    if (view.listens(el)) return true;
     if (typeof el.onclick === 'function' || typeof el.onmousedown === 'function') return true;
     for (const k of Object.keys(el)) {
       // React keeps the props of the host component on the element
@@ -808,6 +664,8 @@ async function onLoad(msg: LoadMsg): Promise<void> {
   page.nav = parsedNav;
   const st = await page.settle(msg.budgetMs - (performance.now() - t0) - 300);
   send(page.result(msg.id, st, true));
+  // a session that goes from page to page gets its next context ready between two of them
+  if (own && ++pages > 1) setTimeout(() => own.warm(), 20).unref();
 }
 
 async function onAct(msg: ActMsg): Promise<void> {

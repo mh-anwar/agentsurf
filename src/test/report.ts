@@ -12,6 +12,8 @@ export interface Summary {
   engines?: Record<string, number>;
   /** CPU and memory of the whole process tree (runner, browser, renderers), sampled; Linux only */
   resources?: { cpuMs: number; peakRssMb: number; processes: number; samples: number };
+  /** Actual executions when repeating tests, including retries and excluding skips. */
+  executions?: number;
   passed: number;
   failed: number;
   skipped: number;
@@ -32,6 +34,7 @@ export function summarize(tests: TestResult[], ms: number, o: { failOnFlaky?: bo
   return { ok: failed === 0 && !(o.failOnFlaky && flaky), agentsurf: BUILD, engines, passed: tests.length - failed - skipped - flaky, failed, skipped, ...(flaky ? { flaky } : {}), ...(o.failOnFlaky ? { failOnFlaky: true } : {}), ms, tests };
 }
 
+const executionCount = (n: number) => n + (n === 1 ? ' execution' : ' executions');
 const secs = (ms: number) => (ms < 950 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 /** keep an excerpt short whatever the budget produced */
@@ -78,6 +81,7 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
   if (s.failed) parts.unshift(`${s.failed} failed`);
   if (s.flaky) parts.push(`${s.flaky} flaky${!s.ok && !s.failed ? ' (--fail-on-flaky)' : ''}`);
   if (s.skipped) parts.push(`${s.skipped} skipped`);
+  if (s.executions !== undefined) parts.push(executionCount(s.executions));
   // which engine checked each test: a pass without a real browser is a weaker check than one in Chrome
   const tally = new Map<string, number>();
   for (const t of s.tests) if (t.engine && !t.skipped) tally.set(t.engine, (tally.get(t.engine) ?? 0) + 1);
@@ -103,7 +107,7 @@ section{border:1px solid #d0d7de;border-left-width:5px;border-radius:6px;padding
 .meta{color:#57606a;margin:4px 0;font-size:13px}.warn{color:#9a6700;margin:4px 0}pre{background:#f6f8fa;padding:8px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
 figure{margin:8px 0}figcaption{font-size:13px;color:#57606a}img{max-width:100%;max-height:520px;border:1px solid #d0d7de;display:block;margin-top:8px}
 @media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}section{border-color:#30363d}pre{background:#161b22}.meta{color:#8b949e}img{border-color:#30363d}}</style></head><body>
-<h1>${s.failed ? '✗' : '✓'} ${s.failed ? s.failed + ' failed, ' : ''}${s.passed} passed${s.skipped ? ', ' + s.skipped + ' skipped' : ''} (${secs(s.ms)})</h1>
+<h1>${s.ok ? '✓' : '✗'} ${s.failed ? s.failed + ' failed, ' : ''}${s.passed} passed${s.flaky ? ', ' + s.flaky + ' flaky' : ''}${s.executions === undefined ? '' : ', ' + executionCount(s.executions)}${s.skipped ? ', ' + s.skipped + ' skipped' : ''} (${secs(s.ms)})</h1>
 ${rows.join('\n')}
 <p class="meta">agentsurf ${esc(s.agentsurf ?? '')}</p>
 </body></html>

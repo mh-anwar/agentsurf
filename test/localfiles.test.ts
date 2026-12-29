@@ -26,6 +26,7 @@ describe('pages from disk', () => {
   it('refuses other folders, hidden files and links that lead out', async () => {
     const roots = [join(dir, 'site')];
     for (const f of ['outside.html', 'site/.hidden/k.html', 'site/link.html']) await assert.rejects(localPage(url(f), roots), /outside the folders/);
+    await assert.rejects(localPage(url('outside.html'), roots), { hint: /AGENTSURF_FILES=\/absolute\/path\/to\/folder/ });
     const at = await localPage(url('site/two.html'), roots);
     assert.equal((await fetch(at)).status, 200);
     assert.equal((await fetch(new URL('/two.html', at))).status, 403);

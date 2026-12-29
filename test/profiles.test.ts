@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createAgentsurf } from '../src/index.ts';
+import { html, serve } from './ghost.helpers.ts';
 import { createRuntime, type RuntimeImpl } from '../src/runtime.ts';
 import { createJar, createWireEngine, encodeForm } from '../src/net/index.ts';
 import { createGuard, defaultPolicy } from '../src/guard/index.ts';
@@ -38,6 +40,15 @@ after(async () => {
   else process.env.AGENTSURF_PROFILES = prevEnv;
 });
 
+test('profile files preserve literal storage keys and reject cookies whose partition would be lost', () => {
+  const origin = 'https://app.example.test';
+  const state = { origins: [{ origin, localStorage: [{ name: '__proto__', value: 'literal' }] }] };
+  const profile = parseProfile(JSON.stringify(state));
+  assert.deepEqual(JSON.parse(serializeProfile(profile)).origins, state.origins);
+  const cookie = { name: 'sid', value: 'demo', domain: 'app.example.test', partitionKey: origin };
+  assert.throws(() => parseProfile(JSON.stringify({ cookies: [cookie] })), /Partitioned cookies/);
+});
+
 test('sign in once, save it, and a fresh session reuses it without signing in', async () => {
   const a = await rt.run('a', `open('${site.url}/login'); fill('Username', 'bob'); fill('Password', 'hunter2'); submit(); expect('Welcome back'); profile('bob', save=1)`);
   assert.equal(a.ok, true, a.text);
@@ -59,7 +70,7 @@ test('Playwright storageState files load as they are; bad names and missing file
   assert.deepEqual(parseProfile(serializeProfile(p)), p, 'round trip');
   writeFileSync(join(dir, 'parent.json'), JSON.stringify(pw));
   const ok = await rt.run('d', `profile('parent')`);
-  assert.match(ok.text, /signed in with 'parent': 1 cookie for example\.com, stored data for 1 site/);
+  assert.match(ok.text, /loaded profile 'parent': 1 cookie for example\.com, stored data for 1 site/);
   const bad = await rt.run('e', `profile('../etc/passwd')`);
   assert.equal(bad.ok, false);
   assert.match(bad.text, /profile names are/);
@@ -78,4 +89,49 @@ test("each tenant has its own saved sign-ins: one tenant's profile('bob') is not
   // the tenant name is a folder name, never a path: '..' stays inside tenants/
   const dots = await rt.run('../rest/t1', `profile('bob')`, { tenant: '..' });
   assert.match(dots.text, /no saved sign-in called 'bob'/, "'..' does not reach the main folder's bob.json");
+});
+
+test('reopening the same page after loading a profile fetches the new account', async (t) => {
+  const app = await serve({
+    '/': (req, res) => {
+      res.setHeader('content-type', 'text/html');
+      res.end(html('<h1>' + (req.headers.cookie?.includes('sid=sample') ? 'Member area' : 'Guest area') + '</h1>'));
+    },
+  });
+  t.after(app.close);
+  writeFileSync(join(dir, 'cookie.json'), JSON.stringify({ cookies: [{ domain: '127.0.0.1', name: 'sid', value: 'sample' }] }));
+  const open = `open('${app.url}/')`;
+  const guest = await rt.run('change', open, { interactive: true });
+  assert.match(guest.text, /Guest area/);
+  const member = await rt.run('change', `profile('cookie'); ${open}`, { interactive: true });
+  assert.match(member.text, /Member area/);
+  assert.equal(app.hits.length, 2);
+});
+
+test('an imported localStorage login runs scripts only on its exact origin, even without a full browser', async (t) => {
+  const page = html(`<main><h1 id="status">Guest area</h1><p>${'Public information about the club. '.repeat(12)}</p></main>
+    <script>if (localStorage.getItem('key') === 'synthetic') document.getElementById('status').textContent = 'Member area'</script>`);
+  const app = await serve({ '/': page });
+  const other = await serve({ '/': page });
+  t.after(app.close);
+  t.after(other.close);
+  const client = await createAgentsurf({ store: 'memory:', env: { AGENTSURF_NO_BROWSER: '1' }, atlas: false });
+  t.after(() => client.close());
+  writeFileSync(join(dir, 'storage.json'), JSON.stringify({
+    cookies: [{ domain: 'identity.example', name: 'sid', value: 'sample' }],
+    origins: [{ origin: app.url, localStorage: [{ name: 'key', value: 'synthetic' }] }],
+  }));
+  const loaded = await client.run('saved', "profile('storage')");
+  assert.ok(loaded.ok, loaded.text);
+  const member = await client.run('saved', `open('${app.url}/')`, { interactive: true });
+  assert.match(member.text, /Member area/);
+  assert.doesNotMatch(member.text, /signed out|synthetic/);
+  assert.equal(member.stats.tier, 'ghost');
+  const guest = await client.run('saved', `open('${other.url}/')`, { interactive: true });
+  assert.equal(guest.stats.tier, 'wire');
+  assert.match(guest.text, /Guest area/);
+  const forced = await client.run('forced', `profile('storage'); engine('wire'); open('${app.url}/')`);
+  assert.equal(forced.stats.tier, 'wire');
+  assert.match(forced.text, /HTTP cannot apply saved localStorage/);
+  assert.match(forced.text, /Guest area/);
 });

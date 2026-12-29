@@ -1,103 +1,50 @@
-title: agentsurf: let your AI agent use the web without burning through tokens
-description: A browser for AI agents that does several steps in one call. In our test, agents read about a third of the tokens they did with Playwright MCP. Free, MIT.
+title: agentsurf: a browser built for AI agents, not people
+description: Your agent sends a few steps in one call and gets the answer back, not the whole page. In our test, agents read about a third of the tokens they did with Playwright MCP. Free, MIT.
 ---
-<section class="opening">
-<div class="wrap">
-<h1>Let your agent use the web without burning through tokens</h1>
-<div class="stack">
-<p>agentsurf opens the page, clicks and finds the answer in one call. On {{hard.sites}} live websites, agents using it finished {{hard.playwright-mcp.more}} more tasks than with Playwright MCP and read about a third of the tokens. Most of the extra tasks were on sites that turn other browser tools away.</p>
-<div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
-<p class="soft">Works with Claude Code, Codex, Cursor, VS Code, Gemini CLI and others. <a href="install/#try">Try it before setup</a> or tell your agent: “Read <a href="install.md" class="nowrap">agentsurf.mohammadanwar.dev/install.md</a> and set it up.”</p>
-</div>
+<section class="print">
+<img src="assets/wave.webp" width="600" height="640" alt="Hokusai’s great wave, with a small robot surfing under it">
+<div class="sky">
+<h1>A browser built for AI agents, not people</h1>
+<p>Your agent sends a few steps in one call. It gets the answer back, not the whole page.</p>
+<p>On {{hard.sites}} live websites, agents finished {{hard.playwright-mcp.more}} more tasks with it than with Playwright MCP, and read about a third of the tokens.</p>
+<div class="command"><code>npx -y agentsurf demo</code><button type="button">Copy</button></div>
+<p class="fine">Tries it on a small local page and changes nothing. Then <a href="install/">add it to your agent</a>.</p>
 </div>
 </section>
 
-<section class="demo" aria-labelledby="demo">
+<section class="sea" aria-labelledby="deep">
 <div class="wrap">
-<div class="task">
-<h2 id="demo">One task, two tools, the same answer</h2>
-<p><q>{{demo.task}}</q></p>
-<p>Each block is one turn of the model. Its height is how much the model had to read in that turn, to the same scale on both sides.</p>
-</div>
-<div class="race">
+<h2 id="deep">How deep does your agent have to read?</h2>
+<p class="ask">We asked the same model the same thing, once with each tool: <q>{{demo.task}}</q> Both got it right.</p>
+<div class="depth">
+<div class="marks" aria-hidden="true">{{depth.marks}}</div>
 {{lane.agentsurf}}
 {{lane.playwright}}
 </div>
-<p class="fine">Recorded on {{demo.date}} with {{demo.model}} and Playwright MCP {{demo.pwVersion}}. Each side is the median of {{demo.repeats}} runs by tokens. Over all {{demo.repeats}} runs the median time was {{demo.agentsurf.median}} s for agentsurf and {{demo.playwright-mcp.median}} s for Playwright MCP. <a href="demo/">Read both recordings in full</a> or get the <a href="{{demo.raw}}">raw data of all runs</a>.</p>
+<p class="fine">Depth is tokens read, to scale. Recorded {{demo.date}} with {{demo.model}} and Playwright MCP {{demo.pwVersion}}; each side is the median of {{demo.repeats}} runs. <a href="demo/">Read both recordings</a> or <a href="{{demo.raw}}">get the raw data</a>.</p>
 </div>
 </section>
 
-<section>
-<div class="wrap">
-<h2>Why it reads less</h2>
-<div class="pair">
-<div class="stack">
-<h3>Several steps in one call</h3>
-<p>After every call the model reads the whole conversation again, tool definitions included. In the recording the replies were short on both sides. What differed was the number of turns and what each one starts from: {{demo.agentsurf.first}} tokens with one tool, {{demo.playwright-mcp.first}} with {{playwright-mcp.tools}}.</p>
-<p>So agentsurf has one tool, and it takes a short program. This is the first call of the recording, with the start of its reply.</p>
-</div>
+<section class="wrap plain">
+<h2>{{hard.of}} tasks on {{hard.sites}} live websites</h2>
+<h3>Finished</h3>
+{{bars.hard.passed}}
+<h3>Tokens read for one task</h3>
+{{bars.hard.tokens}}
+<p>Most of the extra finishes are on sites that turn other browser tools away. On sites that let everyone in, finishes were too close to call, and agentsurf still read the least. <a href="numbers/">All the numbers</a></p>
+
+<h2>What your agent sees</h2>
+<p>The first line is what it sends. The rest is the start of what comes back. The numbers are for pressing: <code>click(2)</code> puts the first book in the basket.</p>
 <pre class="sample" tabindex="0"><b>{{sample.call}}</b>
 
 {{sample.reply}}
 …</pre>
-</div>
-<div class="pair">
-<div class="stack">
-<h3>A page view sized for a model</h3>
-<p>agentsurf shows an overview of a long page with its controls numbered, and the agent asks for more with <code>find()</code> or <code>read()</code>. The others print the whole tree. <a href="{{pages.raw}}">Raw page views</a>.</p>
-</div>
-{{table.pages}}
-</div>
-<div class="pair">
-<div class="stack">
-<h3>A real browser only when needed</h3>
-<p>Static pages need only HTTP. When a text read needs JavaScript, agentsurf can use an installed Lightpanda. Chrome handles screenshots, layout checks and pages that need a full browser. Use <code>--no-browser</code> to rule out Chrome, Firefox and WebKit entirely.</p>
-</div>
-<div class="stack">
-<p>When a click does nothing, a form is refused or a site shows a bot check, the reply says so, and the agent does not carry on as if it had worked. The recording has an example: the “next” link that was not there.</p>
-<p>Purchases, transfers and deletions ask for confirmation first. Stored passwords are typed on their own site only and never shown to the model.</p>
-<p><a href="{{repo}}/blob/main/docs/ARCHITECTURE.md">How it is built</a></p>
-</div>
-</div>
-</div>
-</section>
+<p>If a click does nothing or a form is refused, the reply says so. Buying, paying and deleting ask you first.</p>
 
-<section>
-<div class="wrap">
-<h2>{{hard.of}} tasks on {{hard.sites}} live websites</h2>
-<div class="pair">
-<div class="stack">
-<h3>Tasks passed</h3>
-{{bars.hard.passed}}
-</div>
-<div class="stack">
-<h3>Tokens read per task</h3>
-{{bars.hard.tokens}}
-</div>
-</div>
-<div class="stack prose" style="margin-top:2rem">
-<p>agentsurf mostly pulled ahead on sites that turn other tools away. On the {{hard.open.sites}} sites open to all, the pass rates were too close to call. Speed was about the same.</p>
-<p>On {{tasks.of}} easier tasks we compared six tools. All of them passed {{tasks.lowest}} to {{tasks.highest}}, which is a tie, and agentsurf read the least: {{agentsurf.tokens}} tokens per task, against {{browser-use.tokens}} for the next best and {{playwright-mcp.tokens}} for Playwright MCP.</p>
-<p>Most of these tokens are read from the provider's cache at a lower price, so the gap in cost is smaller: {{agentsurf.cost}} per easier task for agentsurf, {{playwright-mcp.cost}} for Playwright MCP.</p>
-<p><a href="numbers/">All figures and how we tested</a>, the <a href="compare/">comparisons</a>, and the <a href="{{tasks.raw}}">raw results</a>.</p>
-</div>
-</div>
-</section>
+<h2>What runs underneath</h2>
+<p>Plain pages are fetched without a browser. Pages built by JavaScript run on our own page engine, which comes with the package. Chrome starts when somebody needs a picture, a layout or a click. <a href="{{repo}}/blob/main/docs/ARCHITECTURE.md">How it is built</a></p>
 
-<section>
-<div class="wrap">
-<h2>Install it</h2>
-<div class="pair">
-<div class="stack">
+<h2>Add it to your agent</h2>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
-<p>It finds the coding agents on your machine, adds an MCP server named <code>agentsurf</code> to each, backs up every file it changes and prints what it did. <code>--dry-run</code> shows the changes without making them.</p>
-<p>You need Node 22.15 or newer. Chrome is optional.</p>
-<p><a href="install/">Install details and how to undo it</a></p>
-</div>
-<div class="stack">
-<p>For any other MCP client:</p>
-<pre class="sample" tabindex="0">{{mcp}}</pre>
-</div>
-</div>
-</div>
+<p>This finds Claude Code, Codex, Cursor, VS Code, Gemini CLI and others on your machine and adds agentsurf to each. It backs up every file it changes. You need Node 22.15 or newer. <a href="install/">One agent only, by hand, or undo it</a></p>
 </section>

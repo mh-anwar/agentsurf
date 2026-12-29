@@ -2,11 +2,22 @@
   "name": "agentsurf",
   "version": "0.4.0",
   "mcpName": "io.github.mh-anwar/agentsurf",
-  "description": "Let your AI agent use the web without burning through tokens. A browser for agents: one MCP tool, several steps per call.",
+  "description": "Browser automation for AI agents with fewer tokens. Open a page, click and find the answer in one MCP call or CLI command.",
   "type": "module",
   "license": "MIT",
   "bin": {
     "agentsurf": "dist/agentsurf.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/native.d.mts",
+      "default": "./dist/native.mjs"
+    },
+    "./test": {
+      "types": "./dist/test.d.mts",
+      "default": "./dist/test.mjs"
+    },
+    "./*": "./*"
   },
   "files": [
     "dist",
@@ -30,34 +41,29 @@
     "smoke": "node scripts/smoke-package.mjs",
     "mcpb": "node scripts/mcpb.mjs",
     "version": "node scripts/set-version.mjs && node site/data.mjs && git add -A src/version.ts server.json gemini-extension.json plugins site/data/figures.json",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "prepublishOnly": "npm run typecheck && npm test",
+    "verify": "node scripts/verify/protocols.ts && node scripts/verify/typed.ts && node scripts/verify/assets.ts && node scripts/verify/navigation.ts"
   },
   "optionalDependencies": {
-    "jsdom": "^31.3.0",
     "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
+    "axe-core": "4.14.1",
     "css-select": "^7.0.0",
+    "entities": "^8.1.0",
     "esbuild": "^0.28.2",
     "gpt-tokenizer": "^4.1.2",
     "htmlparser2": "^12.0.0",
-    "playwright-core": "1.66.0",
+    "jsdom": "^31.3.0",
+    "playwright-core": "1.66.1",
     "preact": "^11.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "undici": "^8.14.1",
     "vue": "^3.5.47"
-  },
-  "peerDependencies": {
-    "playwright-core": ">=1.50"
-  },
-  "peerDependenciesMeta": {
-    "playwright-core": {
-      "optional": true
-    }
   },
   "repository": {
     "type": "git",
@@ -70,6 +76,10 @@
   "keywords": [
     "mcp",
     "browser",
+    "browser-automation",
+    "mcp-server",
+    "headless-browser",
+    "cli",
     "ai-agents",
     "llm",
     "headless",
@@ -78,5 +88,13 @@
     "model-context-protocol",
     "cdp",
     "lightpanda"
-  ]
+  ],
+  "peerDependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "peerDependenciesMeta": {
+    "playwright-core": {
+      "optional": true
+    }
+  }
 }

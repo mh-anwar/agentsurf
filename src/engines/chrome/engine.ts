@@ -1024,7 +1024,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
         // a layout without its pictures is another layout
-        if ((action.what === 'overflow' || action.what === 'audit') && d.picturesBlocked) await d.showPictures();
+        if ((action.what === 'overflow' || action.what === 'audit' || (action.what === 'locate' && action.args?.measureOverflow)) && d.picturesBlocked) await d.showPictures();
         out.value = await runCheck(d, action);
         return;
       case 'record':
@@ -1099,7 +1099,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           const early = await finish(d, ctx, t0, bytes0, deadline).catch(() => undefined);
           if (early?.doc && req.enough(early.doc)) return early;
         }
-        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined });
+        const quick = ctx.agent && method === 'GET' && !driverOpts.shared && !driverOpts.lightpanda &&
+          opts.netQuietMs === undefined && opts.domQuietMs === undefined;
+        await d.settle({ deadline: settleBy(deadline), textMs: ctx.agent ? TEXT_STILL_MS : undefined,
+          readyText: quick ? req.readyText : undefined, staticRead: quick && req.staticRead });
         return finish(d, ctx, t0, bytes0, deadline, undefined, undefined, false, true);
       });
     },
@@ -1280,7 +1283,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     },
 
     async release(sessionId: string): Promise<void> {
-      await pool.release(sessionId);
+      const interactive = driverOpts.endsWithUs && !opts.pagePerConnection && !!pool.peek(sessionId)?.ctx?.agent;
+      await pool.release(sessionId, interactive);
     },
 
     async close(): Promise<void> {

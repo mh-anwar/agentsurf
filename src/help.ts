@@ -44,6 +44,7 @@ Routes and init scripts need the real browser; headers and auth work everywhere.
   js: {
     about: 'run JavaScript in the page (also written eval): what it prints; without it: url(), html(part), links and their URLs, the passage around a match',
     text: `js('document.title') · js('return [...document.querySelectorAll("h2")].map(e => e.innerText)') · js('const r = await fetch("/api/me"); return await r.json()') - an expression, statements with return, or an arrow function; await works. eval('…') is the same step.
+For generated code use 'js(json=' + JSON.stringify(source) + ')' (also peek, init). Plain quotes keep regex backslashes. agentsurf run --js FILE runs a script after the program.
 A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
 url() prints the address and the title. html('#total') · html('Order summary') · html(12) prints one part's HTML, scripts and styles left out, at most about 1500 tokens. find('words', around=600) prints the passage around each match.
 links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
@@ -74,7 +75,8 @@ A call that buys, books or sends asks for approval like a button does. Names, de
   signin: {
     about: 'saved sign-ins, cookies, stored credentials',
     text: `profile('name') loads a saved sign-in (a Playwright storageState file in ~/.config/agentsurf/profiles); profile('name', save=1) saves the current one
-login('NAME') signs in with a stored credential: opens its site, finds the sign-in form (also one that asks for the user name first), types user name and password, submits. login('NAME', url='https://site/login') when the form is elsewhere, user='…' when no user name is stored. It types only on the site the credential is bound to.
+login('NAME') submits a stored credential. It opens its site, finds the sign-in form (also one that asks for the user name first), types user name and password, submits. login('NAME', url='https://site/login') when the form is elsewhere, user='…' when no user name is stored. It types only on the site the credential is bound to.
+Verify the protected page with expect('account text') before acting. If verification is needed, let the user finish directly. In their browser use handoff('Please finish signing in') in this session. Never ask for codes in chat.
 cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a stored credential you never see`,
   },
   extract: {
@@ -128,7 +130,7 @@ These run in the real browser and move the page there.`,
   },
   engines: {
     about: 'which engine loads the page: plain HTTP, scripts without a browser, Chrome, Firefox, WebKit',
-    text: `Pages load on the cheapest engine that works: wire (HTTP, no scripts) → chrome (a light script engine, ghost or lightpanda, where there is no browser or when one is chosen). It moves up on its own when a page needs it.
+    text: `Pages load on the cheapest engine that works: wire (HTTP, no scripts) → ghost (built-in: scripts, no pixels; for reads, and where there is no browser) → chrome. It moves up on its own when a page needs it.
 engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engine('wire') pins one; engine('auto') unpins. The page header shows the engine in brackets.`,
   },
   testing: {

@@ -29,6 +29,9 @@ export interface LocSpec {
   press?: boolean;
   /** return the scope's own elements (for text inside a scope) */
   roots?: boolean;
+  scopeTerms?: string[];
+  /** Only read layout for an explicit overflow assertion. */
+  measureOverflow?: boolean;
 }
 
 export interface LocMatch {
@@ -44,7 +47,9 @@ export interface LocMatch {
   pressed?: boolean;
   value?: string;
   text: string;
+  scopeHits?: boolean[];
   tag: string;
+  overflowPx?: number;
   level?: number;
   attrs: Record<string, string>;
 }
@@ -238,7 +243,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
     if (m) {
       try {
         const re = new RegExp(m[1], m[2]);
-        return (s) => re.test(s);
+        return (s) => { re.lastIndex = 0; return re.test(s); };
       } catch {
         // not a valid pattern: compare as text
       }
@@ -276,7 +281,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
     return { role: r, name: nameOf(el, role) };
   };
 
-  const stateOf = (el: any, role: string, name: string): LocMatch => {
+  const stateOf = (el: any, role: string, name: string, spec: LocSpec): LocMatch => {
     const t = tagOf(el);
     const ac = attr(el, 'aria-checked');
     let checked: boolean | 'mixed' | undefined;
@@ -293,6 +298,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
     const attrs: Record<string, string> = {};
     for (const a of el.attributes || []) if (attrs[a.name] === undefined && Object.keys(attrs).length < 40) attrs[a.name] = String(a.value).slice(0, 200);
     const lv = attr(el, 'aria-level') || (/^h[1-6]$/.test(t) ? t.slice(1) : null);
+    const text = squash(el.innerText ?? el.textContent ?? '');
     return {
       n: idOf(el),
       role,
@@ -305,19 +311,21 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
       expanded: aexp !== null ? aexp === 'true' : t === 'details' ? !!el.open : undefined,
       pressed: apr !== null ? apr === 'true' : undefined,
       value: t === 'input' || t === 'textarea' || t === 'select' ? String(el.value ?? '') : attr(el, 'aria-valuenow') ?? undefined,
-      text: squash(el.innerText ?? el.textContent ?? '').slice(0, 300),
+      text: text.slice(0, 300),
+      scopeHits: spec.scopeTerms?.map((term) => low(text).includes(low(squash(term)))),
       tag: t,
+      overflowPx: spec.measureOverflow ? el.scrollWidth - el.clientWidth : undefined,
       level: lv ? Number(lv) : undefined,
       attrs,
     };
   };
 
-  const scopeRoots = (within: string): any[] | string => {
+  const scopeRoots = (within: string, parents: any[], nested: boolean): any[] | string => {
     const w = within.trim();
     if (/^[.#[]/.test(w) || /^css=/i.test(w)) {
       const sel = w.replace(/^css=/i, '');
       try {
-        const els = [...doc.querySelectorAll(sel)];
+        const els = [...new Set(parents.flatMap((p) => [...p.querySelectorAll(sel)]))];
         return els.length ? els : `nothing matches ${sel}`;
       } catch {
         // not CSS: a role
@@ -327,13 +335,16 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
     const role = low(i < 0 ? w : w.slice(0, i)).trim();
     const name = i < 0 ? undefined : w.slice(i + 1).trim();
     const nm = matcher(name);
-    const found = all(doc.documentElement).filter((el) => {
+    const descendants = (p: any) => p === doc ? all(doc.documentElement) : all(p).slice(1);
+    const candidates = parents.length === 1 ? descendants(parents[0]) : [...new Set(parents.flatMap(descendants))];
+    const found = candidates.filter((el) => {
       const r = roleOf(el);
       if (r !== role) return false;
       if (hiddenFromA11y(el)) return false;
       if (name === undefined) return true;
-      // a row or a card is found by any text in it, as well as by its name
-      return nm(nameOf(el, r)) || nm(squash(el.innerText ?? el.textContent ?? ''));
+      // Nested role scopes match accessible names. A word in another region's body
+      // cannot qualify that region. Keep the text shorthand for a single row or card.
+      return nm(nameOf(el, r)) || (!nested && nm(squash(el.innerText ?? el.textContent ?? '')));
     });
     const vis = found.filter(visible);
     return vis.length ? vis : found.length ? found : `no ${role}${name ? ` named '${name}'` : ''} on the page`;
@@ -342,12 +353,16 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
   const query = (spec: LocSpec): LocResult => {
     let roots: any[] = [doc.documentElement];
     if (spec.within) {
-      const r = scopeRoots(spec.within);
-      if (typeof r === 'string') return { matches: [], noScope: r, near: [] };
-      roots = r;
+      roots = [doc];
+      const parts = spec.within.split(' >> ');
+      for (const part of parts) {
+        const r = scopeRoots(part, roots, parts.length > 1);
+        if (typeof r === 'string') return { matches: [], noScope: r, near: [] };
+        roots = r;
+      }
       if (spec.roots) {
         const a0 = activeEl();
-        return { matches: roots.slice(0, 50).map((el) => { const d = describe(el); return stateOf(el, d.role, d.name); }), near: [], focus: a0 ? { ...describe(a0), tag: tagOf(a0) } : undefined };
+        return { matches: roots.slice(0, 50).map((el) => { const d = describe(el); return stateOf(el, d.role, d.name, spec); }), near: [], focus: a0 ? { ...describe(a0), tag: tagOf(a0) } : undefined };
       }
     }
     const inScope = (el: any) => roots.some((r) => r === doc.documentElement || (r !== el && r.contains(el)) || (el.getRootNode && el.getRootNode().host && r.contains(el.getRootNode().host)));
@@ -411,7 +426,7 @@ export function locator(win: any): { query: (spec: LocSpec) => LocResult } {
         }
         continue;
       }
-      out.push(stateOf(el, role, name || nameOf(el, role)));
+      out.push(stateOf(el, role, name || nameOf(el, role), spec));
       if (out.length >= 200) break;
     }
     if (exactly.length === 1) (reg.press ||= new WeakSet()).add(exactly[0]);

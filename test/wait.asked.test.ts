@@ -7,6 +7,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createAgentsurf, type Runtime } from '../src/index.ts';
 import { CALL_MS } from '../src/runtime.ts';
+import { AwError } from '../src/types.ts';
 import { findBrowser } from '../src/engines/chrome/index.ts';
 
 const html = (body: string) => `<!doctype html><title>t</title><main><h1>Report</h1><p>${'A line about the report of this shop. '.repeat(10)}</p><p id=o>Being built</p>${body}</main>`;
@@ -96,3 +97,20 @@ describe('wait() as long as asked', { concurrency: 8, skip: !findBrowser() && 'n
 });
 
 it('the limit of a call is below the 60 s after which common MCP clients drop it', () => assert.ok(CALL_MS + 5000 < 60_000));
+
+it('open gives loopback the remaining call time and respects explicit navigation limits', async t => {
+  const rt = await createAgentsurf({ store: 'memory:', env: { AGENTSURF_ALLOW_PRIVATE: '1' } });
+  t.after(() => rt.close());
+  const budgets: number[] = [];
+  rt.deps.engines.wire!.open = async ctx => {
+    budgets.push(ctx.timeoutMs);
+    throw new AwError('timeout', 'fixture timed out');
+  };
+  const go = (host: string, navigationTimeoutMs?: number) =>
+    rt.run('local', `open('http://${host}/')`, { interactive: true, navigationTimeoutMs });
+  assert.match((await go('127.0.0.1')).text, /local server/);
+  assert.ok(budgets[0] > 25000 && budgets[0] <= CALL_MS);
+  await go('localhost', 1234);
+  await go('localhost.example.org');
+  assert.deepEqual(budgets.slice(1), [1234, 20000]);
+});

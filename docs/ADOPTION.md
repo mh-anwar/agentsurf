@@ -6,6 +6,30 @@ Count **verified tasks completed in a week by returning users**. A hundredfold i
 
 There is no current count of returning users here. npm downloads include automation and repeat installs. An agent completing a program can still have the wrong answer. Use opt-in studies with a clear task and a checkable answer to establish a baseline. Keep the runtime usable offline. Do not add a hidden identifier or transmit browsing data.
 
+### Score an opt-in study offline
+
+Use [the weekly scorer](../bench/discovery/returns.ts) with a complete study
+history. Assign opaque positive integers to participants and task instances.
+Agree on an independent check for each task before the study. Keep the same
+task number across all attempts by a participant. Start week numbers at one
+and use the same week boundaries for everyone. An example with synthetic data
+follows.
+
+```sh
+node bench/discovery/returns.ts <<'ROWS'
+{"week":1,"participant":7,"task":1,"verified":true}
+{"week":2,"participant":7,"task":2,"verified":true}
+{"week":2,"participant":7,"task":2,"verified":true}
+ROWS
+```
+
+This counts one returning participant and one new verified task in week two.
+A participant must have completed a verified task in an earlier week. The
+first verified completion of a task earns credit. Extra attempts earn none.
+Only observed weeks appear in the output. Keep study files private and out of
+the repository. The scorer reads standard input, rejects additional fields
+and emits aggregate counts. It never contacts a server or reads usage logs.
+
 ## Walk the system from the outside in
 
 | Decision | Current implementation | Failure to design for |
@@ -45,9 +69,27 @@ Test on a fixed set of interrupted tasks. Include a result beyond the first page
 
 The runtime now identifies interactive text programs eligible for installed Lightpanda. [Routing checks](../bench/lightpanda/routing.ts) cover scripted pages, static controls and disabling full browsers. A local run passed 63 checks. Median scripted calls took 382 ms with Chrome fallback, 344 ms automatically and 338 ms with full browsers disabled. The automatic route started no Chrome processes on these fixtures. Estimated script-read tokens rose from 3,270 to 3,279. These are local measurements with a small selection of pages.
 
-Next, extend the [existing scan](../src/pictures/wanted.ts) into a pure function over the next navigation and its following steps. Return required capabilities such as layout and coordinates. End the plan at tab, profile, engine or navigation boundaries. Let the runtime apply session identity, explicit choices and policy. Reuse an existing browser when state is live. For simple text keep the HTTP path. Record the reason for each promotion.
+The [navigation planner](../src/navigation.ts) now looks ahead from each explicit open in a program. When the same document needs a screenshot, geometry, a live locator, a coordinate action, diagnostics or timing measurements, automatic mode can start in Chromium. A second GET can invalidate a one-use page even when the URL stays the same. The [one-use benchmark](../bench/discovery/navigation.ts) checks the original heading again after inspection and counts requests. The [bounded check](VERIFICATION.md#navigation-planning) covers where planning stops.
 
-Replay matched local fixtures with cold and warm sessions. Compare duplicate document requests, time to the first asserted result, and p95 elapsed time. Reject changes that silently reset a form, lose a sign-in or weaken URL checks. Wait for the requested element or effect when available. The [first-open study](research/FIRST-OPEN.md) shows why blanket reductions to settle time need a correctness check.
+Run `node bench/discovery/navigation.ts 10` with a sandboxed Chromium. Each program
+opens a fresh local URL, verifies the first response, inspects it and verifies the original
+heading again. A second request always returns an expired ticket. The text control must
+stay on HTTP. Every browser case must use Chrome and the screenshot must return image data.
+Timing includes the entire program, excluding one warmup per case and session teardown.
+
+On Linux x64, Node 24.24.0 and Chromium 159, the same benchmark on `adc0c44` and with planning
+enabled produced these results. Times are nearest-rank medians over ten runs. Before planning,
+the browser cases measured the time to a failed final check. Small local fixtures cannot
+predict the benefit on a remote site.
+
+| Inspection | Verified before | Verified after | Document requests before → after | Median ms before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Text | 10/10 | 10/10 | 10 → 10 | 2.2 → 1.4 |
+| Screenshot | 0/10 | 10/10 | 20 → 10 | 515.7 → 171.6 |
+| Layout | 0/10 | 10/10 | 20 → 10 | 409.7 → 74.8 |
+| Button by role | 0/10 | 10/10 | 20 → 10 | 365.8 → 72.0 |
+
+Remaining work includes separate calls, tests dispatched one line at a time and navigations caused by a click. A first call cannot know the next call will ask for a screenshot. If keeping the exact document matters, select the browser before opening it or include the inspection in the same program.
 
 ### 3. Make saved state safe under contention
 
@@ -65,3 +107,45 @@ For people, recruit an opt-in cohort starting from the README, the site or a cli
 - `npm run smoke` checks the packed CLI and MCP lifecycle with a temporary home. Build first.
 - [MCP tests](../test/server.mcp.test.ts) exercise the advertised call and cookie fork. [Documentation tests](../test/docs.read.test.ts) cover project-specific indexes. [Screenshot tests](../test/shot.pictures.test.ts) inspect browser pixels.
 - [Raw benchmark rows](../bench/reports/webbench-sealed-v3/results.jsonl) use `tool === 'agentsurf'`, `judge.verdict === 'SUCCESS'`, `toolCalls`, `totalInputTokens` and `toolMs` for the splits above. Keep this set for diagnosis. Its tasks have been inspected.
+
+## A local comparison of reading and sign-in
+
+The [comparison script](../bench/discovery/race.ts) runs nine tasks against the local test sites.
+It rotates tool order, discards a warmup and uses a fixed seed. Six measured rounds repeat nine
+cases, so there are nine distinct tasks per tool. The checks require every requested fact to occur
+in the returned text. Login also requires one successful server-side login and no password in output.
+No language model selects tools, navigates, or judges an answer.
+
+Run `node bench/discovery/race.ts 6` with the project's dependencies, sandboxed Chromium,
+Lightpanda 1.0.7 and agent-browser 0.45.1 on PATH. Set `AGENTSURF_CHROME` to the Chromium
+executable. An optional second argument points at an earlier compatible source tree.
+The agentsurf runtime uses a fresh session for each independent read and keeps a session for
+the account steps. Playwright Core 1.66.0 reuses a page and takes a body ARIA snapshot.
+The agent-browser CLI uses a warm CDP connection and batches commands with a compact snapshot.
+The two Chromium clients have separate profiles. Startup and tokenization time are excluded.
+The agent-browser time includes CLI invocation. Token counts cover the returned text only,
+using gpt-tokenizer. The site supplies synthetic credentials.
+
+| Tool | Checks passed | Total elapsed time | Median call | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| agentsurf | 54/54 | 1,035 ms | 4.95 ms | 31,074 |
+| Playwright Core | 54/54 | 2,342 ms | 34.05 ms | 120,582 |
+| agent-browser | 54/54 | 2,976 ms | 31.90 ms | 137,301 |
+
+Scripted reads remain slower. The 12 React and shadow DOM reads took 842 ms in agentsurf,
+377 ms in Playwright and 562 ms in agent-browser. The corresponding median in agentsurf
+fell from 386.5 ms at 5c2514e to 66.25 ms. The earlier revision used the same programs,
+including the positive text check, and a different engine route. It took 4,834 ms overall
+and returned 31,050 tokens. The two other groups are four server-rendered pages and a login
+followed by two authenticated reads. This mix favors HTTP. It says little about OAuth, MFA,
+cross-origin sign-in, long-lived sessions or the cost of an agent deciding what to do.
+A human-written Playwright locator can return just one field for a known site.
+
+The [excerpt diagnostics](../bench/discovery/excerpts.ts) check five selected long passages.
+The literal query appeared below the result header in five cases, up from three, and combined
+output fell from 2,257 to 594 tokens. Distant code hits have explicit gaps. A very long matching line or a dense
+cluster of hits can still exceed the budget. The [compile comparison](../bench/discovery/compile.ts) found identical
+trees and pages across 20 stored fixtures. Median batch time fell from 55.1 to 48.0 ms over
+100 alternating samples. HTML parsing took 17.1 ms of the new batch. Even doubling the
+speed of that stage would save about 8.5 ms across 20 pages before conversion overhead.
+The larger measured delay came from waiting for a scripted page to settle.

@@ -330,6 +330,8 @@ export function installHelpers(win: any): void {
     q.mo = new win.MutationObserver((recs: any[]) => {
       q.last = win.performance.now();
       q.n += recs.length;
+      // A script can schedule a later update and remove itself before load.
+      if (!q.active) q.active = !!doc.scripts?.length || recs.some(r => r.removedNodes.length || r.attributeName?.startsWith('on'));
       if (q.wake) q.wake(); // waiters of __awc.changed (waiter.ts)
     });
     watch(doc);
@@ -891,6 +893,12 @@ export function installHelpers(win: any): void {
     scrollInfo(): any {
       const s = scroller();
       return { h: s.scrollHeight, y: s.scrollTop, view: s.clientHeight };
+    },
+
+    /** Bounded positive hint. The caller keeps its expected text outside the page. */
+    readySample(): string {
+      if (win.performance.now() - q.last < 16 || this.working() || doc.querySelector('[aria-busy="true"]')) return '';
+      return norm(allText()).slice(0, 32000);
     },
 
     hasText(text: string): boolean {

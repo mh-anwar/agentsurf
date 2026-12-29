@@ -2,6 +2,9 @@
 // are in flight, the isolated world the extractor runs in, the policy decisions made for it, and
 // what happened that the agent should hear about.
 
+import { downloadName } from '../../net/download-name.ts';
+export { downloadName } from '../../net/download-name.ts';
+import { SkippedAssets } from './assets.ts';
 import { blankImage } from './blank.ts';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
@@ -24,6 +27,7 @@ import { book, span, tag, tracing } from '../../trace.ts';
 import { dialogShim, installHelpers, listenerProbe, seedStorage } from './inpage.ts';
 import { LOOK_OPEN_MS, lookExpr, webmcpAdapter } from './webmcp.ts';
 import { toolsEvent } from '../../webmcpline.ts';
+import { retryFonts } from './fonts.ts';
 import { installWaiter } from './waiter.ts';
 import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
 import { CANVAS_NOTE, FONT_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
@@ -96,6 +100,10 @@ export interface LazyMark {
 }
 
 export interface SettleOptions {
+  /** On a read-only navigation the caller provided its own positive readiness condition. */
+  readyText?: string;
+  /** Allow a fully loaded inert document to satisfy a read or inspection. */
+  staticRead?: boolean;
   /** absolute time (ms) by which we must return whatever is there */
   deadline: number;
   /** quiet windows start here: activity before the action does not count as "after it" */
@@ -366,12 +374,13 @@ export class PageDriver {
   private navOrigin = '';
 
   /** pictures of this document answered with the blank one: address -> the frame that asked */
-  private blanked = new Map<string, string>();
+  private skipped = new SkippedAssets();
+  private blanked = this.skipped.pictures;
   /** pictures asked for while it is still being looked up whether the site is on this machine */
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
-  private skippedFont = false;
+  private skippedFonts = this.skipped.fonts;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
   /** backgrounds asked for under a marked address (unmarkPicture): request id -> address, address -> did it come */
@@ -535,11 +544,10 @@ export class PageDriver {
       this.ownSockets.clear();
       for (const h of this.held) if (!h.nav) h.dead = true;
       this.consoleLog = [];
-      this.blanked.clear();
+      this.skipped.navigated(f.id, f.loaderId);
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
-      this.skippedFont = false;
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -696,6 +704,7 @@ export class PageDriver {
       const now = Date.now();
       this.counters.requests++;
       const type = String(p.type ?? 'Other');
+      if (type === 'Image' || type === 'Font') this.skipped.request(p.requestId, p.loaderId);
       if (type === 'Image' && p.request) {
         const real = unmarkPicture(String(p.request.url ?? ''));
         if (real !== p.request.url) {
@@ -875,12 +884,12 @@ export class PageDriver {
       if (!mainDoc && !routed && !har?.answer) {
         if (type === 'Image' && !this.opts.lightpanda && !(await this.pictureWanted())) {
           this.counters.blocked++;
-          if (this.blanked.size < 3000) this.blanked.set(url, String(p.frameId ?? ''));
+          this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
-        if (type === 'Font' && (this.opts.lightpanda || !(await this.wantsPictures()))) {
-          this.skippedFont = true;
+        if (type === 'Font' && (this.opts.lightpanda || !(await this.pictureWanted()))) {
+          this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           this.counters.blocked++;
           await fail();
           return;
@@ -1197,8 +1206,10 @@ export class PageDriver {
    * on their way. Backgrounds (css) stay on the page until restorePictures().
    */
   async showPictures(o: Pick<PicturesWanted, 'box' | 'max'> & { css?: boolean } = {}): Promise<PicturesReport> {
-    const none: PicturesReport = { missing: [], canvas: false, styled: [] };
+    const none: PicturesReport & { fontsReady?: boolean } = { missing: [], canvas: false, styled: [] };
     if (this.opts.lightpanda) return none;
+    const retry = !this.picturesOn && this.skippedFonts.size > 0;
+    const seq = this.docSeq;
     this.picturesOn = true;
     const failed: string[] = [];
     for (const r of this.netLog.values()) if (r.type === 'Image' && !r.ours && (r.failed || (r.status >= 400 && !/^image\//i.test(r.mime ?? '')))) failed.push(r.url);
@@ -1214,7 +1225,16 @@ export class PageDriver {
         const box = main ? o.box : await this.frameView(frame, o.box);
         if (!main && !box) return none;
         const want: PicturesWanted = { ...o, css, box, blank, failed, ms: PICTURES_MS };
-        const r = await this.inFrame<PicturesReport>(frame, `(${loadPictures.toString()})(self,${JSON.stringify(want)})`).catch(() => none);
+        const load = `(${loadPictures.toString()})(self,${JSON.stringify(want)})`;
+        const restore = main && retry;
+        const expression = restore ? `(async()=>{
+          const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
+          const report = await ${load};
+          report.fontsReady = retried && [...document.fonts].every(f=>f.status !== 'error' && f.status !== 'loading');
+          return report;
+        })()` : load;
+        const r = await this.inFrame<typeof none>(frame, expression).catch(() => none);
+        if (restore && r.fontsReady && seq === this.docSeq) this.skippedFonts.clear();
         if (r.styled.length) this.styledFrames.push(frame);
         return r;
       }),
@@ -1244,7 +1264,7 @@ export class PageDriver {
   tellPictures(r: PicturesReport): void {
     if (r.missing.length) this.warn(missingNote(r.missing));
     if (r.canvas) this.warn(CANVAS_NOTE);
-    if (this.skippedFont) this.warn(FONT_NOTE);
+    if (this.skippedFonts.size) this.warn(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {
@@ -1253,7 +1273,7 @@ export class PageDriver {
 
   /** Pictures were blocked on this document, or may be in a moment, and none have been asked for since. */
   get picturesBlocked(): boolean {
-    return (this.blanked.size > 0 || this.undecided > 0) && !this.picturesOn;
+    return (this.blanked.size > 0 || this.skippedFonts.size > 0 || this.undecided > 0) && !this.picturesOn;
   }
 
   /** How many pictures on the page have the blank one's size. */
@@ -2571,6 +2591,11 @@ export class PageDriver {
     const gateMs = fast?.gateMs ?? 0;
     // since when the DOM has kept changing with the network idle (0: it has not, or the network was busy since)
     let domBusyFrom = 0;
+    // readySample independently requires 16 ms without DOM mutations. Probe
+    // after one frame of network quiet, keeping the later checks for slow renders.
+    const probes = [17, 24, 45, 85];
+    let probe = 0;
+    let goalAt = o.readyText ? probes[0] : o.staticRead ? 1 : Infinity;
     // the action started no request and no navigation: past the gate, only a short DOM-quiet check is left
     const untouched = () => !!o.mark && this.counters.requests === o.mark.req && this.navSeq === o.mark.nav && !this.loading && !this.popupUrl;
     const textStill = async (): Promise<boolean> => {
@@ -2596,7 +2621,13 @@ export class PageDriver {
           ended('text');
           return;
         }
-        await sleep(Math.min(20, o.deadline - now));
+        const tick = Math.min(20, o.deadline - now);
+        if ((o.staticRead || o.readyText) && now - started < 100) {
+          // A renderer round trip for text may have already covered the rest of the load.
+          if (!this.loaded(Date.now())) {
+            await this.s.once('Page.frameStoppedLoading', { timeoutMs: tick, where: (p) => p.frameId === this.mainFrame }).catch(noop);
+          }
+        } else await sleep(tick);
         if (tr) waitLoad += Date.now() - now;
         continue;
       }
@@ -2619,15 +2650,47 @@ export class PageDriver {
         ended('cap');
         return;
       }
+      // Stay in the same browser identity for cookie-bound reads. A small document
+      // with no active content can pass before even walking the DOM for a text signature.
+      const staticIdle = o.staticRead ? this.netIdle(now, since) : 0;
+      if (o.staticRead && staticIdle >= goalAt && staticIdle < netQuiet && this.loadAt && !this.popupUrl) {
+        goalAt = Infinity;
+        const seq = this.navSeq;
+        const plain = await this.look<boolean>(`document.readyState === 'complete' && document.body && !__awq.active &&
+          !document.querySelector('script,iframe,frame,embed,object,svg,meta[http-equiv],[aria-busy="true"]') &&
+          document.getElementsByTagName('*').length < 2500 &&
+          !document.querySelector('video,audio,[loading="lazy"],[autofocus]') &&
+          !document.getAnimations().length && document.fonts.status === 'loaded' &&
+          !/\\son[a-z]+\\s*=/i.test(document.documentElement.outerHTML) && !__awh.working()`);
+        if (plain && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) > 0) {
+          ended('static');
+          return;
+        }
+      }
       if (await textStill()) {
         ended('text');
         return;
       }
       const gated = gateMs > 0 && now - since >= gateMs && untouched();
-      const idle = this.netIdle(now, since);
+      // Count time spent reading the text towards network quiet.
+      const idle = this.netIdle(o.readyText || o.staticRead ? Date.now() : now, since);
+      if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl && !this.awaitsAnswer()) {
+        const seq = this.navSeq;
+        const sample = await this.look<string>('__awh.readySample()');
+        // An empty sample can mean a busy region or a pending render. Give it one more
+        // chance after a short client-side delay, without rescanning a settled text page.
+        goalAt = probes[++probe] ?? (probe === probes.length && sample === '' ? 165 : Infinity);
+        const ready = typeof sample === 'string' && sample.includes(o.readyText.toLowerCase().replace(/\s+/g, ' '));
+        if (ready && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) >= probes[0] && !this.awaitsAnswer()) {
+          ended('goal');
+          return;
+        }
+      }
+      // The text probe can cover the last millisecond needed for the static check.
+      if (o.staticRead && idle >= goalAt && staticIdle < goalAt && this.loadAt && !this.popupUrl) continue;
       if (idle < netQuiet && !gated) {
         domBusyFrom = 0;
-        await sleep(Math.max(5, Math.min(netQuiet - idle, 50, end - now)));
+        await sleep(Math.max(5, Math.min(netQuiet - idle, goalAt > idle ? goalAt - idle : 50, 50, end - now)));
         if (tr) waitNet += Date.now() - now;
         continue;
       }
@@ -2966,28 +3029,6 @@ function displayable(mime: string): boolean {
   if (!mime) return true;
   if (/^(text|image|audio|video)\//.test(mime)) return true;
   return /^application\/(xhtml\+xml|xml|json|javascript|ecmascript|x-javascript|[\w.+-]+\+(xml|json))$/.test(mime);
-}
-
-/** The file name a download is saved under: Content-Disposition's (filename* first), else the URL's last segment. */
-export function downloadName(disposition: string, url: string): string {
-  let name = '';
-  const star = /filename\*\s*=\s*([^']*)'[^']*'([^;]+)/i.exec(disposition);
-  if (star) {
-    try {
-      name = decodeURIComponent(star[2].trim().replace(/^"|"$/g, ''));
-    } catch {}
-  }
-  if (!name) {
-    const m = /filename\s*=\s*("((?:[^"\\]|\\.)*)"|[^;]+)/i.exec(disposition);
-    if (m) name = (m[2] !== undefined ? m[2].replace(/\\(.)/g, '$1') : m[1]).trim();
-  }
-  if (!name) {
-    try {
-      name = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
-    } catch {}
-  }
-  // never a path: only the last segment, no control characters, no leading dots
-  return (name.replace(/\\/g, '/').split('/').pop() ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/^\.+/, '').trim() || 'download';
 }
 
 const MIME_EXT: Record<string, string> = {

@@ -18,6 +18,7 @@ const saved = process.env.AGENTSURF_TEST_LOOKAHEAD;
 // exec()-only tests never reach the runtime: it is there for runCase's clean-up, and fails loudly if a step does
 const rt = {
   hinted: new Set<string>(),
+  forgetPages: (_id: string, ids: string[]) => ids,
   deps: { store: { get: async () => undefined, del: async () => {} }, engines: {} },
   verbHandler: () => undefined,
   run: async () => {

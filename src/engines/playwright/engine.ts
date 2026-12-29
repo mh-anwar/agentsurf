@@ -4,13 +4,15 @@
 // in the session record. `playwright-core` is an optional dependency, loaded only when one of these
 // engines is first asked whether it is available.
 
+import type { Browser, Page } from 'playwright-core';
 import { existsSync } from 'node:fs';
 import { basename } from 'node:path';
-import type { Action, Engine, Loaded, NavRequest, SessionCtx, Tier } from '../../types.ts';
+import type { Action, Engine, Loaded, NavRequest, SessionCtx, SnapshotOptions, Tier } from '../../types.ts';
 import { AwError } from '../../types.ts';
 import { chose, noOption, pickOption } from '../../options.ts';
 import { picturesExpr } from '../../pictures/find.ts';
 import { hostMatcher, TRACKER_HOSTS } from '../chrome/blocklist.ts';
+import { axeExpression, runDomCheck, runLocator } from '../chrome/checks.ts';
 import { parseChord, type Chord } from '../chrome/keys.ts';
 import { isClosed, PwDriver, type DriverOptions } from './driver.ts';
 
@@ -42,9 +44,11 @@ export interface PlaywrightEngineOptions {
   loader?: () => Promise<any>;
 }
 
+interface PageRead extends SnapshotOptions { locatorOnly?: boolean }
+
 export interface PlaywrightEngine extends Engine {
   act(ctx: SessionCtx, action: Action): Promise<Loaded>;
-  snapshot(ctx: SessionCtx): Promise<Loaded>;
+  snapshot(ctx: SessionCtx, options?: PageRead): Promise<Loaded>;
   live(sessionId: string): boolean;
   stats(): Record<string, number>;
   /** the browser's version string once it has been launched */
@@ -104,6 +108,19 @@ interface Slot {
 }
 
 export function createPlaywrightEngine(opts: PlaywrightEngineOptions): PlaywrightEngine {
+  return makeEngine(opts);
+}
+
+type Fixture = { browser: Browser; page: Page; tier: BrowserName | 'chrome' };
+
+export async function createTestEngine(tier: Fixture['tier'], browser: Browser, page: Page): Promise<PlaywrightEngine> {
+  const fixture = { tier, browser, page };
+  const engine = makeEngine({ browser: tier, images: true, blockHosts: false, netQuietMs: 50, domQuietMs: 30 }, fixture);
+  await engine.initializeFixture();
+  return engine;
+}
+
+function makeEngine(opts: Omit<PlaywrightEngineOptions, 'browser'> & { browser: Fixture['tier'] }, fixture?: Fixture): PlaywrightEngine & { initializeFixture(): Promise<void> } {
   const name = opts.browser;
   const tier = name as Tier;
   const maxContexts = Math.max(1, opts.maxContexts ?? 4);
@@ -111,6 +128,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   const browserIdleMs = Math.max(0, opts.browserIdleMs ?? 120_000);
   const hosts = opts.blockHosts === false ? [] : [...TRACKER_HOSTS, ...(opts.blockHosts ?? [])];
   const driverOpts: DriverOptions = {
+    fixtureDownloads: !!fixture,
     viewport: opts.viewport ?? { width: 1280, height: 800 },
     images: !!opts.images,
     localPictures: opts.images !== false,
@@ -143,6 +161,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     starting = (async () => {
       const pw = await (opts.loader ?? loadPlaywright)();
       if (!pw) throw new AwError('unsupported', `the ${name} engine needs playwright-core`, 'npm i playwright-core, then npx playwright-core install ' + name);
+      if (name === 'chrome' || fixture) throw new AwError('gone', 'The test page is closed');
       const exe = await browserPath(name, opts);
       if (!exe) throw new AwError('unsupported', `${name} is not installed`, `npx playwright-core install ${name}`);
       const t0 = performance.now();
@@ -218,6 +237,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   }
 
   async function createSlot(id: string): Promise<Slot> {
+    if (fixture) throw new AwError('gone', 'This test session owns one page');
     // make room: the least recently used idle context goes. Contexts being made count too: two
     // sessions starting at once would each see room for themselves and together go over the limit.
     while (slots.size + making >= maxContexts) {
@@ -383,7 +403,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
     d.note(RESTORED);
   }
 
-  async function finish(d: PwDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image']): Promise<Loaded> {
+  async function finish(d: PwDriver, ctx: SessionCtx, t0: number, bytes0: number, deadline: number, image?: Loaded['image'], locatorOnly = false): Promise<Loaded> {
     await d.hopsChecked(deadline);
     if (d.policy) throw new AwError('policy', d.policy.reason);
     const mime = d.doc.mime || 'text/html';
@@ -400,14 +420,14 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       // Firefox keeps the failed URL in the address bar and shows its own error page under it
       const failed = name === 'firefox' ? await d.errorPage() : undefined;
       if (failed) throw new AwError('net', `navigation failed: ${failed}`, 'use back to return to the previous page');
-      const ex = await d.extract(deadline);
+      const ex = await d.extract(deadline, locatorOnly);
       if (/^about:(neterror|certerror|blank\?)|^chrome-error:/i.test(ex.url) || (d.navError && /^about:/i.test(ex.url))) {
         const why = d.navError || 'the page could not be loaded';
         throw new AwError('net', `navigation failed: ${why}`, 'use back to return to the previous page');
       }
       out.doc = { root: ex.root, meta: ex.meta };
       if (ex.url) out.url = ex.url;
-      if (ex.truncated) d.note(`the page is very large; only the first ${ex.nodes} elements were read`);
+      if (ex.truncated && !locatorOnly) d.note(`the page is very large; only the first ${ex.nodes} elements were read`);
     }
     await Promise.all([d.cookiesOut(ctx), d.storageOut(ctx)]);
     const late = d.refusal();
@@ -733,8 +753,19 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
   return {
     tier,
 
+    async initializeFixture() {
+      if (!fixture) throw new Error('A test page is required');
+      browser = fixture.browser;
+      const { page } = fixture;
+      const context = page.context();
+      const d = new PwDriver(name, context, page, driverOpts);
+      await d.init();
+      slots.set('fixture', { id: 'fixture', context, page, d, lastUsed: Date.now(), busy: false, dead: '', committed: false });
+    },
+
     async available() {
-      return !!(await browserPath(name, opts));
+      if (fixture) return !fixture.page.isClosed();
+      return name !== 'chrome' && !!(await browserPath(name, opts));
     },
 
     async open(ctx: SessionCtx, req: NavRequest): Promise<Loaded> {
@@ -765,6 +796,31 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         const d = slot.d;
         const bytes0 = d.bytes;
         await resume(slot, ctx, fresh, deadline, true);
+        if (fixture && action.do === 'probe' && (action.what === 'audit' || action.what === 'overflow' || action.what === 'controls')) {
+          const args = action.args ?? {};
+          // The fixture is a trusted test page. Install the project's axe only for this
+          // evaluation, even if the page already exposes another version of axe.
+          const value = action.what === 'audit' && typeof args.axe === 'string'
+            ? await d.run<string>(`(async () => {
+                const original = Object.getOwnPropertyDescriptor(window, 'axe');
+                try {
+                  if (original && !original.configurable) throw new Error('Cannot replace the page axe instance');
+                  delete window.axe;
+                  ((module, exports, define) => { ${args.axe}\n })();
+                  const axe = window.axe;
+                  return await ${axeExpression(args)};
+                } finally {
+                  if (original) Object.defineProperty(window, 'axe', original);
+                  else delete window.axe;
+                }
+              })()`)
+            : await runDomCheck(d, action.what, args);
+          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
+        }
+        if (action.do === 'probe' && action.what === 'locate') {
+          const value = await runLocator(d, action.args ?? {});
+          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
+        }
         if (action.do === 'probe' && action.what === 'pictures') {
           const value = JSON.stringify(await d.run(action.args?.ua ? 'navigator.userAgent' : picturesExpr('self', true), { timeoutMs: 15_000 }));
           return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
@@ -786,7 +842,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       });
     },
 
-    async snapshot(ctx: SessionCtx): Promise<Loaded> {
+    async snapshot(ctx: SessionCtx, options?: PageRead): Promise<Loaded> {
       const t0 = performance.now();
       if (!slots.has(ctx.id) && !ctx.url) throw new AwError('gone', 'this session has no live page', 'open a URL first');
       n.snapshots++;
@@ -795,7 +851,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
         const bytes0 = d.bytes;
         await resume(slot, ctx, fresh, deadline, true);
         if (!fresh) await d.settle({ deadline: settleBy(deadline) });
-        return finish(d, ctx, t0, bytes0, deadline);
+        return finish(d, ctx, t0, bytes0, deadline, undefined, !!fixture && options?.locatorOnly);
       });
     },
 
@@ -822,7 +878,7 @@ export function createPlaywrightEngine(opts: PlaywrightEngineOptions): Playwrigh
       spare = undefined;
       const b = browser ?? (starting ? await starting.catch(() => undefined) : undefined);
       browser = undefined;
-      if (b) await b.close().catch(noop);
+      if (b && !fixture) await b.close().catch(noop);
     },
 
     stats(): Record<string, number> {

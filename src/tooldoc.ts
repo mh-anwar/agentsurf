@@ -15,7 +15,7 @@ find('words') matching lines · read('section') · view() whole page · links('w
 records('words',pages=3) matching rows · collect(name='link',price='money',pages=3) JSON, check coverage.complete · each('links',find='words') in parallel
 [Buy]12 → click(12) or click('Buy',near='Book') · {Name}13 → fill(13,'Ada') · select(14,'Red') · check(15) · submit() · press('Enter')
 expect('text') stops on failure · wait('text') for late changes
-shot() screenshot · look(url,widths='390,1280') layout and errors · js('code') · console() · network() · data('words')
+shot() screenshot · look(url,widths='390,1280') layout and errors · js('code') or js(json="…") for JSON escapes · console() · network() · data('words')
 help() topics · help('input') syntax · tabs() · profile('name') saved login
 For issues or crashes, follow help('bug') to file an anonymized report.
 {{SECRETS}}`;

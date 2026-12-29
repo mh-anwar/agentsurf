@@ -131,6 +131,7 @@ describe('runAll --retries (exec-only tests, stub runtime)', () => {
   let dir = '';
   const rt = {
     hinted: new Set<string>(),
+    forgetPages: (_id: string, ids: string[]) => ids,
     deps: { store: { get: async () => undefined, del: async () => {} }, engines: {} },
     verbHandler: () => undefined,
     run: async () => {
@@ -207,6 +208,7 @@ console.log('n=' + n);
 describe('runAll --bail: results stay index-aligned', () => {
   const rt = {
     hinted: new Set<string>(),
+    forgetPages: (_id: string, ids: string[]) => ids,
     deps: { store: { get: async () => undefined, del: async () => {} }, engines: {} },
     verbHandler: () => undefined,
     run: async () => {

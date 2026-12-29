@@ -1,0 +1,59 @@
+// The caller owns the browser. One fixture owns one isolated context and one agentsurf runtime.
+import type { Browser } from 'playwright-core';
+import type { SurfTest, SurfTestOptions } from './public.mjs';
+export type { SurfTest, SurfTestOptions } from './public.mjs';
+import { liveAssertion } from '../checks/expectloc.ts';
+import { createAgentsurf } from '../index.ts';
+import { createTestEngine } from '../engines/playwright/engine.ts';
+
+export async function createSurfTest(browser: Browser, options: SurfTestOptions = {}): Promise<SurfTest> {
+  const type = browser.browserType().name();
+  const tier = type === 'chromium' ? 'chrome' : type;
+  if (tier !== 'chrome' && tier !== 'firefox' && tier !== 'webkit') throw new Error('Unsupported browser');
+  const context = await browser.newContext({ ...options.context, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const engine = await createTestEngine(tier, browser, page);
+    const rt = await createAgentsurf({
+      browser: tier, store: 'memory:', cache: false, atlas: false,
+      ghost: false, lightpanda: false, chrome: false, firefox: false, webkit: false,
+      env: { AGENTSURF_ALLOW_PRIVATE: options.allowPrivate ? '1' : '0' },
+    }, engine);
+    // Recompile after external actions without navigating or discarding in-page state.
+    // Calls for one fixture are serialized by the runtime. Always query the live DOM,
+    // even if an input property changed without firing a DOM mutation.
+    let locatorOnly = false;
+    rt.deps.compactAssertions = true;
+    rt.deps.beforeProgram = async (rc, steps) => {
+      const limited = steps.every(liveAssertion);
+      locatorOnly = false;
+      rc.rec.engine = tier;
+      const loaded = await engine.snapshot(rc.ctx, { locatorOnly: limited });
+      rc.setPage(await rc.toPage(loaded, tier), { push: false });
+      locatorOnly = limited;
+    };
+    rt.hooks.push({
+      async end(rc, ok) {
+        if (!ok && locatorOnly && rc.rec.page) await rc.reread();
+      },
+    });
+    let closed = false;
+    return {
+      page, context,
+      async surf(program) {
+        if (closed || page.isClosed()) throw new Error('The test page is closed');
+        const result = await rt.run('fixture', program);
+        if (!result.ok) throw new Error(result.text);
+        return result.text;
+      },
+      async close() {
+        if (closed) return;
+        closed = true;
+        try { await rt.close(); } finally { await context.close(); }
+      },
+    };
+  } catch (error) {
+    await context.close().catch(() => {});
+    throw error;
+  }
+}

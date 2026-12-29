@@ -13,6 +13,7 @@ import { installHelpers, listenerProbe, seedStorage } from '../chrome/inpage.ts'
 import { CANVAS_NOTE, FONT_NOTE, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export interface DriverOptions {
+  fixtureDownloads?: boolean;
   viewport: { width: number; height: number };
   images: boolean;
   /** pages on this machine and private addresses have their pictures from the start */
@@ -389,6 +390,7 @@ export class PwDriver {
       const url = String(dl.url?.() ?? '');
       this.download = { url, name };
       this.loading = false;
+      if (this.opts.fixtureDownloads) return;
       void dl.cancel?.().catch(noop);
       this.note(`download blocked: ${name} (${clip(url, 160)})`);
     });
@@ -866,8 +868,10 @@ export class PwDriver {
     throw last instanceof AwError ? last : new AwError('internal', 'the page kept navigating while it was being used');
   }
 
-  async extract(deadline: number): Promise<Extracted> {
-    const opts = JSON.stringify({ layout: true, probe: this.opts.probe ? this.probeName : undefined });
+  async extract(deadline: number, locatorOnly = false): Promise<Extracted> {
+    // Live locator assertions query the DOM directly. Keep document metadata and the
+    // body itself, without transferring every descendant to the Node process.
+    const opts = JSON.stringify({ layout: true, maxNodes: locatorOnly ? 1 : undefined, probe: this.opts.probe ? this.probeName : undefined });
     let last: unknown;
     for (let i = 0; i < 4; i++) {
       try {

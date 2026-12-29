@@ -63,7 +63,9 @@ export interface SessionRecord {
   earlier?: import('./engines/chrome/page.ts').Problem[];
   /** the site whose published tools (WebMCP) this session was told of */
   toldTools?: string;
-  /** a sign-in was just loaded: the next page says so if none of its cookies are for that page's host */
+  /** Exact origins seeded with a saved profile's localStorage. Ordinary page storage never opts in. */
+  profileStorage?: string[];
+  /** A sign-in was just loaded: check the next page against its cookies and stored data. */
   profileCheck?: { name: string; domains: string[] };
   /** pages left by back(), most recent last, for forward() */
   forward?: string[];

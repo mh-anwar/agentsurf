@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { lightpandaDisabled, lightpandaServer, serveArgs, startLightpanda, type LightpandaProcess } from '../src/engines/lightpanda/index.ts';
+import { findLightpanda, LIGHTPANDA_VERSION, lightpandaDisabled, lightpandaServer, serveArgs, startLightpanda, type LightpandaProcess } from '../src/engines/lightpanda/index.ts';
 import { AwError } from '../src/types.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-lightpanda.cjs', import.meta.url));
@@ -263,9 +263,9 @@ test('the child does not outlive a parent that was SIGKILLed, and its socket dir
 // ───────────────────────────── the real binary, when present ─────────────────────────────
 
 const REAL = (() => {
-  const env = process.env.AGENTSURF_LIGHTPANDA;
-  if (env && !lightpandaDisabled(process.env) && existsSync(env)) return env;
-  const cached = join(homedir(), '.cache', 'agentsurf-lightpanda', '1.0.7', 'lightpanda-x86_64-linux');
+  const bin = findLightpanda();
+  if (bin || process.env.AGENTSURF_LIGHTPANDA) return bin?.path;
+  const cached = join(homedir(), '.cache', 'agentsurf-lightpanda', LIGHTPANDA_VERSION, 'lightpanda-x86_64-linux');
   return process.platform === 'linux' && process.arch === 'x64' && existsSync(cached) ? cached : undefined;
 })();
 

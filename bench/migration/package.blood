@@ -1,0 +1,5 @@
+Package {
+    name: "align"
+    version: "0.1.0"
+    entry: "align.main"
+}

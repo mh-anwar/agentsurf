@@ -9,6 +9,52 @@ view of the result. There are no pixels anywhere in the default path.
 This document is the contract every module builds against. The type definitions it refers to are
 in [`src/types.ts`](../src/types.ts) and [`src/tree.ts`](../src/tree.ts).
 
+## Native sessions and driver boundaries
+
+The package root exports `createSurf` and `steps`. Importing the builder loads only its
+serializer and validation helpers. Creating a pool loads the runtime. Static HTTP reads
+can finish before a browser driver is initialized. The [build check](../scripts/check-entrypoints.mjs)
+follows static imports across shared chunks and rejects an eager runtime in the builder or
+eager browser engines in the CLI or native entry. The package smoke test checks the installed
+dependency tree in a fresh project.
+
+A pool owns one in-memory runtime. A session has an ordered queue and a private record.
+A fork copies only the saved cookies and origin-keyed local storage at its position in that
+queue. It gets a new ID and independent approval state. A server can still invalidate a
+cookie used by two forks. Closing a session drains earlier commands, releases browser pages
+and deletes the record. Closing the pool drains all sessions and closes its engines.
+
+| Work | First implementation | When more is loaded |
+| --- | --- | --- |
+| Build a typed program | Immutable step builder | Execution submits one bounded DSL program |
+| Static document or form | HTTP and HTML compiler | Automatic sessions can escalate for scripts or interaction |
+| [Simple text updates](GUIDE.md#built-in-text-updates) | Bounded selector and expression parser over the HTTP document | Unsupported documents follow normal engine selection |
+| Lightweight scripts | Ghost, our own page engine | Layout and pixels require Chrome |
+| Browser interaction | AgentSurf's CDP transport and page driver | An isolated context starts when a page is needed |
+| Existing Playwright handles, Firefox or WebKit | Optional Playwright adapter | Requires separate driver and browser installation |
+
+A named native engine disables other script engines. In particular, `engine: 'wire'`
+disallows a Chrome launch even if the program asks for it. A missing requested driver
+fails during pool creation. Browser launches in the native API require the sandbox.
+Explicitly configured Chrome viewports select Chrome from the first page.
+
+Repeated short interactive sessions can leave one blank, isolated context ready for the next
+session for up to five seconds on an idle local Chrome. No site request is issued to prepare it.
+This costs one renderer briefly. A single visit, an HTTP-only workflow, a shared browser or a
+remote debugging endpoint does not trigger this optimization.
+
+The [text reader](../src/engines/text/document.ts) verifies a whole document
+and its target elements before requesting data. The HTTP engine owns the
+connection pool, request limits, session jar and deadline. The reader produces
+only text nodes. Once it consumes the document's sole script, the resulting
+snapshot has no pending scripts, so a later search miss cannot trigger replay.
+The browser ladder remains available for scripts outside that grammar.
+See [engine comparisons](../bench/text/README.md) and the
+[language experiment](../bench/migration/README.md).
+
+See the [typed API](GUIDE.md#native-typescript-sessions), [step builder](STEPS.md),
+[scripted account benchmarks](../bench/native/README.md) and [verification scope](VERIFICATION.md).
+
 ## Why it exists
 
 Design motivations, informed by historical measurements (sources in the README):
@@ -31,7 +77,7 @@ and [benchmark evidence](../bench/RESULTS.md) before making performance or featu
 
 | Layer | What it does | Where |
 |---|---|---|
-| Engines | Load a page cheapest first: `wire` (HTTP, no JS), then one *light slot* (`ghost`: JS + DOM, no pixels, virtual time; or the optional `lightpanda`, same idea in a separate binary), then a real browser (`chrome` over raw CDP, or firefox/webkit) | `src/net`, `src/engines` |
+| Engines | Load a page cheapest first: `wire` (HTTP, no JS), then one *light slot* (`ghost`: our own JS + DOM engine, no pixels, virtual time; or the optional `lightpanda`, same idea in a separate binary), then a real browser (`chrome` over raw CDP, or firefox/webkit) | `src/net`, `src/engines` |
 | Compiler | Any document → a `Page`: a flat list of `Block`s with inline actionables (`Act`) | `src/parse.ts`, `src/compile.ts`, `src/readers` |
 | Renderer | `Page` → bounded text. Stable numeric refs, "never show the same line twice", `find` | `src/render.ts` |
 | Programs | The mini-language: several steps per call, fan-out, extraction, expectations | `src/dsl.ts`, `src/runtime.ts`, `src/extract` |
@@ -81,16 +127,13 @@ one tier up **only if the request was a GET**. A step that needs scripting (an `
 `js: true`) from the wire tier re-opens the current page one tier up, again only if that page was
 reached by GET. A POST result is never replayed; the runtime fails loudly instead.
 
-**Agent reads.** A program of text reads can use an installed Lightpanda when scripts are needed.
-`RunCtx.lightRead()` checks the program, session identity, engine selection and network configuration.
-An eligible read also skips speculative browser startup. The [routing benchmark](../bench/lightpanda/routing.ts)
-compares this path to the same work with Lightpanda disabled and with full browsers disabled.
+**Agent reads.** A program of text reads uses `ghost` when scripts are needed. `RunCtx.lightRead()` checks the
+program, session identity, engine selection and network configuration. An eligible read also skips speculative
+browser startup. Lightpanda is only used when it is asked for.
 
-Other interactive calls generally go from HTTP straight to a full browser. In the
-[first-open study](research/FIRST-OPEN.md), trying ghost before Chrome delayed many reads.
-Ghost keeps its place without a browser, when the browser's contexts are two thirds taken
-(`Engine.crowded`), in the user's own browser and in test runs. Setting `AGENTSURF_LIGHT` explicitly
-selects the light engine for eligible sessions.
+Other interactive calls generally go from HTTP straight to a full browser. Ghost keeps its place without a browser,
+when the browser's contexts are two thirds taken (`Engine.crowded`), in the user's own browser and in test runs.
+Setting `AGENTSURF_LIGHT` explicitly selects the light engine for eligible sessions.
 
 **One request for the page.** `wire` hands the HTML it fetched to the next engine (`NavRequest.have`), which
 answers its first document request with it. Not a bot wall, a challenge, a status other than 200, a page of a session with
@@ -101,6 +144,15 @@ page that comes out blank or as a wall is asked for once more by the browser its
 **Head start.** When the atlas, or the short list of measured public sites in `src/atlas/prior.ts`, says a page
 probably needs the browser, it is started while `wire` is still asking. A blank page nobody took within a minute is
 closed again, and the browser with it. Nothing else starts a browser ahead of need.
+
+**Planning a browser read.** For a web URL in automatic mode, the [planner](../src/navigation.ts)
+scans from the open through known same-page steps. An upcoming screenshot, layout check,
+live locator, coordinate action, performance measurement or diagnostic assertion can start the
+navigation directly in Chromium. Engine pins, explicit light-engine choices, other configured
+browsers and attached profiles keep their normal routing. An unknown instruction, another
+navigation, a tab switch or a profile change ends the scan. The runtime counts the reason
+(for example, `planned_pixels`) and leaves these loads out of the site's engine history.
+Every step still checks its own capabilities. A separate call can still require reopening a page.
 
 **Capabilities.** Each engine declares `EngineCaps` (`src/types.ts`): `pixels`, `layout`, `coords`,
 `upload`, `download`, `emulate`, `intercept`, `pdf`. A missing cap is `false`; a browser without
@@ -123,8 +175,7 @@ identity may be dropped when another presents it. These sessions use `ghost` or 
 its try time, out of memory, a bot wall, a script challenge). Escalation skips that engine on those
 origins and goes to the browser. An origin that is a misfit for `ghost` is not one for
 `lightpanda`: `ghost` is judged on page weight (`ghostUnfit`: script count and bytes), `lightpanda`
-only on a script challenge (HTTP 202 with scripts) up front, because it is not slow on large
-bundles the way jsdom is. `AGENTSURF_GHOST_TRY_MS` / `AGENTSURF_LIGHTPANDA_TRY_MS` set how long each
+only on a script challenge (HTTP 202 with scripts) up front. `AGENTSURF_GHOST_TRY_MS` / `AGENTSURF_LIGHTPANDA_TRY_MS` set how long each
 gets.
 
 The top rung is a *real browser*: `chrome` (raw CDP, the default), or `firefox` / `webkit` (driven
@@ -136,6 +187,31 @@ so their output is identical. If a real browser is shown a bot wall (`browserWal
 installed browser. Playwright does not route redirect hops, so the firefox/webkit engines check a
 hop as the browser follows it and retire the page if the guard refuses it (chrome refuses the hop
 before it is sent).
+
+### The ghost engine and its DOM
+
+Each live page is a child process under Node's permission model (`child.ts`), with a heap limit, a CPU budget per task
+and no network of its own: every request goes to the parent (`engine.ts`), which applies the guard, cookies and CORS.
+Inside it the page gets a V8 context of its own, and `own.ts` evaluates our DOM **in that context**: `dom/events`,
+`nodes`, `select`, `parse`, `css`, `html`, `forms`, `window`, `xpath`, `page`, then `surface.ts` (fetch, observers, timers).
+
+- The page's global is a plain V8 global (`vm.constants.DONT_CONTEXTIFY`), not an object behind interceptors. In a loop
+  over a global variable that is about 250 times faster.
+- DOM objects are the page's own objects. There are no wrappers to cross on each call, and nothing of the page process's
+  realm for a page to hold: only primitives and copied bytes pass through `host` (`test/ghost.isolation.test.ts`).
+- A waiting process has the next page's context built already, so a page does not wait for it.
+- State on nodes sits under symbols, live collections are computed when read and kept until the tree changes (`K.ver`),
+  selectors are compiled once, and the cascade is indexed by id, class and tag.
+- The parent checks the shape, size and rate of every message before it touches a session, owns the cookie jar, and
+  applies the guard to each redirect. A page over a limit ends its own session only.
+- What this is not: an operating-system sandbox. The V8 context and Node's permissions are layers. Direct network
+  access is denied to the process by Node 25 and later only, and native memory is outside the heap limit.
+- There is no layout. The extractor judges off-screen and clipped text from the computed style (`cascade` in
+  `src/inpage/extract.ts`), container size queries are asked of the window, and observers report everything visible.
+
+`AGENTSURF_GHOST_DOM=jsdom` runs the same engine on jsdom, from a source checkout only, to compare the two
+([bench/apps](../bench/apps/README.md)). How the parts of the DOM fit
+together is in [its contract](../src/engines/ghost/dom/CONTRACT.md).
 
 ### The lightpanda engine
 
@@ -262,3 +338,18 @@ src/helper/        the background process that keeps pages open between `agentsu
 bench/sites/       local fixture web ("the farm") with ground truth
 bench/baselines/   other tools, installed and wrapped for comparison
 ```
+
+### Readiness and identity on first navigation
+
+An interactive `open(url); expect('visible text')` can use an installed Lightpanda for
+a text-only read. A loaded page with idle networking, a quiet DOM and no busy indicator can
+end its wait early when a bounded text sample contains the requested phrase. The phrase stays
+in the runtime. The normal assertion still runs on the compiled page. A missing sample falls
+back to the ordinary wait. Negative assertions, counts, tests and programs with later actions
+keep the ordinary readiness rules.
+
+Loading a profile invalidates same-page reuse. On the exact origins with imported localStorage,
+automatic navigation starts in a script engine so the application can restore the account.
+A cookie-only profile can still use HTTP. An explicitly pinned HTTP session gets a warning
+when it cannot apply stored data. A loaded profile can be expired. Verify the account on a
+protected page before acting.

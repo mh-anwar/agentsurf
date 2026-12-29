@@ -932,6 +932,7 @@ const no = (why: string): never => {
 type Env = Map<string, Val>;
 
 interface Ctx {
+  navigationWrappers: Set<string>;
   src: string;
   file: string;
   cwd: string;
@@ -1063,6 +1064,13 @@ function evalNode(n: Node, env: Env, ctx: Ctx): Val {
       if (o.k === 'arr' && i.k === 'num' && o.items[i.v]) return o.items[i.v];
       if (o.k === 'obj' && (i.k === 'str' || i.k === 'num') && String(i.v) in o.props) return o.props[String(i.v)];
       return no('an index');
+    }
+    case 'new': {
+      if (n.callee.t !== 'id' || n.callee.name !== 'RegExp' || env.has('RegExp') || !n.args.length || n.args.length > 2) return no('a constructor');
+      const source = evalNode(n.args[0], env, ctx);
+      const flags = n.args[1] && evalNode(n.args[1], env, ctx);
+      if (source.k !== 'str' || source.v.includes('${') || (flags && flags.k !== 'str')) return no('a dynamic pattern');
+      return pattern(source.v, flags?.v ?? '');
     }
     case 'fn': return { k: 'fn', node: n };
     case 'call': return evalCall(n, env, ctx);
@@ -1379,12 +1387,19 @@ function nameArg(t: Text, patterns: boolean): string {
 
 /** in='…': a locator as the scope of a step */
 function scopeOf(l: Loc): string {
-  if (l.scope) return no('a scope inside a scope');
+  const part = scopePart(l);
+  if (part.includes(' >> ')) return no('ambiguous scope');
+  return l.scope ? `${scopeOf(l.scope)} >> ${part}` : part;
+}
+
+function scopePart(l: Loc): string {
+  if (l.level !== undefined || l.states || l.exact) return no('unsupported scope options');
   if (l.nth !== undefined || l.last) return no('first()/nth()/last() on a scope');
   if (l.by === 'role') {
     const role = (l.value as { s: string }).s;
     if (l.name && l.hasText) return no('a scope with both name and hasText');
-    const name = l.name ? nameArg(l.name, false) : l.hasText ? nameArg(l.hasText, false) : undefined;
+    const text = l.name ?? l.hasText;
+    const name = text?.re ? regexArg(text) : text?.s;
     return name === undefined ? role : `${role}:${name}`;
   }
   if (l.hasText) return no('filter({ hasText }) on a scope that is not a role');
@@ -1487,22 +1502,24 @@ function expectTarget(l: Loc): { pos?: string; opts: [string, Arg][]; plainText:
   return { opts, plainText: false };
 }
 
-/** toHaveURL('/login') / toHaveURL(/\/login/) / toHaveURL('**\/items/*') as expect(url=…) */
-function urlPattern(v: Val): string {
-  if (v.k === 're') {
-    if (v.flags.replace(/[iu]/g, '')) return no('a URL pattern with flags');
-    const plain = reLiteral(v.src, { anchors: true });
-    if (plain !== undefined) return plain;
-    // common pieces of a URL pattern as a glob: \d+, [^/]+, .*, .+, \w+
-    let g = v.src.replace(/^\^/, '').replace(/\$$/, '');
-    g = g.replace(/\\d[+*]|\[\^\/\][+*]|\.\*|\.\+|\\w[+*]|\[0-9\][+*]|\[a-z0-9-\][+*]/gi, '\u0000');
-    const lit2 = reLiteral(g);
-    if (lit2 === undefined) return no(`the URL pattern /${v.src}/`);
-    const glob = lit2.replace(/\u0000/g, '*');
-    return glob.startsWith('/') || glob.startsWith('*') || /^https?:/.test(glob) ? glob : `*${glob}*`;
+// Compile only a constant pattern, never evaluate a spec expression or run the regex.
+function pattern(src: string, flags: string): Extract<Val, { k: 're' }> {
+  if (/[^imsu]/.test(flags)) return no('unsupported regex flags');
+  try {
+    const re = new RegExp(src, flags);
+    return { k: 're', src: re.source, flags: re.flags };
+  } catch {
+    return no('invalid regular expression');
   }
-  const s = str(v, 'a URL');
-  return s.replace(/\*\*/g, '*');
+}
+
+function regexArg(v: { src: string; flags: string }): string {
+  const re = pattern(v.src, v.flags);
+  return `/${re.src}/${re.flags}`;
+}
+
+function urlOption(v: Val): [string, string] {
+  return v.k === 're' ? ['url_regex', regexArg(v)] : ['url', str(v, 'a URL').replace(/\*\*/g, '*')];
 }
 
 // ───────────────────────────── translation ─────────────────────────────
@@ -1734,6 +1751,12 @@ class Translator {
   /** one call statement as lines; undefined (or Unsupported) when it is not something agentsurf has */
   call(n: Extract<Node, { t: 'call' }>, env: Env, meta: TestMeta): Line[] | undefined {
     const c = n.callee;
+    if (c.t === 'id' && this.ctx.navigationWrappers.has(c.name)) {
+      if (n.args.length !== 2 || evalNode(n.args[0], env, this.ctx).k !== 'page') return no('a navigation wrapper');
+      const url = evalNode(n.args[1], env, this.ctx);
+      if (url.k !== 'str' && !(url.k === 'var' && !url.num)) return no('a route');
+      return [{ k: 'step', text: step('open', [str(url)]) }];
+    }
     if (c.t !== 'member') return undefined;
     const S = (text: string): Line[] => [{ k: 'step', text }];
     const N = (text: string): Line[] => [{ k: 'note', text }];
@@ -1805,7 +1828,7 @@ class Translator {
           }
           return S(step('emulate', [], e));
         }
-        case 'waitForURL': return S(step('expect', [], [['url', urlPattern(a[0])]]));
+        case 'waitForURL': return S(step('expect', [], [urlOption(a[0] ?? no('a URL'))]));
         case 'waitForSelector': {
           const loc = selectorLoc(str(a[0], 'a selector'));
           const o = opts(1);
@@ -1853,7 +1876,7 @@ class Translator {
   helperCall(n: Extract<Node, { t: 'call' }>, env: Env): { lines: Line[]; value?: Val } | undefined {
     if (n.callee.t !== 'id') return undefined;
     const h = env.get(n.callee.name);
-    if (h?.k !== 'helper' || this.depth > 4) return undefined;
+    if (this.ctx.navigationWrappers.has(n.callee.name) || h?.k !== 'helper' || this.depth > 4) return undefined;
     const args = n.args.map((a): Val => {
       try {
         return a.t === 'spread' ? { k: 'opaque', why: 'spread' } : evalNode(a, env, this.ctx);
@@ -2048,6 +2071,26 @@ class Translator {
         return `# (${this.src(n)}: expect(same='${holder.same}') above compares them, over every test of the run that records '${holder.same}')`;
       }
     }
+    // Recognize just the horizontal overflow expression, including its parameter bindings.
+    // Other evaluate callbacks must remain visible as TODOs.
+    if (m === 'toBeLessThanOrEqual' && !negate && sn?.t === 'await' && sn.arg.t === 'call') {
+      const { callee, args } = sn.arg;
+      const fn = args[0];
+      if (callee.t !== 'member' || callee.prop !== 'evaluate' || args.length !== 1 || fn?.t !== 'fn' ||
+          fn.params.length !== 1 || fn.params[0].t !== 'pid' || n.args.length !== 1) return no('an evaluated value');
+      const param = fn.params[0].name;
+      const body = Array.isArray(fn.body) ? fn.body.length === 1 && fn.body[0].t === 'ret' ? fn.body[0].arg : undefined : fn.body;
+      const width = (x: Node, prop: string) => x.t === 'member' && x.obj.t === 'id' && x.obj.name === param && x.prop === prop;
+      if (body?.t !== 'bin' || body.op !== '-' || !width(body.l, 'scrollWidth') || !width(body.r, 'clientWidth')) return no('a different measurement');
+      const target = evalNode(callee.obj, env, this.ctx);
+      const limit = evalNode(n.args[0], env, this.ctx);
+      if (target.k !== 'loc' || limit.k !== 'num' || !Number.isSafeInteger(limit.v) || limit.v < 0) return no('an overflow threshold');
+      const t = expectTarget(target.loc);
+      if (t.plainText || target.loc.by === 'text' || target.loc.hasText) return no('overflow on a text match');
+      const opts: [string, Arg][] = [...t.opts, ['overflow_px', limit.v]];
+      if (soft) opts.push(['soft', 1]);
+      return step('expect', t.pos === undefined ? [] : [t.pos], opts);
+    }
     const subject = evalNode(obj.args[0] ?? no('expect()'), env, this.ctx);
     const a = n.args.map((x) => (x.t === 'spread' ? no('spread') : evalNode(x, env, this.ctx)));
     const tail: [string, Arg][] = [];
@@ -2064,7 +2107,7 @@ class Translator {
         case 'toHaveURL':
           if (negate) return no('not.toHaveURL');
           takeOpts(a[1]);
-          return step('expect', [], [['url', urlPattern(a[0] ?? no('a URL'))], ...tail]);
+          return step('expect', [], [urlOption(a[0] ?? no('a URL')), ...tail]);
         case 'toHaveTitle': {
           if (negate) return no('not.toHaveTitle');
           takeOpts(a[1]);
@@ -2471,9 +2514,9 @@ class Converter {
 }
 
 /** Translate a Playwright Test spec into an agentsurf test file. */
-export function convertPlaywright(source: string, opts: { file?: string; cwd?: string } = {}): ConvertResult {
+export function convertPlaywright(source: string, opts: { file?: string; cwd?: string; navigationWrappers?: string[] } = {}): ConvertResult {
   const file = resolve(opts.cwd ?? process.cwd(), opts.file ?? 'spec.ts');
-  const ctx: Ctx = { src: source, file, cwd: opts.cwd ?? process.cwd(), fixtures: new Map(), fixtureDefs: new Map(), modules: new Map() };
+  const ctx: Ctx = { navigationWrappers: new Set(opts.navigationWrappers), src: source, file, cwd: opts.cwd ?? process.cwd(), fixtures: new Map(), fixtureDefs: new Map(), modules: new Map() };
   const env: Env = new Map();
   const conv = new Converter(ctx, { file, src: source, env });
   let stmts: Stmt[];

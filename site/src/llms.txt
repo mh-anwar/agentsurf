@@ -34,6 +34,8 @@ expectations and write receipts. Verify the resulting page before treating a wri
 
 ## Install
 
+For a local trial, run `npx -y agentsurf demo` and check for `Saturday 10 am to 4 pm`. Only run setup when asked to install. Preview the affected clients with `npx -y agentsurf setup --dry-run`.
+
 - [Instructions for an agent]({{site}}install.md): the steps to install it for your user
 - [Instructions for people]({{site}}install/): each client, options, checking and undoing
 - [Checked install commands]({{repo}}/blob/main/docs/INSTALL.md)

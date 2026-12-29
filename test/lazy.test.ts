@@ -138,6 +138,20 @@ test('a lazy click returns without reading the page, and the run shows no view',
   assert.doesNotMatch(r.text, /Home/, 'no view rendered while the page is unread');
 });
 
+test('closing a session drops only its pending page snapshots, even before catch-up', async t => {
+  const { rt } = setup(PAGE);
+  t.after(() => rt.close());
+  for (const id of ['member', 'member2']) {
+    assert.equal((await rt.run(id, "open('http://app.test/')")).ok, true);
+    assert.equal((await rt.run(id, "click('Save')", { lazy: true })).ok, true);
+  }
+  assert.deepEqual([...rt.prePages.keys()], ['member', 'member2']);
+  await rt.letGo('member');
+  assert.deepEqual([...rt.prePages.keys()], ['member2']);
+  await rt.close();
+  assert.equal(rt.prePages.size, 0);
+});
+
 test('without lazy= the same click settles and reads as before', async () => {
   const { chrome, run } = setup(PAGE);
   await run("open('http://app.test/')");

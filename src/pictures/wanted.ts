@@ -5,7 +5,7 @@ import type { Step } from '../dsl.ts';
 import { PICTURE_JS } from '../engines/pictures.ts';
 
 const PIXELS = new Set(['shot', 'look', 'overflow', 'audit', 'record']);
-const CHECKS = ['overflow', 'no_overflow', 'audit', 'axe'];
+const CHECKS = ['overflow', 'overflow_px', 'no_overflow', 'audit', 'axe'];
 
 export function wantsPictures(steps: Step[]): boolean {
   return steps.some((s) => PIXELS.has(s.verb) || (s.verb === 'expect' && CHECKS.some((k) => s.opts[k] !== undefined)) || ((s.verb === 'js' || s.verb === 'peek') && PICTURE_JS.test(String(s.args[0] ?? ''))));
