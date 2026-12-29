@@ -11,6 +11,15 @@ if (have[0] < need[0] || (have[0] === need[0] && have[1] < need[1]) || (have[0] 
   );
   process.exit(1);
 }
+// Reuse V8's compilation of the bundled modules across CLI and stdio launches.
+// Honour Node's cache settings. A missing or unwritable home must not prevent startup.
+if (!process.env.NODE_COMPILE_CACHE && !process.env.NODE_DISABLE_COMPILE_CACHE) {
+  try {
+    const home = process.getBuiltinModule('node:os').homedir();
+    const dir = process.getBuiltinModule('node:path').join(home, '.cache', 'agentsurf');
+    process.getBuiltinModule('node:module').enableCompileCache(dir);
+  } catch {}
+}
 // `agentsurf run` first asks the helper that keeps pages open (client.mjs, a small file); main.mjs is loaded only if it is needed
 const quick = process.argv.includes('run')
   ? import('./client.mjs')
