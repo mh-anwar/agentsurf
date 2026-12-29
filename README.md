@@ -133,7 +133,21 @@ There's also a Claude Code plugin and one-click links for Cursor and VS Code: [a
 
 Import [`createSurf`](docs/GUIDE.md#native-typescript-sessions) from `agentsurf` to run steps from Node.
 It starts with HTTP and speaks Chrome DevTools Protocol directly when a browser is needed.
-A standard install includes no Playwright packages.
+A standard install includes no Playwright packages. The [typed steps builder](docs/STEPS.md)
+quotes dynamic inputs and batches a workflow into one call.
+
+```ts
+import { createSurf, steps } from 'agentsurf';
+
+const pool = await createSurf({ allowPrivate: true });
+try {
+  const session = pool.newSession();
+  const result = await session.surf(steps().open('http://127.0.0.1:3000/').expectText('Notes'));
+  console.log(result);
+} finally {
+  await pool.close();
+}
+```
 
 For suites that need Playwright page handles, install `playwright-core` separately.
 Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or

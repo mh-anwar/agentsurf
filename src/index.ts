@@ -13,6 +13,20 @@ import { mineEmbedded, readBody } from './readers/index.ts';
 import { search, toBlocks } from './search/index.ts';
 import { AwError, type Atlas, type Engine, type Store, type Tier } from './types.ts';
 
+import { register as registerExtract } from './extract/index.ts';
+import { register as registerChecks } from './checks/index.ts';
+import { register as registerPrograms } from './programs/index.ts';
+import { register as registerSchedule } from './schedule/index.ts';
+import { register as registerSitemap } from './sitemap/index.ts';
+import { register as registerExtractPages } from './extract/pages.ts';
+import { register as registerPictures } from './pictures/index.ts';
+import { register as registerDocs } from './docs/index.ts';
+import { register as registerLooks } from './looks.ts';
+import { register as registerPagedata } from './pagedata/index.ts';
+import { register as registerNextstep } from './nextstep.ts';
+import { register as registerArchive } from './archive.ts';
+import { register as registerSitemem } from './sitemem/index.ts';
+
 export interface AgentsurfConfig extends RuntimeOptions {
   /** store URL (memory:, file:/path, sqlite:/path, redis://…, tiered+…) or a Store. Default: sqlite in ~/.agentsurf */
   store?: string | Store;
@@ -269,20 +283,20 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
     },
   });
 
-  // verb packs (literal import paths, so the bundler includes them)
-  (await import('./extract/index.ts')).register(rt);
-  (await import('./checks/index.ts')).register(rt, env);
-  (await import('./programs/index.ts')).register(rt, env);
-  (await import('./schedule/index.ts')).register(rt, env);
-  (await import('./sitemap/index.ts')).register(rt);
-  (await import('./extract/pages.ts')).register(rt); // after sitemap: both wrap collect
-  (await import('./pictures/index.ts')).register(rt, env);
-  (await import('./docs/index.ts')).register(rt);
-  (await import('./looks.ts')).register(rt);
-  (await import('./pagedata/index.ts')).register(rt); // after extract: wraps find and records
-  (await import('./nextstep.ts')).register(rt); // after pagedata: the page's own data goes first
-  (await import('./archive.ts')).register(rt); // after checks and docs: wraps the steps that fill in forms
-  if (atlas) (await import('./sitemem/index.ts')).register(rt, env);
+  // Register in order. Several packs wrap verbs installed by earlier ones.
+  registerExtract(rt);
+  registerChecks(rt, env);
+  registerPrograms(rt, env);
+  registerSchedule(rt, env);
+  registerSitemap(rt);
+  registerExtractPages(rt); // after sitemap: both wrap collect
+  registerPictures(rt, env);
+  registerDocs(rt);
+  registerLooks(rt);
+  registerPagedata(rt); // after extract: wraps find and records
+  registerNextstep(rt); // after pagedata: the page's own data goes first
+  registerArchive(rt); // after checks and docs: wraps the steps that fill in forms
+  if (atlas) registerSitemem(rt, env);
   return rt;
 }
 

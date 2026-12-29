@@ -1,3 +1,6 @@
+import type { SurfSteps } from './steps.mjs';
+export * from './steps.mjs';
+
 export interface SurfOptions {
   /** Start with HTTP unless a browser is needed, or start directly in Chrome. */
   engine?: 'auto' | 'chrome';
@@ -8,7 +11,7 @@ export interface SurfOptions {
 }
 export interface SurfSession {
   /** Calls on one session run in order. A failed step rejects with the diagnostic. */
-  surf(program: string): Promise<string>;
+  surf(program: string | SurfSteps): Promise<string>;
   /** Drain pending calls, dispose pages and forget the session. */
   close(): Promise<void>;
 }
