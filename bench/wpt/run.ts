@@ -66,7 +66,7 @@ function eligible(file: string) {
   if (file.startsWith('css/css-cascade/') && !/parsing|syntax|cssom|invalid-name/.test(file)) return false;
   const src = read(file).toString();
   if (file.endsWith('.html') || file.endsWith('.htm')) {
-    if (!src.includes('/resources/testharness.js')) return false;
+    if (!src.includes('/resources/testharness.js') || src.includes('resources/test.js" data-run-type=')) return false;
   } else if (/META:\s*global=/.test(src) && !/META:\s*global=.*\bwindow\b/.test(src)) return false;
   return !/testdriver|test_driver|\.py\b|\.sub\.js|\b(?:SharedWorker|Worker|WebSocket|EventSource|XMLHttpRequest)\s*\(|window\.open\s*\(|<iframe\b|createElement\(['"]iframe|\b(?:offset|client|scroll)(?:Width|Height|Left|Top)|get(?:BoundingClientRect|ClientRects)\(/i.test(
     src,
@@ -82,7 +82,7 @@ const files = groups
 const callback = `
 ;setup({output:false});
 add_completion_callback((tests, status) => sessionStorage.setItem('__wpt', JSON.stringify({
-  status: String(status.status), tests: tests.map(t => t.status === 0 ? [t.name,0] : [t.name,t.status,String(t.message).slice(0,240)])
+  status: String(status.status) + (status.message ? ' ' + String(status.message).slice(0,240) : ''), tests: tests.map(t => t.status === 0 ? [t.name,0] : [t.name,t.status,String(t.message).slice(0,240)])
 })));
 `;
 const server = createServer((req, res) => {
@@ -109,8 +109,11 @@ const server = createServer((req, res) => {
 await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
 const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
 async function run(file: string): Promise<Result> {
-  const url = origin + '/' + file;
-  let html = Buffer.from(await (await fetch(url)).arrayBuffer());
+  const path = origin + '/' + file;
+  let html = Buffer.from(await (await fetch(path)).arrayBuffer());
+  // Some files select the configuration entirely from location.search.
+  const variant = /<meta\s+name=["']?variant["']?\s+content=["']([?#][^"']*)/i.exec(html.toString())?.[1];
+  const url = path + (variant || '');
   if (file.endsWith('.js')) {
     const scripts = [...html.toString().matchAll(/^\/\/\s*META:\s*script=(\S+)/gm)].map((m) => m[1]);
     html = Buffer.from(
@@ -132,8 +135,11 @@ async function run(file: string): Promise<Result> {
         ...['src', 'node_modules', 'package.json'].map((p) => '--allow-fs-read=' + resolve(p)),
       ],
     });
+    let settled = false;
     const timer = setTimeout(() => finish('timeout'), timeout);
     function finish(status: string, tests: Result['tests'] = []) {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       child.kill('SIGKILL');
       done({ file, status, tests });
@@ -141,6 +147,7 @@ async function run(file: string): Promise<Result> {
     child.once('exit', (code) => finish('exit ' + code));
     child.on('error', (e) => finish(String(e)));
     child.on('message', async (m: any) => {
+      if (!m || settled) return;
       if (m.t === 'ready')
         child.send({
           t: 'load',

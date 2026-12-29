@@ -18,7 +18,8 @@ success. A missing completion callback is a page error, never a passing test.
 This is a single-window sample, not the WPT server. Discovery uses source filters
 to skip obvious layout, driver, worker, server-script and frame dependencies.
 It runs HTML and window-compatible .any.js / .window.js tests with META scripts
-in classic scripts, once at the default URL. No variants, generated headers,
+in classic scripts. It uses the first declared HTML query or hash variant when
+present. There are no additional variants, generated headers,
 HTTPS, secondary origins or workers. Some dependencies are indirect, so check
 the harness status and reproduce failures before attributing them to the DOM.
 Counts include reported subtests even on incomplete harnesses. A few generated
