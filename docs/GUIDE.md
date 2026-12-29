@@ -42,6 +42,19 @@ prints the tool definition, and `agentsurf serve` takes calls over HTTP (below).
 A run that fails exits with 1 and repeats its failure as the last line (`failed: click('Pay') — nothing clickable matches …`);
 when its output goes into a pipe the line is also on stderr, so `| head`, `| tail` and `| grep` do not hide it.
 
+### Check the result in code
+
+`agentsurf run --json` includes an `evidence` array when there are observations to report. The runtime option
+is `{ evidence: true }`. Steps are numbered from 1. A saved program's observations use the calling step's number.
+
+- For `find`, `match` is `all` when a selected line matches all search terms, `some` for partial matches, `title` for an
+  exact title fallback or `none` for no matching line. `source` is `page` or `site-search`. A capped document sets
+  `truncated: true`. A miss only describes the content searched.
+- For `expect`, check `passed` and the error `code` on failure. A skipped assertion has no entry.
+- For a `write` receipt, `outcome` is `ok`, `refused`, `unclear` or `unsent`. The HTTP `status` is included when known.
+  An answer to an earlier call has no current step number. A successful response alone does not verify the change.
+  If the outcome is unclear, check the site's history before retrying. A missing receipt says nothing about delivery.
+
 ### Pages stay open between runs
 
 The page of an `agentsurf run -s NAME` is still open in the next one, with everything done in it: the first call starts a
@@ -1320,11 +1333,12 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_REPEATS=allow` | do not stop a step that would send the same request again after an unclear answer |
 | `AGENTSURF_FLOW=off\|warn\|block` | cross-site data-flow check |
 | `AGENTSURF_CHROME=/path/to/chrome`, `AGENTSURF_CDP=ws://…` | use this Chromium, or attach to a running one |
+| `AGENTSURF_NO_BROWSER=1` | Disable Chrome, Firefox and WebKit, even when explicitly requested. HTTP, Ghost and installed Lightpanda remain available. Use `--no-browser` for one CLI invocation. Screenshots and layout checks need a full browser. |
 | `AGENTSURF_BROWSER=chrome\|firefox\|webkit` | the real browser pages escalate to (default `chrome`). Firefox and WebKit (Safari's engine) need `npm i playwright-core` and `npx playwright-core install firefox webkit`; any session can also pick one with `engine('firefox')`, `engine('webkit')` or `engine('safari')`. When a real browser is shown a bot wall on an automatic open, the next installed browser gets one try |
 | `AGENTSURF_PROFILES=/dir` or `off` | where saved sign-ins live (default `~/.config/agentsurf/profiles`): `profile('instructor')` loads `instructor.json`, a Playwright `storageState` file, so files your test suite already writes work as they are; `profile('x', save=1)` saves the session's current sign-in. Values are never shown to the model. On an HTTP server with API keys each tenant has its own folder (`tenants/<tenant>/`) |
 | `AGENTSURF_PROXY=http://host:port` (or `socks5://…`), `AGENTSURF_VIEWPORT=1280x800`, `AGENTSURF_DEVICE='iPhone 15'`, `AGENTSURF_IGNORE_HTTPS_ERRORS=1`, `AGENTSURF_DOWNLOADS=/dir` or `off` | proxy for every engine, default window size and device, accept bad certificates, where downloaded files are kept (default `~/.agentsurf/downloads`; the path is shown to the agent) |
 | `AGENTSURF_GHOST_TRY_MS=5000`, `AGENTSURF_GHOST_SKIP=0` | how long the light script engine (`ghost`) gets on a page before the real browser is tried (default 5 s, stopped 1 s later; `0` gives it the whole call). A page whose HTML is a script challenge (HTTP 202), carries 40+ scripts, 150 KB+ of inline script, or is 600 KB+ with 8+ scripts goes straight to the browser, and a site where `ghost` ran out of time or memory, or took over 4.5 s, skips it for the rest of the process; `AGENTSURF_GHOST_SKIP=0` turns that judgement off. `engine('ghost')` always gets the whole call |
-| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | which engine fills the one light slot between plain HTTP and the real browser (default `ghost`, which agents' calls use only when no real browser can take the page; naming one here gives it its place back; `auto` is the same as `lightpanda` for now). `lightpanda` needs its binary installed, see [Lightpanda engine](#lightpanda-engine-optional); without it `ghost` is used |
+| `AGENTSURF_LIGHT=ghost\|lightpanda\|auto` | choose the script engine between plain HTTP and a full browser. With this unset, interactive text reads use installed Lightpanda when scripts are needed. Explicit `ghost` keeps that engine in the ladder. Explicit `lightpanda` and `auto` use Lightpanda for other eligible calls too, falling back to ghost when unavailable |
 | `AGENTSURF_LIGHTPANDA=/path/to/lightpanda` or `0` | use this Lightpanda binary instead of the managed install or `lightpanda` on `PATH`; `0` (or `off`) turns the engine off, including `engine('lightpanda')` |
 | `AGENTSURF_LIGHTPANDA_TRY_MS=5000` | how long Lightpanda gets on a page before the real browser is tried (default: the same as `AGENTSURF_GHOST_TRY_MS`) |
 | `AGENTSURF_FAST_SETTLE=0`, `AGENTSURF_FAST_SETTLE_NOISY_MS=1000`, `AGENTSURF_FAST_SETTLE_GATE_MS=0` | in the browser, a page whose content keeps changing with the network idle (a ticker, a live clock) is read as a snapshot after 1 s instead of the 3 s cap; `0` turns that off. A gate above 0 also ends an action's wait that many ms after it when it started no request or navigation (off by default: it misses work a page starts on a short timer) |
@@ -1339,7 +1353,7 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 
 ## Lightpanda engine (optional)
 
-[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it for the light slot, the step between plain HTTP and Chrome. It is off until you install it and turn it on. Nothing downloads on its own, and never during a `web` call.
+[Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it for the light slot, the step between plain HTTP and Chrome. Once installed, it can read script-built pages automatically. Nothing downloads on its own, and never during a `web` call.
 
 **Install.** It is a separate program, so agentsurf downloads Lightpanda's release binary on request (about 77 MB, pinned version, checked against a sha256 before it is kept):
 
@@ -1354,7 +1368,7 @@ agentsurf setup --with-lightpanda   # the same install, as part of setup
 
 agentsurf looks for the binary in this order: `AGENTSURF_LIGHTPANDA=/path`, the managed copy, then `lightpanda` on `PATH`. `AGENTSURF_LIGHTPANDA=0` turns the engine off. Linux and macOS (x86_64, aarch64) have release binaries; elsewhere use Chrome.
 
-**Turn it on.** The default light engine stays `ghost` until Lightpanda is measured to be better. To use it for the light slot, set `AGENTSURF_LIGHT=lightpanda`. A session can also pin it: `engine('lightpanda')`. `AGENTSURF_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
+**Automatic use.** An agent program made up of `open`, `read`, `find`, `view`, `links`, `outline`, `records`, `url` and `html` can use Lightpanda when plain HTTP needs scripts. For example, `open('shop.example'); find('shipping')` can use it. A known browser-only site, a signed-in session, custom networking or browser settings, or a program with actions or screenshots keeps its usual routing. A page that comes back empty or fails in Lightpanda can still move to a full browser. Without Lightpanda, agent reads use a full browser when available and ghost otherwise. Test runs keep ghost as their default light engine. Set `AGENTSURF_LIGHT=lightpanda` to prefer Lightpanda for all eligible programs. A session can also pin it: `engine('lightpanda')`. `AGENTSURF_LIGHTPANDA_TRY_MS` sets how long it gets before Chrome is tried. How it compares to `ghost` and Chrome, and what was measured, is in [research/LIGHTPANDA.md](research/LIGHTPANDA.md).
 
 **What moves to Chrome.** The runtime sends a step to Chrome before running it when Lightpanda cannot do it: screenshots, clicks and wheel scrolls at x,y, `pdf()`, `emulate(...)`, page checks that read layout, and `js()` / `peek()` code that reads layout or computed style (its boxes are made up). Downloads are refused by the engine itself (`engine('chrome')` does them). The research note also records that iframes, popups and JavaScript dialogs do not work in Lightpanda 1.0.7, so a page that depends on them reads better in Chrome. A session that holds a sign-in (`profile()`, `login()`, a typed secret) or emulates a device is never moved into Lightpanda automatically: its user agent is fixed to `Lightpanda/1.0`.
 

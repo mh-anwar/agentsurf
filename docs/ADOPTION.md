@@ -29,23 +29,29 @@ Keep a single program language and a single page representation across all clien
 - A fresh Linux package smoke test on Node 24 reached the first local MCP page in 1,217 ms with an empty npm cache, 442 ms with a warm cache and 125 ms via the installed entry. The package tarball was local. These timings exclude downloading it from the registry. The demo used four steps and two HTTP fetches. These are single observations, unsuitable as performance thresholds.
 - A browser fixture draws a solid red glyph in a custom WOFF2 font. The sampled pixel was white before the change and red after it. Remote text-only reads still made zero font requests. A later screenshot explains how to retry with fonts. Reloading remains an explicit choice because it can discard page state.
 
-## What to build next, in order
+## Changes in 0.4.0 and next experiments
+
+[Context benchmark](../bench/discovery/context.ts) compares the renderer and tool with the same inputs. With the default tool and no credentials, serialized tool JSON fell from 806 to 396 tokens against d4c3938. First views across 20 stored pages stayed at 14,194 tokens in total. Unchanged follow-ups fell from 540 to 219 tokens. Three overlapping searches of the catalog fixture fell from 1,812 to 647. These are gpt-tokenizer counts for the named outputs, excluding the model's other context. They do not predict a proportional change in total cost.
+
+Run `node bench/discovery/context.ts` on the current version. Pass a directory containing an earlier compatible source tree as the argument to measure its renderer and schema with the same parser and fixtures.
 
 ### 1. Give each step a checkable outcome
 
-Start with `find`, `expect` and writes. Produce a typed observation at the point that knows the result. For a read, carry exact, partial, absent or incomplete coverage and the source. For a write, reuse the ledger's delivery status, approval state and masked receipt. Keep transport success separate from the site's response. Render text and optional structured output from the same observation. Preserve the existing text interface and token budget.
+The CLI now returns structured evidence with `run --json`. The runtime exposes it with `evidence: true`. It covers find results, expectations and write receipts. An HTTP response alone cannot confirm the intended business outcome. The ordinary text response carries no extra fields.
 
 Test on a fixed set of interrupted tasks. Include a result beyond the first page, a partially loaded list, an empty search, a rejected form, and a server that commits a change before dropping the connection. Require zero duplicate writes and zero unsupported success claims. Measure verified completion, calls after the first unproductive action, total tokens and elapsed time. Do not assign retryability by parsing the English response.
 
 ### 2. Plan the next navigation
 
-Extend the [existing scan](../src/pictures/wanted.ts) into a pure function over the next navigation and its following steps. Return required capabilities such as layout and coordinates. End the plan at tab, profile, engine or navigation boundaries. Let the runtime apply session identity, explicit choices and policy. Reuse an existing browser when state is live. For simple text keep the HTTP path. Record the reason for each promotion.
+The runtime now identifies interactive text programs eligible for installed Lightpanda. [Routing checks](../bench/lightpanda/routing.ts) cover scripted pages, static controls and disabling full browsers. A local run passed 63 checks. Median scripted calls took 382 ms with Chrome fallback, 344 ms automatically and 338 ms with full browsers disabled. The automatic route started no Chrome processes on these fixtures. Estimated script-read tokens rose from 3,270 to 3,279. These are local measurements with a small selection of pages.
+
+Next, extend the [existing scan](../src/pictures/wanted.ts) into a pure function over the next navigation and its following steps. Return required capabilities such as layout and coordinates. End the plan at tab, profile, engine or navigation boundaries. Let the runtime apply session identity, explicit choices and policy. Reuse an existing browser when state is live. For simple text keep the HTTP path. Record the reason for each promotion.
 
 Replay matched local fixtures with cold and warm sessions. Compare duplicate document requests, time to the first asserted result, and p95 elapsed time. Reject changes that silently reset a form, lose a sign-in or weaken URL checks. Wait for the requested element or effect when available. The [first-open study](research/FIRST-OPEN.md) shows why blanket reductions to settle time need a correctness check.
 
 ### 3. Make saved state safe under contention
 
-The runtime renews a lease while a program runs. A failed renewal can leave the worker running, and the session save uses a separate write. This is a code-review risk, not a reproduced data loss incident. Before scaling shared workers, force a lease loss in a two-worker test. Pause A, let B take ownership and save, then resume A. Require A to stop before further actions and reject its stale save atomically. Checking the lease just before writing leaves a race. Exercise each shared store and distinguish an unknown remote write from an unsent one.
+A failed lease renewal now cancels the run. Stores with compare-and-set reject a stale save against the session snapshot. Workers bypass the near cache for leases and sessions. [Forced takeover tests](../test/store.cas.test.ts) cover memory, files, SQLite, a Redis test server and tiered SQLite. Cancellation cannot undo an external action that already reached a site. Verify the resulting state before retrying. Measure the extra snapshot and comparison cost on large sessions before increasing worker density.
 
 ### 4. Measure selection, completion and return separately
 

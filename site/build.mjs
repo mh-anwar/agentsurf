@@ -22,7 +22,7 @@ const T = F.tasks.tools, P = F.pages.tools, D = F.pages.definitions, DEMO = F.de
 const demoRun = { agentsurf: JSON.parse(read(`${F.demo.source}/agentsurf.json`)), 'playwright-mcp': JSON.parse(read(`${F.demo.source}/playwright-mcp.json`)) };
 
 const repo = 'https://github.com/mh-anwar/agentsurf';
-const site = 'https://mh-anwar.github.io/agentsurf/';
+const site = 'https://agentsurf.mohammadanwar.dev/';
 const raw = (p) => `${repo}/tree/main/${p}`;
 const NAMES = { agentsurf: 'agentsurf', 'browser-use': 'browser-use', 'playwright-mcp': 'Playwright MCP', 'agent-browser': 'agent-browser', 'lightpanda-mcp': 'Lightpanda MCP', 'chrome-devtools-mcp': 'Chrome DevTools MCP' };
 const MODELS = { 'claude-haiku-5-5': 'Claude Haiku 5.5' };
@@ -206,7 +206,7 @@ Agents using agentsurf **finish {{hard.playwright-mcp.more}} more tasks than wit
 - **It gets into more sites.** On the {{hard.closed.sites}} sites in our test that block basic tools, agents finished {{hard.agentsurf.closed}} tasks with agentsurf, {{hard.chrome-devtools-mcp.closed}} with Chrome DevTools MCP and {{hard.playwright-mcp.closed}} with Playwright MCP.
 - **It costs less to run.** {{hard.agentsurf.cost}} per task, against {{hard.playwright-mcp.cost}} with Playwright MCP and {{hard.chrome-devtools-mcp.cost}} with Chrome DevTools MCP.
 - **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
-- **It's light.** Pages load without a browser when they can, and in real Chrome when they need it.`, 'README why'),
+- **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.`, 'README why'),
   demo: fill(`Both got it right. **agentsurf read {{demo.agentsurf.tokens}} tokens, Playwright MCP {{demo.playwright-mcp.tokens}}.** Each is the median of {{demo.repeats}} runs, and [every call is recorded](${F.demo.source}).`, 'README demo'),
   numbers: [
     fill('**{{hard.of}} real tasks on {{hard.sites}} live websites:**', 'README hard'), '',
@@ -294,7 +294,7 @@ for (const file of walk(join(HERE, 'src/pages'))) {
   const out = flat ? name : name.replace(/\.html$/, '/index.html');
   const path = name === '404.html' ? '404.html' : out.replace(/index\.html$/, '');
   // GitHub Pages serves 404.html at any depth, so its links must be absolute
-  const root = name === '404.html' ? '/agentsurf/' : '../'.repeat(path.split('/').length - 1) || './';
+  const root = name === '404.html' ? site : '../'.repeat(path.split('/').length - 1) || './';
   const thing = { '@type': 'SoftwareApplication', name: 'agentsurf', description: 'A browser for AI agents: one MCP tool that runs several browser steps per call.', applicationCategory: 'DeveloperApplication', operatingSystem: 'Linux, macOS, Windows', softwareVersion: F.version, url: site, downloadUrl: 'https://www.npmjs.com/package/agentsurf', license: 'https://opensource.org/license/mit', offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } };
   const jsonld = path === '' ? { '@context': 'https://schema.org', ...thing, sameAs: [repo, 'https://www.npmjs.com/package/agentsurf'] } : { '@context': 'https://schema.org', '@type': 'WebPage', name: meta.title, description: meta.description, url: site + path, isPartOf: { '@type': 'WebSite', name: 'agentsurf', url: site }, about: thing };
   const extra = { root, path, title: esc(meta.title), description: esc(meta.description), jsonld: JSON.stringify(jsonld).replace(/</g, '\\u003c') };

@@ -131,7 +131,8 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       // the ghost engine or its DOM dependency is not installed: the other tiers still work
     }
   }
-  if (want(config.chrome, 'AGENTSURF_CHROME_ENGINE')) {
+  const noBrowser = /^(1|true|yes|on)$/i.test(env.AGENTSURF_NO_BROWSER ?? '');
+  if (!noBrowser && want(config.chrome, 'AGENTSURF_CHROME_ENGINE')) {
     try {
       const mod = await import('./engines/chrome/index.ts');
       // The user's own browser through the agentsurf extension is a shared DevTools endpoint found through
@@ -184,7 +185,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
   }
 
   // Lightpanda: a separate binary (JS + DOM, no layout or pixels) driven over CDP; available() = the binary was found.
-  // It is the light slot's engine only when chosen (light / AGENTSURF_LIGHT), otherwise engine('lightpanda') pins it.
+  // Interactive text reads can choose it automatically. AGENTSURF_LIGHT selects it for other eligible calls too.
   if (want(config.lightpanda, 'AGENTSURF_LIGHTPANDA')) {
     try {
       const mod = await import('./engines/lightpanda/engine.ts');
@@ -197,7 +198,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
 
   // Firefox and WebKit: creating them costs nothing; playwright-core is loaded the first time one is asked for
   for (const b of ['firefox', 'webkit'] as const) {
-    if (!want(config[b], b === 'firefox' ? 'AGENTSURF_FIREFOX_ENGINE' : 'AGENTSURF_WEBKIT_ENGINE')) continue;
+    if (noBrowser || !want(config[b], b === 'firefox' ? 'AGENTSURF_FIREFOX_ENGINE' : 'AGENTSURF_WEBKIT_ENGINE')) continue;
     try {
       const mod = await import('./engines/playwright/index.ts');
       engines[b] = mod.createPlaywrightEngine({ browser: b, images: common.images, proxied: !!proxy });

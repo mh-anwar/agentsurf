@@ -53,6 +53,8 @@ export class TieredStore implements Store {
   async get<T = unknown>(ns: string, key: string): Promise<T | undefined> {
     this.live();
     checkNsKey(ns, key);
+    // A previous worker may have just committed this session or released its lease.
+    if (ns === 'session' || ns === 'lease') return this.l2.get<T>(ns, key);
     const cached = this.l1.getJson(ns, key);
     if (cached !== undefined) {
       if (cached === NEG) { this.c.misses++; return undefined; }

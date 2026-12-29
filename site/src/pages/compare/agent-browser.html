@@ -11,7 +11,7 @@ description: agent-browser is a native command-line browser for agents with many
 <ul>
 <li>You want fewer calls: {{agentsurf.calls}} per task in the median, against {{agent-browser.calls}}.</li>
 <li>Time matters: {{agentsurf.seconds}} s per task in the median against {{agent-browser.seconds}} s, and the difference held task by task ({{agent-browser.seconds.p}}).</li>
-<li>You use an MCP client. agentsurf adds one tool of {{agentsurf.defs}} tokens; the MCP server of agent-browser adds {{agent-browser-mcp.tools}} tools of {{agent-browser-mcp.defs}} together.</li>
+<li>You use an MCP client. In our comparison, agentsurf added one tool of {{agentsurf.defs}} tokens; the MCP server of agent-browser added {{agent-browser-mcp.tools}} tools of {{agent-browser-mcp.defs}} together.</li>
 <li>Many pages you visit do not need a browser. agentsurf reads those over plain HTTP by itself.</li>
 </ul>
 <p>In our test agent-browser ran as a command-line tool with its own skill, which is how its makers recommend it. Our setup refused 9 of its commands, which may have cost it calls. Its controls-only view, <code>snapshot -i</code>, is {{pages.compact}} tokens for the median page, less than its full view.</p>

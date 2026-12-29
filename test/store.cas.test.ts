@@ -121,6 +121,51 @@ describe('sessions across workers', () => {
   });
   after(() => srv.close());
 
+  const worker = (store: Store) => createRuntime({
+    store, engines: { wire: createWireEngine({ polite: false }) }, createJar,
+    createGuard: (st) => createGuard(defaultPolicy('local'), st), encodeForm, readBody,
+  });
+  for (const impl of impls) it(`a stale worker cannot overwrite the next owner's session on ${impl.name}`, async () => {
+    const [a, b] = await impl.pair();
+    const first = worker(a);
+    const next = worker(b);
+    try {
+      assert.ok((await first.run('race', "help('input')")).ok);
+      first.register('yieldlease', async () => {
+        // Simulate expiry and a second writer finishing before the first worker can renew.
+        await a.del('lease', 'race');
+        assert.ok((await next.run('race', "help('shots')")).ok);
+      });
+      const stale = await first.run('race', 'yieldlease()');
+      assert.equal(stale.ok, false);
+      assert.match(stale.text, /session changed or expired/);
+      assert.equal((await b.get<SessionRecord>(SESSION_NS, 'race'))?.last?.p, "help('shots')");
+    } finally {
+      await first.close();
+      await next.close();
+    }
+  });
+
+  it('losing a renewal stops the next step and preserves the new lease', async () => {
+    const store = new MemoryStore();
+    const rt = worker(store);
+    let acted = false;
+    rt.register('loselease', async (rc) => {
+      await store.set('lease', 'lost', { o: 'other', t: Date.now() + 30000 });
+      await new Promise<void>((resolve) => rc.ctx.signal!.addEventListener('abort', () => resolve(), { once: true }));
+    });
+    rt.register('afterloss', async () => { acted = true; });
+    try {
+      const r = await rt.run('lost', 'loselease(); afterloss()', { signal: AbortSignal.timeout(9000) });
+      assert.match(r.text, /session lease lost/);
+      assert.equal(acted, false);
+      assert.equal((await store.get<{ o: string }>('lease', 'lost'))?.o, 'other');
+      assert.equal(await store.get(SESSION_NS, 'lost'), undefined);
+    } finally {
+      await rt.close();
+    }
+  });
+
   it('two runtimes on one store run one session in turn: no run is lost', async () => {
     const store = new MemoryStore();
     const policy = defaultPolicy('local');

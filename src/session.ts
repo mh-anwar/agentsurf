@@ -130,25 +130,34 @@ export function newSession(id: string): SessionRecord {
  * exists, and start empty when `forkFrom` does not exist yet (a parallel call moved aside, see McpCore).
  */
 export async function loadSession(store: Store, id: string, forkFrom?: string, refork = false): Promise<SessionRecord> {
-  const rec = refork ? undefined : await store.get<SessionRecord>(SESSION_NS, id);
-  if (rec && rec.v === 1) return rec;
+  return (await checkoutSession(store, id, forkFrom, refork)).rec;
+}
+
+// Keep the exact record that was read for compare-and-set, including the destination of a refork.
+export async function checkoutSession(store: Store, id: string, forkFrom?: string, refork = false) {
+  const base = await store.get<SessionRecord>(SESSION_NS, id);
+  const rec = refork ? undefined : base;
+  if (rec && rec.v === 1) return { rec: store.cas ? structuredClone(rec) : rec, base };
   if (forkFrom) {
     const src = await store.get<SessionRecord>(SESSION_NS, forkFrom);
-    if (!src && refork) return newSession(id);
+    if (!src && refork) return { rec: newSession(id), base };
     if (!src) throw new AwError('bad_request', `cannot fork: no session '${forkFrom}'`);
     // a fork is a copy of the record; a live script-engine page is not copied, it re-opens from cookies
     const copy: SessionRecord = structuredClone(src);
     copy.id = id;
     delete copy.logId;
     copy.created = copy.touched = Date.now();
-    return copy;
+    return { rec: copy, base };
   }
-  return newSession(id);
+  return { rec: newSession(id), base };
 }
 
-export async function saveSession(store: Store, rec: SessionRecord, ttlSec: number): Promise<void> {
+export async function saveSession(store: Store, rec: SessionRecord, ttlSec: number, base: SessionRecord | undefined): Promise<void> {
   rec.touched = Date.now();
-  await store.set(SESSION_NS, rec.id, rec, ttlSec);
+  if (!store.cas) return store.set(SESSION_NS, rec.id, rec, ttlSec);
+  if (!(await store.cas(SESSION_NS, rec.id, base, rec, ttlSec))) {
+    throw new AwError('internal', 'session changed or expired during this call. Check the page before repeating any action');
+  }
 }
 
 /** The session's ref table: fingerprint <-> small stable integer. */

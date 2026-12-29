@@ -9,7 +9,7 @@ export interface Flags {
 }
 
 /** options that never take a value: `agentsurf run --stats "program"` must not read the program as the value of --stats */
-const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
+const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-browser', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
 
 export function parseArgs(argv: string[]): Flags {
   const f: Flags = { _: [] };
@@ -36,6 +36,7 @@ export function parseArgs(argv: string[]): Flags {
 export function config(f: Flags): AgentsurfConfig {
   const c: AgentsurfConfig = {};
   if (typeof f.store === 'string') c.store = f.store;
+  if (f['no-browser']) c.chrome = c.firefox = c.webkit = false;
   if (f['no-chrome']) c.chrome = false;
   if (f['no-ghost']) c.ghost = false;
   if (f['no-cache']) c.cache = false;
@@ -50,5 +51,5 @@ export function config(f: Flags): AgentsurfConfig {
 
 /** How `agentsurf run` runs a program, with the helper or without. Plain data: it is sent to the helper as it is. */
 export function runOptions(f: Flags): Omit<RunOptions, 'signal'> {
-  return { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true, files: f.json ? 'also' : 'only' };
+  return { budget: typeof f.budget === 'string' ? Number(f.budget) : undefined, interactive: true, evidence: !!f.json, files: f.json ? 'also' : 'only' };
 }

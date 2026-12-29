@@ -432,7 +432,7 @@ function lightpandaStep(o: SetupOptions, home: string, platform: NodeJS.Platform
   } catch (e) {
     r = { ok: false, line: (e as Error).message };
   }
-  if (r.ok) return [`Lightpanda: ${r.line || 'installed'}`, '  It is used for the light slot only when you set AGENTSURF_LIGHT=lightpanda (default: ghost).'];
+  if (r.ok) return [`Lightpanda: ${r.line || 'installed'}`, '  Agent text reads can use it automatically. AGENTSURF_LIGHT=lightpanda prefers it for other eligible programs too.'];
   return [`Lightpanda: not installed (${r.line}). Setup is otherwise done; try again later with: agentsurf lightpanda install`];
 }
 
@@ -523,7 +523,7 @@ export function setup(o: SetupOptions = {}): SetupResult {
       'You can also run the same steps from a shell before restarting the agent.',
       `  "${launcher}" run "${STARTER}"`,
       '',
-      `Something did not work? Finish the task another way, then:  ${launcher} report "<site> | <what you were doing> | <what went wrong>"`,
+      `Any agentsurf problem or crash? See agentsurf help bug for anonymized GitHub reporting. Local fallback:  ${launcher} report "<site> | <what you were doing> | <what went wrong>"`,
     );
     const chrome = o.findChrome ? o.findChrome() : findBrowser(env as NodeJS.ProcessEnv, platform, home);
     if (!chrome) out.push('', 'Chrome was not found. Most pages work without it; for the rest install it from https://www.google.com/chrome (or set AGENTSURF_CHROME to a Chromium).');

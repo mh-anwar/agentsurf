@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHtml } from '../src/parse.ts';
 import { compile } from '../src/compile.ts';
-import { renderView, type Refs, type ViewState } from '../src/render.ts';
+import { renderFind, renderView, type Refs, type ViewState } from '../src/render.ts';
 import type { Page } from '../src/types.ts';
 
 const page = (html: string, title = 'Shop'): Page => compile(parseHtml(`<title>${title}</title>` + html), 'https://shop.example/cart', { tier: 'wire' });
@@ -67,4 +67,53 @@ test('one row fewer among identical rows is a removal, not "no change"', () => {
   assert.doesNotMatch(text, /no visible change/, text);
   assert.match(text, /removed: Mug/, text);
   assert.ok(text.split('\n').length <= 6, text);
+});
+
+test('unchanged pages refresh the address periodically and always show a change of context', () => {
+  const p = page('<main><h1>Cart</h1></main>');
+  const st: ViewState = { seq: 1, seen: {} };
+  const refs = numbering();
+  const show = (next: Page) => renderView(next, st, refs, { budget: 400, prev: p }).text;
+  assert.match(show(p), /https:\/\/shop.example\/cart/);
+  st.seq++;
+  assert.equal(show(p), '(no visible change on the page)');
+  st.seq++;
+  assert.match(show({ ...p, notes: ['check this notice'] }), /check this notice/);
+  for (st.seq++; st.seq <= 10; st.seq++) {
+    assert.equal(show(p).includes(p.url), st.seq === 10);
+  }
+  assert.match(show({ ...p, url: p.url + '#orders' }), /cart#orders/);
+  assert.match(show({ ...p, title: 'Orders' }), /Orders — /);
+  assert.match(show({ ...p, title: 'Orders', tier: 'chrome' }), /\[chrome\]/);
+  const failed = { ...p, status: 503 };
+  show(failed);
+  assert.match(show(failed), /HTTP 503/);
+});
+
+test('find shares identical results within one call only, preserving refs and changed lines', () => {
+  const p = page('<main><h1>Catalog</h1>' + [1, 2, 3].map((i) => `<p><a href="/${i}">Book ${i}</a> in stock $10</p>`).join('') + '</main>');
+  const st: ViewState = { seq: 1, seen: {} };
+  const refs = numbering();
+  const find = (q: string) => renderFind(p, st, refs, q, 1000).text;
+  const first = find('stock');
+  assert.match(first, /\[Book 1\]1/);
+  assert.match(first, /\[Book 3\]3/);
+  assert.match(find('Book'), /3 matches for 'Book':\n\(same lines as 'stock' above\)/);
+  assert.match(find('$'), /same lines as 'stock' above/);
+  st.seq++;
+  assert.match(find('Book'), /\[Book 3\]3/);
+  p.blocks[1].sus = 1;
+  assert.match(find('stock'), /⚠ \[Book 1\]1/);
+  assert.match(find('Book 2'), /\[Book 2\]2/);
+});
+
+test('a repeated code sample in find keeps every heading and preserves any different sample', () => {
+  const code = 'settings = {\n  option: "sample",\n  mode: "local",\n  args: ["read", "test", "long enough for a realistic example"]\n}';
+  const p = page('<main>' + ['One', 'Two', 'Three'].map((h) => `<h2>${h}</h2><pre>${h === 'Two' ? code.replace('local', 'shared') : code}</pre>`).join('') + '</main>');
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'settings', 2000).text;
+  assert.match(result, /3 matches/);
+  assert.ok(result.includes('## One\n(code 1)\n```\n' + code + '\n```'), result);
+  assert.match(result, /## Two\n```[\s\S]*"shared"/);
+  assert.match(result, /## Three\n\(same as code 1\)/);
+  assert.equal(result.match(/"local"/g)?.length, 1);
 });

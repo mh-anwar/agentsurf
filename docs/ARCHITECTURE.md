@@ -71,7 +71,7 @@ All engines implement `Engine` (`src/types.ts`).
 
 The ladder is `wire` → light slot → browser. The light slot holds one engine at a time, `ghost` or
 `lightpanda`, never both: a page that needs a browser never pays two light engines' try time.
-`AGENTSURF_LIGHT` / `options.light` picks it (`ghost`, `lightpanda`, `auto`); the default is `ghost`
+`AGENTSURF_LIGHT` / `options.light` picks it (`ghost`, `lightpanda`, `auto`); the baseline is `ghost`
 (`DEFAULT_LIGHT` in `src/runtime.ts`). If `lightpanda` is chosen but its binary is not installed,
 `ghost` fills the slot. The slot is decided per session by `RunCtx.lightSlot()`.
 
@@ -81,11 +81,16 @@ one tier up **only if the request was a GET**. A step that needs scripting (an `
 `js: true`) from the wire tier re-opens the current page one tier up, again only if that page was
 reached by GET. A POST result is never replayed; the runtime fails loudly instead.
 
-**An agent's call skips the light rung** (`RunCtx.straightUp()`): its script-built pages go from `wire`
-straight to the browser, which reads them sooner and holds no more memory
-([research/FIRST-OPEN.md](research/FIRST-OPEN.md)). The light engine keeps its place without a browser, when the
-browser's contexts are two thirds taken (`Engine.crowded`), in the user's own browser, in test runs, and
-when `AGENTSURF_LIGHT` names one.
+**Agent reads.** A program of text reads can use an installed Lightpanda when scripts are needed.
+`RunCtx.lightRead()` checks the program, session identity, engine selection and network configuration.
+An eligible read also skips speculative browser startup. The [routing benchmark](../bench/lightpanda/routing.ts)
+compares this path to the same work with Lightpanda disabled and with full browsers disabled.
+
+Other interactive calls generally go from HTTP straight to a full browser. In the
+[first-open study](research/FIRST-OPEN.md), trying ghost before Chrome delayed many reads.
+Ghost keeps its place without a browser, when the browser's contexts are two thirds taken
+(`Engine.crowded`), in the user's own browser and in test runs. Setting `AGENTSURF_LIGHT` explicitly
+selects the light engine for eligible sessions.
 
 **One request for the page.** `wire` hands the HTML it fetched to the next engine (`NavRequest.have`), which
 answers its first document request with it. Not a bot wall, a challenge, a status other than 200, a page of a session with

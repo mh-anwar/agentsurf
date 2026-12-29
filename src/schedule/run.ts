@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { parseProgram } from '../dsl.ts';
 import { programNames } from '../programs/files.ts';
 import type { RuntimeImpl } from '../runtime.ts';
-import { liveId, SESSION_NS, type SessionRecord } from '../session.ts';
+import { liveId, saveSession, SESSION_NS, type SessionRecord } from '../session.ts';
 import { nextDue, parseWhen } from './cron.ts';
 import { appendLog, LOG_TEXT_CAP, patchSchedule, readSchedules, type LogRecord, type ScheduleEntry } from './store.ts';
 
@@ -39,8 +39,9 @@ export function checkProgram(env: Env, text: string): void {
  */
 async function resetSessionPage(rt: RuntimeImpl, id: string): Promise<void> {
   const store = rt.deps.store;
-  const rec = await store.get<SessionRecord>(SESSION_NS, id);
-  if (!rec) return;
+  const base = await store.get<SessionRecord>(SESSION_NS, id);
+  if (!base) return;
+  const rec = { ...base };
   const tier = rec.page?.tier;
   if (tier && tier !== 'wire') await rt.deps.engines[tier]?.release(liveId(rec)).catch(() => {});
   rec.page = undefined;
@@ -51,7 +52,7 @@ async function resetSessionPage(rt: RuntimeImpl, id: string): Promise<void> {
   rec.lastField = undefined;
   rec.dirty = undefined;
   rec.view = { seq: rec.view.seq, seen: {} };
-  await store.set(SESSION_NS, id, rec, rt.opts.sessionTtlSec);
+  await saveSession(store, rec, rt.opts.sessionTtlSec, base);
 }
 
 const hashOf = (ok: boolean, text: string) => createHash('sha1').update(ok ? '1' : '0').update(text).digest('hex').slice(0, 16);

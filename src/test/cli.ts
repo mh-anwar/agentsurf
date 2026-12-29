@@ -43,7 +43,7 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
                                     (and of every shot(full=1, attach='label') step in between)
         --quiet                     no "… 12/46 done" lines on stderr while a long run is going
         --engine NAME               load every page in chrome | ghost | lightpanda | wire | firefox | webkit (overrides "# engine:")
-        --no-ghost  --no-chrome  --no-lightpanda   switch an engine off     --browser chrome|firefox|webkit   the real browser to use
+        --no-browser  --no-ghost  --no-chrome  --no-lightpanda   switch an engine off     --browser chrome|firefox|webkit   the real browser to use
         --throttle SPEED            every test on a slow link: 2g | slow3g | slow4g | fast4g | offline, or down/up/latency: 1.5mbps/500kbps/200ms
         --cpu N|mid|low             every test on a slow CPU: N times slower, mid = 4, low = 6
         --device NAME               every test on this device: 'iPhone 15', 'Pixel 8', …
@@ -109,7 +109,7 @@ interface TestFlags {
   bool: Set<string>;
 }
 
-const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
+const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-browser', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
 const VALUE = new Set(['from-playwright', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
 
 function parseTestArgs(argv: string[]): TestFlags {
@@ -239,6 +239,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
       budget: opts.excerptTokens,
       ...(f.bool.has('no-ghost') ? { ghost: false } : {}),
       ...(f.bool.has('no-lightpanda') ? { lightpanda: false } : {}),
+      ...(f.bool.has('no-browser') ? { chrome: false, firefox: false, webkit: false } : {}),
       ...(f.bool.has('no-chrome') ? { chrome: false } : {}),
       ...(browser === 'chrome' || browser === 'firefox' || browser === 'webkit' ? { browser } : {}),
     });

@@ -16,6 +16,7 @@ import { needsBrowser } from './atlas/prior.ts';
 import { measures } from './perf.ts';
 import { pathToFileURL } from 'node:url';
 import { FULL_READ_MS, waitForChange } from './eventwait.ts';
+import { Evidence } from './evidence.ts';
 import { beforeStep, sayOutcome } from './outcome.ts';
 import { scrollUntil } from './scroll.ts';
 import { searchTemplate } from './atlas/index.ts';
@@ -53,7 +54,7 @@ import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
 import { isToolsEvent } from './webmcpline.ts';
 import { keyedTarget, locateTarget, pressText, wantsLocator, textTarget } from './checks/expectloc.ts';
-import { actByFp, allActs, liveId, loadSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
+import { actByFp, allActs, liveId, checkoutSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
@@ -160,7 +161,7 @@ export interface RuntimeOptions {
 }
 
 export type LightChoice = 'ghost' | 'lightpanda' | 'auto';
-/** The engine the light slot uses unless configured: flipping it to 'lightpanda' (or 'auto') is this one line. */
+/** The baseline light slot. Interactive text reads can also use an installed Lightpanda (RunCtx.lightSlot). */
 export const DEFAULT_LIGHT: LightChoice = 'ghost';
 
 export type BrowserTier = 'chrome' | 'firefox' | 'webkit';
@@ -278,6 +279,9 @@ const LATE_TARGET_MS = 1200;
 const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
 /** steps that only look: they are still worth running after one of them, or a wait, found nothing */
 const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies', 'url', 'html']);
+// Only these steps can share the automatic Lightpanda path. New verbs and programs that act or measure
+// keep their usual browser, so filling a field and then taking a screenshot never requires a second navigation.
+const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 'records', 'url', 'html']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -329,6 +333,7 @@ export class RunCtx {
   budget: number;
   used = 0;
   out: string[] = [];
+  evidence?: Evidence;
   /** the step now running is the last of the program */
   lastStep = false;
   /** the step after the one now running */
@@ -370,6 +375,8 @@ export class RunCtx {
   acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  /** The whole agent program consists of text reads. */
+  textReads = false;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
   tenant?: string;
   /** the live step this step's guard check passed (a retry or a re-click after escalation is not asked twice) */
@@ -603,14 +610,20 @@ export class RunCtx {
     this.rec.signedAt = [...new Set([...(this.rec.signedAt ?? []), ...hosts.map(siteOf)])].filter(Boolean).slice(-40);
   }
 
-  /**
-   * The engine that fills the light slot for this session now: the configured one, else ghost; undefined = none.
-   * An agent's call has none while a real browser can take the page: measured (docs/research/FIRST-OPEN.md), the
-   * browser reads a script-built page sooner than ghost does, reads more of them, and holds no more memory for it.
-   */
+  /** Installed Lightpanda is a good first script engine for text. Never replace a chosen engine or browser identity. */
+  private async lightRead(): Promise<boolean> {
+    const options = this.rt.deps.options;
+    if (!this.textReads || options?.light || options?.browser || options?.defaultEngine || options?.userBrowser || options?.userAgent) return false;
+    if (this.rec.engine || this.rec.net || this.keepsIdentity()) return false;
+    return this.rt.available('lightpanda');
+  }
+
+  /** A page never runs through both light engines. */
   async lightSlot(): Promise<Tier | undefined> {
     const slot = this.rt.ladder.find(isLight);
-    if (!slot || (await this.straightUp())) return undefined;
+    if (!slot) return undefined;
+    if (await this.lightRead()) return 'lightpanda';
+    if (await this.straightUp()) return undefined;
     if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
     return (await this.rt.available('ghost')) ? 'ghost' : undefined;
   }
@@ -648,7 +661,7 @@ export class RunCtx {
 
   /** Start the browser and a blank page now, for a page that will probably need them in a moment. */
   private async headStart(): Promise<void> {
-    if (!(await this.straightUp())) return;
+    if ((await this.lightRead()) || !(await this.straightUp())) return;
     const eng = this.rt.deps.engines[this.rt.ladder[this.rt.ladder.length - 1]];
     if (!eng?.prewarm || eng.live?.(this.ctx.id)) return;
     this.rt.count('head_starts');
@@ -2501,29 +2514,37 @@ const VERBS: Record<string, VerbHandler> = {
     if (!q) throw new AwError('bad_request', "find needs words: find('refund policy')");
     const p = rc.page;
     sayComplaint(rc);
+    const show = (result: ReturnType<typeof renderFind>, page: Page, suffix = '', source: 'page' | 'site-search' = 'page') => {
+      rc.evidence?.find(result, page, source);
+      rc.emit(result.text + suffix);
+    };
     if (p.notes.includes(TRUNCATED) && p.tier === 'wire' && p.method === 'GET') {
       // the stored page is capped; search the whole document once (shared cache), without keeping it
       const loaded = await rc.engine('wire').open(rc.ctx, { url: p.url });
       rc.fetches++;
       if (loaded.doc) {
         const full = compile(loaded.doc, loaded.url, { tier: 'wire', maxBlocks: 400_000 });
-        rc.emit(renderFind(full, { seq: rc.rec.view.seq, seen: {} }, rc.refs, q, rc.remaining).text);
+        show(renderFind(full, { seq: rc.rec.view.seq, seen: {} }, rc.refs, q, rc.remaining), full);
         return;
       }
     }
+    let searched = p;
     let r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
     if (r.miss && rc.lastStep && rc.isLive() && someLoading(p)) {
       // a part of the page still says "Loading data …", and what was asked for is not in the rest of it
       const there = (x: Page) => rank(x, q).length > 0;
       await rc.outlastLoading((x) => someLoading(x) && !there(x));
-      if (there(rc.page)) r = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
+      if (there(rc.page)) {
+        searched = rc.page;
+        r = renderFind(searched, rc.rec.view, rc.refs, q, rc.remaining);
+      }
     }
     // Not one of the words is in the HTML, and the page has scripts: they may draw what was asked for (departures,
     // standings). "No match" is only true once they have run. (A saved copy's scripts have no site to ask: 20 s for nothing.)
     if (r.miss && rc.lastStep && rc.interactive && p.tier === 'wire' && p.stats.scripts && p.method === 'GET' && p.kind === 'html' && /^https?:/.test(p.url) && !copyOf(p.url) && !rc.rec.engine && (await rc.nextTier('wire'))) {
       await rc.escalate(`'${q}' is not in the page without its scripts`);
       if (!renderFind(rc.page, { seq: 0, seen: {} }, rc.refs, q, rc.remaining).miss) return VERBS.find(rc, step);
-      return void rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
+      return void show(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining), rc.page);
     }
     if (r.miss) {
       // find('a'); find('b'); find('c') that all miss: where the page starts is worth saying once
@@ -2547,7 +2568,7 @@ const VERBS: Record<string, VerbHandler> = {
             await rc.verb('scroll', ['bottom']);
             if (rank(rc.page, q).some((h) => h.all)) {
               rc.note(`scrolled ${i === 1 ? 'once' : i + ' times'} for more of the list`);
-              rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
+              show(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining), rc.page);
               return;
             }
             if (!rc.page.blocks.some((b) => !before.has(b.hx))) break;
@@ -2555,7 +2576,7 @@ const VERBS: Record<string, VerbHandler> = {
         } catch {
           // the page does not scroll: the answer below is about what it shows
         }
-        rc.emit(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining).text);
+        show(renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining), rc.page);
         return;
       }
     }
@@ -2574,7 +2595,7 @@ const VERBS: Record<string, VerbHandler> = {
             const found = renderFind(rc.page, rc.rec.view, rc.refs, q, rc.remaining);
             if (!found.miss && !found.partial && namesLink(rc.page, q)) {
               rc.note(`'${q}' is not on ${p.url}; this is the site's own search for it (back() returns)`);
-              rc.emit(found.text);
+              show(found, rc.page, '', 'site-search');
               rc.stale = false;
               return;
             }
@@ -2586,7 +2607,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
     }
     const more = r.partial && p === rc.rec.page && p.tier === 'wire' && p.stats.scripts && p.stats.hidden && rc.interactive && (await rc.nextTier('wire'));
-    rc.emit(r.text + (more ? "\n(read without the page's scripts, which may show more: engine('chrome') and open it again)" : ''));
+    show(r, searched, more ? "\n(read without the page's scripts, which may show more: engine('chrome') and open it again)" : '');
   },
 
   async links(rc, step) {
@@ -3745,7 +3766,7 @@ export class RuntimeImpl implements Runtime {
 
   run(session: string, program: string, opts?: AskingRunOptions): Promise<RunResult> {
     const since = Date.now();
-    return this.lock(session, () => this.leased(session, opts?.signal, () => this.runLocked(session, program, opts ?? {}, since)));
+    return this.lock(session, () => this.leased(session, opts?.signal, (lease) => this.runLocked(session, program, opts ?? {}, since, lease)));
   }
 
   readonly leaseOwner = Math.random().toString(36).slice(2);
@@ -3783,7 +3804,7 @@ export class RuntimeImpl implements Runtime {
    * record would lose each other's updates): a lease in the store, taken with compare-and-set, renewed while the run
    * lasts and taken over once a crashed holder's has run out. Stores without cas() are single-writer.
    */
-  private async leased(session: string, signal: AbortSignal | undefined, fn: () => Promise<RunResult>): Promise<RunResult> {
+  private async leased(session: string, signal: AbortSignal | undefined, fn: (lease?: AbortSignal) => Promise<RunResult>): Promise<RunResult> {
     const store = this.deps.store;
     if (!store.cas) return fn();
     const TTL = 15;
@@ -3802,16 +3823,19 @@ export class RuntimeImpl implements Runtime {
       }
       await sleep(Math.min(200, 5 + i * 5) * (0.5 + Math.random()));
     }
+    const lost = new AbortController();
     let renewing: Promise<void> = Promise.resolve();
     const timer = setInterval(() => {
       renewing = renewing.then(async () => {
+        if (lost.signal.aborted || mine.t <= Date.now()) return lost.abort();
         const next = lease();
         if (await store.cas!(LEASE_NS, session, mine, next, TTL * 2).catch(() => false)) mine = next;
+        else lost.abort();
       });
     }, (TTL * 1000) / 3);
     timer.unref();
     try {
-      return await fn();
+      return await fn(lost.signal);
     } finally {
       clearInterval(timer);
       await renewing;
@@ -3821,7 +3845,15 @@ export class RuntimeImpl implements Runtime {
 
   /** One step of a program, with the run loop's rules (confirm tokens, one escalation retry). Stored programs use it too. */
   async execStep(rc: RunCtx, step: Step): Promise<void> {
-    return aroundStep(rc, step, () => this.execStepNow(rc, step));
+    const running = aroundStep(rc, step, () => this.execStepNow(rc, step));
+    if (!rc.evidence || step.verb !== 'expect') return running;
+    try {
+      await running;
+      rc.evidence.expect();
+    } catch (err) {
+      rc.evidence.expect(err instanceof AwError ? err.code : 'internal');
+      throw err;
+    }
   }
 
   private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
@@ -3911,6 +3943,7 @@ export class RuntimeImpl implements Runtime {
     for (const step of steps) {
       if (!LOOKS.has(step.verb) || !rc.rec.page || rc.ctx.signal?.aborted) break;
       n++;
+      rc.evidence?.begin(rc.ctx.writes);
       try {
         await this.execStep(rc, step);
       } catch (e) {
@@ -3920,7 +3953,7 @@ export class RuntimeImpl implements Runtime {
     return n;
   }
 
-  private async runLocked(session: string, program: string, opts: AskingRunOptions, since: number): Promise<RunResult> {
+  private async runLocked(session: string, program: string, opts: AskingRunOptions, since: number, lease?: AbortSignal): Promise<RunResult> {
     const t0 = performance.now();
     const budget = Math.min(Math.max(opts.budget ?? this.opts.budget, 200), 30000);
     this.count('runs');
@@ -3935,11 +3968,11 @@ export class RuntimeImpl implements Runtime {
     }
 
     const clock = new RunClock(this.opts.runTimeoutMs);
-    const signal = opts.signal ? AbortSignal.any([opts.signal, clock.signal]) : clock.signal;
+    const signal = AbortSignal.any([clock.signal, ...(opts.signal ? [opts.signal] : []), ...(lease ? [lease] : [])]);
     let current: RunCtx | undefined;
     // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
-    const rec = await span('store', () => loadSession(this.deps.store, session, opts.fork, !!opts.refork));
+    const { rec, base } = await span('store', () => checkoutSession(this.deps.store, session, opts.fork, !!opts.refork));
     // another process ran this session since: the page still open here is not the one the record describes
     const held = this.held.get(session);
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
@@ -3953,8 +3986,10 @@ export class RuntimeImpl implements Runtime {
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
     rc.ctx.pictures = wantsPictures(steps);
+    rc.textReads = rc.interactive && steps.every((step) => TEXT_READS.has(step.verb));
     rc.tenant = opts.tenant;
     rc.files = opts.files;
+    if (opts.evidence) rc.evidence = new Evidence();
 
     let failed: { step: Step; err: AwError } | undefined;
     let done = 0;
@@ -3968,6 +4003,7 @@ export class RuntimeImpl implements Runtime {
         failed = { step, err: new AwError('timeout', `not started: the waiting used up this call (limit ${rc.callMs / 1000} s)`, 'the page stays open: run the rest in the next call') };
         break;
       }
+      rc.evidence?.begin(rc.ctx.writes);
       try {
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
@@ -4007,6 +4043,8 @@ export class RuntimeImpl implements Runtime {
     if (failed) this.count('errors');
     for (const h of this.hooks) await Promise.resolve(h.end?.(rc, !failed)).catch(() => {});
 
+    const evidence = rc.evidence?.finish(rc.ctx.writes);
+    const sent = rc.interactive && rc.ctx.writes?.receipt();
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';
     // still pending: the page was not read, and the caller's next step reads it
@@ -4015,7 +4053,7 @@ export class RuntimeImpl implements Runtime {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
         const prev = failed && (failed.err.code === 'net' || failed.step.verb === 'open') ? undefined : (rc.baseline as unknown as Page | undefined);
-        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev }).text);
+        viewText = spanSync('render', () => renderView(pg, rec.view, rc.refs, { budget: rc.remaining, prev, keepHeader: !!sent }).text);
       } catch (e) {
         viewText = `(could not render the page: ${shortError(e)})`;
       }
@@ -4037,7 +4075,6 @@ export class RuntimeImpl implements Runtime {
     const copy = rc.interactive && rec.page ? copyNote(rec.page.url) : undefined;
     if (copy) head.push('note: ' + copy);
     for (const n of rc.notes) head.push('note: ' + n);
-    const sent = rc.interactive && rc.ctx.writes?.receipt();
     if (sent) head.push(sent);
 
     const parts = [...head.map((h) => rc.guard.redact(h)), ...rc.out];
@@ -4057,11 +4094,14 @@ export class RuntimeImpl implements Runtime {
     rec.guard = rc.guard.state();
     rec.writes = rc.ctx.writes?.state();
     try {
-      await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec));
+      if (lease?.aborted) throw new AwError('internal', 'session lease lost. Check the page before repeating any action');
+      await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec, base));
       this.hold(rec);
     } catch (e) {
+      this.hold(rec);
+      await this.letGo(session);
       this.count('errors');
-      return { ok: false, text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };
+      return { ok: false, ...(evidence?.length ? { evidence } : {}), text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };
     }
 
     const tokens = estimateTokens(text);
@@ -4072,6 +4112,7 @@ export class RuntimeImpl implements Runtime {
       text,
       stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
     };
+    if (evidence?.length) result.evidence = evidence;
     if (rc.images.length) result.images = rc.images;
     if (opts.value && rc.value !== undefined) result.value = rc.value;
     if (this.subs.size) {

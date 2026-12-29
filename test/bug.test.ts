@@ -130,7 +130,7 @@ test('help() lists topics and help(topic) shows syntax; the tool description sta
   // every step the description no longer spells out must be reachable through help()
   const { HELP_TOPICS } = await import('../src/help.ts');
   for (const verb of ['route', 'headers', 'auth', 'init', 'emulate', 'drag', 'dialog', 'program', 'schedule', 'map', 'collect', 'profile', 'engine']) assert.ok(Object.values(HELP_TOPICS).some((t) => t.text.includes(verb + '(')), verb);
-  assert.ok(estimateTokens(TOOL.description) < 900, `tool description is ${estimateTokens(TOOL.description)} tokens`);
+  assert.ok(estimateTokens(TOOL.description) < 430, `tool description is ${estimateTokens(TOOL.description)} tokens`);
 });
 
 test('a control answers to its test id: as plain text and as testid=', async () => {

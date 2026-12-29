@@ -15,7 +15,9 @@ const view = (body: string) => renderView(page(body), { seq: 1, seen: {} }, new 
 
 it('find distinguishes an exact title from a partial body match and prefers a full body match', () => {
   const lookup = (body: string) => renderFind({ ...page(body), title: 'River Museum' }, { seq: 1, seen: {} }, new SessionRefs([]), 'river museum', 800);
-  assert.equal(lookup('<p>Visit the river.</p>').text, '1 match in the page title: River Museum');
+  const title = lookup('<p>Visit the river.</p>');
+  assert.equal(title.match, 'title');
+  assert.equal(title.text, '1 match in the page title: River Museum');
   assert.match(lookup('<p>River Museum opens at nine.</p>').text, /opens at nine/);
 });
 

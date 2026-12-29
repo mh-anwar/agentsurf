@@ -36,7 +36,8 @@ describe('the helper', { skip }, () => {
     assert.equal(bad.out.split('\n').at(-2), badPlain.out.split('\n').at(-2));
     const json = await go(h, "find('count')", {}, '--json', '--stats');
     assert.match(JSON.parse(json.out).text, /count 3/);
-    assert.deepEqual(Object.keys(JSON.parse(json.out)), ['ok', 'text', 'stats']);
+    assert.deepEqual(Object.keys(JSON.parse(json.out)), ['ok', 'text', 'stats', 'evidence']);
+    assert.deepEqual(JSON.parse(json.out).evidence, [{ step: 1, kind: 'find', source: 'page', match: 'all' }]);
     assert.match((await go(h, "find('count')", {}, '--stats')).err, /^\[1 steps, \d+ fetches, \d+ ms, ~\d+ tokens, chrome\]\n$/);
     const st = await only(h);
     assert.deepEqual(st.pages, ['s']);

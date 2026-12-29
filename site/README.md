@@ -17,3 +17,5 @@ commands, tasks answered without a page) are in `src/pages/numbers.html` and `sr
 
 `site.aw` has the layout, contrast, accessibility and console checks; its first lines say how to run it.
 The fonts are Dela Gothic One and Zen Kaku Gothic New, both under the SIL Open Font License (`assets/fonts/`).
+
+The canonical site is https://agentsurf.mohammadanwar.dev/. To publish the static output with an authenticated Cloudflare account, run `node site/build.mjs && wrangler deploy --config site/wrangler.jsonc` from the repository root. The GitHub Pages workflow also publishes a mirror.

@@ -24,7 +24,8 @@ after(async () => {
 const run = async (p: string) => (await rt.run('f' + ++n, p.replaceAll('$U', farm.url))).text;
 
 test('a name that is elsewhere on the site: the last find() answers from the site search', async () => {
-  const text = await run("open('$U/shop/'); find('Kestrel Flux 310')");
+  const { text, evidence } = await rt.run('f' + ++n, `open('${farm.url}/shop/'); find('Kestrel Flux 310')`, { evidence: true });
+  assert.deepEqual(evidence, [{ step: 2, kind: 'find', source: 'site-search', match: 'all' }]);
   assert.match(text, /note: 'Kestrel Flux 310' is not on .*\/shop\/; this is the site's own search for it/);
   assert.match(text, /\[Kestrel Flux 310 Camera\]\d+ \| \$1,325\.99/);
   assert.doesNotMatch(text, /Mosaic/);

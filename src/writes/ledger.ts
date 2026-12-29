@@ -298,15 +298,28 @@ export class Ledger {
     return `${e.method} ${e.path} got ${said(e)}`;
   }
 
+  /** Ledger steps count actions, independently of program steps and calls. */
+  get lastAction(): number {
+    return this.step;
+  }
+
+  /** Project the same changes as receipt(), without marking them told or returning any request data. */
+  changes() {
+    return this.entries.filter((e) => this.changed(e)).map((e) => ({ action: e.step, outcome: outcomeOf(e), status: e.status }));
+  }
+
+  private changed(e: Entry): boolean {
+    return e.told !== said(e) && this.counts(e);
+  }
+
   /** What there is to say since the last time: one line, or ''. */
   receipt(): string {
     const groups = new Map<string, Entry[]>();
     for (const e of this.entries) {
-      const now = said(e);
-      if (e.told === now || !this.counts(e)) continue;
+      if (!this.changed(e)) continue;
       const g = `${e.told === undefined ? '' : 'earlier '}${e.method} ${e.path}`;
       groups.set(g, [...(groups.get(g) ?? []), e]);
-      e.told = now;
+      e.told = said(e);
       this.rev++;
     }
     if (!groups.size) return '';

@@ -29,7 +29,7 @@ export interface ViewState {
   /** block hash -> seq at which it was last shown */
   seen: Record<string, number>;
   /** the last page view shown to the agent */
-  last?: { url: string; seq: number };
+  last?: { url: string; seq: number; header?: string; headerSeq?: number };
   /** index of the first main-content block not yet shown (where `read()` continues) */
   cursor?: number;
   /** the block at `cursor` was too large for one read: how far into its line read() got (block hash, characters) */
@@ -220,6 +220,8 @@ export function pruneSeen(st: ViewState) {
 // ───────────────────────────── view ─────────────────────────────
 
 export interface ViewOpts {
+  /** Keep the destination visible alongside a write receipt. */
+  keepHeader?: boolean;
   budget: number;
   /** ignore what the agent has already seen */
   full?: boolean;
@@ -238,7 +240,9 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
     used += cost ?? estimateTokens(line) + 1;
   };
 
-  push(header(page));
+  const heading = header(page);
+  let headerSeq = st.seq;
+  push(heading);
   const notes = [...page.notes];
   const blocks = page.blocks;
   if (blocks.some((b) => b.r === 'cookie')) notes.push('cookie banner hidden');
@@ -254,7 +258,7 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
       idx.push(i);
     });
     if (!idx.length) push(`(no ${o.region} region on this page)`);
-    else sequential(idx, budget - used, false);
+    else sequential(idx, budget - used);
     return finish();
   }
 
@@ -275,6 +279,13 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
     const changed = added.map((j) => cur[j]);
     const removed: Removed[] = gone.map(([k, at]) => ({ b: old[k] as Block, at: at < cur.length ? cur[at] : blocks.length }));
     if (!changed.length && !removed.length) {
+      // A repeated observation of exactly the same page needs no second header. Refresh it periodically,
+      // and always include it on a changed URL (even a fragment), title, engine or error response.
+      const last = st.last!;
+      if (!o.keepHeader && page.status === 200 && last.url === page.url && last.header === heading && last.headerSeq !== undefined && st.seq - last.headerSeq <= RECENT) {
+        out.shift();
+        headerSeq = last.headerSeq;
+      }
       push('(no visible change on the page)');
       for (const b of blocks) markSeen(st, b);
       return finish();
@@ -312,7 +323,9 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   }
 
   // ── navigation boilerplate: compact, and collapsed once seen ──
-  const contentCost = mainIdx.reduce((s, i) => s + estimateTokens(renderLine(blocks[i], DUMMY)) + 1, 0);
+  // Reuse these costs when laying out the main text and counting what did not fit.
+  const cost = mainIdx.map((i) => estimateTokens(renderLine(blocks[i], DUMMY)) + 1);
+  const contentCost = cost.reduce((sum, n) => sum + n, 0);
   const roomy = contentCost + used < budget * 0.55;
   const tail: string[] = [];
   for (const r of REGION_ORDER) {
@@ -340,7 +353,7 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   // ── helpers (closures over out/used/st) ──
 
   function finish(): Rendered {
-    st.last = { url: page.url, seq: st.seq };
+    st.last = { url: page.url, seq: st.seq, header: heading, headerSeq };
     pruneSeen(st);
     const text = out.join('\n');
     return { text, tokens: estimateTokens(text) };
@@ -401,14 +414,14 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
   }
 
   /** Print blocks in order until the allowance runs out. Returns the index into idx where it stopped. */
-  function sequential(idx: number[], allowance: number, plainLinks: boolean, lo?: LineOpts): number {
+  function sequential(idx: number[], allowance: number, costs?: number[], lo?: LineOpts): number {
     let k = 0;
     let formShown = -1;
     for (; k < idx.length; k++) {
       const b = blocks[idx[k]];
-      const est = estimateTokens(renderLine(b, DUMMY, { plainLinks, ...lo })) + 1;
+      const est = costs?.[k] ?? estimateTokens(renderLine(b, DUMMY, lo)) + 1;
       if (est > allowance && k > 0) break;
-      let line = renderLine(b, refs, { plainLinks, ...lo });
+      let line = renderLine(b, refs, lo);
       if (est > allowance) line = clipToTokens(line, Math.max(40, allowance)) + ' …';
       if (b.fm !== undefined && b.fm !== formShown) {
         formShown = b.fm;
@@ -426,11 +439,8 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
       if (!dialogIdx.length) push(page.shell ? '(no content: this page needs JavaScript)' : '(no main content)');
       return;
     }
-    // full cost
-    const cost = idx.map((i) => estimateTokens(renderLine(blocks[i], DUMMY)) + 1);
-    const total = cost.reduce((a, b) => a + b, 0);
-    if (total <= allowance) {
-      sequential(idx, allowance + 50, false);
+    if (contentCost <= allowance) {
+      sequential(idx, allowance + 50, cost);
       st.cursor = undefined;
       return;
     }
@@ -505,14 +515,14 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
         st.cursor = idx[0];
         return;
       }
-      trailer(idx, k, total);
+      trailer(idx, k);
       return;
     }
-    const k = sequential(idx, allowance - footerReserve, false, lo);
-    trailer(idx, k, total);
+    const k = sequential(idx, allowance - footerReserve, oc, lo);
+    trailer(idx, k);
   }
 
-  function trailer(idx: number[], k: number, total: number) {
+  function trailer(idx: number[], k: number) {
     st.cursor = idx[k];
     const rest = idx.slice(k);
     const heads: string[] = [];
@@ -523,11 +533,10 @@ export function renderView(page: Page, st: ViewState, refs: Refs, o: ViewOpts): 
         heads.push(t.length > 40 ? t.slice(0, 39) + '…' : t);
       }
     }
-    const restCost = rest.reduce((s, i) => s + estimateTokens(renderLine(blocks[i], DUMMY)) + 1, 0);
+    const restCost = rest.reduce((sum, _, j) => sum + cost[k + j], 0);
     let line = `… ${rest.length} more lines (~${approx(restCost)} tokens): read() continues, find('words') searches`;
     if (heads.length) line += '. Sections below: ' + heads.join(' · ');
     push(line);
-    void total;
   }
 
   function diffView(changed: number[], removed: Removed[]) {
@@ -961,7 +970,12 @@ function figures(b: Block): number {
   return n * 2 >= cells.length ? cells.length : n ? 0 : -cells.length;
 }
 
-export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number): Rendered & { partial?: boolean; miss?: boolean } {
+// Several searches in one program can match exactly the same rows (price, availability and a button).
+// Compare what was actually shown, including context, warnings, gaps and control numbers. Keep this out
+// of the saved session. A new call, page or partial result needs its own evidence.
+const lastFind = new WeakMap<ViewState, { seq: number; page: Page; query: string; rows: number[]; lines: string[] }>();
+
+export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number): Rendered & { partial?: boolean; miss?: boolean; match: 'all' | 'some' | 'none' | 'title' } {
   let hits = rank(page, query);
   const blocks = page.blocks;
   // Lines that hold the query word for word answer it; with any of those, lines that merely share words with it
@@ -972,7 +986,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   const title = titleText(page.title || '');
   if (phrase && title.toLowerCase() === phrase && !hits.some((h) => h.all)) {
     const text = `1 match in the page title: ${title}`;
-    return { text, tokens: estimateTokens(text) };
+    return { text, tokens: estimateTokens(text), match: 'title' };
   }
   if (phrase.length > 3 && terms(query).length >= 2) {
     const exact = hits.filter((h) => blockText(blocks[h.index]).toLowerCase().includes(phrase));
@@ -998,7 +1012,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
       start.push(line);
     }
     if (start.length) text += '\nThe page starts:\n' + start.join('\n');
-    return { text, tokens: estimateTokens(text), miss: true };
+    return { text, tokens: estimateTokens(text), miss: true, match: 'none' };
   }
   // Most of the matches are rows of one list (search results that all carry the word): the score would pick rows from all
   // over it, so they are taken in the order of the page, after the few better matches outside it.
@@ -1105,20 +1119,52 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     return n;
   };
   const rowsMark = (n: number) => `… +${n} ${n === 1 ? 'row' : 'rows'}`;
+  // Setup guides often repeat an entire configuration under different client headings. Keep the
+  // headings and each occurrence in place. Only equal, complete fenced blocks can share a label.
+  const examples = new Map<string, { at: number; label?: number }>();
+  let labels = 0;
   let lastI = -2;
   for (const i of order) {
     const b = blocks[i];
     const gap = i === lastI + 1 ? 0 : leftOut(Math.max(0, lastI + 1), i);
     if (gap) out.push(rowsMark(gap));
     else if (lastI >= 0 && i !== lastI + 1 && !(context.has(lastI) && !chosen.has(lastI))) out.push('…');
-    out.push(renderLine(b, refs, { maxWords: 70 }));
+    let line = renderLine(b, refs, { maxWords: 70 });
+    if (b.k === 'pre' && line.length >= 100) {
+      const first = examples.get(line);
+      if (!first) examples.set(line, { at: out.length });
+      else {
+        if (!first.label) {
+          first.label = ++labels;
+          out[first.at] = `(code ${first.label})\n${line}`;
+        }
+        line = `(same as code ${first.label})`;
+      }
+    }
+    out.push(line);
     markSeen(st, b);
     lastI = i;
   }
   const below = leftOut(lastI + 1, blocks.length);
   if (below) out.push(rowsMark(below));
+  if (!partial && taken > 1 && query.length <= 80) {
+    const previous = lastFind.get(st);
+    const rows = order.filter((i) => chosen.has(i));
+    if (
+      previous && previous.seq === st.seq && previous.page === page &&
+      previous.rows.length === rows.length && rows.every((i, j) => previous.rows[j] === i) &&
+      previous.lines.length === out.length && out.every((s, j) => !j || previous.lines[j] === s)
+    ) {
+      const note = `(same lines as '${lineText(previous.query)}' above)`;
+      if (estimateTokens(out.slice(1).join('\n')) > estimateTokens(note)) out.splice(1, out.length, note);
+    } else {
+      lastFind.set(st, { seq: st.seq, page, query, rows, lines: out });
+    }
+  }
   const text = out.join('\n');
-  return { text, tokens: estimateTokens(text), partial };
+  // A long query can yield plausible rows without a single one matching every term.
+  const match = hits.slice(0, taken).some((h) => h.all) ? 'all' : 'some';
+  return { text, tokens: estimateTokens(text), partial, match };
 }
 
 /** Links whose label or URL matches, with their URLs: the only place URLs are spelled out. */

@@ -154,7 +154,8 @@ click('Continue', rehearse=1), or rehearse() before the steps: stops at the firs
   },
   bug: {
     about: 'report a bug in this tool',
-    text: `bug('what you expected | what happened') - alone in a call it reports your previous call, with other steps that call. Saved: the program (typed secrets masked), the engine and the status lines. Never page text.`,
+    text: `For each agentsurf problem, unexpected result, hang or crash, open an anonymized issue at https://github.com/mh-anwar/agentsurf/issues/new?template=agent-report.md or add evidence to a duplicate. Check permission to post publicly, otherwise prepare a draft. Use a synthetic example, version, engine, expected and actual behavior. Omit real sites, paths, page contents, names, secrets, raw logs and attachments. GitHub shows the posting account. Report security issues privately.
+Local only, never paste this report publicly: bug('what you expected | what happened') - alone in a call it reports your previous call, with other steps that call. Saved: the program (typed secrets masked), the engine and the status lines. Never page text.`,
   },
 };
 

@@ -704,7 +704,16 @@ export interface RunOptions {
   files?: 'also' | 'only';
   /** the result also carries what the program's last js() gave (the test runner's as=) */
   value?: boolean;
+  /** Include machine-readable observations without changing the text or the program's behavior. */
+  evidence?: boolean;
 }
+
+/** One-based program step. A delayed receipt from a previous call has no current step.
+ * Write outcomes describe transport only. They cannot verify a change in the application. */
+export type StepEvidence =
+  | { step: number; kind: 'find'; match: 'all' | 'some' | 'none' | 'title'; source: 'page' | 'site-search'; truncated?: true }
+  | { step: number; kind: 'expect'; passed: boolean; code?: ErrCode }
+  | { step?: number; kind: 'write'; outcome: import('./writes/ledger.ts').Outcome; status?: number };
 
 export interface RunStats {
   steps: number;
@@ -723,6 +732,8 @@ export interface RunResult {
   images?: { mime: string; data: string }[];
   /** RunOptions.value: the last js() value whole (secrets masked), a string as it is */
   value?: string;
+  /** RunOptions.evidence: selected observations only. No steps' arguments, site text or request fields. */
+  evidence?: StepEvidence[];
   stats: RunStats;
 }
 

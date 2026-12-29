@@ -121,13 +121,66 @@ test('isLight / isBrowser / lightUnfit / hasCap', () => {
   assert.equal(hasCap(rt, 'wire', 'layout'), false);
 });
 
-test('default light slot is ghost, even with lightpanda installed', async () => {
+test('non-interactive calls keep ghost as the default light slot, even with lightpanda installed', async () => {
   const rt = mk();
   assert.deepEqual(rt.ladder, ['wire', 'ghost', 'chrome']);
   const at = opened.length;
   const r = await rt.run(fresh(), `open('${base}/app')`);
   assert.equal(r.ok, true, r.text);
   assert.deepEqual(since(at, '/app'), ['ghost']);
+});
+
+test('interactive text reads use installed lightpanda only when HTTP needs scripts, even without a browser', async () => {
+  for (const browser of [true, false]) {
+    const rt = mk();
+    if (!browser) delete rt.deps.engines.chrome;
+    const at = opened.length;
+    const plain = await rt.run(fresh(), `open('${base}/plain')`, { interactive: true });
+    assert.equal(plain.stats.tier, 'wire');
+    const r = await rt.run(fresh(), `open('${base}/app'); find('Rendered')`, { interactive: true });
+    assert.ok(r.ok, r.text);
+    assert.match(r.text, /Rendered by lightpanda/);
+    assert.deepEqual(opened.slice(at), [{ tier: 'lightpanda', path: '/app' }]);
+  }
+});
+
+test('a likely script page does not start a speculative browser when lightpanda can read it', async () => {
+  const atlas: Atlas = { site: async (origin) => ({ origin, updated: Date.now(), tier: 'chrome', tierConf: 0.4 }), observe: () => {}, flush: async () => {} };
+  const rt = mk({ atlas });
+  let starts = 0;
+  rt.deps.engines.chrome!.prewarm = async () => void starts++;
+  rt.deps.engines.chrome!.live = () => false;
+  const r = await rt.run(fresh(), `open('${base}/app')`, { interactive: true });
+  assert.equal(r.stats.tier, 'lightpanda');
+  assert.equal(starts, 0);
+});
+
+test('default interactive routing respects engine choice, identity and programs needing browser capabilities', async () => {
+  for (const [o, tail, want] of [
+    [{ lp: { available: false } }, '', 'chrome'],
+    [{ light: 'ghost' }, '', 'ghost'],
+    [{ opts: { userAgent: 'Custom/1.0' } }, '', 'chrome'],
+    [{ opts: { browser: 'chrome' } }, '', 'chrome'],
+    [{}, '; shot()', 'chrome'],
+    [{}, '; click(x=10, y=10)', 'chrome'],
+  ] as const) {
+    const rt = mk(o);
+    const at = opened.length;
+    const r = await rt.run(fresh(), `open('${base}/app')` + tail, { interactive: true });
+    assert.ok(r.ok, r.text);
+    assert.deepEqual(since(at, '/app'), [want], tail || JSON.stringify(o));
+  }
+});
+
+test('automatic interactive reads still recover from a hollow or failing light engine', async () => {
+  for (const path of ['/half', '/crash']) {
+    const rt = mk();
+    const at = opened.length;
+    const r = await rt.run(fresh(), `open('${base}${path}')`, { interactive: true });
+    assert.ok(r.ok, r.text);
+    assert.match(r.text, /Rendered by chrome/);
+    assert.deepEqual(since(at, path), ['lightpanda', 'chrome']);
+  }
 });
 
 test("light='lightpanda': a script-built page opens in lightpanda and the header says so", async () => {

@@ -6,12 +6,14 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <h1>Install agentsurf</h1>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
 <p>You need Node 22.15 or newer. Chrome is optional: agentsurf uses it when a page needs a real browser, and tells the agent when it is missing.</p>
-<p>If you would rather have your agent do it, tell it: “Read <a href="../install.md" class="nowrap">mh-anwar.github.io/agentsurf/install.md</a> and set it up.”</p>
+<p>If you would rather have your agent do it, tell it: “Read <a href="../install.md" class="nowrap">agentsurf.mohammadanwar.dev/install.md</a> and set it up.”</p>
 
 <h2 id="try">Try it without changing your agent’s settings</h2>
 <div class="command trial"><code>{{trial.cli}}</code><button type="button">Copy</button></div>
 <p>Look for the line about documentation examples. If your agent already has the <code>web</code> tool, it can make the same call with these arguments.</p>
 <pre class="sample" tabindex="0">{{trial.mcp}}</pre>
+
+<p>For an offline trial after the package downloads, run <code>npx -y agentsurf demo</code>. It opens a sample library, follows a link and finds Saturday’s hours.</p>
 
 <h2>What the setup command does</h2>
 <ul>

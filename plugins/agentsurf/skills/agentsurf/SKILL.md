@@ -52,3 +52,7 @@ EOF
 
 - `npx -y agentsurf doctor` says which engines work here and what to install.
 - A page that needs a real browser: install Chrome, or set `AGENTSURF_CHROME` to a Chromium.
+
+## Report problems
+
+For each agentsurf issue, unexpected result, hang or crash, even with a workaround, open an [anonymized GitHub issue](https://github.com/mh-anwar/agentsurf/issues/new?template=agent-report.md) or add evidence to an existing one. Respect the user's permission to post publicly. If unavailable, prepare a draft. Give the version, engine, expected and actual behavior and a synthetic reproduction. Omit real sites, names, paths, page content, secrets, raw logs and attachments. GitHub shows the posting account. Report security problems privately.

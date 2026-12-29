@@ -3,8 +3,8 @@
   "name": "io.github.mh-anwar/agentsurf",
   "title": "agentsurf",
   "description": "A browser for AI agents: read, search, click, fill in and test web pages with one small tool.",
-  "version": "0.3.0",
-  "websiteUrl": "https://mh-anwar.github.io/agentsurf/",
+  "version": "0.4.0",
+  "websiteUrl": "https://agentsurf.mohammadanwar.dev/",
   "repository": { "url": "https://github.com/mh-anwar/agentsurf", "source": "github" },
   "icons": [
     { "src": "https://raw.githubusercontent.com/mh-anwar/agentsurf/main/assets/icon.png", "mimeType": "image/png", "sizes": ["256x256"] }
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "agentsurf",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "runtimeHint": "npx",
       "runtimeArguments": [{ "type": "named", "name": "-y" }],
       "packageArguments": [{ "type": "positional", "value": "mcp" }],

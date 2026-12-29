@@ -47,8 +47,10 @@ Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot`
 - **It gets into more sites.** On the 24 sites in our test that block basic tools, agents finished 21 tasks with agentsurf, 5 with Chrome DevTools MCP and 4 with Playwright MCP.
 - **It costs less to run.** $0.0038 per task, against $0.0086 with Playwright MCP and $0.0102 with Chrome DevTools MCP.
 - **It tells your agent the truth.** When a click does nothing or a form is refused, it says so, and your agent doesn't build on a mistake.
-- **It's light.** Pages load without a browser when they can, and in real Chrome when they need it.
+- **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.
 <!-- /figures -->
+
+To keep Chrome, Firefox and WebKit off entirely, pass `--no-browser` or set `AGENTSURF_NO_BROWSER=1`. Text reads can still use HTTP and lightweight JavaScript engines. To add Lightpanda, run `npx -y agentsurf lightpanda install`. Screenshots and layout checks need a full browser.
 
 ## See the difference
 
@@ -97,7 +99,7 @@ On sites that let every tool in, finish rates were too close to call, and agents
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts for six tools: tasks passed, which is about the same for all, and tokens read per task, where agentsurf is lowest.">
 </picture>
 
-We ran both tests in December 2026 with Claude Haiku 5.5; tokens, calls and cost are medians. [All figures and how we tested](https://mh-anwar.github.io/agentsurf/numbers/) · [raw results](bench/reports/webbench-sealed-v3/README.md)
+We ran both tests in December 2026 with Claude Haiku 5.5; tokens, calls and cost are medians. [All figures and how we tested](https://agentsurf.mohammadanwar.dev/numbers/) · [raw results](bench/reports/webbench-sealed-v3/README.md)
 <!-- /figures -->
 
 ## Install
@@ -127,8 +129,12 @@ There's also a Claude Code plugin and one-click links for Cursor and VS Code: [a
 
 </details>
 
+## Report problems
+
+For each agentsurf issue, unexpected result, hang or crash, even with a workaround, open an [anonymized GitHub issue](https://github.com/mh-anwar/agentsurf/issues/new?template=agent-report.md) or add evidence to an existing one. Respect the user's permission to post publicly. If unavailable, prepare a draft. Give the version, engine, expected and actual behavior and a synthetic reproduction. Omit real sites, names, paths, page content, secrets, raw logs and attachments. GitHub shows the posting account. Report security problems privately.
+
 ## Learn more
 
-[Website](https://mh-anwar.github.io/agentsurf/) · [Features](docs/FEATURES.md) · [Guide](docs/GUIDE.md) · [How it works](docs/ARCHITECTURE.md) · [Benchmarks](bench/)
+[Website](https://agentsurf.mohammadanwar.dev/) · [Features](docs/FEATURES.md) · [Guide](docs/GUIDE.md) · [How it works](docs/ARCHITECTURE.md) · [Benchmarks](bench/)
 
 MIT licence.
