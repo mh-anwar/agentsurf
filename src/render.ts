@@ -968,6 +968,12 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   // (132 "timeout_ms" lines around one "dispatcher.audit.idle_timeout_ms") are left out and counted.
   let looser = 0;
   const phrase = query.toLowerCase().replace(/\s+/g, ' ').trim();
+  // A title can be the only place a name appears. Label it so a title is never mistaken for body evidence.
+  const title = titleText(page.title || '');
+  if (phrase && title.toLowerCase() === phrase && !hits.some((h) => h.all)) {
+    const text = `1 match in the page title: ${title}`;
+    return { text, tokens: estimateTokens(text) };
+  }
   if (phrase.length > 3 && terms(query).length >= 2) {
     const exact = hits.filter((h) => blockText(blocks[h.index]).toLowerCase().includes(phrase));
     if (exact.length && exact.length < hits.length) {

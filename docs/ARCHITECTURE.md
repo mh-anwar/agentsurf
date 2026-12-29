@@ -1,5 +1,7 @@
 # agentsurf architecture
 
+See [From discovery to a verified result](ADOPTION.md) for the end-to-end review, measurements and proposed changes.
+
 agentsurf is a web runtime built for LLM agents rather than people. An agent sends a short
 *program* ("open this, fill that, submit, find the price") and gets back a bounded, compact text
 view of the result. There are no pixels anywhere in the default path.
@@ -25,7 +27,7 @@ and [benchmark evidence](../bench/RESULTS.md) before making performance or featu
 6. **Unsafe by default.** Hidden text reaches the model; secrets are pasted into context; nothing
    stops data read on one origin from being sent to another.
 
-## The six layers
+## The seven layers
 
 | Layer | What it does | Where |
 |---|---|---|

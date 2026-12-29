@@ -15,7 +15,7 @@
 import { config, parseArgs, runOptions } from './args.ts';
 import type { AgentsurfConfig } from './index.ts';
 import { printRun, quickRun, repeatable, type Handed } from './run.ts';
-import { TOOL } from './tooldoc.ts';
+import { STARTER, TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';
 
 import { BUILD, VERSION } from './version.ts';
@@ -25,6 +25,8 @@ const createAgentsurf = async (c: AgentsurfConfig) => (await import('./index.ts'
 
 const HELP = `agentsurf ${VERSION} - a browser for agents
 
+  agentsurf demo                  try a local example without changing any settings
+  agentsurf help web              how to write a program (help topics lists focused guides, e.g. help shot)
   agentsurf setup                 register agentsurf with every coding agent on this machine (Claude Code, Codex,
                                  Cursor, VS Code, Windsurf, Gemini CLI, opencode, Copilot CLI, Claude Desktop)
         --agent NAME[,NAME]      only these (or "all")     --dry-run     --remove
@@ -59,7 +61,7 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
   Common options: --store URL (memory: | file:/dir | sqlite:/file | redis://host)  --no-chrome  --no-ghost  --no-cache
                   --browser chrome|firefox|webkit   the real browser pages escalate to (also AGENTSURF_BROWSER)
 
-  Program example:  agentsurf run "open('news.ycombinator.com'); find('rust')"
+  Program example:  agentsurf run "${STARTER}"
 `;
 
 async function main() {
@@ -91,7 +93,22 @@ async function main() {
   }
 
   if (f.version || cmd === 'version') return void console.log(BUILD);
+  if (cmd === 'help' && f._[1]) {
+    const topic = f._.slice(1).join(' ');
+    if (topic === 'web') return void console.log(TOOL.description);
+    const { helpText } = await import('./help.ts');
+    return void console.log(helpText(topic === 'topics' ? undefined : topic));
+  }
   if (f.help || cmd === 'help') return void console.log(HELP);
+
+  if (cmd === 'demo') {
+    const { demo } = await import('./demo.ts');
+    if (!f.json) console.log('Local demo · When is the library open on Saturday?');
+    const result = await demo();
+    printRun(result, f);
+    if (result.ok && !f.json) console.log(`\nTry a live page: npx -y agentsurf run "${STARTER}"\nMore examples: agentsurf help web`);
+    return;
+  }
 
   if (cmd === 'setup' || cmd === 'install' || cmd === 'uninstall') {
     const { setup } = await import('./setup.ts');

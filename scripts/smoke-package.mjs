@@ -47,6 +47,11 @@ try {
   const npx = ['-y', '--package', tgz, 'agentsurf'];
   for (const when of ['nothing cached', 'cached']) check(`npx agentsurf mcp, ${when}`, await tryServer('npx', [...npx, 'mcp'].map(quote), { env, program: program(), shell: win }));
 
+  const demo = JSON.parse(sh('npx', [...npx, 'demo', '--json'], env));
+  assert.equal(demo.ok, true);
+  assert.match(demo.text, /Saturday 10 am to 4 pm/);
+  console.log(`local demo: ${demo.stats.steps} steps, ${demo.stats.fetches} fetches, ${demo.stats.ms} ms`);
+
   mkdirSync(join(home, '.cursor'));
   mkdirSync(join(home, '.codex'));
   const cursor = join(home, '.cursor', 'mcp.json');

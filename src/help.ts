@@ -112,6 +112,7 @@ schedule() - what the user's scheduled programs found last; schedule('name', n=3
     about: 'screenshots saved to a file, at several widths, numbered; PDF, GIF recording',
     text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot('pics/home.png') also saves it, full size, and prints the path (.png .jpg .webp .pdf; a relative name is in the working directory; it never replaces a file) · shot(12, 'btn.png') · shot(save=1) picks a name in the downloads folder · shot(pdf=1) / pdf() saves a PDF
 The page's pictures are loaded for it; a note counts those still missing.
+emulate(1440, 900); open('example.com'); shot() sets the viewport and loads pictures and web fonts from the start.
 shot('home.png', widths='375,768,1280') one picture per width: home-375.png … · shot(annotate=1) draws the element numbers of the text view on the picture
 record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path`,
   },
@@ -186,7 +187,7 @@ export function addHelpTopic(name: string, about: string, text: string, aliases:
 export function helpText(topic?: string): string {
   const t = (topic ?? '').toLowerCase().trim();
   if (!t) return 'More steps, by topic. help(\'topic\') shows the syntax:\n' + Object.entries(HELP_TOPICS).map(([k, v]) => `${k} - ${v.about}`).join('\n');
-  const key = HELP_TOPICS[t] ? t : ALIASES[t];
+  const key = Object.hasOwn(HELP_TOPICS, t) ? t : Object.hasOwn(ALIASES, t) ? ALIASES[t] : undefined;
   if (key) return `${key}\n${HELP_TOPICS[key].text}`;
   // a word from somewhere in the help: show the topics that mention it
   const hits = Object.entries(HELP_TOPICS).filter(([k, v]) => (k + ' ' + v.about + ' ' + v.text).toLowerCase().includes(t));

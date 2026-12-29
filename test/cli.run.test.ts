@@ -56,3 +56,20 @@ test('a failed run repeats its failure, short, as the last line, and a pipe does
   assert.doesNotMatch(sh('| cat', "help('bug')").stdout, /failed:/);
   assert.doesNotThrow(() => JSON.parse(run(['run', '--json', program]).out));
 });
+
+test('demo runs a real four-step program in memory and supports machine-readable output', () => {
+  const r = run(['demo', '--json']);
+  assert.equal(r.code, 0, r.err);
+  const result = JSON.parse(r.out);
+  assert.match(result.text, /Saturday 10 am to 4 pm/);
+  assert.equal(result.stats.steps, 4);
+  assert.equal(result.stats.fetches, 2);
+  assert.equal(result.stats.tier, 'wire');
+});
+
+test('shell help exposes the tool and its focused topics without a running session', () => {
+  assert.match(run(['help', 'web']).out, /find\('documentation'\)/);
+  assert.match(run(['help', 'topics']).out, /shots - /);
+  assert.match(run(['help', 'shot']).out, /emulate\(1440, 900\)/);
+  assert.match(run(['help', 'constructor']).out, /no help topic/);
+});

@@ -13,6 +13,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, r
 import { homedir, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, sep } from 'node:path';
 import { findBrowser } from './engines/chrome/launch.ts';
+import { STARTER, STARTER_ARGS } from './tooldoc.ts';
 import { lightpandaAsset } from './engines/lightpanda/binary.ts';
 
 export interface SetupOptions {
@@ -516,11 +517,12 @@ export function setup(o: SetupOptions = {}): SetupResult {
       'Any other MCP client: add this server (stdio):',
       '  ' + JSON.stringify({ mcpServers: { [SERVER]: { command: command[0], args: command.slice(1) } } }),
       '',
-      'No MCP, or before the restart: the same programs run from a shell:',
-      `  ${launcher} run "open('news.ycombinator.com'); find('agent')"`,
+      'Ask your agent to call the agentsurf web tool with these arguments. Look for “documentation” in the result.',
+      `  ${STARTER_ARGS}`,
       '',
-      'Then use the `web` tool for every web task: reading pages, searching, signing in, filling forms, testing a site.',
-      "Put several steps in one call, for example  open('example.com'); click('Pricing'); find('per month')",
+      'You can also run the same steps from a shell before restarting the agent.',
+      `  "${launcher}" run "${STARTER}"`,
+      '',
       `Something did not work? Finish the task another way, then:  ${launcher} report "<site> | <what you were doing> | <what went wrong>"`,
     );
     const chrome = o.findChrome ? o.findChrome() : findBrowser(env as NodeJS.ProcessEnv, platform, home);

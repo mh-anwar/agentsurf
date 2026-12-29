@@ -184,12 +184,34 @@ async function probeFile(rc: RunCtx, origin: string, file: string): Promise<bool
   }
 }
 
+// Project sites can share an origin. Keep a declared index on its own page, out of the origin-wide cache.
+function linkedIndex(page: Page, file: string): string | undefined {
+  const base = new URL(page.url);
+  for (const link of page.meta?.links ?? []) {
+    if (link.rel !== 'alternate') continue;
+    try {
+      const u = new URL(link.href, base);
+      if (u.origin !== base.origin || u.username || u.password || u.search || u.hash) continue;
+      if (u.pathname.endsWith('/' + file)) return u.pathname.slice(1);
+    } catch { /* malformed link */ }
+  }
+}
+
 async function llmsNote(rc: RunCtx): Promise<void> {
   const p = rc.rec.page;
   // learning is the atlas's job: with the atlas off (AGENTSURF_ATLAS=0) agentsurf makes no extra requests
-  if (!p || !/^https?:/.test(p.url) || !rc.rt.deps.atlas || !looksLikeDocs(p.url, p) || /\/llms(-full)?\.txt$/.test(new URL(p.url).pathname)) return;
+  if (!p || !/^https?:/.test(p.url) || !rc.rt.deps.atlas || /\/llms(-full)?\.txt$/.test(new URL(p.url).pathname)) return;
   const store = rc.rt.deps.store;
   const origin = new URL(p.url).origin;
+  const linked = linkedIndex(p, 'llms.txt');
+  if (linked) {
+    const key = `told:${rc.rec.id}|${origin}/${linked}`;
+    if (await store.get(LLMS_NS, key).catch(() => undefined)) return;
+    await store.set(LLMS_NS, key, 1, HOUR).catch(() => {});
+    rc.note("this page links to a text index for agents. read('llms') checks and opens it");
+    return;
+  }
+  if (!looksLikeDocs(p.url, p)) return;
   let fact = await store.get<Fact>(LLMS_NS, origin).catch(() => undefined);
   if (!fact) {
     const [txt, full] = await Promise.all([probeFile(rc, origin, 'llms.txt'), probeFile(rc, origin, 'llms-full.txt')]);
@@ -208,8 +230,10 @@ async function readLlms(rc: RunCtx, arg: string): Promise<void> {
   const p = rc.rec.page;
   if (!p || !/^https?:/.test(p.url)) throw new AwError('bad_request', 'read(\'llms\') needs a site: open a page first', "or read('docs.example.com/llms.txt')");
   const origin = new URL(p.url).origin;
-  const file = /full/i.test(arg) ? 'llms-full.txt' : 'llms.txt';
-  if (!(await probeFile(rc, origin, file))) {
+  let file = /full/i.test(arg) ? 'llms-full.txt' : 'llms.txt';
+  const linked = linkedIndex(p, file);
+  if (linked && linked !== file && (await probeFile(rc, origin, linked))) file = linked;
+  else if (!(await probeFile(rc, origin, file))) {
     // remember the answer so the note is not offered again
     const store = rc.rt.deps.store;
     const fact = (await store.get<Fact>(LLMS_NS, origin).catch(() => undefined)) ?? { txt: false, full: false, at: Date.now() };

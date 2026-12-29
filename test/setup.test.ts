@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { lastingNode, setup } from '../src/setup.ts';
+import { STARTER, STARTER_ARGS } from '../src/tooldoc.ts';
 
 function home(): string {
   return mkdtempSync(join(tmpdir(), 'aw-setup-'));
@@ -30,6 +31,8 @@ test('setup registers with the agents that are installed and leaves the rest alo
   assert.ok(!existsSync(join(h, '.gemini')), 'agents that are not installed get no files');
   assert.match(readFileSync(join(h, '.agentsurf', 'bin', 'agentsurf'), 'utf8'), /exec "\/usr\/bin\/node" "\/opt\/agentsurf\/dist\/agentsurf\.mjs" "\$@"/);
   assert.match(r.text, /Cursor\s+added/);
+  assert.ok(r.text.includes(STARTER_ARGS));
+  assert.ok(r.text.includes(`"${r.launcher}" run "${STARTER}"`));
 });
 
 test('setup is idempotent, updates a changed path, and removes only its own entry', () => {

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createAgentsurf } from '../src/index.ts';
 import { McpCore, SUPPORTED_PROTOCOL_VERSIONS, LATEST_PROTOCOL_VERSION, parseToolArgs, raceAbort } from '../src/server/index.ts';
 import type { CallContext } from '../src/server/index.ts';
 import { createFakeRuntime, FAKE_TOOL } from '../src/server/testing.ts';
@@ -46,6 +48,34 @@ test('ping, tools/list, notifications', async () => {
   assert.equal(await core.handle({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'web', arguments: { run: 'x' } } }, ctx()), undefined);
   // client responses are not answered either
   assert.equal(await core.handle({ jsonrpc: '2.0', id: 3, result: {} }, ctx()), undefined);
+});
+
+test('the first advertised web call works and a new session can reuse its cookies', async (t) => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html', 'set-cookie': 'seen=yes' });
+    res.end(req.url === '/check' ? (req.headers.cookie === 'seen=yes' ? '<p>Returning reader</p>' : '<p>New reader</p>') : '<h1>Example Domain</h1><p>For documentation examples.</p>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const url = `http://127.0.0.1:${address.port}`;
+  const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '' } });
+  t.after(() => rt.close());
+  const core = new McpCore(rt);
+  const list = (await core.handle(req(1, 'tools/list'), ctx())) as any;
+  const [tool] = list.result.tools;
+  const example = tool.description.slice(0, 192).match(/\{"run":".*?"\}/)?.[0];
+  assert.ok(example, 'a client showing only the first few lines still gets a complete call');
+  const { run } = JSON.parse(example);
+  assert.ok(tool.inputSchema.properties.run.description.includes(run));
+  assert.ok((await call(core, {})).result.content[0].text.includes(example));
+  const first = await call(core, { run: run.replace('example.com', url) });
+  assert.equal(first.result.isError, undefined);
+  assert.match(first.result.content[0].text, /documentation examples/);
+  assert.equal(tool.inputSchema.properties.fork.type, 'string');
+  const copy = await call(core, { run: `open('${url}/check')`, session: 'copy', fork: 'default' });
+  assert.match(copy.result.content[0].text, /Returning reader/);
 });
 
 test('JSON-RPC error codes', async () => {

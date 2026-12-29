@@ -67,6 +67,7 @@ main > .opening { padding-block: clamp(1.25rem, 3vw, 2.5rem) clamp(1.5rem, 3vw, 
 
 .command { display: flex; align-items: stretch; background: var(--deep); color: #f3ead6; border-radius: 8px; border: 1px solid light-dark(transparent, #4a4d78); width: fit-content; max-width: 100%; }
 .command code { padding: .8rem 1rem; font-size: 1rem; overflow-x: auto; white-space: nowrap; }
+.command.trial code { white-space: normal; overflow-wrap: anywhere; }
 .command button { font: 700 .95rem var(--text); color: #fff; background: var(--seal); border: 0; border-radius: 0 7px 7px 0; padding: 0 1rem; min-width: 5.2rem; min-height: 44px; cursor: pointer; }
 .command button:hover { background: #9c2717; }
 html:not(.js) .command button { display: none; }

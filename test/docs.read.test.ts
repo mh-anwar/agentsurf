@@ -28,6 +28,11 @@ const guide = `<!doctype html><html><head><title>Guide</title></head><body><nav>
 before(async () => {
   withLlms = createServer((req, res) => {
     hits.push('A ' + req.url);
+    if (req.url === '/project/llms.txt') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('# Project index');
+    if (req.url?.startsWith('/project/')) {
+      const link = req.url.endsWith('broken') ? 'missing/llms.txt' : '../llms.txt';
+      return void res.writeHead(200, { 'content-type': 'text/html' }).end(guide.replace('<head>', `<head><link rel="alternate" href="${b}/llms.txt"><link rel="alternate" href="${link}">`));
+    }
     if (req.url === '/llms.txt') return void res.writeHead(200, { 'content-type': 'text/plain' }).end('# Example docs\n\n- [Guide](/docs/guide): how to start\n- [Reference](/docs/ref): all options\n');
     if (req.url === '/llms-full.txt') return void res.writeHead(200, { 'content-type': 'text/markdown' }).end('# Example docs, in full\n\nEverything in one file.\n');
     res.writeHead(200, { 'content-type': 'text/html' }).end(guide);
@@ -138,6 +143,17 @@ describe('llms.txt', () => {
     const nope = await rt.run(sid(), "read('llms')");
     assert.equal(nope.ok, false);
     assert.match(nope.text, /needs a site/);
+  });
+
+  it('uses a declared project index only on request, ignores other origins and falls back to the root', async () => {
+    hits.length = 0;
+    const id = sid();
+    const opened = await rt.run(id, `open('${a}/project/start/')`);
+    assert.match(opened.text, /links to a text index/);
+    assert.deepEqual(hits, ['A /project/start/']);
+    assert.match((await rt.run(id, "read('llms')")).text, /Project index/);
+    assert.match((await noAtlas.run(sid(), `open('${a}/project/broken'); read('llms')`)).text, /Example docs/);
+    assert.ok(!hits.includes('B /llms.txt'));
   });
 
   it('no note when the site has none: 404, or an HTML page answering every path', async () => {

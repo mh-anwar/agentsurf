@@ -13,6 +13,12 @@ const page = (body: string) => compile(parseHtml(html('T', body)), 'https://x.ex
 const find = (body: string, q: string) => renderFind(page(body), { seq: 1, seen: {} }, new SessionRefs([]), q, 800).text;
 const view = (body: string) => renderView(page(body), { seq: 1, seen: {} }, new SessionRefs([]), { budget: 2000, full: true }).text;
 
+it('find distinguishes an exact title from a partial body match and prefers a full body match', () => {
+  const lookup = (body: string) => renderFind({ ...page(body), title: 'River Museum' }, { seq: 1, seen: {} }, new SessionRefs([]), 'river museum', 800);
+  assert.equal(lookup('<p>Visit the river.</p>').text, '1 match in the page title: River Museum');
+  assert.match(lookup('<p>River Museum opens at nine.</p>').text, /opens at nine/);
+});
+
 describe('tables', () => {
   it('two header rows under spanning cells are one header, and a row comes with the name of its group', () => {
     const t = find(`<main><table><thead><tr><th rowspan=2>Status</th><th colspan=2>Not adjusted</th><th colspan=2>Adjusted</th></tr><tr><th>Oct</th><th>Nov</th><th>Oct</th><th>Nov</th></tr></thead>

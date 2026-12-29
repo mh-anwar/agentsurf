@@ -8,7 +8,12 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <p>You need Node 22.15 or newer. Chrome is optional: agentsurf uses it when a page needs a real browser, and tells the agent when it is missing.</p>
 <p>If you would rather have your agent do it, tell it: “Read <a href="../install.md" class="nowrap">mh-anwar.github.io/agentsurf/install.md</a> and set it up.”</p>
 
-<h2>What the command does</h2>
+<h2 id="try">Try it without changing your agent’s settings</h2>
+<div class="command trial"><code>{{trial.cli}}</code><button type="button">Copy</button></div>
+<p>Look for the line about documentation examples. If your agent already has the <code>web</code> tool, it can make the same call with these arguments.</p>
+<pre class="sample" tabindex="0">{{trial.mcp}}</pre>
+
+<h2>What the setup command does</h2>
 <ul>
 <li>It copies agentsurf to <code>~/.agentsurf</code>.</li>
 <li>It looks for Claude Code, Claude Desktop, Codex, Cursor, VS Code, Windsurf, Gemini CLI, opencode and Copilot CLI, and adds an MCP server named <code>agentsurf</code> to each one it finds.</li>
@@ -27,8 +32,8 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <h2>One agent only</h2>
 <p>Each of these starts the server through <code>npx</code>, with nothing installed first. What <code>setup</code> registers starts sooner, because it does not go through <code>npx</code>.</p>
 <dl class="clients">
-<dt>Cursor</dt><dd><a class="checked" href="cursor://`">Add agentsurf to Cursor</a></dd>
-<dt>VS Code</dt><dd><a class="checked" href="https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522agentsurf%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522npx%2522%252C%2522args%2522%253A%255B%2522-y%2522%252C%2522agentsurf%2522%252C%2522mcp%2522%255D%257D">Add agentsurf to VS Code</a></dd>
+<dt>Cursor</dt><dd><a href="{{install.cursor}}">Add agentsurf to Cursor</a></dd>
+<dt>VS Code</dt><dd><a href="{{install.vscode}}">Add agentsurf to VS Code</a></dd>
 <dt>Claude Code</dt><dd class="scroll" tabindex="0"><code class="checked">claude mcp add --scope user agentsurf -- npx -y agentsurf mcp</code></dd>
 <dt>Claude Code, as a plugin with the skill</dt><dd class="scroll" tabindex="0"><code class="checked">/plugin marketplace add mh-anwar/agentsurf</code></dd><dd class="scroll" tabindex="0"><code class="checked">/plugin install agentsurf@agentsurf</code></dd>
 <dt>Codex</dt><dd class="scroll" tabindex="0"><code class="checked">codex mcp add agentsurf -- npx -y agentsurf mcp</code></dd>
@@ -43,8 +48,6 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <p>On Windows, a client that cannot find <code>npx</code> needs <code>"command": "cmd"</code> and <code>"/c", "npx"</code> as the first two arguments.</p>
 <p><a href="{{repo}}/blob/main/docs/INSTALL.md">Which clients and systems were tested, and how</a></p>
 
-<h2>Try it without installing</h2>
-<pre class="sample" tabindex="0">npx -y agentsurf run "open('news.ycombinator.com'); find('agent')"</pre>
 <p>The <a href="{{repo}}/blob/main/docs/GUIDE.md">guide</a> has the whole language, testing, and running it for many agents.</p>
 </div>
 </section>

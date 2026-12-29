@@ -7,6 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import { AwError } from '../types.ts';
 import type { RunOptions, RunResult, Runtime, ToolSpec } from '../types.ts';
+import { STARTER_ARGS } from '../tooldoc.ts';
 import { VERSION } from '../version.ts';
 import { CACHE, Meta, MODERN_PROTOCOL_VERSIONS, isModern, readEnvelope } from './modern.ts';
 import type { Envelope } from './modern.ts';
@@ -132,7 +133,7 @@ function allowedArgs(spec?: ToolSpec): Set<string> {
 export function parseToolArgs(input: unknown, spec?: ToolSpec): ParsedArgs {
   if (input === undefined || input === null) input = {};
   if (typeof input !== 'object' || Array.isArray(input)) {
-    return { ok: false, message: `arguments must be an object like {"run": "open https://example.com"}, got ${show(input)}` };
+    return { ok: false, message: `arguments must be an object like ${STARTER_ARGS}, got ${show(input)}` };
   }
   const a = input as Record<string, unknown>;
   const allowed = allowedArgs(spec);
@@ -141,14 +142,14 @@ export function parseToolArgs(input: unknown, spec?: ToolSpec): ParsedArgs {
 
   if (a.run === undefined) {
     const alias = unknown.find((k) => RUN_ALIASES.includes(k.toLowerCase()));
-    if (alias) return { ok: false, message: `put the program in "run", not "${alias}": {"run": ${show(a[alias])}}` };
-    return { ok: false, message: 'missing "run": pass the program text, e.g. {"run": "open https://example.com"}' };
+    if (alias) return { ok: false, message: `put the program in "run", not "${alias}", e.g. ${STARTER_ARGS}` };
+    return { ok: false, message: `missing "run": pass the program text, e.g. ${STARTER_ARGS}` };
   }
   if (unknown.length) {
     return { ok: false, message: `unknown argument${unknown.length > 1 ? 's' : ''} ${unknown.map((k) => `"${k}"`).join(', ')}; allowed: ${[...allowed].map((k) => `"${k}"`).join(', ')}` };
   }
   if (typeof a.run !== 'string') return { ok: false, message: `"run" must be a string holding the program, got ${show(a.run)}` };
-  if (!a.run.trim()) return { ok: false, message: '"run" is empty: pass at least one step, e.g. "open https://example.com"' };
+  if (!a.run.trim()) return { ok: false, message: `"run" is empty: pass at least one step, e.g. ${STARTER_ARGS}` };
   if (a.run.length > MAX_PROGRAM_CHARS) return { ok: false, message: `"run" is ${a.run.length} characters; the limit is ${MAX_PROGRAM_CHARS}. Split it into several calls` };
 
   let session = DEFAULT_SESSION;

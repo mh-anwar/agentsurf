@@ -7,6 +7,7 @@
 // No dependencies. Pages are plain HTML in site/src/pages with {{names}} for figures; every name is defined below.
 // CLAIMS holds each sentence that a new benchmark run could make false: the build stops when one no longer holds.
 
+import { STARTER as trial } from '../src/tooldoc.ts';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
@@ -121,7 +122,19 @@ const versus = (id) => table(['', 'agentsurf', NAMES[id]], [
 ], { caption: `${taskCaption} ${NAMES[id]} ${T[id].version}.` });
 
 // ---- names usable in every template
+// Keep the CLI trial and the MCP arguments identical everywhere a visitor can start.
+const install = read('docs/INSTALL.md');
+function installLink(pattern) {
+  const link = install.match(pattern)?.[0];
+  if (!link) throw new Error(`Missing install link in docs/INSTALL.md: ${pattern}`);
+  return esc(link);
+}
 const V = {
+  'trial.cli': `npx -y agentsurf run "${trial}"`,
+  'trial.mcp': JSON.stringify({ run: trial }),
+  // Copy complete, tested links only. The manual also mentions the bare cursor:// scheme in prose.
+  'install.cursor': installLink(/^cursor:\/\/anysphere\.cursor-deeplink\/mcp\/install\?\S+$/m),
+  'install.vscode': installLink(/https:\/\/vscode\.dev\/redirect\?url=[^)]+/),
   repo, site, version: F.version,
   model: MODELS[F.tasks.model] ?? F.tasks.model,
   'tasks.of': F.tasks.of, 'tasks.sites': F.tasks.sites, 'tasks.date': day(F.tasks.date), 'tasks.raw': raw(F.tasks.source), 'tasks.nobody': F.tasks.nobody,
@@ -249,9 +262,12 @@ if (process.argv.includes('--fill')) {
 
 // ---- every install command and link on the site is one that docs/INSTALL.md lists as checked
 const unesc = (t) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-const checked = read('docs/INSTALL.md');
-for (const [, a, b] of read('site/src/pages/install.html').matchAll(/<code class="checked">([^<]+)<\/code>|class="checked" href="([^"]+)"/g)) {
-  if (!checked.includes(unesc(a ?? b))) throw new Error(`install.html: not in docs/INSTALL.md: ${a ?? b}`);
+const installPage = fill(read('site/src/pages/install.html'), 'install.html');
+for (const [, command] of installPage.matchAll(/<code class="checked">([^<]+)<\/code>/g)) {
+  if (!install.includes(unesc(command))) throw new Error(`install.html: not in docs/INSTALL.md: ${command}`);
+}
+for (const client of ['cursor', 'vscode']) {
+  if (!installPage.includes(`href="${V['install.' + client]}"`)) throw new Error(`install.html: missing or incomplete ${client} install link`);
 }
 
 const stale = [...wanted].filter(([p, text]) => !existsSync(join(REPO, p)) || read(p) !== text);
