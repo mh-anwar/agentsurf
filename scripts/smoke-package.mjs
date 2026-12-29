@@ -59,10 +59,17 @@ try {
   for (const name of ['playwright-core', 'playwright']) {
     assert.throws(() => createRequire(entry).resolve(name), { code: 'MODULE_NOT_FOUND' });
   }
-  const { createSurf } = await import(pathToFileURL(entry).href);
+  const { createSurf, steps } = await import(pathToFileURL(entry).href);
   const pool = await createSurf({ allowPrivate: true });
   try {
-    assert.match(await pool.newSession().surf(program()), /It works from a clean machine/);
+    const session = pool.newSession();
+    assert.match(await session.surf(program()), /It works from a clean machine/);
+    const result = await session.run(steps().expectText('It works from a clean machine'));
+    assert.equal(result.ok, true, result.text);
+    assert.equal(result.text, 'ok');
+    assert.equal(result.stats.tier, 'wire');
+    const child = await session.fork();
+    assert.equal((await child.run('view()')).ok, false);
   } finally {
     await pool.close();
   }

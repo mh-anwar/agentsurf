@@ -1,7 +1,7 @@
 import { createAgentsurf } from './index.ts';
 import { liveAssertion } from './checks/expectloc.ts';
 import { parseProfile, type Profile } from './profiles.ts';
-import { SESSION_NS } from './session.ts';
+import { SESSION_NS, type SessionRecord } from './session.ts';
 import type { Surf, SurfOptions, SurfSession } from './native.mjs';
 
 function budget(n?: number) {
@@ -19,8 +19,10 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
     ghost: !engine || engine === 'ghost',
     lightpanda: !engine || engine === 'lightpanda',
     viewport: options.viewport, budget: budget(options.budget),
-    env: { AGENTSURF_ALLOW_PRIVATE: options.allowPrivate ? '1' : '0', AGENTSURF_SETTLE: 'test',
-      AGENTSURF_LIGHTPANDA: process.env.AGENTSURF_LIGHTPANDA, PATH: process.env.PATH },
+    env: {
+      AGENTSURF_ALLOW_PRIVATE: options.allowPrivate ? '1' : '0', AGENTSURF_SETTLE: 'test',
+      AGENTSURF_LIGHTPANDA: process.env.AGENTSURF_LIGHTPANDA, PATH: process.env.PATH,
+    },
   });
   if (preferred && !(await rt.available(preferred))) {
     await rt.close();
@@ -45,40 +47,62 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
   const sessions = new Set<SurfSession>();
   let next = 0;
   let closing: Promise<void> | undefined;
+  function start(profile?: Profile): SurfSession {
+    if (closing) throw new Error('AgentSurf is closed');
+    const id = 'session-' + ++next;
+    if (profile) initial.set(id, profile);
+    let drained = Promise.resolve();
+    let closed: Promise<void> | undefined;
+
+    // Snapshots belong in the same queue as navigation and logout. A rejected
+    // operation does not poison the next call or prevent cleanup.
+    function enqueue<T>(task: () => Promise<T>): Promise<T> {
+      if (closing || closed) return Promise.reject(new Error('Session is closed'));
+      const result = drained.then(task);
+      drained = result.then(() => {}, () => {});
+      return result;
+    }
+
+    const session: SurfSession = {
+      async run(program, call = {}) {
+        const source = program.toString();
+        const options = { signal: call.signal, budget: budget(call.budget) };
+        const { ok, text, stats, images } = await enqueue(() => rt.run(id, source, options));
+        const { tier, steps, ms, tokens, fetches } = stats;
+        if (tier === 'firefox' || tier === 'webkit') throw new Error('Unexpected browser in native session');
+        return { ok, text, stats: { tier, steps, ms, tokens, fetches }, ...(images ? { images } : {}) };
+      },
+      async surf(program, call) {
+        const { ok, text } = await session.run(program, call);
+        if (!ok) throw new Error(text);
+        return text;
+      },
+      fork() {
+        return enqueue(async () => {
+          const seed = initial.get(id);
+          if (seed) return start(structuredClone(seed));
+          const rec = await rt.deps.store.get<SessionRecord>(SESSION_NS, id);
+          // Select only the two profile fields. Never inherit approvals, pending
+          // writes, tabs, page contents, routes or any other session history.
+          if (!rec || (!rec.cookies.length && !Object.keys(rec.storage).length)) return start();
+          return start(structuredClone({ cookies: rec.cookies, storage: rec.storage }));
+        });
+      },
+      close() {
+        return closed ??= drained.then(async () => {
+          initial.delete(id);
+          await rt.letGo(id);
+          await rt.deps.store.del(SESSION_NS, id);
+          sessions.delete(session);
+        });
+      },
+    };
+    sessions.add(session);
+    return session;
+  }
   return {
     newSession({ storageState } = {}) {
-      if (closing) throw new Error('AgentSurf is closed');
-      const id = 'session-' + ++next;
-      if (storageState) initial.set(id, parseProfile(JSON.stringify(storageState)));
-      let drained = Promise.resolve();
-      let closed: Promise<void> | undefined;
-      const session: SurfSession = {
-        async run(program, call = {}) {
-          if (closing || closed) throw new Error('Session is closed');
-          // Runtime serializes calls per session. Waiting for the last one drains the queue.
-          const result = rt.run(id, program.toString(), { signal: call.signal, budget: budget(call.budget) });
-          drained = result.then(() => {}, () => {});
-          const { ok, text, stats, images } = await result;
-          const { tier, steps, ms, tokens, fetches } = stats;
-          if (tier === 'firefox' || tier === 'webkit') throw new Error('Unexpected browser in native session');
-          return { ok, text, stats: { tier, steps, ms, tokens, fetches }, ...(images ? { images } : {}) };
-        },
-        async surf(program, call) {
-          const { ok, text } = await session.run(program, call);
-          if (!ok) throw new Error(text);
-          return text;
-        },
-        close() {
-          return closed ??= drained.then(async () => {
-            initial.delete(id);
-            await rt.letGo(id);
-            await rt.deps.store.del(SESSION_NS, id);
-            sessions.delete(session);
-          });
-        },
-      };
-      sessions.add(session);
-      return session;
+      return start(storageState && parseProfile(JSON.stringify(storageState)));
     },
     close() {
       return closing ??= Promise.all([...sessions].map(s => s.close())).then(() => {}).finally(() => rt.close());

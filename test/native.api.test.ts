@@ -138,3 +138,54 @@ for (const engine of ['ghost', 'lightpanda'] as const) {
     assert.equal(site.hits.filter(h => h === 'GET /').length, 1);
   });
 }
+
+test('fork captures a sign-in in call order and excludes live pages, history and later edits', async t => {
+  if (!findBrowser()) return t.skip('Chrome unavailable');
+  const site = await serve({
+    '/join': (_, res) => {
+      res.setHeader('Set-Cookie', 'member=demo; HttpOnly; Path=/');
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<main>Welcome</main><script>localStorage.team = "North"</script>');
+    },
+    '/leave': (_, res) => {
+      res.setHeader('Set-Cookie', 'member=; Max-Age=0; Path=/');
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<main>Signed out</main><script>localStorage.clear()</script>');
+    },
+    '/home': (req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(`<main>${req.headers.cookie === 'member=demo' ? 'Member' : 'Guest'}</main>
+        <script>document.querySelector('main').append(' ' + (localStorage.team || 'none'))</script>`);
+    },
+  });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'chrome', allowPrivate: true });
+  t.after(pool.close);
+  const parent = pool.newSession();
+  const [_, fork] = await Promise.all([
+    parent.surf(`open('${site.url}/join'); expect('Welcome')`),
+    parent.fork(),
+    parent.surf(`open('${site.url}/leave'); expect('Signed out')`),
+  ]);
+  assert.equal((await fork.run('view()')).ok, false);
+  const home = `open('${site.url}/home')`;
+  await Promise.all([parent.surf(home + "; expect('Guest none')"), fork.surf(home + "; expect('Member North')")]);
+  await parent.close();
+  await assert.rejects(parent.fork(), /closed/);
+  await fork.surf("expect('Member North')");
+});
+
+test('fork before first use copies a private seed without visiting any page', async t => {
+  const site = await serve({ '/': (req, res) => {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(req.headers.cookie === 'x=1' ? '<main>Account</main>' : '<main>Guest</main>');
+  } });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'wire', allowPrivate: true });
+  t.after(pool.close);
+  const parent = pool.newSession({ storageState: { cookies: [{ domain: new URL(site.url).hostname, name: 'x', value: '1' }] } });
+  const child = await parent.fork();
+  await parent.close();
+  assert.equal(site.hits.length, 0);
+  await child.surf(`open('${site.url}'); expect('Account')`);
+});

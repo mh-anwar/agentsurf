@@ -152,6 +152,10 @@ try {
 }
 ```
 
+After signing in, `await session.fork()` copies cookies and local storage into an isolated session.
+Each session has its own pages and approvals. Use `session.run(program)` for structured results
+with elapsed time, estimated token count and the engine used.
+
 For suites that need Playwright page handles, install `playwright-core` separately.
 Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or
 WebKit and run retrying assertions alongside agentsurf steps on one page. Each test gets an isolated context. For simpler cases,

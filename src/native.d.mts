@@ -28,6 +28,8 @@ export interface SurfSession {
   surf(program: string | SurfSteps, options?: SurfRunOptions): Promise<string>;
   /** A failed step returns ok=false. Rejects for a closed session or invalid caller options. */
   run(program: string | SurfSteps, options?: SurfRunOptions): Promise<SurfResult>;
+  /** Snapshot cookies and local storage into a separate session, without copying pages or approvals. */
+  fork(): Promise<SurfSession>;
   /** Drain pending calls, dispose pages and forget the session. */
   close(): Promise<void>;
 }

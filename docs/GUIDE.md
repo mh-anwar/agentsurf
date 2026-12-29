@@ -517,6 +517,12 @@ accepts cookies and per-origin local storage in the same format as a Playwright 
 export. It is copied in memory. Treat it as a credential and keep it out of logs and source control.
 The native API does not expose Playwright page objects or import IndexedDB.
 
+To work in parallel after signing in, use `const second = await member.fork()` and open a
+page in the new session. This copies the last saved cookies and local storage in memory, in
+order with other calls on the parent. It starts with no tabs, page history, approvals, pending
+writes or network routes. Changes in either browser context stay local to that context. Both
+still use the same server-side account, so a server logout can invalidate both sessions.
+
 For structured results, `await session.run(program, { budget: 500, signal })` returns
 `{ ok, text, stats, images? }`. Both `run` and `surf` accept an optional AbortSignal and budget
 and accept a string or a [typed batch](STEPS.md). A failed step returns `ok: false` through
