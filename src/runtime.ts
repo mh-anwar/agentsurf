@@ -46,7 +46,7 @@ import { classifyStep } from './guard/actions.ts';
 import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
-import { localPage, relativePage } from './localfiles.ts';
+import { isFileOrigin, localPage, relativePage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { localHost } from './engines/pictures.ts';
 import { keepPictures } from './pictures/page.ts';
@@ -317,6 +317,9 @@ function siteOf(at: string): string {
   }
 }
 
+// A saved file page can outlive its temporary server. A later process can even reuse its port.
+const FILE_OWNER = randomBytes(12).toString('hex');
+
 function originOf(url: string): string {
   try {
     return new URL(url).origin;
@@ -576,6 +579,7 @@ export class RunCtx {
 
   setPage(page: Page, o?: { push?: boolean }) {
     const old = this.rec.page;
+    if (isFileOrigin(originOf(page.url))) page.fileOwner = FILE_OWNER;
     if (o?.push !== false && old && old.method === 'GET' && old.url !== page.url) {
       this.rec.history.push(old.url);
       if (this.rec.history.length > 30) this.rec.history.shift();
@@ -3288,7 +3292,8 @@ const VERBS: Record<string, VerbHandler> = {
     if (browserOnly && !(await rc.rt.available('chrome'))) throw new AwError('unsupported', 'viewport, locale, timezone, location and dark mode need the chrome engine, which is not available', 'install Chrome or set AGENTSURF_CHROME');
     if (rc.ctx.userAgent !== (next.ua ?? rc.rt.opts.userAgent)) rc.ctx.userAgent = next.ua ?? rc.rt.opts.userAgent;
     const p = rc.rec.page;
-    const reopen = !!p && p.method === 'GET' && /^https?:/.test(p.url);
+    // Keep the new settings for the next open without contacting a previous process's file server.
+    const reopen = !!p && p.method === 'GET' && /^https?:/.test(p.url) && (!p.fileOwner || p.fileOwner === FILE_OWNER);
     if (browserOnly && rc.rec.engine !== 'chrome') {
       rc.rec.engine = 'chrome';
     }
@@ -3309,7 +3314,7 @@ const VERBS: Record<string, VerbHandler> = {
       const id = liveId(rc.rec, t.n);
       if (t.page?.tier === 'chrome' && chrome?.live?.(id)) await chrome.act!({ ...rc.ctx, id, url: t.page.url }, { do: 'probe', what: 'activity' }).catch(() => {});
     }
-    rc.note(empty ? 'emulation cleared' : 'emulating ' + describeEmulation(next) + (reopen || same ? '' : '; open a page to use it'));
+    rc.note(empty ? 'emulation cleared' : 'emulating ' + describeEmulation(next) + (reopen || same || rc.next?.verb === 'open' ? '' : '; open a page to use it'));
   },
 
   /** drag(from, to): press on one element, move, release on the other (also HTML5 drag and drop) */

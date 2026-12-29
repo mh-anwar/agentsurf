@@ -144,6 +144,8 @@ export type PageKind = 'html' | 'json' | 'text' | 'markdown' | 'feed' | 'csv' | 
 
 export interface Page {
   url: string;
+  /** Process that served this page from disk. Absent for ordinary HTTP pages, including loopback. */
+  fileOwner?: string;
   status: number;
   title: string;
   tier: Tier;
