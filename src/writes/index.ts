@@ -1,6 +1,7 @@
 // Safe writes: the runtime's and the engines' way in. See docs/research/SAFE-WRITES.md.
 
 import type { Step } from '../dsl.ts';
+import { MOCK_APP_HINT } from '../guard/actions.ts';
 import type { RunCtx } from '../runtime.ts';
 import type { SessionRecord } from '../session.ts';
 import { allActs } from '../session.ts';
@@ -38,6 +39,13 @@ const LOOKING = new Set(['view', 'read', 'find', 'records', 'links', 'outline', 
 const TOKEN = /^(?:confirm\s+)?([0-9a-f]{8})$/i;
 const truthy = (v: unknown) => v !== undefined && v !== false && v !== 0 && !/^(?:0|no|false|off)$/i.test(String(v));
 
+/** A typed fixture can use Chromium without the native Chrome request interceptor. */
+export function checkFixtureStep(step: Step): void {
+  if (step.verb === 'rehearse' || truthy(step.opts.rehearse)) {
+    throw new AwError('unsupported', 'agentsurf/test fixtures cannot rehearse actions', "Use a native createSurf({ engine: 'chrome' }) session for rehearsal.");
+  }
+}
+
 /** the step whose request confirm() has just sent: written once more behind it, it is not done again */
 const justSent = new WeakMap<RunCtx, string | undefined>();
 
@@ -48,6 +56,8 @@ const nameOf = (step: Step) => hash(`${step.verb} ${step.args.find((a) => typeof
 
 /** Run one step; what the page sends meanwhile, and shortly after, is that step's doing. */
 export async function aroundStep(rc: RunCtx, step: Step, run: () => Promise<void>): Promise<void> {
+  // Recheck at dispatch in case a saved program changed since preflight.
+  if (rc.rt.deps.testFixture) checkFixtureStep(step);
   const l = rc.ctx.writes;
   if (!l) return run();
   const from = rc.rec.page?.url;
@@ -146,7 +156,7 @@ async function stopped(rc: RunCtx, step: Step, s: Stop, run: () => Promise<void>
   if (s.kind === 'refused') throw new AwError('policy', s.text);
   if (s.kind === 'repeat') throw new AwError('policy', s.text, s.hint ?? `${whereToLook(rc)}; to send it anyway, repeat the step`);
   const { token, kind, why } = s.ask!;
-  const local = LOCAL.test(why) ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : '';
+  const local = LOCAL.test(why) ? MOCK_APP_HINT : '';
   if (s.person) {
     // the page is free again and the engine's timer waits with it; the run's own clock stands still (RunClock)
     if (s.held) await rc.live({ do: 'held', op: 'keep' });

@@ -20,7 +20,7 @@ import { beginPulse, readPulse } from './pulse.ts';
 import { mergeProblems, type Problem } from './problems.ts';
 import { span } from '../../trace.ts';
 import type { PageData } from '../../pagedata/source.ts';
-import { MEASURE_JS, PICTURE_JS } from '../pictures.ts';
+import { FONT_JS, MEASURE_JS, PICTURE_JS } from '../pictures.ts';
 import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
@@ -901,9 +901,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
 
   /** js() that reads a picture gets the real one; js() that measures is told when a picture has the blank one's size. */
   async function picturesForJs(d: PageDriver, code: string): Promise<void> {
-    if (!d.picturesBlocked) return;
-    if (PICTURE_JS.test(code)) return void (await d.showPictures({ max: 100 }));
-    const n = MEASURE_JS.test(code) ? await d.blankSized() : 0;
+    if (d.picturesBlocked && PICTURE_JS.test(code)) return void (await d.showPictures({ max: 100 }));
+    const measure = MEASURE_JS.test(code);
+    if (measure || FONT_JS.test(code)) await d.waitFonts();
+    const n = measure && d.picturesBlocked ? await d.blankSized() : 0;
     if (n) d.warn(`${n} picture${n === 1 ? ' on this page is' : 's on this page are'} not loaded and measure${n === 1 ? 's' : ''} 24x24; shot() loads the ones in view, then measure again`);
   }
 
@@ -1024,7 +1025,10 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         if (action.what === 'overflow' || action.what === 'controls' || action.what === 'audit') need('layout', action.what === 'audit' ? 'an accessibility audit' : 'an overflow check');
         if (action.what === 'imgdiff') need('pixels', 'comparing images');
         // a layout without its pictures is another layout
-        if ((action.what === 'overflow' || action.what === 'audit' || (action.what === 'locate' && action.args?.measureOverflow)) && d.picturesBlocked) await d.showPictures();
+        if (action.what === 'overflow' || action.what === 'audit' || action.what === 'controls' || (action.what === 'locate' && action.args?.measureOverflow)) {
+          if (d.picturesBlocked) await d.showPictures();
+          else await d.waitFonts();
+        }
         out.value = await runCheck(d, action);
         return;
       case 'record':

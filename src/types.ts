@@ -456,6 +456,8 @@ export interface SessionCtx {
   agent?: boolean;
   /** this program takes a picture, checks layout or reads a picture (src/pictures/wanted.ts): pages it opens load theirs from the start */
   pictures?: boolean;
+  /** JavaScript in this program measures text or inspects the font set. */
+  fonts?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
   /** the session's ledger of writes: engines report each request that changes something as it leaves, and its answer */

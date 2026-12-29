@@ -50,7 +50,7 @@ import { localPage, relativePage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { localHost } from './engines/pictures.ts';
 import { keepPictures } from './pictures/page.ts';
-import { wantsPictures } from './pictures/wanted.ts';
+import { wantsFonts, wantsPictures } from './pictures/wanted.ts';
 import { flushHars, HAR_MISS, needHarEngine } from './har.ts';
 import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
@@ -101,6 +101,8 @@ export interface RuntimeDeps {
   compactAssertions?: boolean;
   /** Sync a test page that can also be changed outside this runtime. */
   beforeProgram?: (rc: RunCtx, steps: readonly Step[]) => Promise<void>;
+  /** Caller-owned test page. It runs scripts, but cannot intercept writes for rehearsal. */
+  testFixture?: boolean;
   store: Store;
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
@@ -1590,11 +1592,11 @@ function mendScript(code: string): string {
 
 /**
  * Where js()/peek() code runs: a live lightpanda page keeps it unless the code reads layout or computed style (made up
- * there); everything else goes to chrome as before.
+ * there). Typed fixtures stay on their attached page. Other scripts use Chrome.
  */
 async function scriptHere(rc: RunCtx, code: string, what: string): Promise<void> {
   if (rc.rec.page?.tier === 'lightpanda' && rc.isLive() && !LAYOUT_JS.test(code)) return void (await rc.ensureLive());
-  await needChrome(rc, what);
+  await needChrome(rc, what, rc.rt.deps.testFixture);
 }
 
 const isText = (a: Act): boolean => (a.k === 'input' || a.k === 'textarea') && !a.pop;
@@ -4133,6 +4135,7 @@ export class RuntimeImpl implements Runtime {
     rc.interactive = !!opts.interactive;
     rc.ctx.agent = rc.interactive;
     rc.ctx.pictures = wantsPictures(steps);
+    rc.ctx.fonts = wantsFonts(steps);
     // The final positive assertion is a readiness signal. Never shorten the wait for an absence,
     // a count, a later action or a visual check. The assertion still runs on the compiled page.
     const goal = steps[1];

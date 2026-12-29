@@ -11,10 +11,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { createChromeEngine } from '../src/engines/chrome/index.ts';
-import { localHost } from '../src/engines/pictures.ts';
+import { fontNote, localHost, waitForFonts } from '../src/engines/pictures.ts';
 import { createAgentsurf } from '../src/index.ts';
 import { parseProgram } from '../src/dsl.ts';
-import { wantsPictures } from '../src/pictures/wanted.ts';
+import { browserNeed } from '../src/navigation.ts';
+import { wantsFonts, wantsPictures } from '../src/pictures/wanted.ts';
 import type { RunResult } from '../src/types.ts';
 
 type Rgb = [number, number, number];
@@ -62,6 +63,10 @@ const SITE: Record<string, string> = {
   '/font': page('I', '<style>@font-face{font-family:square;src:url(/square.woff2)}body{font:100px/1 square,monospace;color:rgb(220,0,0)}</style>'),
   '/font-box': page('<div id="box">I</div>', '<link rel="stylesheet" href="/assets/fonts.css">'),
   '/font-list': page('I', '<style>@font-face{font-family:square;src:local(nosuchfont),url(/square.woff2)}body{font:100px/1 square,monospace;color:rgb(220,0,0)}</style>'),
+  '/font-read': page('<span id="glyph">I</span><img src="/red.png">', '<style>@font-face{font-family:square;src:url(/square.woff2)}body{font:100px/1 square,monospace}</style>'),
+  '/font-late': page('<div id="box">I</div>', '<style>@font-face{font-family:square;src:url(/delayed.woff2);font-display:swap}#box{width:70px;overflow:hidden;font:100px/1 monospace}@media(max-width:600px){#box{font-family:square,monospace}}</style>'),
+  '/font-image': page(`I<img src="/red.png" onload="if(this.naturalWidth>24)document.body.style.fontFamily='square'">`, '<style>@font-face{font-family:square;src:url(/delayed.woff2);font-display:swap}body{font:100px/1 monospace;color:rgb(220,0,0)}</style>'),
+  '/font-broken': page('I', '<style>@font-face{font-family:broken;src:url(/missing.woff2)}body{font-family:broken}</style>'),
   '/plain': page('<img src="/red.png" alt="r"><img src="/green.webp" alt="g"><img src="/blue.svg" alt="b">'),
   '/css': page('<div class="bg" style="width:300px;height:200px"></div><div class="before"></div><div style="width:300px;height:200px;background:url(/blue.svg#x)"></div>', '<style>.bg{background-image:url(/purple.png)}.before::before{content:"";display:block;width:300px;height:200px;background:url("/orange.png")}</style>'),
   '/srcset': page('<img srcset="/small.png 100w, /big.png 300w" sizes="300px" alt="s"><picture><source type="image/webp" srcset="/green.webp"><img src="/red.png" alt="p"></picture>'),
@@ -112,6 +117,10 @@ before(async () => {
     const path = (q.url ?? '/').split('?')[0];
     asked.set(path, (asked.get(path) ?? 0) + 1);
     if (path === '/never.png') return;
+    if (path === '/delayed.woff2') {
+      setTimeout(() => s.writeHead(200, { 'content-type': 'font/woff2' }).end(FILES['/square.woff2'][1]), 900);
+      return;
+    }
     const f = FILES[path];
     if (f) return void s.writeHead(200, { 'content-type': f[0], 'cache-control': 'max-age=60' }).end(f[1]);
     const html = SITE[path];
@@ -137,6 +146,22 @@ describe('which pages load their pictures from the start', () => {
     for (const h of ['localhost', 'app.localhost', '127.0.0.1', '10.1.2.3', '192.168.1.5', '172.16.0.9', '100.116.1.1', '::1', 'nas.local', 'intranet']) assert.equal(await localHost(h), true, h);
     for (const h of ['93.184.216.34', 'no-such-name.invalid', '']) assert.equal(await localHost(h), false, h);
     assert.equal(localHost('example.com', false), false, 'behind a proxy no name is looked up');
+  });
+
+  it('routes explicit font measurements to a real browser independently of image downloads', () => {
+    for (const p of ["peek('document.fonts.status')", "js('ctx.measureText(s)')", "js('document.body.getBoundingClientRect()')"]) {
+      const steps = parseProgram(p);
+      assert.equal(browserNeed(steps, 0), 'layout', p);
+      assert.equal(wantsFonts(steps), true, p);
+      assert.equal(wantsPictures(steps), false, p);
+    }
+    assert.equal(wantsFonts(parseProgram("js('document.title')")), false);
+  });
+
+  it('limits the font wait, and reports an unfinished load separately from an error', async () => {
+    const document = { fonts: { status: 'loading', ready: new Promise(() => {}) } };
+    const state = await waitForFonts({ document }, 1);
+    assert.match(fontNote(state, false)!, /still loading/);
   });
 
   it('programs that take a picture, check layout or read a picture', () => {
@@ -175,6 +200,50 @@ describe('pictures in a screenshot', { concurrency: false }, () => {
     assert.ok(same.ok, same.text);
     assert.doesNotMatch(same.text, /web fonts were skipped/);
     assert.equal(asked.get('/square.woff2'), 1);
+  });
+
+  it('reads a font source list from the start when the program inspects the font set', async () => {
+    asked.clear();
+    const r = await run('font-api', `engine('chrome'); open('${far('/font-list')}'); js('[...document.fonts][0].status')`);
+    assert.equal(r.value, 'loaded', r.text);
+    assert.equal(asked.get('/font-list'), 1);
+    assert.equal(asked.get('/square.woff2'), 1);
+  });
+
+  it('restores skipped fonts for geometry reads without downloading images or reloading', async () => {
+    asked.clear();
+    await text('font-read', '/font-read');
+    assert.equal(asked.get('/square.woff2'), undefined);
+    const r = await run('font-read', `peek('document.getElementById("glyph").getBoundingClientRect().width')`);
+    assert.match(r.text, /(?:^|\n)100$/, r.text);
+    assert.equal(asked.get('/font-read'), 1);
+    assert.equal(asked.get('/square.woff2'), 1);
+    assert.equal(asked.get('/red.png'), undefined);
+    await shows(await run('font-read', 'shot()'), [[150, 150, RED]], 'pictures after a font read');
+    assert.equal(asked.get('/square.woff2'), 1);
+  });
+
+  it('waits for a new web font after a viewport change before measuring overflow', async () => {
+    asked.clear();
+    const r = await run('font-late', `engine('chrome'); open('${far('/font-late')}'); overflow(widths='400', clipped=1)`);
+    assert.ok(r.ok, r.text);
+    assert.match(r.text, /needs 100 px, box is 70 px/);
+    assert.equal(asked.get('/delayed.woff2'), 1);
+  });
+
+  it('captures a font activated by a restored image within the original deadline', async () => {
+    asked.clear();
+    await text('font-image', '/font-image');
+    assert.equal(asked.get('/delayed.woff2'), undefined);
+    await shows(await run('font-image', 'shot()'), [[90, 40, RED]], 'image-triggered font');
+    assert.equal(asked.get('/delayed.woff2'), 1);
+  });
+
+  it('warns when the page itself cannot load a font', async () => {
+    const r = await run('font-broken', `engine('chrome'); open('${far('/font-broken')}'); shot()`);
+    assert.ok(r.ok, r.text);
+    assert.match(r.text, /web font failed to load/);
+    assert.doesNotMatch(r.text, /web fonts were skipped/);
   });
 
   it('keeps the warning for a font source list that cannot be retried individually', async () => {

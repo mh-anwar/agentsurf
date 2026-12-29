@@ -10,7 +10,7 @@ import { extractPage, nodeById, type Extracted } from '../../inpage/extract.ts';
 import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type ErrCode, type SessionCtx, type Verdict } from '../../types.ts';
 import { installHelpers, listenerProbe, seedStorage } from '../chrome/inpage.ts';
-import { CANVAS_NOTE, FONT_NOTE, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
+import { CANVAS_NOTE, fontNote, picturesExprForCapture, waitForFonts, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export interface DriverOptions {
   fixtureDownloads?: boolean;
@@ -467,7 +467,7 @@ export class PwDriver {
       const type = String(req.resourceType() ?? 'other').toLowerCase();
       mainDoc = this.mainNav(req);
       if (!mainDoc) {
-        if (BLOCKED_TYPES.has(type) || ((type === 'image' || type === 'font') && !(await this.wantsPictures()))) {
+        if (BLOCKED_TYPES.has(type) || ((type === 'image' || (type === 'font' && !this.ctx?.fonts)) && !(await this.wantsPictures()))) {
           this.counters.blocked++;
           if (type === 'font') this.skippedFont = true;
           if (type === 'image' && this.blanked.size < 3000) this.blanked.add(url);
@@ -541,19 +541,26 @@ export class PwDriver {
     if (url) this.markedCame.set(url, ok);
   }
 
+  async waitFonts(): Promise<void> {
+    const state = await this.run<PicturesReport['fonts']>(`(${waitForFonts.toString()})(self,${PICTURES_MS})`, { timeoutMs: PICTURES_MS + 5000 }).catch(() => undefined);
+    const note = fontNote(state, this.skippedFont);
+    if (note) this.warnings.push(note);
+  }
+
   /** Fetch the refused pictures in `box` of the main frame and wait for them; restorePictures() takes backgrounds off again. */
   async showPictures(box?: PicturesWanted['box']): Promise<void> {
     this.picturesOn = true;
     const end = Date.now() + PICTURES_MS;
     const want: PicturesWanted = { box, css: `aw-pic=${++this.markedSeq}`, blank: [...this.blanked], failed: [], ms: PICTURES_MS };
-    const r = await this.run<PicturesReport>(`(()=>{var __name=(f)=>f;return (${loadPictures.toString()})(self,${JSON.stringify(want)})})()`, { timeoutMs: PICTURES_MS + 5000 }).catch(() => undefined);
+    const r = await this.run<PicturesReport>(`(()=>{var __name=(f)=>f;return ${picturesExprForCapture(want)}})()`, { timeoutMs: PICTURES_MS + 5000 }).catch(() => undefined);
     if (!r) return;
     while (r.styled.some((u) => !this.markedCame.has(u)) && Date.now() < end) await sleep(20);
     if (r.styled.length) await sleep(50);
     const missing = [...new Set([...r.missing, ...r.styled.filter((u) => !this.markedCame.get(u)).map(unmarkPicture)])].filter((u) => !this.opts.isTracker(hostOf(u).replace(/:\d+$/, '')));
     if (missing.length) this.warnings.push(missingNote(missing));
     if (r.canvas) this.warnings.push(CANVAS_NOTE);
-    if (this.skippedFont) this.warnings.push(FONT_NOTE);
+    const note = fontNote(r.fonts, this.skippedFont);
+    if (note) this.warnings.push(note);
   }
 
   async restorePictures(): Promise<void> {

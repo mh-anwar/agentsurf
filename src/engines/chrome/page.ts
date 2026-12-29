@@ -30,7 +30,7 @@ import { toolsEvent } from '../../webmcpline.ts';
 import { retryFonts } from './fonts.ts';
 import { installWaiter } from './waiter.ts';
 import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
-import { CANVAS_NOTE, FONT_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
+import { CANVAS_NOTE, blankSized, fontNote, picturesExprForCapture, waitForFonts, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export const WORLD = 'agentsurf';
 /** a request waits this long for the user's approval, then it is given up */
@@ -380,6 +380,7 @@ export class PageDriver {
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
+  private fontsOn = false;
   private skippedFonts = this.skipped.fonts;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
@@ -548,6 +549,7 @@ export class PageDriver {
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
+      this.fontsOn = false;
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -888,7 +890,7 @@ export class PageDriver {
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
-        if (type === 'Font' && (this.opts.lightpanda || !(await this.pictureWanted()))) {
+        if (type === 'Font' && (this.opts.lightpanda || (!this.ctx?.fonts && !(await this.pictureWanted()) && !this.fontsOn))) {
           this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           this.counters.blocked++;
           await fail();
@@ -1201,15 +1203,36 @@ export class PageDriver {
 
   // ───────────────────────────── pictures (../pictures.ts) ─────────────────────────────
 
+  /** Recover skipped faces once in the live document, then wait for the active face on each measurement. */
+  private async visual<T extends Pick<PicturesReport, 'fonts'>>(expression: string): Promise<T | undefined> {
+    const seq = this.docSeq;
+    const retry = !this.fontsOn && this.skippedFonts.size > 0;
+    this.fontsOn = true;
+    const wrapped = retry ? `(async()=>{
+      const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
+      const report = await ${expression};
+      report.retried = retried;
+      return report;
+    })()` : expression;
+    const r = await this.inFrame<T & { retried?: boolean }>(this.mainFrame, wrapped).catch(() => undefined);
+    if (r?.retried && seq === this.docSeq) this.skippedFonts.clear();
+    const note = fontNote(r?.fonts, this.skippedFonts.size > 0);
+    if (note) this.warn(note);
+    return r;
+  }
+
+  async waitFonts(): Promise<void> {
+    if (this.opts.lightpanda) return;
+    await this.visual(`(async()=>({fonts: await (${waitForFonts.toString()})(self,${PICTURES_MS})}))()`);
+  }
+
   /**
    * Fetch the blocked pictures in `box` (page coordinates; none: the whole page) and wait for them and for the ones still
    * on their way. Backgrounds (css) stay on the page until restorePictures().
    */
   async showPictures(o: Pick<PicturesWanted, 'box' | 'max'> & { css?: boolean } = {}): Promise<PicturesReport> {
-    const none: PicturesReport & { fontsReady?: boolean } = { missing: [], canvas: false, styled: [] };
+    const none: PicturesReport = { missing: [], canvas: false, styled: [] };
     if (this.opts.lightpanda) return none;
-    const retry = !this.picturesOn && this.skippedFonts.size > 0;
-    const seq = this.docSeq;
     this.picturesOn = true;
     const failed: string[] = [];
     for (const r of this.netLog.values()) if (r.type === 'Image' && !r.ours && (r.failed || (r.status >= 400 && !/^image\//i.test(r.mime ?? '')))) failed.push(r.url);
@@ -1225,16 +1248,8 @@ export class PageDriver {
         const box = main ? o.box : await this.frameView(frame, o.box);
         if (!main && !box) return none;
         const want: PicturesWanted = { ...o, css, box, blank, failed, ms: PICTURES_MS };
-        const load = `(${loadPictures.toString()})(self,${JSON.stringify(want)})`;
-        const restore = main && retry;
-        const expression = restore ? `(async()=>{
-          const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
-          const report = await ${load};
-          report.fontsReady = retried && [...document.fonts].every(f=>f.status !== 'error' && f.status !== 'loading');
-          return report;
-        })()` : load;
-        const r = await this.inFrame<typeof none>(frame, expression).catch(() => none);
-        if (restore && r.fontsReady && seq === this.docSeq) this.skippedFonts.clear();
+        const load = picturesExprForCapture(want);
+        const r = main ? (await this.visual<PicturesReport>(load)) ?? none : await this.inFrame<PicturesReport>(frame, load).catch(() => none);
         if (r.styled.length) this.styledFrames.push(frame);
         return r;
       }),
@@ -1264,7 +1279,6 @@ export class PageDriver {
   tellPictures(r: PicturesReport): void {
     if (r.missing.length) this.warn(missingNote(r.missing));
     if (r.canvas) this.warn(CANVAS_NOTE);
-    if (this.skippedFonts.size) this.warn(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {

@@ -11,6 +11,8 @@ export const PICTURES_MS = 5000;
 
 /** Code that reads a picture itself: its size, or its pixels. The real ones are loaded before it runs. */
 export const PICTURE_JS = /natural(?:Width|Height)|drawImage|createImageBitmap|createPattern|texImage2D|toDataURL|toBlob|getImageData/;
+/** Explicit font APIs require a browser with real text metrics, including for a nonvisual page read. */
+export const FONT_JS = /\bdocument\s*\.\s*fonts\b|\b(?:FontFace|measureText)\b/;
 /** Code that measures elements: told about pictures that take the size of the blank one */
 export const MEASURE_JS = /getBoundingClientRect|getClientRects|(?:offset|client|scroll)(?:Width|Height|Top|Left)\b|getComputedStyle|\.(?:width|height)\b/;
 
@@ -47,6 +49,7 @@ export interface PicturesWanted {
 }
 
 export interface PicturesReport {
+  fonts?: 'loading' | 'failed';
   /** addresses of pictures in the box that could not be shown */
   missing: string[];
   /** a canvas is in the box, and pictures were blocked when it was drawn */
@@ -62,13 +65,40 @@ export interface PicturesReport {
 const MARK = /[?&]aw-pic=\d+(?=#|$)/;
 export const unmarkPicture = (url: string): string => (url.includes('aw-pic=') ? url.replace(MARK, '') : url);
 
+/** Runs inside the browser. Flush style changes before taking the current FontFaceSet promise. */
+export async function waitForFonts(win: any, ms: number): Promise<PicturesReport['fonts']> {
+  const doc = win.document;
+  if (!doc.fonts) return;
+  void doc.documentElement?.offsetHeight;
+  if (doc.fonts.status === 'loading' && ms > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([doc.fonts.ready, new Promise((resolve) => { timer = setTimeout(resolve, ms); })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (doc.fonts.status === 'loading') return 'loading';
+  for (const face of doc.fonts) if (face.status === 'error') return 'failed';
+}
+
+export function fontNote(state: PicturesReport['fonts'], skipped: boolean): string | undefined {
+  if (skipped) return FONT_NOTE;
+  if (state === 'loading') return 'web fonts are still loading. Text may shift. Try the visual check again';
+  if (state === 'failed') return 'a web font failed to load. Text may use a fallback font';
+}
+
+export function picturesExprForCapture(want: PicturesWanted): string {
+  return `(${loadPictures.toString()})(self,${JSON.stringify(want)},(${waitForFonts.toString()}))`;
+}
+
 /**
  * Runs INSIDE the page, in each frame that asks for it. Self-contained: sent as text.
  * An <img> asks for its picture again when its own src is set to what it already is; the page sees nothing else change.
  * A stylesheet keeps the blank answer for good, so an element with a blocked background gets it from a temporary sheet
  * under a marked address.
  */
-export async function loadPictures(win: any, o: PicturesWanted): Promise<PicturesReport> {
+export async function loadPictures(win: any, o: PicturesWanted, fonts: typeof waitForFonts): Promise<PicturesReport> {
   const doc = win.document;
   const end = Date.now() + o.ms;
   const bare = (u: string): string => String(u || '').split('#')[0];
@@ -119,7 +149,7 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
   const within = (p: Promise<any>): Promise<any> => Promise.race([p, new Promise((r) => setTimeout(r, left()))]);
 
   // A font swap can move images into or out of the screenshot. Share the existing deadline.
-  if (doc.fonts) await within(doc.fonts.ready);
+  await fonts(win, left());
 
   // ── <img>, <input type=image>, <image> in an SVG, a video's poster ──
   const sel = 'img,input[type=image],image,video[poster]';
@@ -249,7 +279,8 @@ export async function loadPictures(win: any, o: PicturesWanted): Promise<Picture
   }
   const canvas = blank.size > 0 && every('canvas').some((el) => el.width * el.height >= 1024 && near(el, 0) && shown(el));
   if (styled.size || asked) await within(new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r))));
-  return { missing: [...missing], canvas, styled: [...styled] };
+  // An image load handler or a container query may just have changed the active face.
+  return { missing: [...missing], canvas, styled: [...styled], fonts: await fonts(win, left()) };
 }
 
 /** How many shown pictures take their size from the blank one. Runs in the page. */
