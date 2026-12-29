@@ -385,6 +385,8 @@ export class RunCtx {
   interactive = false;
   /** The whole agent program consists of text reads. */
   textReads = false;
+  /** A native or interactive text read can consume a complete text-only script. */
+  textScripts = false;
   readyText?: string;
   /** the tenant the run is for (RunOptions.tenant): saved sign-ins are kept per tenant */
   tenant?: string;
@@ -530,7 +532,7 @@ export class RunCtx {
     noteTools(this, page, loaded, tier);
     if (loaded.cached) page.notes.push('from shared cache');
     if (loaded.pictures) keepPictures(page, loaded.pictures);
-    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell)) await this.inlineFrames(page);
+    if (tier === 'wire' && loaded.doc && (loaded.method ?? 'GET') === 'GET' && !(climbs && page.shell && await this.nextTier('wire'))) await this.inlineFrames(page);
     return page;
   }
 
@@ -763,7 +765,13 @@ export class RunCtx {
     let asFile = false;
     // the document as plain HTTP fetched it: the engines this open climbs to start from it, the site is asked once
     let have: FetchedDoc | undefined;
-    const climbs = method === 'GET' && !pinned && !!(await this.nextTier('wire'));
+    // Discover drivers only when a document actually needs one.
+    const climbs = method === 'GET' && !pinned;
+    const options = this.rt.deps.options;
+    const textScript = climbs && this.textScripts && !o?.passing && !o?.planned && !this.rec.own &&
+      !this.ctx.net && !this.ctx.emulate && !this.ctx.pictures && !this.rt.opts.userBrowser &&
+      !options?.light && !options?.defaultEngine && !options?.browser && !options?.userAgent &&
+      !this.hasProfileStorage(req.url);
     // refused over plain HTTP (refusedPlain): what was said, kept for when the browser is refused as well
     let plain: { loaded: Loaded; page: Page; wall?: string } | undefined;
     // a real browser was shown a wall and another one is asked: what the first one got, for when the other does not work here
@@ -793,7 +801,11 @@ export class RunCtx {
         if (probe) {
           loaded = probe;
           probe = undefined;
-        } else if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? { ...req, hollow: goesUp } : req));
+        } else if (tier === 'wire') loaded = await span('fetch', () => eng.open(this.ctx, climbs ? {
+          ...req,
+          hollow: async (doc, status) => goesUp(doc, status) && !!(await this.nextTier('wire')),
+          resolveText: textScript && !asFile ? goesUp : undefined,
+        } : req));
         else loaded = await eng.open(this.ctx, have ? { ...req, url: have.url, have } : req);
       } catch (e) {
         // the light script engine ran out of time or memory on a heavy page: a real browser is the next try.
@@ -4109,12 +4121,12 @@ export class RuntimeImpl implements Runtime {
     // The final positive assertion is a readiness signal. Never shorten the wait for an absence,
     // a count, a later action or a visual check. The assertion still runs on the compiled page.
     const goal = steps[1];
-    if (rc.interactive && steps.length === 2 && steps[0].verb === 'open' && goal.verb === 'expect' &&
-        goal.args.length === 1 && !Object.keys(goal.opts).length && typeof goal.args[0] === 'string') {
-      const text = goal.args[0].trim();
-      if (text.length >= 4 && text.length <= 200 && !text.includes('{{')) rc.readyText = text;
-    }
-    rc.textReads = !!rc.readyText || (rc.interactive && steps.every((step) => TEXT_READS.has(step.verb)));
+    const positive = steps.length === 2 && steps[0].verb === 'open' && goal.verb === 'expect' &&
+      goal.args.length === 1 && !Object.keys(goal.opts).length && typeof goal.args[0] === 'string' ? goal.args[0].trim() : '';
+    if (rc.interactive && positive.length >= 4 && positive.length <= 200 && !positive.includes('{{')) rc.readyText = positive;
+    const readSteps = steps.every(step => TEXT_READS.has(step.verb));
+    rc.textReads = !!rc.readyText || (rc.interactive && readSteps);
+    rc.textScripts = rc.textReads || (!!opts.textScripts && (readSteps || !!positive));
     rc.tenant = opts.tenant;
     rc.files = opts.files;
     if (opts.evidence) rc.evidence = new Evidence();

@@ -1500,6 +1500,42 @@ to 7 days that one did not. Questions work either way; `MCP_PROTOCOL_NEGOTIATION
 | `AGENTSURF_USAGE_LOG=/file`, `AGENTSURF_USAGE_TEST=1` | keep a usage log, one JSON line per run over the shell or MCP; `agentsurf usage` sums it up. A line has the time, the agentsurf version, `shell` or `mcp`, a random id shared by the runs of one session and used nowhere else, the site's host, the step names, whether it worked, engine, size and duration, and for a failure its wording with quoted text and numbers masked. Never page content, what was typed, or an address past the host. The second marks runs of a benchmark or a test, which the summary leaves out (set by agentsurf's own; assumed under `node --test`) |
 | `AGENTSURF_HOME=/dir`, `AGENTSURF_PROGRAMS=/dir` | where state lives (default `~/.agentsurf`: `schedules.json`, `schedule-logs/`, `programs/`) and where saved programs live |
 
+## Built-in text updates
+
+Automatic agent and native reads can finish a small script-built page over
+HTTP. For example, a warehouse page can replace a loading label with its
+latest stock count.
+
+```html
+<!doctype html>
+<main><p id="stock">Loading</p></main>
+<script>
+  fetch('/inventory').then(r => r.json()).then(data => {
+    document.getElementById('stock').textContent = data.count + ' in stock';
+  });
+</script>
+```
+
+The reader recognizes the whole script without evaluating JavaScript. It
+supports literal text and a single same-origin GET returning JSON or text,
+including an immediately invoked async arrow with an awaited fetch. It can
+update up to 16 distinct text elements by ID. JSON selection uses named
+fields and numeric indexes. Text stays text even if it contains markup.
+
+This path applies to small HTML documents that need scripts, with a
+single plain inline script and no styles, custom networking, emulation
+or saved local storage for that origin. Unrecognized documents keep the
+usual engine selection. An explicit engine keeps its own behavior.
+Use Chrome for a live DOM, application logic, layout or screenshots.
+
+The document and data request share a timeout. The data request uses
+the session's cookies and URL policy. It skips the shared response cache.
+A redirect, non-200 status, invalid JSON, missing field or size limit
+ends the read with an error. AgentSurf avoids sending the same request
+again through a browser. The runtime metrics `wire_textScripts` and
+`wire_textRequests` count completed updates and attempted data requests.
+See [measurements and scope](../bench/text/README.md).
+
 ## Lightpanda engine (optional)
 
 [Lightpanda](https://github.com/lightpanda-io/browser) is a small headless browser with JavaScript and a DOM but no layout and no pixels. agentsurf can use it for the light slot, the step between plain HTTP and Chrome. Once installed, it can read script-built pages automatically. Nothing downloads on its own, and never during a `web` call.

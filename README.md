@@ -50,7 +50,7 @@ Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot`
 - **It's light.** Static pages use plain HTTP. Installed Lightpanda can read JavaScript pages. Chrome handles screenshots and layout checks.
 <!-- /figures -->
 
-To keep Chrome, Firefox and WebKit off entirely, pass `--no-browser` or set `AGENTSURF_NO_BROWSER=1`. Text reads can still use HTTP and lightweight JavaScript engines. To add Lightpanda, run `npx -y agentsurf lightpanda install`. Screenshots and layout checks need a full browser.
+To keep Chrome, Firefox and WebKit off entirely, pass `--no-browser` or set `AGENTSURF_NO_BROWSER=1`. The [built-in text reader](docs/GUIDE.md#built-in-text-updates) handles simple scripted text updates over HTTP, even on a minimal install. For other JavaScript pages, Ghost and Lightpanda are optional. To add Lightpanda, run `npx -y agentsurf lightpanda install`. Screenshots and layout checks need a full browser.
 
 ## See the difference
 

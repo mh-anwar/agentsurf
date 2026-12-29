@@ -181,7 +181,9 @@ export interface NavRequest {
    * wire: would the caller go on to a script engine with this document (read without its linked stylesheets)? Then
    * the stylesheets are not fetched.
    */
-  hollow?: (doc: Doc, status: number) => boolean;
+  hollow?: (doc: Doc, status: number) => boolean | Promise<boolean>;
+  /** Automatic read of a document that would otherwise need a script engine. */
+  resolveText?: (doc: Doc, status: number) => boolean;
   /**
    * chrome: is this document, as it stands once parsed, all the caller wants of it? Then it is handed over at once, and
    * nobody waits for the rest of the page to load and go quiet. (Web search: the results are in the HTML.)
@@ -703,6 +705,8 @@ export interface RunOptions {
    * it, and a wait for text stops once the page has gone quiet. Test runs leave it off and keep their exact semantics.
    */
   interactive?: boolean;
+  /** Also allow automatic text replacements on read-only native programs. */
+  textScripts?: boolean;
   /**
    * The caller reads files on this machine (a shell): every shot() is saved and its path printed. 'only': the picture itself
    * is not returned.

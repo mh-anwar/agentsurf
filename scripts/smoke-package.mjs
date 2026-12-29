@@ -33,7 +33,21 @@ console.log(`package: ${(statSync(tgz).size / 1024).toFixed(0)} KB`);
 const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), npm_config_cache: join(dir, 'npm'), AGENTSURF_ALLOW_PRIVATE: '1' };
 for (const k of ['AGENTSURF_HOME', 'AGENTSURF_STORE', 'AGENTSURF_USAGE_LOG', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'NODE_OPTIONS']) delete env[k];
 
-const site = createServer((_, res) => res.setHeader('content-type', 'text/html').end('<title>Smoke</title><main><h1>It works from a clean machine</h1></main>'));
+let dataRequests = 0;
+const site = createServer((req, res) => {
+  if (req.url === '/count') {
+    dataRequests++;
+    return res.setHeader('content-type', 'application/json').end('{"count":13}');
+  }
+  if (req.url === '/stock') return res.setHeader('content-type', 'text/html').end(
+    `<!doctype html><main><p id="quantity">Loading</p></main><script>
+      (async () => {
+        const data = await (await fetch('/count')).json();
+        document.getElementById('quantity').textContent = data.count + ' in stock';
+      })();
+    </script>`);
+  res.setHeader('content-type', 'text/html').end('<title>Smoke</title><main><h1>It works from a clean machine</h1></main>');
+});
 await new Promise((r) => site.listen(0, '127.0.0.1', r));
 // a page of its own for every check: the session is kept, and a page that is already open comes back as 'no change'
 let n = 0;
@@ -86,6 +100,17 @@ try {
     assert.throws(() => createRequire(leanEntry).resolve(name), { code: 'MODULE_NOT_FOUND' });
   }
   const sdk = await import(pathToFileURL(leanEntry).href);
+  const auto = await sdk.createSurf({ allowPrivate: true });
+  try {
+    const read = await auto.newSession().run(sdk.steps()
+      .open(`http://127.0.0.1:${site.address().port}/stock`).expectText('13 in stock'));
+    assert.ok(read.ok, read.text);
+    assert.equal(read.stats.tier, 'wire');
+    assert.equal(dataRequests, 1);
+    console.log('Minimal package read scripted text over HTTP');
+  } finally {
+    await auto.close();
+  }
   for (const engine of process.env.AGENTSURF_CHROME ? ['wire', 'chrome'] : ['wire']) {
     const minimal = await sdk.createSurf({ engine, allowPrivate: true });
     try {

@@ -111,3 +111,25 @@ All three tied on correctness, and the scripted page still took longer in agents
 The first positive text probe now runs after 17 ms of network quiet, subject to DOM
 stability and pending requests. Activity medians varied between runs, so the comparison
 does not establish a speedup from that timing change.
+
+## Automatic text updates over HTTP
+
+The built-in reader handles the entire activity script, including its
+cookie-bound data request. The next two reads also stay on HTTP because
+this session never needed Chrome for the origin. The fixture, verification
+rules and measured programs are unchanged. Lightpanda was disabled in both
+runs. Each row covers 18 rounds after warmup on Linux x64, Node 24.24.0,
+Chromium 159, playwright-core 1.66.1 and agent-browser 0.45.1.
+
+| Tool | Passed | Total ms | Activity median ms | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| agentsurf at 3076510 | 90/90 | 1,710 | 50.9 | 3,510 |
+| agentsurf with automatic text updates | 90/90 | 148 | 1.6 | 3,402 |
+| Playwright in the second run | 90/90 | 4,701 | 36.5 | 3,978 |
+| agent-browser in the second run | 90/90 | 5,247 | 24.6 | 6,408 |
+
+Every activity visit requested the current event exactly once. The same
+account steps now take about 11.6 times less total time on this fixture.
+The [three scripted reads](../text/README.md) compare engines directly.
+These results do not measure arbitrary JavaScript, visual interaction, or
+the percentage of public sites the built-in reader can handle.

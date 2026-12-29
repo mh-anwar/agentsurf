@@ -28,6 +28,7 @@ and deletes the record. Closing the pool drains all sessions and closes its engi
 | --- | --- | --- |
 | Build a typed program | Immutable step builder | Execution submits one bounded DSL program |
 | Static document or form | HTTP and HTML compiler | Automatic sessions can escalate for scripts or interaction |
+| [Simple text updates](GUIDE.md#built-in-text-updates) | Bounded selector and expression parser over the HTTP document | Unsupported documents follow normal engine selection |
 | Lightweight scripts | Ghost or an installed Lightpanda | Layout and pixels require Chrome |
 | Browser interaction | AgentSurf's CDP transport and page driver | An isolated context starts when a page is needed |
 | Existing Playwright handles, Firefox or WebKit | Optional Playwright adapter | Requires separate driver and browser installation |
@@ -41,6 +42,15 @@ Repeated short interactive sessions can leave one blank, isolated context ready 
 session for up to five seconds on an idle local Chrome. No site request is issued to prepare it.
 This costs one renderer briefly. A single visit, an HTTP-only workflow, a shared browser or a
 remote debugging endpoint does not trigger this optimization.
+
+The [text reader](../src/engines/text/document.ts) verifies a whole document
+and its target elements before requesting data. The HTTP engine owns the
+connection pool, request limits, session jar and deadline. The reader produces
+only text nodes. Once it consumes the document's sole script, the resulting
+snapshot has no pending scripts, so a later search miss cannot trigger replay.
+The browser ladder remains available for scripts outside that grammar.
+See [engine comparisons](../bench/text/README.md) and the
+[language experiment](../bench/migration/README.md).
 
 See the [typed API](GUIDE.md#native-typescript-sessions), [step builder](STEPS.md),
 [scripted account benchmarks](../bench/native/README.md) and [verification scope](VERIFICATION.md).

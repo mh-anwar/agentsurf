@@ -66,7 +66,7 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
     const session: SurfSession = {
       async run(program, call = {}) {
         const source = program.toString();
-        const options = { signal: call.signal, budget: budget(call.budget) };
+        const options = { signal: call.signal, budget: budget(call.budget), textScripts: true };
         const { ok, text, stats, images } = await enqueue(() => rt.run(id, source, options));
         const { tier, steps, ms, tokens, fetches } = stats;
         if (tier === 'firefox' || tier === 'webkit') throw new Error('Unexpected browser in native session');
