@@ -65,7 +65,11 @@ html:not(.js) .command button { display: none; }
 
 /* ---- the print. It is a picture, so it keeps its colours in the dark; the words sit in its sky */
 .print, body:has(.print) > header { color-scheme: light; background: #eedcb9; color: var(--ink); }
-body:has(.print) > header .brand img { display: none; }
+body:has(.print) > header .brand { display: none; } /* the name is the heading */
+body:has(.print) > header .wrap { justify-content: flex-end; }
+.sky h1 { font-size: clamp(2.6rem, 5vw, 3.6rem); line-height: 1.05; }
+.sky .what { font-size: 1.25rem; line-height: 1.45; }
+.sky .typed code { font-size: 1rem; font-weight: 700; overflow-wrap: anywhere; }
 main > .print { position: relative; padding: 0; overflow: hidden; }
 .print img { display: block; width: 100%; height: auto; -webkit-mask-image: linear-gradient(to right, #000 70%, transparent); mask-image: linear-gradient(to right, #000 70%, transparent); }
 .sky { padding: 1.5rem clamp(1rem, 4vw, 3rem) 2rem; }
@@ -79,14 +83,14 @@ main > .print { position: relative; padding: 0; overflow: hidden; }
   body:has(.print) > header .wrap { width: auto; margin-inline: 1.5rem 3rem; }
   main > .print { min-height: 40rem; }
   .print img { position: absolute; left: 0; bottom: 0; width: 40rem; }
-  .sky { margin-left: 40rem; padding: 9.5rem 3rem 3rem 1.5rem; }
+  .sky { margin-left: 40rem; padding: 7.5rem 3rem 3rem 1.5rem; }
 }
-@media (min-width: 88rem) { .print img { width: 44rem; } main > .print { min-height: 46rem; } .sky { margin-left: 45rem; padding-top: 12rem; } body:has(.print) > header { left: 45rem; } }
+@media (min-width: 88rem) { .print img { width: 44rem; } main > .print { min-height: 46rem; } .sky { margin-left: 45rem; padding-top: 10rem; } body:has(.print) > header { left: 45rem; } }
 
 /* ---- under the waterline: a turn is as tall as what the model read in it */
 main > .sea { color-scheme: dark; border: 0; color: #fff; background: linear-gradient(#2c5597, #1d376f 45%, #14142f); --k: 1.05rem; }
 .sea .ask, .sea .fine { max-width: 44rem; }
-.sea .ask { margin-top: .6rem; }
+.sea .ask { margin-top: .7rem; }
 .sea a { color: #fff; }
 .sea .fine { color: #ccd6ea; margin-top: 2.5rem; }
 .depth { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 0 clamp(1rem, 4vw, 4rem); padding-left: 3.2rem; margin-top: 2.25rem; }
