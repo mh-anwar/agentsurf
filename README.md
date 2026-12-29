@@ -31,6 +31,20 @@ For a live page, try `npx -y agentsurf run "open('example.com'); find('documenta
 
 Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot` for screenshots.
 
+## Make your first test
+
+Create an [editable example](docs/STARTER.md) with a local library page and two tests.
+One reads the opening hours. The other clicks a button and checks the JavaScript response.
+
+```sh
+npx -y agentsurf init
+npx -y agentsurf test agentsurf-example --verbose
+```
+
+Look for **2 passed**. Change the Sunday hours in `agentsurf-example/library.html` and rerun
+the tests to see the failing line. To [check your install](docs/INSTALL.md#check-it) on a temporary
+page, run `npx -y agentsurf doctor --check wire,ghost`. Add `,chrome` to check screenshots too.
+
 ## Why it's better
 
 <!-- figures:why -->
@@ -157,6 +171,10 @@ For suites that need Playwright page handles, install `playwright-core` separate
 Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or
 WebKit and run retrying assertions alongside agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
 [`agentsurf test --from-playwright`](docs/GUIDE.md#converting-a-playwright-spec) translates a spec into a text test and flags unsupported steps.
+
+For [one account on two devices](docs/MULTI-SESSION.md), call `await fixture.fork()` after sign-in.
+For [mock checkouts and message forms](docs/LOCAL-TESTS.md), opt in to one disposable local app
+with `trustedTestOrigin`. See [typography and layout](docs/FIDELITY.md) for font checks.
 
 ## Verification
 

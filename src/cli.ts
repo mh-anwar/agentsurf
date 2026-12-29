@@ -28,12 +28,14 @@ const createAgentsurf = async (c: AgentsurfConfig) => (await import('./index.ts'
 const HELP = `agentsurf ${VERSION} - a browser for agents
 
   agentsurf demo                  try a local example without changing any settings
+  agentsurf init [directory]      create an editable local example and two tests (default agentsurf-example)
   agentsurf help web              how to write a program (help topics lists focused guides, e.g. help shot)
   agentsurf setup                 register agentsurf with every coding agent on this machine (Claude Code, Codex,
                                  Cursor, VS Code, Windsurf, Gemini CLI, opencode, Copilot CLI, Claude Desktop)
         --agent NAME[,NAME]      only these (or "all")     --dry-run     --remove
   agentsurf [mcp]                 MCP server on stdio
   agentsurf run "<program>"       run a program, print the result
+        --open-file PATH         open just this file before the program, in a temporary session
         --js FILE                run a JavaScript file in the page after the program
         -f, --file FILE          read the program from a file: steps on lines of their own or separated by ';', # comments
         -                        read it from stdin (so does -f -, and run with no program):  echo "open('x.example')" | agentsurf run -
@@ -55,7 +57,8 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
   agentsurf extension             where the browser extension is and how to load it (lets agents use your own Chrome)
   agentsurf bridge                run the extension bridge by itself and show who is connected
   agentsurf tool [--format mcp|openai|anthropic]
-  agentsurf doctor
+  agentsurf doctor [--offline] [--json]    list engines and check the network (skip it with --offline)
+        --check wire,ghost,chrome          run local tasks on the named engines, exit 1 if any fail
   agentsurf bug "<site> | <program> | <expected> | <got>"  report an agentsurf bug (--engine chrome|ghost|wire); no page
                                  contents are saved, typed secrets are masked.   agentsurf bugs [--days N] lists them
   agentsurf report "<site> | <task> | <why>"   you gave up on agentsurf for a task and used another browser
@@ -79,6 +82,12 @@ async function main() {
   }
   // (`run` counts itself, in run.ts)
   if (!f.help && !f.version && /^(?:mcp|serve|test|demo|setup|install)$/.test(cmd) && !f['dry-run'] && !f.remove) countUse(cmd === 'mcp' || cmd === 'serve' ? 'mcp' : 'cli');
+
+  if (cmd === 'init') {
+    const { starterCommand } = await import('./starter.ts');
+    process.exitCode = await starterCommand(argv.slice(argv.indexOf('init') + 1));
+    return;
+  }
 
   if (cmd === 'test') {
     const { testCommand } = await import('./test/cli.ts');
@@ -111,6 +120,11 @@ async function main() {
     const { helpText } = await import('./help.ts');
     return void console.log(helpText(topic === 'topics' ? undefined : topic));
   }
+  if (cmd === 'doctor') {
+    const { doctorCommand } = await import('./doctor.ts');
+    process.exitCode = await doctorCommand(f, argv);
+    return;
+  }
   if (f.help || cmd === 'help') return void console.log(HELP);
 
   if (cmd === 'demo') {
@@ -118,7 +132,7 @@ async function main() {
     if (!f.json) console.log('Local demo · When is the library open on Saturday?');
     const result = await demo();
     printRun(result, f);
-    if (result.ok && !f.json) console.log(`\nTry a live page: npx -y agentsurf run "${STARTER}"\nMore examples: agentsurf help web`);
+    if (result.ok && !f.json) console.log(`\nTry a live page: npx -y agentsurf run "${STARTER}"\nMake two editable local tests: npx -y agentsurf init\nMore examples: agentsurf help web`);
     return;
   }
 
@@ -219,7 +233,28 @@ async function main() {
     const h = (globalThis as { __agentsurfRun?: Handed }).__agentsurfRun ?? (await quickRun(argv));
     if (h.done) return;
     const session = typeof f.session === 'string' ? f.session : 'cli';
-    const rt = await createAgentsurf({ ...config(f), oneCall: true });
+    const file = f['open-file'];
+    const options = config(f);
+    if (typeof file === 'string') {
+      const { singlePage } = await import('./localfiles.ts');
+      try {
+        h.program = 'open(' + JSON.stringify(await singlePage(file)) + ')\n' + h.program;
+      } catch (error) {
+        if (!f.json) throw error;
+        printRun({ ok: false, text: (error as Error).message, stats: { steps: 0, ms: 0, tokens: 0, fetches: 0 } }, f);
+        return;
+      }
+      // The temporary URL is local to this machine. Never inherit an attached profile
+      // or use a remote debugging port. Lightpanda has no per-origin proxy exclusion.
+      options.store = 'memory:';
+      options.atlas = false;
+      options.extension = false;
+      options.cdp = '';
+      options.cdpShared = false;
+      options.requireSandbox = true;
+      if (process.env.AGENTSURF_PROXY) options.lightpanda = false;
+    }
+    const rt = await createAgentsurf({ ...options, oneCall: true });
     attachUsageLog(rt, 'shell');
     try {
       if (h.lost?.owner) await rt.dropLease(session, h.lost.owner);
@@ -284,23 +319,6 @@ async function main() {
     };
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
-    return;
-  }
-
-  if (cmd === 'doctor') {
-    const rt = await createAgentsurf(config(f));
-    const lines: string[] = [`agentsurf ${BUILD} on node ${process.version}`];
-    for (const t of ['wire', 'ghost', 'chrome', 'firefox', 'webkit'] as const) lines.push(`${t.padEnd(7)} ${(await rt.available(t)) ? 'available' : 'not available'}${t === rt.ladder[2] ? ' (browser tier)' : ''}`);
-    if (!rt.deps.engines.chrome && !rt.deps.engines.firefox && !rt.deps.engines.webkit) lines.push('Full browsers disabled. HTTP and available light engines can still read pages.');
-    else if (rt.ladder[2] === 'chrome' && !(await rt.available('chrome'))) lines.push('        most pages work without it; for the rest install Chrome from https://www.google.com/chrome, or set AGENTSURF_CHROME to a Chromium');
-    const { lightpandaDoctorLine, lightpandaLicenceLine } = await import('./engines/lightpanda/binary.ts');
-    lines.push(`${await lightpandaDoctorLine()}${rt.ladder[1] === 'lightpanda' ? ' (light slot)' : ''}`);
-    const licence = lightpandaLicenceLine();
-    if (licence) lines.push(licence);
-    const r = await rt.run('doctor', "open('https://example.com')").catch((e) => ({ ok: false, text: String(e) }));
-    lines.push(`network ${r.ok ? 'ok' : 'failed: ' + r.text.split('\n')[0]}`);
-    console.log(lines.join('\n'));
-    await rt.close();
     return;
   }
 

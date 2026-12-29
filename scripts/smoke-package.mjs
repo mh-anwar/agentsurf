@@ -141,6 +141,18 @@ try {
   assert.match(demo.text, /Saturday 10 am to 4 pm/);
   console.log(`local demo: ${demo.stats.steps} steps, ${demo.stats.fetches} fetches, ${demo.stats.ms} ms`);
 
+  // Exercise the published starter without any dev dependencies, browsers or project setup.
+  const cli = join(lean, 'node_modules', 'agentsurf', 'dist', 'agentsurf.mjs');
+  const local = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: lean, env, encoding: 'utf8' });
+  const doctor = JSON.parse(local('doctor', '--check', 'wire,ghost', '--no-browser', '--json'));
+  assert.equal(doctor.ok, true);
+  assert.equal(doctor.network, 'skipped');
+  assert.deepEqual(doctor.engines.filter(row => row.check?.ok).map(row => row.engine), ['wire', 'ghost']);
+  local('init', 'Library example');
+  assert.match(local('test', 'Library example', '--no-browser', '--no-exec'), /2 passed/);
+  assert.match(local('run', '--open-file', join('Library example', 'library.html'), "expect('Sunday closed')"), /ok/);
+  console.log('Minimal package passed local diagnostics, starter tests and a temporary file session');
+
   mkdirSync(join(home, '.cursor'));
   mkdirSync(join(home, '.codex'));
   const cursor = join(home, '.cursor', 'mcp.json');

@@ -72,9 +72,23 @@ code --add-mcp '{"name":"agentsurf","type":"stdio","command":"npx","args":["-y",
 ## Check it
 
 ```sh
-npx -y agentsurf doctor
-npx -y agentsurf run "open('example.com')"
+npx -y agentsurf doctor --check wire,ghost
 ```
+
+This follows a link and clicks a scripted button on a temporary local page. Add
+`,chrome`, `,firefox`, `,webkit` or `,lightpanda` to test other engines.
+Full browser checks also capture a screenshot in memory. Each check runs in a
+fresh session. Local checks ignore remote browsers, proxy settings, credential
+commands and the saved session store. Engine switches such as `--no-browser` still apply.
+
+- `agentsurf doctor --offline` lists local engines without opening a page.
+- `agentsurf doctor` also checks the network by opening example.com.
+- `agentsurf doctor --check wire,ghost,chrome --json` works in CI. Check
+  `ok` and each entry in `engines` for its installation status, test result,
+  duration and any recovery hint. A failed requested check exits with code 1.
+  Invalid check names exit with 2. Optional engines outside the list can be absent.
+
+For an [example you can edit](STARTER.md), run `agentsurf init`.
 
 ## What was tested, and how
 

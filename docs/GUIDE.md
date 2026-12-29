@@ -5,8 +5,8 @@ agents, configuration and how it works. For the quick start, see the [README](..
 
 ## Install
 
-Needs Node 22.15 or later. Chromium is optional: without it, pages that need JavaScript are shown
-from the data embedded in the HTML where possible, and the tool says what it could not do.
+Use Node 22.15 or later. The built-in engines read HTML and run JavaScript.
+Screenshots and layout checks need a full browser.
 
 ```bash
 npx -y agentsurf setup
@@ -25,7 +25,7 @@ opencode and GitHub Copilot CLI. It prints what it changed and what each agent n
   found), `--dry-run` shows what would change, `agentsurf uninstall` removes the entries.
 
 From a checkout: `git clone … && cd agentsurf && npm install && node dist/agentsurf.mjs setup`
-(`npm install` builds `dist/`). `agentsurf doctor` says which engines work on the machine. `agentsurf --version` prints the version and the commit it
+(`npm install` builds `dist/`). [Check your install](INSTALL.md#check-it) with `agentsurf doctor --check wire,ghost`. `agentsurf --version` prints the version and the commit it
 was built from (`0.1.0+c399234`); `agentsurf test --json` carries the same as `agentsurf`, and `--verbose` and `--report` print it.
 
 **Any other MCP client** (`mcpServers` in the client's config):
@@ -246,6 +246,10 @@ What saves calls, without being asked:
 * `collect(rating='number', reviews='number')` picks the figure each field is named after on a row with several.
 
 ## Testing with agentsurf
+
+Start with [two editable offline tests](STARTER.md) using `agentsurf init`.
+In a test, `open('file:./library.html')` resolves from the folder containing the
+`.aw` file, even with `--base`. Recording uses the output file's folder.
 
 `agentsurf test` runs end-to-end tests written in the same tiny language, with no model and no browser
 install for server-rendered pages. A passing run is one line; a failure is four facts and a few lines of
@@ -588,6 +592,13 @@ Use the returned `context` for `setOffline`, `grantPermissions` and `route`, and
 `waitForResponse`, keyboard, clock and downloads. These handles give trusted code direct browser
 access. Service workers are blocked. `close()` leaves the worker's browser running.
 
+To [share a test sign-in across devices](MULTI-SESSION.md), use `await fixture.fork()`.
+The child starts with a blank page, a copy of the cookies and local storage, and the
+same `baseURL`. Set `indexedDB: true` to include IndexedDB. Close each fixture separately.
+Permissions and approvals start fresh. For a [disposable mock app](LOCAL-TESTS.md),
+pass `trustedTestOrigin` instead of `allowPrivate` to each fixture that needs to run
+mock transactions unattended. Use the native Chrome engine for `rehearse()`.
+
 Await each call in order. `surf(program)` returns output text and throws on failure. Live locator
 checks read the page directly. Successful calls ending in `expect` omit the automatic page dump.
 Add `view()` for page text. Install `axe-core` in your project to run
@@ -664,6 +675,8 @@ visible match does; a regex name such as `/Showing their code/` becomes the text
 substring, case-insensitively), and an anchored one on a control to click (`/^Delete/`) becomes `'Delete'`.
 
 ### Layout, accessibility, console and screenshot checks
+
+For measurements that depend on type, see [checking typography and layout](FIDELITY.md).
 
 Four kinds of check that a Playwright suite usually carries as code. Each is a step an agent can run and an
 assertion a test can make, and each answers in a few lines, never a dump. They need Chromium: a page that was
@@ -1294,6 +1307,20 @@ Not covered: an order the server repeats or the browser itself sends again after
 nothing away. Reasons and measurements: [research/SAFE-WRITES.md](research/SAFE-WRITES.md).
 
 ## Pictures and files
+
+`agentsurf run --open-file /path/to/receipt.png "shot()"` opens a single local file
+in a temporary session. It also works for standalone HTML and PDF files.
+Give the path as a shell argument, including quotes around paths with spaces.
+This grants access to the selected file for this call only. Sibling assets stay
+outside that grant. The usual working directory and download permissions still apply.
+Hidden files are refused. Use only trusted pages, since scripts and network requests
+can still run. Omit `--session`, `--store` and `--cdp` when using this option.
+The temporary session ignores attached browser profiles. Wire and Ghost send
+requests to the built-in file server directly, even with a configured proxy.
+
+For a project with linked stylesheets or scripts, use `open('file:./index.html')`
+from its working directory or set `AGENTSURF_FILES` to the project folder.
+That setting also makes files in the folder available for uploads and drops.
 
 ```
 open('https://gallery.example/album/7'); images()
