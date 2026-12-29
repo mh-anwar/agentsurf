@@ -500,12 +500,34 @@ export function installHtml(win: any, host: any, K: any): void {
   K.HTMLElement = HTMLElement;
   /** properties that mirror an attribute: 'prop' or 'prop:attribute' */
   const split = (s: string): [string, string][] => s.split(' ').filter(Boolean).map((x) => (x.includes(':') ? (x.split(':') as [string, string]) : [x, x.toLowerCase()]));
+  // Enumerated IDL attributes canonicalize on read, preserving the original markup.
+  const keywords = new Map<string, [string[], string | null, string]>();
+  const enumerated = (key: string, words: string, missing: string | null = '', invalid = missing || '') =>
+    keywords.set(key, [words.split(' '), missing, invalid]);
+  enumerated('dir', 'ltr rtl auto');
+  enumerated('enterKeyHint', 'enter done go next previous search send');
+  enumerated('inputMode', 'none text tel url email numeric decimal search');
+  enumerated('referrerPolicy', 'no-referrer no-referrer-when-downgrade same-origin origin strict-origin origin-when-cross-origin strict-origin-when-cross-origin unsafe-url');
+  enumerated('crossOrigin', 'anonymous use-credentials', null, 'anonymous');
+  enumerated('fetchPriority', 'auto low high', 'auto');
+  enumerated('loading', 'lazy eager', 'eager');
+  enumerated('decoding', 'async sync auto', 'auto');
+  enumerated('formMethod', 'get post dialog', '', 'get');
+  enumerated('formEnctype', 'application/x-www-form-urlencoded multipart/form-data text/plain', '', 'application/x-www-form-urlencoded');
   const reflect = (C: any, o: { str?: string; bool?: string; int?: string; url?: string }) => {
-    for (const [k, a] of split(o.str || '')) accessor(C, k, function (this: any) {
-      return attrOf(this, a) ?? '';
-    }, function (this: any, v: any) {
-      setAttr(this, a, String(v));
-    });
+    for (const [k, a] of split(o.str || '')) {
+      const values = keywords.get(k);
+      accessor(C, k, function (this: any) {
+        const raw = attrOf(this, a);
+        if (!values) return raw ?? '';
+        if (raw === null) return values[1];
+        const value = raw.toLowerCase();
+        return values[0].includes(value) ? value : values[2];
+      }, function (this: any, v: any) {
+        if (v === null && values?.[1] === null) this.removeAttribute(a);
+        else setAttr(this, a, String(v));
+      });
+    }
     for (const [k, a] of split(o.bool || '')) accessor(C, k, function (this: any) {
       return attrOf(this, a) !== null;
     }, function (this: any, v: any) {

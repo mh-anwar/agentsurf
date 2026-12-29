@@ -53,3 +53,16 @@ test('Range boundaries reject invalid edits without changing the selection', () 
     return [own, error(() => range.setEnd(text, -1)), error(() => range.setStart(doc.doctype, 0)),
       error(() => range.comparePoint(document, 0)), range.intersectsNode(document), String(range)];
   `, [true, 'IndexSizeError', 'InvalidNodeTypeError', 'WrongDocumentError', false, 'hello']));
+
+test('reflected keywords canonicalize on read and distinguish missing from invalid values', () =>
+  check(`
+    const img = new Image();
+    img.dir = 'RTL';
+    img.crossOrigin = 'bogus';
+    const mode = img.crossOrigin;
+    img.crossOrigin = null;
+    const button = document.createElement('button');
+    const missing = button.formMethod;
+    button.formMethod = 'other';
+    return [img.dir, img.getAttribute('dir'), mode, img.crossOrigin, img.loading, missing, button.formMethod];
+  `, ['rtl', 'RTL', 'anonymous', null, 'eager', '', 'get']));
