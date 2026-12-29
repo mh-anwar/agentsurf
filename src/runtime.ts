@@ -320,6 +320,20 @@ function siteOf(at: string): string {
 // A saved file page can outlive its temporary server. A later process can even reuse its port.
 const FILE_OWNER = randomBytes(12).toString('hex');
 
+function expiredFile(p: Page): boolean {
+  return p.fileOwner !== undefined && p.fileOwner !== FILE_OWNER;
+}
+
+class ExpiredFileError extends AwError {
+  constructor() {
+    super('bad_request', 'this local file session has expired', "open the file again with its path, for example open('file:./page.html'), then retry the step");
+  }
+}
+
+function requireCurrentFile(p: Page): void {
+  if (expiredFile(p)) throw new ExpiredFileError();
+}
+
 function originOf(url: string): string {
   try {
     return new URL(url).origin;
@@ -1023,6 +1037,7 @@ export class RunCtx {
   async ensureLive(): Promise<void> {
     const p = this.page;
     if (p.tier === 'wire') return;
+    requireCurrentFile(p);
     const eng = this.engine(p.tier);
     if (eng.live?.(this.ctx.id)) return;
     this.ctx.url = p.url;
@@ -1048,6 +1063,7 @@ export class RunCtx {
       this.lazyPass = false;
     }
     const p = this.page;
+    requireCurrentFile(p);
     const eng = this.engine(p.tier);
     if (!eng.act) throw new AwError('unsupported', `the ${p.tier} engine cannot act on pages`);
     await this.checkLive(action);
@@ -1163,6 +1179,7 @@ export class RunCtx {
     const p = this.page;
     const eng = this.engine(p.tier);
     if (!eng.snapshot) return;
+    requireCurrentFile(p);
     const lz = this.rec.lazy;
     const settle = o.settle !== false;
     const loaded = await eng.snapshot(this.ctx, lz ? (settle ? { since: lz.at } : { settle: false }) : undefined);
@@ -1379,6 +1396,7 @@ export class RunCtx {
   async escalate(reason: string): Promise<void> {
     const p = this.page;
     if (p.tier !== 'wire') return;
+    requireCurrentFile(p);
     const up = await this.nextTier('wire');
     if (!up) throw new AwError('unsupported', `${reason}, and no script engine is available`, 'install Chrome or set AGENTSURF_CHROME to enable the browser engine');
     if (p.method !== 'GET') throw new AwError('unsupported', `${reason}, but this page is the result of a form POST and cannot be re-opened safely`, "go back to the form with engine('" + up + "') set, then repeat the steps");
@@ -1548,6 +1566,7 @@ export function hasCap(rt: RuntimeImpl, tier: Tier | undefined, cap: keyof Engin
  */
 export async function needCap(rc: RunCtx, cap: keyof EngineCaps, what: string, anyBrowser = false): Promise<void> {
   const p = rc.rec.page;
+  if (p) requireCurrentFile(p);
   if (p && rc.isLive() && !isBrowser(p.tier) && hasCap(rc.rt, p.tier, cap)) return void (await rc.ensureLive());
   // a wire page whose light slot can do it: open it there (not pinned, so it may still go up)
   if (p && !rc.isLive() && !rc.rec.engine && p.method === 'GET' && /^https?:/.test(p.url)) {
@@ -1642,6 +1661,7 @@ async function selectOrClick(rc: RunCtx, step: Step, want: string): Promise<void
 }
 
 export async function needChrome(rc: RunCtx, what: string, anyBrowser = false): Promise<void> {
+  if (rc.rec.page) requireCurrentFile(rc.rec.page);
   const tier = rc.rec.page?.tier;
   if (rc.rec.page && rc.isLive() && (tier === 'chrome' || (anyBrowser && isBrowser(tier)))) return void (await rc.ensureLive());
   let target: Tier | undefined = 'chrome';
@@ -2344,8 +2364,9 @@ async function escalateDisabled(rc: RunCtx, act: Act): Promise<() => void> {
   };
   try {
     await rc.escalate(`[${act.l}] is disabled and the page's scripts may enable it`);
-  } catch {
+  } catch (err) {
     undo();
+    if (err instanceof ExpiredFileError) throw err;
     throw new AwError('bad_request', `[${act.l}] is disabled`);
   }
   return undo;
@@ -2479,6 +2500,7 @@ const VERBS: Record<string, VerbHandler> = {
 
   async reload(rc) {
     const p = rc.page;
+    requireCurrentFile(p);
     if (!/^https?:/.test(p.url) && p.url !== BLANK) throw new AwError('bad_request', 'this page cannot be reloaded');
     await rc.navigate({ url: p.url }, { tier: p.tier, push: false });
   },
@@ -2785,7 +2807,8 @@ const VERBS: Record<string, VerbHandler> = {
         if (!rc.isLive() && pg.stats.scripts && pg.method === 'GET' && /^https?:/.test(pg.url)) {
           try {
             await rc.escalate(`expect('${own || not || url || title}') may need the page's scripts`);
-          } catch {
+          } catch (err) {
+            if (err instanceof ExpiredFileError) throw err;
             throw e;
           }
         }
@@ -3121,6 +3144,7 @@ const VERBS: Record<string, VerbHandler> = {
       let i = 0;
       for (; i < 6; i++) {
         if (rc.page.blocks.some((b) => lc(blockText(b)).includes(needle))) return;
+        requireCurrentFile(p);
         // the same page twice over, and nothing on it that says work is under way: the words are not coming (an agent guessed)
         if (rc.interactive && i === 2 && pageSig(rc.page) === first && !p.blocks.some((b) => UNDER_WAY.test(blockText(b)))) break;
         await sleep(900);
@@ -3128,6 +3152,7 @@ const VERBS: Record<string, VerbHandler> = {
       }
       throw new AwError('timeout', `'${text}' did not appear after reloading the page ${i} times`);
     }
+    requireCurrentFile(p);
     await pause(ms ?? 1000, rc.ctx.signal);
     await rc.navigate({ url: p.url }, { tier: 'wire', push: false });
   },
@@ -3293,7 +3318,7 @@ const VERBS: Record<string, VerbHandler> = {
     if (rc.ctx.userAgent !== (next.ua ?? rc.rt.opts.userAgent)) rc.ctx.userAgent = next.ua ?? rc.rt.opts.userAgent;
     const p = rc.rec.page;
     // Keep the new settings for the next open without contacting a previous process's file server.
-    const reopen = !!p && p.method === 'GET' && /^https?:/.test(p.url) && (!p.fileOwner || p.fileOwner === FILE_OWNER);
+    const reopen = !!p && p.method === 'GET' && /^https?:/.test(p.url) && !expiredFile(p);
     if (browserOnly && rc.rec.engine !== 'chrome') {
       rc.rec.engine = 'chrome';
     }
@@ -3493,7 +3518,7 @@ const VERBS: Record<string, VerbHandler> = {
     rc.ctx.own = mine || undefined;
     rc.rec.engine = tier;
     if (mine) rc.note("engine: the user's own browser (their sign-ins are live; act only on what was asked)");
-    if (p && (p.tier !== tier || moved) && p.method === 'GET' && /^https?:/.test(p.url)) await rc.navigate({ url: p.url }, { tier, push: false });
+    if (p && (p.tier !== tier || moved) && p.method === 'GET' && /^https?:/.test(p.url) && !expiredFile(p)) await rc.navigate({ url: p.url }, { tier, push: false });
     else if (!mine) rc.note(`engine: ${tier}`);
   },
 };
@@ -4220,8 +4245,10 @@ export class RuntimeImpl implements Runtime {
     const sent = rc.interactive && rc.ctx.writes?.receipt();
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';
+    // A retry error must not echo the expired server's capability URL in the view or stats.
+    const expired = failed?.err instanceof ExpiredFileError;
     // still pending: the page was not read, and the caller's next step reads it
-    if (rec.page && rc.stale && !rec.lazy) {
+    if (rec.page && rc.stale && !rec.lazy && !expired) {
       try {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
@@ -4259,7 +4286,9 @@ export class RuntimeImpl implements Runtime {
       const p = rec.page!;
       if (/^https?:/.test(p.url)) rc.guard.observe(originOf(p.url), safe, rc.jar.has(p.url));
     }
-    const text = parts.join('\n');
+    let text = parts.join('\n');
+    // An explicit view() earlier in the same program can also include the address.
+    if (expired && rec.page) text = text.replaceAll(rec.page.url, '(expired local file)');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines
     if (steps.some((st) => st.verb !== 'bug')) rec.last = { p: redactProgram(program).slice(0, 1500), ok: !failed && !refused, tier: rec.page?.tier, head: rc.guard.redact(withoutFields(head.join('\n'))).slice(0, 500) || undefined };
@@ -4285,7 +4314,7 @@ export class RuntimeImpl implements Runtime {
     const result: RunResult = {
       ok: !failed && !refused,
       text,
-      stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: rec.page?.url, fetches: rc.fetches },
+      stats: { steps: done, ms: Math.round(performance.now() - t0), tokens, tier: rec.page?.tier, url: expired ? undefined : rec.page?.url, fetches: rc.fetches },
     };
     if (evidence?.length) result.evidence = evidence;
     if (rc.images.length) result.images = rc.images;

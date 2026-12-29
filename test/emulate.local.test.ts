@@ -26,15 +26,44 @@ function workspace(t: TestContext) {
   writeFileSync(join(cwd, 'first.html'), '<h1>First page</h1>');
   writeFileSync(join(cwd, 'next.html'), `<h1>Next page</h1><p></p>
     <script>document.querySelector('p').textContent = innerWidth + 'x' + innerHeight</script>`);
-  return async (source: string) => {
-    const { stdout } = await execute(process.execPath, [cli, 'run', '-s', 'test', '--json', source], { cwd, env, timeout: 45_000 });
+  return async (source: string, expectOk = true) => {
+    const { stdout } = await execute(process.execPath, [cli, 'run', '-s', 'test', '--json', source], { cwd, env, timeout: 45_000 }).catch(error => {
+      if (expectOk || error.code !== 1) throw error;
+      return error;
+    });
     const result = JSON.parse(stdout);
-    assert.equal(result.ok, true, result.text);
+    assert.equal(result.ok, expectOk, result.text);
     return result;
   };
 }
 
 for (const tier of ['wire', 'chrome']) {
+  test(`expired ${tier} files reject retries but keep the snapshot and allow a fresh open`, tier === 'chrome' ? chrome : {}, async t => {
+    const run = workspace(t);
+    const first = await run((tier === 'chrome' ? "engine('chrome'); " : '') + "open('file:./first.html')");
+    assert.equal(first.stats.tier, tier);
+    const retries = ['reload()', "press('Escape')"];
+    if (tier === 'wire') retries.push("view(); js('document.title')", 'scroll(dy=100)', 'wait(ms=1)');
+    for (const step of retries) {
+      const failed = await run(step, false);
+      assert.equal(failed.stats.fetches, 0);
+      assert.match(failed.text, /local file.*expired/i);
+      assert.ok(failed.text.includes("open('file:./page.html')"));
+      const response = JSON.stringify(failed);
+      assert.doesNotMatch(response, /127\.0\.0\.1|ECONNREFUSED|ERR_CONNECTION_REFUSED/);
+      assert.ok(!response.includes(new URL(first.stats.url).pathname));
+    }
+    const saved = await run("expect('First page')");
+    assert.equal(saved.stats.fetches, 0);
+    const fresh = await run("open('file:./first.html'); reload(); expect('First page')");
+    assert.equal(fresh.stats.fetches, 2);
+    if (tier === 'chrome') {
+      const switched = await run("engine('wire'); open('file:./first.html'); expect('First page')");
+      assert.equal(switched.stats.tier, 'wire');
+      assert.equal(switched.stats.fetches, 1);
+    }
+  });
+
   test(`emulate before open skips a previous process's ${tier} file page`, chrome, async t => {
     const run = workspace(t);
     const first = await run((tier === 'chrome' ? "engine('chrome'); " : '') + "open('file:./first.html')");
@@ -79,4 +108,5 @@ test('persisted HTTP pages still reopen for emulation, even when the URL resembl
   const result = await run("emulate(ua='ExampleAgent/2'); expect('Visit 2')");
   assert.equal(result.stats.fetches, 1);
   assert.equal(agents[1], 'ExampleAgent/2');
+  await run("reload(); expect('Visit 3')");
 });
