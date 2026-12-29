@@ -15,7 +15,7 @@ import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type FetchedDoc, type SessionCtx, type Verdict } from '../../types.ts';
 import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
+import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts, sameLocalMediaOrigin } from './intercept.ts';
 import { fencedRules, wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
 import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
@@ -37,6 +37,7 @@ export const WORLD = 'agentsurf';
 const HOLD_MS = 10 * 60_000;
 
 export interface DriverOptions {
+  localMedia?: boolean;
   viewport: { width: number; height: number };
   images: boolean;
   /** pages on this machine and private addresses have their pictures from the start */
@@ -153,6 +154,7 @@ interface NetRow {
 }
 
 interface DocInfo {
+  securityOrigin?: string;
   status: number;
   mime: string;
   headers: Record<string, string>;
@@ -165,7 +167,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-const BLOCKED_TYPES = new Set(['Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch']);
+const BLOCKED_TYPES = new Set(['Ping', 'CSPViolationReport', 'Prefetch']);
 /** request kinds that never stop on their own and so cannot hold up "network quiet" */
 const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
@@ -558,6 +560,7 @@ export class PageDriver {
       this.loadAt = 0;
       const res = this.responses.get(f.loaderId);
       this.doc = {
+        securityOrigin: f.securityOrigin,
         status: res ? res.status : 0,
         mime: this.pdf?.id === f.loaderId ? 'application/pdf' : (res ? res.mime : String(f.mimeType ?? '')).toLowerCase(),
         headers: res ? res.headers : {},
@@ -898,7 +901,8 @@ export class PageDriver {
           await fail();
           return;
         }
-        if (BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
+        const blockMedia = (type === 'Media' || type === 'TextTrack') && (!this.opts.localMedia || !(await this.localMediaRequest(p, s)));
+        if (blockMedia || BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
           this.counters.blocked++;
           await fail();
           return;
@@ -1214,6 +1218,22 @@ export class PageDriver {
     if (id === undefined) return;
     if (typeof end === 'number') this.ctx?.writes?.answered(id, end);
     else this.ctx?.writes?.failed(id, end);
+  }
+
+  /** Only the committed main document, never a worker, subframe or a request left over from another navigation. */
+  private async localMediaRequest(p: any, s: CdpSession): Promise<boolean> {
+    if (s !== this.s || !p.frameId || p.frameId !== this.mainFrame || !p.networkId || p.request?.method !== 'GET') return false;
+    const url = p.request.url;
+    // Fetch can pause before Network supplies the loader or Page reports the commit. Redirects reuse the network id.
+    if (this.inflight.get(p.networkId)?.url !== url) {
+      await s.once('Network.requestWillBeSent', { timeoutMs: 500, where: q => q.requestId === p.networkId && q.request?.url === url }).catch(noop);
+    }
+    const row = this.inflight.get(p.networkId);
+    if (!row?.loader || row.url !== url) return false;
+    if (row.loader !== this.doc.requestId) {
+      await s.once('Page.frameNavigated', { timeoutMs: 500, where: q => q.frame?.id === p.frameId && q.frame.loaderId === row.loader }).catch(noop);
+    }
+    return p.frameId === this.mainFrame && row.loader === this.doc.requestId && sameLocalMediaOrigin(this.url, this.doc.securityOrigin, url);
   }
 
   /** Are this document's pictures fetched? On this machine and private addresses always; elsewhere when a step needs them. */

@@ -160,6 +160,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
       const mod = await import('./engines/chrome/index.ts');
       const isolated = mod.createChromeEngine({
         ...common,
+        localMedia: env.AGENTSURF_LOCAL_MEDIA === '1' && policy.mode === 'local' && policy.allowPrivate,
         noSandbox: config.requireSandbox ? false : undefined,
         endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTSURF_CDP,
         shared: viaExtension || (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')),

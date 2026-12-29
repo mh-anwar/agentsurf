@@ -25,6 +25,8 @@ import { Pool, type PoolOptions, type Slot } from './pool.ts';
 
 export interface ChromeEngineOptions extends PoolOptions {
   viewport?: { width: number; height: number };
+  /** Allow same-origin media on loopback pages in our sandboxed browser. */
+  localMedia?: boolean;
   /** extra hosts whose requests are dropped; `false` turns the built-in tracker list off */
   blockHosts?: string[] | false;
   /** mark elements that have click listeners but no role and no pointer cursor (default true) */
@@ -141,6 +143,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     async create(slot) {
       const d = new PageDriver(slot.browser.cdp, slot.session, slot.contextId, slot.targetId, {
         ...driverOpts,
+        localMedia: !!opts.localMedia && driverOpts.endsWithUs && !driverOpts.proxied && !slot.browser.noSandbox,
         // a headless shell says so in its user agent, which gets it refused before it is even looked at
         // (a browser that cannot emulate keeps its own, and its Browser.getVersion is not to be believed)
         defaultUserAgent: caps?.emulate === false ? '' : slot.browser.userAgent.replace('HeadlessChrome', 'Chrome'),
