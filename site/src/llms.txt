@@ -1,6 +1,6 @@
 # agentsurf
 
-> agentsurf lets an AI agent search the web, read pages, extract rows, fill forms and test layouts. One MCP tool, `web`, runs several steps in a single call. The CLI runs the same programs. Node 22.15 or newer, MIT licence.
+> agentsurf lets an AI agent search the web, read pages, extract rows, fill forms and test layouts. One MCP tool, `web`, runs several steps in a single call. The CLI runs the same programs. Node 22.15+ on the 22.x line, or Node 23.8 or newer, MIT licence.
 
 ## First call
 

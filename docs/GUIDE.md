@@ -5,7 +5,7 @@ agents, configuration and how it works. For the quick start, see the [README](..
 
 ## Install
 
-Use Node 22.15 or later. The built-in engines read HTML and run JavaScript.
+Use Node 22.15+ on the 22.x line, or Node 23.8 or newer. The built-in engines read HTML and run JavaScript.
 Screenshots and layout checks need a full browser.
 
 ```bash

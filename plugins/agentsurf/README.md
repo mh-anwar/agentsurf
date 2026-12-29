@@ -2,7 +2,7 @@
 
 Open a page and find the answer in one call. The plugin gives your agent one MCP tool, `web`.
 
-With Node 22.15 or newer, try `npx -y agentsurf demo` before installing. Look for `Saturday 10 am to 4 pm`.
+With Node 22.15+ (22.x) or Node 23.8 or newer, try `npx -y agentsurf demo` before installing. Look for `Saturday 10 am to 4 pm`.
 
 ## Claude Code
 

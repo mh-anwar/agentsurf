@@ -1,6 +1,6 @@
 # Installing agentsurf
 
-You need [Node](https://nodejs.org) 22.15 or newer. Chrome is optional: it is found by itself and used when a page needs it.
+You need [Node](https://nodejs.org) 22.15+ on the 22.x line, or Node 23.8 or newer. Chrome is optional: it is found by itself and used when a page needs it.
 
 **Every agent on your machine, in one step:**
 

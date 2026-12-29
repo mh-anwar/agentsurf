@@ -15,7 +15,7 @@ In our WebBench run, agents using agentsurf **finished 29% more tasks than with 
 
 ## Try it before setup
 
-With Node 22.15 or newer, try a four-step task on a temporary local page. The demo leaves your agent settings alone.
+With Node 22.15+ (22.x) or Node 23.8 or newer, try a four-step task on a temporary local page. The demo leaves your agent settings alone.
 
 ```sh
 npx -y agentsurf demo
@@ -142,7 +142,7 @@ We ran both tests in December 2026 with Claude Haiku 5.5; tokens, calls and cost
 npx -y agentsurf setup
 ```
 
-It finds your coding agents, adds agentsurf to each one and backs up every file it changes. You need Node 22.15 or newer. Chrome is optional.
+It finds your coding agents, adds agentsurf to each one and backs up every file it changes. You need Node 22.15+ on the 22.x line, or Node 23.8 or newer. Chrome is optional.
 
 You can also give your agent the link to this page and say "set this up".
 

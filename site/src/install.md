@@ -1,6 +1,6 @@
 # Install agentsurf: instructions for an AI agent
 
-agentsurf needs Node 22.15 or newer. If the agentsurf MCP server already provides `web`, check it with
+agentsurf needs Node 22.15+ on the 22.x line, or Node 23.8 or newer. If the agentsurf MCP server already provides `web`, check it with
 `{{trial.mcp}}`. Expect a matching line about documentation examples.
 
 For a one-off task, `{{trial.cli}}` runs the same steps without changing agent settings.

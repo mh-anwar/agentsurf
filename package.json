@@ -27,7 +27,7 @@
     "NOTICE"
   ],
   "engines": {
-    "node": ">=22.15"
+    "node": ">=22.15 <23 || >=23.8"
   },
   "scripts": {
     "dev": "node src/cli.ts",
