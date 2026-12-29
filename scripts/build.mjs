@@ -52,6 +52,8 @@ bundles.push(await build({
   define,
   metafile: true,
 }));
+writeFileSync('dist/test.mjs', "export { createSurfTest } from './main.mjs';\n");
+writeFileSync('dist/test.d.mts', readFileSync('src/test/public.d.mts'));
 // the ghost engine's page process: one per live page, found next to the bundle at run time
 bundles.push(await build({
   entryPoints: ['src/engines/ghost/child.ts'],

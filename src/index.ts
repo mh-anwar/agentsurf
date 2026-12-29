@@ -76,7 +76,7 @@ export function defaultStoreUrl(env: Record<string, string | undefined> = proces
   return 'sqlite:' + join(dir, 'state.db');
 }
 
-export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<RuntimeImpl> {
+export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?: Engine): Promise<RuntimeImpl> {
   const env = config.env ?? process.env;
   const policy = config.policy ?? loadPolicy(env);
   let store: Store;
@@ -206,6 +206,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}): Promise<Run
       // no playwright engine in this build
     }
   }
+  if (testEngine) engines[testEngine.tier] = testEngine;
   const asked = String(config.browser ?? env.AGENTSURF_BROWSER ?? '').toLowerCase().trim();
   const browser = asked === 'safari' ? 'webkit' : asked === 'firefox' || asked === 'webkit' || asked === 'chrome' ? asked : undefined;
   const lightAsked = String(config.light ?? env.AGENTSURF_LIGHT ?? '').toLowerCase().trim();

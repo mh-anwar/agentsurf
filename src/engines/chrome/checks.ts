@@ -61,6 +61,10 @@ async function runAxe(d: PageDriver, source: string, o: { tags?: string[]; disab
 
 export type CheckAction = { what: 'overflow' | 'controls' | 'audit' | 'problems' | 'imgdiff' | 'locate' | 'changed' | 'witness' | 'activity' | 'perf' | 'pictures' | 'html'; args?: Record<string, unknown> };
 
+export async function runLocator(d: Pick<PageDriver, 'run'>, args: Record<string, unknown>): Promise<string> {
+  return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;self.__awc&&__awc.mark();return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+}
+
 /** Run one check; the answer is JSON text (the engine's `Loaded.value`). */
 export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
   const args = a.args ?? {};
@@ -73,7 +77,7 @@ export async function runCheck(d: PageDriver, a: CheckAction): Promise<string> {
       if (typeof args.axe === 'string') return JSON.stringify(await runAxe(d, args.axe, args as { tags?: string[]; disable?: string[]; exclude?: string[] }));
       return JSON.stringify(await d.run(inPage(`C.audit(${JSON.stringify({ rules: args.rules ?? [] })})`), { timeoutMs: 30_000 }));
     case 'locate':
-      return JSON.stringify(await d.run(`(()=>{var __name=(f)=>f;self.__awc&&__awc.mark();return (${locator.toString()})(self).query(${JSON.stringify(args)})})()`, { timeoutMs: 10_000 }));
+      return runLocator(d, args);
     case 'changed': {
       // wait for the page to change (src/eventwait.ts); with locate, run the element search right after, in the same round trip
       const o: ChangedOpts = { minMs: num(args.minMs), maxMs: num(args.maxMs), quietMs: num(args.quietMs), capMs: num(args.capMs) };

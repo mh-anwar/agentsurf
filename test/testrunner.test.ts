@@ -380,3 +380,38 @@ test('engine memory: a later test opens a page on the engine an earlier one had 
     process.env.AGENTSURF_TEST_MEMORY = '0';
   }
 });
+
+test('converted URL patterns preserve encoded spaces, literal plus signs, flags and failures', async () => {
+  const spec = join(dir, 'pattern.spec.ts');
+  const output = join(dir, 'pattern.aw');
+  const io = { out: (_: string) => {}, err: (_: string) => {} };
+  for (const q of ['red+fox', 'red%20fox', 'redXfox']) {
+    writeFileSync(spec, `test("query", async ({ page }) => {
+      await visit(page, "/products?q=${q}");
+      await expect(page).toHaveURL(/[?&]q=RED(?:\\+|%20)FOX$/i);
+    });`);
+    assert.equal(await testCommand(['--from-playwright', spec, '--navigation-wrappers', 'visit,goTo', '-o', output], io), 0);
+    const converted = readFileSync(output, 'utf8');
+    assert.doesNotMatch(converted, /TODO/);
+    assert.match(converted, /url_regex=/);
+    const r = await run({ 'check.aw': converted }, ['--base', site.url, '--engine', 'wire']);
+    assert.equal(r.code, q === 'redXfox' ? 1 : 0, r.out + r.err);
+  }
+  assert.equal(await testCommand(['--from-playwright', spec, '--navigation-wrappers', 'vis.it'], io), 2);
+  for (const p of ["url_regex='/[/'", "url_regex='/a/g'", "url_regex='/a/', url='/products'"]) {
+    const r = await ex(`open('${site.url}/products'); expect(${p})`);
+    assert.equal(r.ok, false);
+    assert.match(r.text, /url_regex/);
+  }
+});
+
+test('repeat reports actual executions separately from cases, omitting skips', async () => {
+  const files = { 'repeat.aw': "## one\nopen('/')\n## two\nopen('/products')\n## omitted\n# skip: later\nopen('/never')\n" };
+  const args = ['--repeat', '3', '--base', site.url, '--engine', 'wire'];
+  const r = await run(files, args);
+  assert.match(r.out, /2 passed, 1 skipped, 6 executions/);
+  const j = JSON.parse((await run(files, [...args, '--json'])).out);
+  assert.equal(j.executions, 6);
+  assert.equal(j.passed, 2);
+  assert.equal(j.skipped, 1);
+});

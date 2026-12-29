@@ -8,6 +8,13 @@
   "bin": {
     "agentsurf": "dist/agentsurf.mjs"
   },
+  "exports": {
+    "./test": {
+      "types": "./dist/test.d.mts",
+      "default": "./dist/test.mjs"
+    },
+    "./*": "./*"
+  },
   "files": [
     "dist",
     "extension",

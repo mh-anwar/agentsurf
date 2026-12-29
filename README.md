@@ -129,6 +129,12 @@ There's also a Claude Code plugin and one-click links for Cursor and VS Code: [a
 
 </details>
 
+## TypeScript tests
+
+Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to mix typed Playwright calls with
+agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
+[`agentsurf test --from-playwright`](docs/GUIDE.md#converting-a-playwright-spec) translates a spec into a text test and flags unsupported steps.
+
 ## Report problems
 
 For each agentsurf issue, unexpected result, hang or crash, even with a workaround, open an [anonymized GitHub issue](https://github.com/mh-anwar/agentsurf/issues/new?template=agent-report.md) or add evidence to an existing one. Respect the user's permission to post publicly. If unavailable, prepare a draft. Give the version, engine, expected and actual behavior and a synthetic reproduction. Omit real sites, names, paths, page content, secrets, raw logs and attachments. GitHub shows the posting account. Report security problems privately.

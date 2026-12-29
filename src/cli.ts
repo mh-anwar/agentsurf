@@ -12,6 +12,7 @@
 //   agentsurf report "<site> | <task> | <why>"   log that an agent gave up on agentsurf (needs AGENTSURF_USAGE_LOG)
 //   agentsurf usage [--days N] summary of the usage log
 
+import { pathToFileURL } from 'node:url';
 import { config, parseArgs, runOptions } from './args.ts';
 import type { AgentsurfConfig } from './index.ts';
 import { printRun, quickRun, repeatable, type Handed } from './run.ts';
@@ -297,7 +298,16 @@ async function main() {
   process.exitCode = 2;
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : String(e));
-  process.exit(1);
-});
+export function start() {
+  return main().catch((e) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  });
+}
+
+// Keep the CLI and test entry points in one bundle. Importing the API never starts stdio.
+export async function createSurfTest(...args: Parameters<typeof import('./test/session.ts').createSurfTest>) {
+  return (await import('./test/session.ts')).createSurfTest(...args);
+}
+
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) start();

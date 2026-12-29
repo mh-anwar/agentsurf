@@ -8,6 +8,8 @@
 //   expect(not='QR codes', role='heading')                  no visible heading with that name
 //   expect(label='Clock-in code', value='482 913')          a field by its label;  testid='…'  css='…'
 //   expect('Saved', in='dialog:Settings')                   text inside a scope: 'role:name', 'role', '.css' / 'css=…'
+//   expect('Available', in='region:Orders >> row:/^Standard/')    nested scopes, outermost first
+//   expect(role='region', name='Orders', overflow_px=1)            at most 1px of horizontal overflow
 //   within(role='dialog', name='Report a problem') / within('row:Ada') / within()   later steps act inside it
 //
 // Runs in the real browser (src/checks/locate.ts in the isolated world) and waits like expect('text').
@@ -36,6 +38,7 @@ export function register(rt: RuntimeImpl): void {
 
 /** Does this expect() need the locator (rather than the page-text check)? */
 export function wantsLocator(o: Record<string, unknown>, rec: { within?: string }): boolean {
+  if (o.overflow_px !== undefined) return true;
   if (o.role !== undefined && String(o.role).toLowerCase() !== 'heading') return true;
   // expect(not='QR codes', role='heading'): no heading with that name (not: the text nowhere on the page)
   if (o.role !== undefined && o.not !== undefined) return true;
@@ -56,7 +59,7 @@ async function locateAfterChange(rc: RunCtx, spec: LocSpec, attempt: number, end
 
 /** Run the in-page locator once. */
 export async function locate(rc: RunCtx, spec: LocSpec): Promise<LocResult> {
-  await needChrome(rc, 'finding elements by role and name');
+  await needChrome(rc, 'finding elements by role and name', true);
   await rc.ensureLive();
   const res = await rc.live({ do: 'probe', what: 'locate', args: spec as Record<string, unknown> });
   try {
@@ -89,6 +92,7 @@ function specOf(step: Step, rec: { within?: string }, nameFrom?: string): LocSpe
 function what(spec: LocSpec): string {
   const bits = [spec.role ?? (spec.label !== undefined ? 'field' : spec.testid !== undefined ? 'element' : spec.css !== undefined ? 'element' : 'element')];
   if (spec.level) bits[0] = `level ${spec.level} ${bits[0]}`;
+  if (spec.text !== undefined) bits.push(`with text '${spec.text}'`);
   if (spec.name !== undefined) bits.push(`named '${spec.name}'`);
   if (spec.label !== undefined) bits.push(`labelled '${spec.label}'`);
   if (spec.testid !== undefined) bits.push(`with test id '${spec.testid}'`);
@@ -177,6 +181,12 @@ function judge(step: Step, spec: LocSpec, r: LocResult, own: string | undefined)
   }
   if (!r.matches.length) return `no ${what(spec)} on the page${nearLine()}`;
   if (!pick.length) return nth !== undefined && vis.length ? `there are only ${vis.length} visible ${what(spec)}` : `${desc(r.matches[0])} is on the page but not visible`;
+  if (o.overflow_px !== undefined) {
+    if (pick.length !== 1) return `expected one visible ${what(spec)} for overflow, found ${pick.length}`;
+    const m = pick[0];
+    if (m.overflowPx === undefined || !Number.isFinite(m.overflowPx)) return `cannot measure horizontal overflow of ${desc(m)}`;
+    if (m.overflowPx > Number(o.overflow_px)) return `${desc(m)} overflows horizontally by ${m.overflowPx}px, expected at most ${o.overflow_px}px`;
+  }
   const checks = stateChecks(o, r.focus);
   if (!checks.length) return undefined;
   // the assertion holds when one of the visible matches passes every check
@@ -205,11 +215,17 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
     spec.text = own;
     delete spec.name;
   }
-  const textOnly2 = textOnly && !spec.text;
+  if (o.overflow_px !== undefined) {
+    if (typeof o.overflow_px !== 'number' || !Number.isFinite(o.overflow_px) || o.overflow_px < 0) throw new AwError('bad_request', 'overflow_px needs a nonnegative number of pixels');
+    if (o.n !== undefined || o.count !== undefined || o.not !== undefined || o.hidden !== undefined || o.visible !== undefined) throw new AwError('bad_request', 'check overflow_px separately from count, absence or visibility');
+    spec.measureOverflow = true;
+    if (textOnly && !spec.text && spec.within && own === undefined) spec.roots = true;
+  }
+  const textOnly2 = textOnly && !spec.text && !spec.measureOverflow;
   if (!spec.role && !spec.label && !spec.testid && !spec.css && !spec.text && spec.name === undefined && !spec.within) throw new AwError('bad_request', "expect needs something to find: role='button', name='Save', label='Email', testid='…' or css='…'");
   const timeoutMs = o.timeout === undefined ? 5000 * slowFactor(rc.ctx.emulate) : Math.min(Number(o.timeout) < 100 ? Number(o.timeout) * 1000 : Number(o.timeout), rc.waitLeft());
   const inScope = textOnly2 && !!spec.within;
-  const look: LocSpec = inScope ? { within: spec.within, roots: true } : spec;
+  const look: LocSpec = inScope ? { within: spec.within, roots: true, scopeTerms: [own ?? '', String(o.not ?? '')] } : spec;
   let r = await locate(rc, look);
   // after a lazy action (AGENTSURF_TEST_LAZY=1) a pass is accepted only once the action has been caught up with
   // (settled and read): a pass on the first look may predate the action's effects, and one after a failed look may be
@@ -234,11 +250,12 @@ async function expectLoc(rc: RunCtx, step: Step): Promise<void> {
 /** Text in a scope: what the scope's elements say. */
 function scopeText(r: LocResult, scope: string, own: string | undefined, not: string | undefined): string | undefined {
   if (r.noScope) return not !== undefined && own === undefined ? undefined : r.noScope;
-  const texts = r.matches.filter((m) => m.visible).map((m) => m.text);
-  const all = texts.join(' \n ').toLowerCase();
-  const has = (s: string) => all.includes(squash(s).toLowerCase());
-  if (not !== undefined && has(not)) return `'${not}' is in ${scope} but should not be`;
-  if (own !== undefined && !has(own)) return `'${own}' is not in ${scope}${texts.length ? ` (it says: '${clip(texts.sort((a, b) => b.length - a.length)[0] ?? '', 120)}')` : ' (it is not visible)'}`;
+  // Match before truncating the diagnostic preview, without returning the whole region.
+  const visible = r.matches.filter((m) => m.visible);
+  const texts = visible.map((m) => m.text);
+  const has = (index: number) => visible.some((m) => m.scopeHits?.[index]);
+  if (not !== undefined && has(1)) return `'${not}' is in ${scope} but should not be`;
+  if (own !== undefined && !has(0)) return `'${own}' is not in ${scope}${texts.length ? ` (it says: '${clip(texts.sort((a, b) => b.length - a.length)[0] ?? '', 120)}')` : ' (it is not visible)'}`;
   return undefined;
 }
 

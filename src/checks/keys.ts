@@ -16,6 +16,6 @@ export const BUDGET_KEYS = ['ttfb', 'fcp', 'lcp', 'cls', 'tbt', 'inp', 'requests
 export const CHECK_KEYS = ['overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', ...BUDGET_KEYS] as const;
 
 /** every other key of expect(): text and address checks, counts, what a matched control must say, timing, test-run features */
-const TEXT_KEYS = ['not', 'url', 'title', 'n', 'count', 'level', 'nth', 'last', 'value', 'attr', 'text', 'exact', 'timeout', 'soft', 'same', 'of', 'download'] as const;
+const TEXT_KEYS = ['overflow_px', 'not', 'url', 'url_regex', 'title', 'n', 'count', 'level', 'nth', 'last', 'value', 'attr', 'text', 'exact', 'timeout', 'soft', 'same', 'of', 'download'] as const;
 
 export const EXPECT_KEYS: ReadonlySet<string> = new Set<string>([...STATE_KEYS, ...LOCATOR_KEYS, ...CHECK_KEYS, ...TEXT_KEYS]);

@@ -285,14 +285,14 @@ export async function runHook(cmd: string, env: Record<string, string | undefine
  * emulation, clicks at a point, page tools). The light engines (ghost, lightpanda) have no layout and no pixels; this
  * decides where a test starts, so it names every verb they cannot serve.
  */
-export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|console|requests|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
+export const NEEDS_BROWSER = /\b(?:emulate|upload|drop|within|js|peek|route|init|shot|screenshot|pdf|network|console|tools|call|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|overflow_px|no_overflow|audit|axe|console|requests|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb|label|testid|test_id|css|in|focused|checked|unchecked|disabled|enabled|selected|expanded|collapsed|pressed|hidden|visible|value|attr|exact)\s*=|\bexpect\s*\([^)]*\brole\s*=\s*['"](?!heading['"])/;
 
 /**
  * What no light engine can do at all: pixels and layout (screenshots, overflow and accessibility audits, geometry, clicks at a
  * point, device emulation). A test pinned to lightpanda that has one is refused up front; NEEDS_BROWSER is wider (it also
  * holds what the light engines read wrongly or lack, like elements by role, which lightpanda hands to chrome by itself).
  */
-const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|no_overflow|audit|axe|css|visible|hidden|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb)\s*=/;
+const LAYOUT_STEP = /\b(?:emulate|shot|screenshot|pdf|overflow|audit|perf)\s*\(|\b(?:click|scroll|drag)\s*\([^)]*\b(?:x|y|dx|dy)\s*=|\bexpect\s*\([^)]*\b(?:overflow|overflow_px|no_overflow|audit|axe|css|visible|hidden|requests_max|ttfb|fcp|lcp|cls|tbt|inp|kb)\s*=/;
 
 /** Why a test pinned to lightpanda cannot run there (not installed, or it needs layout or pixels), or undefined. */
 export async function lightpandaRefusal(rt: Pick<RuntimeImpl, 'available'>, tc: Pick<TestCase, 'console' | 'steps' | 'viewport'>, pinnedBy: string): Promise<string | undefined> {

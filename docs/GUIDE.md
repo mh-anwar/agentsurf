@@ -117,7 +117,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 | `tabs()` · `tab('new', url)` · `tab(2)` · `tab('close')` · `tab('close', 2)` | several pages open in one session; they share its cookies, each keeps its own page, history and live state (at most 8) |
 | `click(role='button', name='Save')` · `click(testid='save')` | a target by ARIA role (button, link, textbox, checkbox, radio, combobox, tab, menuitem) or by test id, when visible text names several controls |
 | `select(t, 'opt')` on a custom dropdown · `fill(t, 'text', keys=1)` · `click(x=420, y=310)` · `scroll(dy=600, x=420, y=310)` · `wait('Saved', or='Error')` | see "Widgets that are not plain HTML" below |
-| `login('name')` · `login('name', url='https://site/login')` | sign in with a stored credential (see Configuration): finds the form, also one that asks for the user name first; types only on the site the credential is bound to |
+| `login('name')` · `login('name', url='https://site/login')` | submit a stored credential on its configured site (see Configuration). Handles forms that ask for the user name first |
 | `tools()` · `tools('name')` · `call('search_flights', from='YYZ', to='LIS')` | WebMCP: tools the page itself publishes for agents; `call` runs one and shows its answer and what changed ([more](#tools-a-page-publishes)) |
 | `engine('mine')` · `engine('auto')` | work in the user's own browser with their sign-ins (needs the browser extension, below); back to isolated browsing |
 | `bug('expected \| what happened')` | report a bug in agentsurf itself (see Install) |
@@ -125,6 +125,15 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 In the view, `[label]12` is clickable, `{label="value"}13` is fillable, `{label: *A|B}14` is a select and
 `{[x] label}15` is a checkbox. Numbers stay valid for the whole session. Calling again on the same page shows only
 what changed.
+
+### Verify the account before acting
+
+`login('shop'); expect('My orders')` checks for account content after submitting a stored credential.
+Choose a marker specific to the expected account. A successful submission alone cannot confirm a sign-in.
+Recognized verification challenges and rejected forms stop the program. The page stays in the session.
+For sign-ins that need a person's approval, start in their browser with `engine('mine')` and the extension.
+If a challenge appears there, use `handoff('Please finish signing in')` in a new call in the same session.
+Check the account again after the page changes. Keep verification codes out of chat and programs.
 
 ### Widgets that are not plain HTML
 
@@ -457,12 +466,56 @@ agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw   # a Pla
   a confirm.
 * **Exit code** 0 all passed, 1 a failure, 2 bad usage.
 
+### TypeScript tests on one live page
+
+Import `createSurfTest` from `agentsurf/test` in a Node test runner such as Vitest. Supply a running
+Playwright browser (Chromium, Firefox or WebKit). Keep the matching `playwright-core` installed.
+Each call creates an isolated context, one page and an in-memory agentsurf session. Reuse the browser
+across tests and close each fixture in teardown.
+
+```ts
+import { createSurfTest } from 'agentsurf/test';
+import type { Browser } from 'playwright-core';
+
+async function editName(browser: Browser) {
+  const { page, surf, close } = await createSurfTest(browser, {
+    context: { baseURL: 'https://example.test' },
+  });
+  try {
+    await page.goto('/account');
+    await page.getByLabel('Name').fill('River');
+    await surf("click('Save'); expect('Saved', in='main')");
+    await page.getByRole('link', { name: 'Profile' }).click();
+    await surf("expect('River', in='main')");
+  } finally {
+    await close();
+  }
+}
+```
+
+`surf(program)` reads the current DOM before each call. It returns a promise for the output text and
+throws on failure. Await each operation in order. Use `page` and `context` directly for routing, clock,
+keyboard, downloads and third-party checks such as axe. These handles give trusted test code direct
+browser access. Browser-specific agentsurf commands such as CDP tracing aren't available on this adapter.
+Service workers are blocked. Set `allowPrivate: true` for local fixtures. Use `page.goto` for routes
+relative to the context base URL. `close()` leaves the shared browser running.
+
 ### Converting a Playwright spec
 
 `agentsurf test --from-playwright tests/login.spec.ts -o tests/login.aw` translates a Playwright Test file into a test
 file (without `-o` it prints it, and the summary goes to stderr): `converted 70 steps in 9 tests, 31 TODO`. Nothing is
 dropped without a trace: a statement it cannot translate is kept as `# TODO: <the statement as written>`, in its place.
 It reads the spec with its own small parser (no TypeScript compiler needed) and never runs it.
+
+Use `--navigation-wrappers visit,goTo` only for helpers that just navigate. This turns `visit(page, '/orders')`
+into `open('/orders')`. Any other behavior inside the helper is lost. Leave helpers that also sign in or
+prepare data undeclared so they stay visible as TODOs.
+
+`expect(url_regex='/orders[?]id=\d+$/i')` checks the entire address using a JavaScript regular expression
+(optional flags `i`, `m`, `s`, `u`). Use anchors to require an exact match.
+`expect('Highest', in='region:Summary >> row:/^Overall rating/')` checks text inside a particular row.
+`expect(role='region', name='Summary', overflow_px=1)` allows up to one pixel of horizontal overflow
+on a single visible region.
 
 ```ts
 test('report a problem', async ({ page }) => {
@@ -497,7 +550,7 @@ expect(role='dialog', name='Report a problem', hidden=1)
 | `dialog.getByRole(…)` · `getByRole('row').filter({ hasText: 'Ada' }).getByRole(…)` · `.first()` / `.nth(i)` | `in='dialog:Name'` · `in='row:Ada'` · `nth=1` / `nth=i+1` |
 | `.click` (`dblclick`, `button: 'right'`) · `.fill` · `.check` · `.uncheck` · `.selectOption` · `.press` · `.setInputFiles` · `.hover` · `.clear` | `click` (`double=1`, `button='right'`) · `fill` · `check` · `uncheck` · `select` · `press(key, target)` · `upload` · `hover` · `fill(t, '')` |
 | `toBeVisible` · `toBeHidden` · `toHaveText` / `toContainText` · `toHaveValue` · `toBeChecked` · `toBeDisabled` / `toBeEnabled` · `toBeFocused` · `toHaveCount` · `toBeEmpty` · `toHaveAttribute` | the locator's keywords plus `hidden=1` · `text=` · `value=` · `checked=1` · `disabled=1` / `enabled=1` · `focused=1` · `n=` · `empty=1` · `attr='k=v'`; on plain text: `expect('x')`, `expect(not='x')` |
-| `expect(page).toHaveURL(/\/login/)` · `toHaveTitle` · `toHaveScreenshot('home.png')` · `expect.soft` · `{ timeout: 10000 }` | `expect(url='/login')` (`\d+`, `.*`, `[^/]+` become `*`) · `expect(title=…)` · `screenshot('home')` · `soft=1` · `timeout=10` |
+| `expect(page).toHaveURL(/\/login/)` · `toHaveTitle` · `toHaveScreenshot('home.png')` · `expect.soft` · `{ timeout: 10000 }` | `expect(url_regex='/\/login/')` · `expect(title=…)` · `screenshot('home')` · `soft=1` · `timeout=10` |
 | a custom fixture's `world.email` · `baseURL` · a `const` in the spec | `${email}` (a file-level TODO says which names a `# setup:` command must print) · `${base}` · its value |
 
 What stays a TODO: the spec's own helper functions (`signInAs(...)`), `page.evaluate`, `context.*` (cookies),
@@ -752,6 +805,8 @@ agentsurf test --last-failed                   rerun only what failed last time
   `~ name  file:line flaky (passed on attempt 2): <step> — <first error>`, and the summary counts it apart
   (`✓ 41 passed, 1 flaky`). `--repeat N` runs every test N times to find flaky ones: some runs failing is
   `flaky (failed 2 of 10 runs)`, all failing is a failure. Each `# each:` instance counts on its own.
+  With repeats, summaries separate cases from executions. Eight passing cases run three times give
+  `8 passed, 24 executions`. The JSON summary includes `executions`, counting retries and excluding skips.
   `--fail-on-flaky` makes a flaky test fail the run (exit 1). `--json` carries `attempts`, `flaky` and the
   `firstFailure` of each such test, and with `--repeat` its `runs` and `failedRuns`.
 

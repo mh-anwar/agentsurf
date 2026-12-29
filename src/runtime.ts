@@ -95,6 +95,8 @@ import {
 } from './types.ts';
 
 export interface RuntimeDeps {
+  /** Sync a test page that can also be changed outside this runtime. */
+  beforeProgram?: (rc: RunCtx) => Promise<void>;
   store: Store;
   /** `wire` is required; `ghost` and `chrome` are used when present and available */
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
@@ -2206,7 +2208,7 @@ const LIGHT_DO = new Set(['fill', 'select', 'check', 'hover']);
 const LAZY_STEPS = new Set(['click', 'fill', 'select', 'check', 'uncheck', 'hover', 'press']);
 /** how long a lazy expect looks without settling before it falls back to the settled reads */
 const LAZY_EXPECT_MS = 2000;
-const NOT_POSITIVE = ['not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
+const NOT_POSITIVE = ['url_regex', 'overflow_px', 'not', 'n', 'count', 'overflow', 'no_overflow', 'audit', 'axe', 'console', 'requests', 'allow', 'allow_status', 'all', 'impact', 'tags', 'disable', 'exclude', 'same', 'download', ...BUDGET_KEYS];
 
 /**
  * Can this expect() run while a lazy action is pending? 'text': text, url=, title=, heading (src/runtime.ts lazyExpect);
@@ -2319,6 +2321,32 @@ async function undoIfDisabled<T>(undo: () => void, f: () => Promise<T>): Promise
   } catch (e) {
     if (e instanceof AwError && /disabled/.test(e.message)) undo();
     throw e;
+  }
+}
+
+// A password prompt and a masked second-factor input can both have type=password.
+// Inspect form labels and the primary heading only. Help articles and settings links
+// elsewhere on an account page are not a challenge.
+function checkLoginPage(rc: RunCtx, submitted = false): void {
+  const p = rc.page;
+  const primary = p.blocks.find((b) => b.k === 'h' && b.lv === 1 && (b.r === 'main' || b.r === 'other' || b.r === 'dialog'));
+  const headings = [p.title, primary && blockText(primary)].filter((x): x is string => !!x).map(lc);
+  const verification = /^(?:two[- ](?:step|factor) (?:verification|authentication)|multi[- ]factor authentication|verify (?:your identity|it['’]s you)|check your (?:phone|email|device|inbox)|approve (?:this |your )?(?:sign[- ]?in|login)|enter (?:a |the |your )?(?:verification |security |one[- ]time )?code|use (?:a |your )?(?:passkey|security key)|(?:mfa|2fa) (?:required|challenge))\b/i;
+  const code = /\b(?:(?:verification|security|authenticator|authentication|recovery|backup|sms|2fa|mfa) code|one[ -]?time (?:code|pass(?:word|code)?)|[th]?otp|2fa|mfa)\b/i;
+  const challenge = headings.some((h) => verification.test(h)) || allActs(p).some(({ act }) => {
+    if (act.k !== 'input' || act.dis) return false;
+    const field = act.form !== undefined && act.fi !== undefined ? p.forms[act.form]?.fields[act.fi]?.name : '';
+    return [act.l, ...(act.al ?? []), field].some((label) => label && code.test(label.replace(/[_-]/g, ' ')));
+  });
+  if (challenge) {
+    rc.stale = false; // keep the live page for the user, without echoing codes in the error
+    const own = (rc.rec.own || rc.rt.opts.userBrowser) && isBrowser(p.tier) && rc.isLive();
+    throw new AwError('blocked', 'sign-in verification required',
+      own ? "handoff('Please finish signing in') in this session, then verify the account"
+        : 'Let the user finish verification directly. Keep this session and check the account before continuing. Do not ask for a code in chat.');
+  }
+  if (submitted && (p.status >= 400 || headings.some((h) => /^(?:(?:sign[- ]?in|log[- ]?in|authentication) (?:failed|denied|unsuccessful)|access denied|invalid credentials|(?:incorrect|wrong|invalid) (?:email|password|user ?name))\b/i.test(h)))) {
+    throw new AwError('blocked', 'the site rejected the sign-in', 'Check the account and sign-in method before trying again.');
   }
 }
 
@@ -2655,7 +2683,8 @@ const VERBS: Record<string, VerbHandler> = {
     const o = step.opts;
     const own = step.args.length ? str(step.args[step.args.length - 1]) : '';
     const not = o.not !== undefined ? String(o.not) : undefined;
-    const url = o.url !== undefined ? String(o.url) : undefined;
+    if (o.url !== undefined && o.url_regex !== undefined) throw new AwError('bad_request', 'choose either url or url_regex');
+    const url = o.url_regex !== undefined ? urlPattern(String(o.url_regex)) : o.url !== undefined ? String(o.url) : undefined;
     const title = o.title !== undefined ? String(o.title) : undefined;
     const nWant = o.n ?? o.count;
     // expect(overflow=0, audit=0, console=0, requests=0, lcp=2500): the page checks of src/checks, the budgets of src/perf.ts
@@ -2667,8 +2696,8 @@ const VERBS: Record<string, VerbHandler> = {
     // expect(role='button', name='Save', disabled=1), expect(checked='Kiosk'), expect('Saved', in='dialog'): src/checks/expectloc.ts
     const locKeys: readonly string[] = CHECK_KEYS;
     const locOpts = Object.fromEntries(Object.entries(o).filter(([k]) => !locKeys.includes(k)));
-    if (wantsLocator(locOpts, rc.rec) && (own || not !== undefined || Object.keys(locOpts).some((k) => !['url', 'title', 'timeout', 'n', 'count'].includes(k)))) {
-      const { url: _u, title: _t, ...lo } = locOpts;
+    if (wantsLocator(locOpts, rc.rec) && (own || not !== undefined || Object.keys(locOpts).some((k) => !['url', 'url_regex', 'title', 'timeout', 'n', 'count'].includes(k)))) {
+      const { url: _u, url_regex: _r, title: _t, ...lo } = locOpts;
       await rc.rt.verbHandler('expect_loc')!(rc, { ...step, opts: lo as Record<string, Arg> });
       if (url === undefined && title === undefined) return;
       return checkExpect(rc.page, { own: '', url, title });
@@ -3280,6 +3309,7 @@ const VERBS: Record<string, VerbHandler> = {
     const start = step.opts.url !== undefined ? str(step.opts.url) : rc.rec.page && bound(rc.rec.page.url) ? undefined : origins.find((o) => !o.includes('*'));
     if (start) await rc.verb('open', [/^https?:/.test(start) ? start : 'https://' + start]);
     else if (!rc.rec.page) throw new AwError('bad_request', `'${name}' is bound to ${origins.join(', ') || 'no site'}: say where to sign in with login('${name}', url='https://…')`);
+    checkLoginPage(rc);
     const inputs = () => allActs(rc.page).filter((r) => r.act.k === 'input' && !r.act.dis);
     const password = () => inputs().find((r) => r.act.type === 'password');
     const userField = (pw?: Resolved) =>
@@ -3287,7 +3317,10 @@ const VERBS: Record<string, VerbHandler> = {
     if (!password() && !userField()) {
       // a home page: follow its sign-in link
       const link = allActs(rc.page).find((r) => (r.act.k === 'link' || r.act.k === 'button' || r.act.k === 'click') && /^(sign in|log in|login|signin|sign-in)$/i.test(r.act.l.trim()));
-      if (link) await rc.verb('click', [rc.refs.of(link.act)]);
+      if (link) {
+        await rc.verb('click', [rc.refs.of(link.act)]);
+        checkLoginPage(rc);
+      }
     }
     if (!bound(rc.page.url)) throw new AwError('policy', `the sign-in form is on ${originOf(rc.page.url)}, and '${name}' is bound to ${origins.join(', ')}`, 'the user decides where a credential may be typed (AGENTSURF_SECRET_<NAME>_ORIGINS)');
     let pw = password();
@@ -3297,18 +3330,22 @@ const VERBS: Record<string, VerbHandler> = {
       if (!u || !user) throw new AwError('bad_request', u ? `this form asks for a user name, and none is stored for '${name}'` : `no sign-in form on ${rc.page.url}`, u ? `login('${name}', user='…'), or the user sets AGENTSURF_SECRET_${name.toUpperCase()}_USER` : `login('${name}', url='the sign-in page')`);
       await rc.verb('fill', [rc.refs.of(u.act), user]);
       await rc.verb('submit');
+      checkLoginPage(rc, true);
       pw = password();
-      if (!pw) throw new AwError('bad_request', `after the user name, ${rc.page.url} shows no password field`, 'view() shows what it asks for');
+      if (!pw) throw new AwError('blocked', 'no password field after the user name', 'Check the sign-in method with the user before continuing.');
     } else {
       const u = userField(pw);
-      if (u && user) await rc.verb('fill', [rc.refs.of(u.act), user]);
-      else if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
+      if (u && user) {
+        await rc.verb('fill', [rc.refs.of(u.act), user]);
+        checkLoginPage(rc);
+      } else if (u && !user) rc.note(`no user name is stored for '${name}': only the password was typed (login('${name}', user='…'))`);
     }
     rc.signedIn();
     await rc.verb('fill', [rc.refs.of(pw.act), `{{secret:${name}}}`]);
     await rc.verb('submit');
-    if (password()) rc.note('the sign-in form is still showing: the page says why');
-    else rc.note(`signed in as '${name}'`);
+    checkLoginPage(rc, true);
+    if (password()) throw new AwError('blocked', 'the sign-in form is still showing', 'Check the page before trying again.');
+    rc.note(`submitted sign-in '${name}', verify the account before acting`);
   },
 
   /** profile('name') loads a saved sign-in (Playwright storageState file); save=1 writes the current one */
@@ -4044,6 +4081,7 @@ export class RuntimeImpl implements Runtime {
       }
       rc.evidence?.begin(rc.ctx.writes);
       try {
+        if (!done && this.deps.beforeProgram) await this.deps.beforeProgram(rc);
         rc.lastStep = step === steps[steps.length - 1];
         rc.next = steps[done + 1];
         const was = await beforeStep(rc, step);
@@ -4309,7 +4347,7 @@ const UNDER_WAY = /\b(?:pending|processing|in progress|queued|running|waiting|lo
 
 const EXPECT_TIMEOUT_MS = 5000;
 
-function checkExpect(p: Page, c: { own: string; not?: string; url?: string; title?: string; nWant?: Arg; heading?: { level?: number } }): void {
+function checkExpect(p: Page, c: { own: string; not?: string; url?: string | RegExp; title?: string; nWant?: Arg; heading?: { level?: number } }): void {
   const { not, url, title, nWant } = c;
   let own = c.own;
   if (c.heading) {
@@ -4339,7 +4377,7 @@ function checkExpect(p: Page, c: { own: string; not?: string; url?: string; titl
     }
     return c;
   };
-  if (url !== undefined && !urlMatches(p.url, url)) throw new AwError('bad_request', `the address is ${shortUrl(p.url)}, expected ${url}`);
+  if (url !== undefined && !urlMatches(p.url, url)) throw new AwError('bad_request', `the address is ${url instanceof RegExp ? shortUrl(p.url).split(/[?#]/, 1)[0] : shortUrl(p.url)}, expected ${url}`);
   if (title !== undefined && !lc(p.title).includes(lc(title))) throw new AwError('bad_request', `the title is '${p.title}', expected '${title}'`);
   if (not !== undefined && (lc(p.title).includes(lc(not)) || occurrences(not) > 0)) throw new AwError('bad_request', `'${not}' is on the page but should not be`);
   if (own) {
@@ -4359,8 +4397,28 @@ function shortUrl(u: string): string {
   }
 }
 
+// Keep pattern matching bounded even on a very long, site-controlled address.
+const testAddress = new Script('new RegExp(source, flags).test(address)');
+
+function urlPattern(value: string): RegExp {
+  const m = /^\/(.*)\/([imsu]*)$/s.exec(value);
+  if (m) {
+    try {
+      return new RegExp(m[1], m[2]);
+    } catch {}
+  }
+  throw new AwError('bad_request', "url_regex needs a valid '/pattern/flags' with optional i, m, s or u flags");
+}
+
 /** '/path' compares the path (and query when given), 'a*b' is a glob over the whole address, anything else is a substring. */
-export function urlMatches(actual: string, pat: string): boolean {
+export function urlMatches(actual: string, pat: string | RegExp): boolean {
+  if (pat instanceof RegExp) {
+    try {
+      return testAddress.runInNewContext({ source: pat.source, flags: pat.flags, address: actual }, { timeout: 50 });
+    } catch {
+      throw new Error('URL pattern took too long to match');
+    }
+  }
   let u: URL;
   try {
     u = new URL(actual);

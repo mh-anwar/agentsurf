@@ -21,7 +21,7 @@ const quick = process.argv.includes('run')
       })
   : Promise.resolve(false);
 quick
-  .then((done) => (done ? undefined : import('./main.mjs')))
+  .then((done) => (done ? undefined : import('./main.mjs').then((m) => m.start())))
   .catch((e) => {
     console.error(e);
     process.exit(1);

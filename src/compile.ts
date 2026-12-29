@@ -648,6 +648,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (n.n !== undefined) act.n = n.n;
     if ('disabled' in a) act.dis = true;
     const al = [a.placeholder, a['aria-label'], a.title].map((x) => clip(squash(x ?? ''), 80)).filter((x, i, xs) => x && x !== act.l && xs.indexOf(x) === i);
+    // Keep the semantic label even on masked code fields with only a generic prompt.
+    if (act.k === 'input' && /(?:^|\s)one-time-code(?:\s|$)/i.test(a.autocomplete ?? '')) al.push('one-time code');
     if (al.length) act.al = al;
     if (form >= 0 && fi >= 0 && !forms[form].js) {
       act.form = form;

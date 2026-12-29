@@ -45,6 +45,13 @@ setTimeout(()=>{document.getElementById('late').innerHTML='<button onclick="this
 before(async () => {
   server = createServer((req, res) => {
     const u = new URL(req.url!, 'http://x');
+    if (u.pathname === '/ratings') return res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Metrics</title>
+      <section aria-label="Summary" style="width:200px; overflow:auto"><div style="width:201px">Details</div>
+        <table><tr><td>Overall rating</td><td>Highest today</td></tr><tr><td>Remaining</td><td>Lowest</td></tr></table>
+      </section>
+      <section aria-label="Details" style="width:200px; overflow:auto"><div style="width:202px">Summary</div>
+        <table><tr><td>Overall rating</td><td>Lowest</td></tr><tr><td>Remaining</td><td>Highest</td></tr></table>
+      </section>`);
     if (u.pathname === '/export') return res.writeHead(200, { 'content-type': 'text/csv', 'content-disposition': 'attachment; filename="export-2026-11-12.csv"' }).end('a,b\n1,2\n');
     if (u.pathname === '/api/secret') return /sid=alice/.test(req.headers.cookie ?? '') ? res.writeHead(200, { 'content-type': 'application/json' }).end('{"rows":3}') : res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"not allowed"}');
     if (u.pathname === '/who') return res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><html lang="en"><title>Who</title><main><h1>${/sid=(\w+)/.exec(req.headers.cookie ?? '')?.[1] ?? 'nobody'}</h1></main></html>`);
@@ -183,4 +190,29 @@ test("request() calls an API with the test user's cookies and checks the status 
   assert.equal(r.code, 1);
   assert.doesNotMatch(r.out, /✗ signed in|✗ anonymous/);
   assert.match(r.out, /GET \/api\/secret answered 403, expected 200: '\{"error":"not allowed"\}'/);
+});
+
+test('nested scopes keep a role pattern and its text together, and element overflow honors its tolerance', async () => {
+  const r = await run({
+    'metrics.aw': `# engine: chrome
+## summary
+open('/ratings')
+expect('Highest', in='region:Summary >> row:/^Overall rating/')
+expect(not='Lowest', in='region:Summary >> row:/^Overall rating/')
+expect(role='region', name='Summary', overflow_px=1)
+expect(css='section', nth=2, overflow_px=2)
+## wrong row in the right region
+open('/ratings'); expect('Highest', in='region:Details >> row:/^Overall rating/', timeout=0)
+## too wide
+open('/ratings'); expect(role='region', name='Details', overflow_px=1, timeout=0)
+## ambiguous
+open('/ratings'); expect(role='region', overflow_px=1, timeout=0)
+`,
+  });
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /1 passed/);
+  assert.match(r.out, /3 failed/);
+  assert.match(r.out, /Highest.*is not in region:Details/);
+  assert.match(r.out, /overflows horizontally by 2px, expected at most 1px/);
+  assert.match(r.out, /expected one visible region for overflow, found 2/);
 });
