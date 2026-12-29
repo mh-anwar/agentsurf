@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { config, parseArgs, runOptions } from './args.ts';
 import type { AgentsurfConfig } from './index.ts';
 import { printRun, quickRun, repeatable, type Handed } from './run.ts';
+import { countUse, telemetryCommand } from './telemetry.ts';
 import { STARTER, TOOL } from './tooldoc.ts';
 import { attachUsageLog, summary, usagePath, writeReport } from './usage.ts';
 
@@ -59,6 +60,7 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
                                  contents are saved, typed secrets are masked.   agentsurf bugs [--days N] lists them
   agentsurf report "<site> | <task> | <why>"   you gave up on agentsurf for a task and used another browser
   agentsurf usage [--days N]      summary of the usage log (AGENTSURF_USAGE_LOG)
+  agentsurf telemetry [on|off]    the anonymous count of installs: show it, or switch it (docs/TELEMETRY.md)
 
   Common options: --store URL (memory: | file:/dir | sqlite:/file | redis://host)  --no-chrome  --no-ghost  --no-cache
                   --no-browser   disable Chrome, Firefox and WebKit, even for screenshots
@@ -71,6 +73,13 @@ async function main() {
   const argv = process.argv.slice(2);
   const f = parseArgs(argv);
   const cmd = f._[0] ?? (process.stdin.isTTY ? 'help' : 'mcp');
+  if (cmd === 'telemetry') {
+    process.exitCode = await telemetryCommand(argv.slice(argv.indexOf('telemetry') + 1));
+    return;
+  }
+  // (`run` counts itself, in run.ts)
+  if (!f.help && !f.version && /^(?:mcp|serve|test|demo|setup|install)$/.test(cmd) && !f['dry-run'] && !f.remove) countUse(cmd === 'mcp' || cmd === 'serve' ? 'mcp' : 'cli');
+
   if (cmd === 'test') {
     const { testCommand } = await import('./test/cli.ts');
     process.exitCode = await testCommand(argv.slice(argv.indexOf('test') + 1));

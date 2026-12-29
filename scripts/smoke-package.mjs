@@ -30,7 +30,7 @@ if (!tgz) {
 }
 console.log(`package: ${(statSync(tgz).size / 1024).toFixed(0)} KB`);
 
-const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), npm_config_cache: join(dir, 'npm'), AGENTSURF_ALLOW_PRIVATE: '1' };
+const env = { ...process.env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'), npm_config_cache: join(dir, 'npm'), AGENTSURF_ALLOW_PRIVATE: '1', DO_NOT_TRACK: '1' };
 for (const k of ['AGENTSURF_HOME', 'AGENTSURF_STORE', 'AGENTSURF_USAGE_LOG', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'NODE_OPTIONS']) delete env[k];
 
 let dataRequests = 0;

@@ -4,8 +4,15 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "agentsurf.mohammadanwar.dev", "custom_domain": true }],
+  "main": "./worker.mjs",
+  "observability": { "enabled": false },
+  // the count of installs (docs/TELEMETRY.md); the table is in counts.sql
+  "d1_databases": [{ "binding": "COUNTS", "database_name": "agentsurf-counts", "database_id": "b43d2abd-d73e-4ef9-8fba-a7ac95dde659" }],
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "4401", "simple": { "limit": 20, "period": 60 } }],
   "assets": {
     "directory": "./_site",
+    "binding": "ASSETS",
+    "run_worker_first": ["/v1/*"],
     "html_handling": "force-trailing-slash",
     "not_found_handling": "404-page"
   }
