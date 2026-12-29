@@ -341,14 +341,31 @@ export function installNodes(win: any, host: any, K: any): void {
     return false;
   };
   K.contains = contains;
-  const insert = (parent: any, node: any, ref: any): any => {
-    if (!node || node.nodeType === undefined || node === win) throw new TypeError(`Failed to execute 'insertBefore' on 'Node': parameter 1 is not of type 'Node'.`);
-    if (!PARENTS[parent.nodeType]) throw err('HierarchyRequestError', 'This node type does not support this method.');
-    if (node.nodeType === 9 || (node[FIRST] && contains(node, parent))) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-    if (node === parent) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-    if (ref && ref[P] !== parent) throw err('NotFoundError', 'The node before which the new node is to be inserted is not a child of this node.');
-    if (parent.nodeType === 9 && node.nodeType === 3) throw err('HierarchyRequestError', "Nodes of type '#text' may not be inserted inside nodes of type '#document'.");
-    if (parent.nodeType === 9 && node.nodeType === 1 && parent.documentElement && parent.documentElement !== node) throw err('HierarchyRequestError', 'Only one element on document allowed.');
+  const validate = (parent: any, node: any, ref: any, replacing = false) => {
+    if (!node || node.nodeType === undefined || node === win) throw new TypeError('Expected a Node.');
+    if (!PARENTS[parent.nodeType]) throw err('HierarchyRequestError', 'This node cannot have children.');
+    if (node === parent || node[FIRST] || node[SH]) {
+      for (let p = parent; p; p = p[P] || p[HOST]) if (p === node) throw err('HierarchyRequestError', 'The new child contains the parent.');
+    }
+    if (ref && ref[P] !== parent) throw err('NotFoundError', 'The reference is not a child of this node.');
+    const t = node.nodeType;
+    if (t === 2 || t === 9 || (t === 10 && parent.nodeType !== 9)) throw err('HierarchyRequestError', 'Invalid child type.');
+    if (parent.nodeType !== 9) return;
+    // Validate the prospective document before detaching anything.
+    const children = kidsOf(parent).slice();
+    children.splice(ref ? children.indexOf(ref) : children.length, replacing ? 1 : 0, ...(t === 11 ? kidsOf(node) : [node]));
+    let element = false;
+    let doctype = false;
+    for (const child of children) {
+      const type = child.nodeType;
+      if (type === 3 || type === 4 || (type === 1 && element) || (type === 10 && (element || doctype)))
+        throw err('HierarchyRequestError', 'Invalid document children.');
+      if (type === 1) element = true;
+      if (type === 10) doctype = true;
+    }
+  };
+  const insert = (parent: any, node: any, ref: any, quiet = false): any => {
+    validate(parent, node, ref);
     if (ref === node) ref = node[NEXT];
     const nodes = node.nodeType === 11 ? kidsOf(node).slice() : [node];
     if (!nodes.length) return node;
@@ -368,7 +385,7 @@ export function installNodes(win: any, host: any, K: any): void {
       link(parent, n, ref);
     }
     K.ver++;
-    if (watching) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
+    if (watching && !quiet) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
     if (parent[ON]) {
       let tell: any[] | null = null;
       for (const n of nodes) {
@@ -381,12 +398,13 @@ export function installNodes(win: any, host: any, K: any): void {
     return node;
   };
   K.insert = insert;
-  const clear = (parent: any) => {
+  const clear = (parent: any, quiet = false) => {
     const l = kidsOf(parent).slice();
-    if (!l.length) return;
     for (const n of l) take(n, true);
-    if (watching) queueRecord(parent, 'childList', { removedNodes: K.fixed(l) });
+    if (watching && !quiet && l.length) queueRecord(parent, 'childList', { removedNodes: K.fixed(l) });
+    return l;
   };
+  const added = (node: any) => !node ? EMPTY : K.fixed(node.nodeType === 11 ? kidsOf(node).slice() : [node]);
   const asNode = (args: any[], doc: any): any => {
     const one = (x: any) => (x && typeof x === 'object' && x.nodeType !== undefined ? x : doc.createTextNode(String(x)));
     if (args.length === 1) return one(args[0]);
@@ -396,13 +414,21 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   /** replace what is in `parent` by `node` (or nothing), as one change */
   const refill = (parent: any, node: any) => {
-    clear(parent);
-    if (node) insert(parent, node, null);
+    const incoming = watching ? added(node) : null;
+    const old = clear(parent, true);
+    if (node) insert(parent, node, null, true);
     else if (K.childrenChanged) K.childrenChanged(parent);
+    if (incoming && (old.length || incoming.length)) queueRecord(parent, 'childList', { addedNodes: incoming, removedNodes: K.fixed(old) });
   };
   K.refill = refill;
 
   // ───────────── Node ─────────────
+  const treeIds = new WeakMap<object, number>();
+  let nextTree = 0;
+  const treeId = (root: object) => {
+    if (!treeIds.has(root)) treeIds.set(root, ++nextTree);
+    return treeIds.get(root)!;
+  };
   class Node extends win.EventTarget {
     constructor(tok?: any, doc?: any) {
       super();
@@ -486,12 +512,14 @@ export function installNodes(win: any, host: any, K: any): void {
       return insert(this, node, null);
     }
     replaceChild(node: any, old: any) {
-      if (!old || old[P] !== this) throw err('NotFoundError', 'The node to be replaced is not a child of this node.');
-      if (node === old && !K.ranges && !K.iteratorRemoval) return old;
+      if (!old) throw new TypeError('Expected a child node.');
+      validate(this, node, old, true);
       const next = old[NEXT] === node ? node[NEXT] : old[NEXT];
-      if (node && node[FIRST] && contains(node, this)) throw err('HierarchyRequestError', 'The new child element contains the parent.');
-      take(old);
-      insert(this, node, next);
+      const prev = old[PREV];
+      const incoming = watching ? added(node) : null;
+      if (node !== old) take(old, true);
+      insert(this, node, next, true);
+      if (incoming) queueRecord(this, 'childList', { addedNodes: incoming, removedNodes: node === old ? EMPTY : K.fixed([old]), previousSibling: prev, nextSibling: next });
       return old;
     }
     removeChild(node: any) {
@@ -528,7 +556,7 @@ export function installNodes(win: any, host: any, K: any): void {
       };
       const a = up(this);
       const b = up(other);
-      if (a[0] !== b[0]) return 1 | 32 | 2;
+      if (a[0] !== b[0]) return 1 | 32 | (treeId(a[0]) < treeId(b[0]) ? 4 : 2);
       let i = 0;
       while (i < a.length && i < b.length && a[i] === b[i]) i++;
       if (i === a.length) return 16 | 4;

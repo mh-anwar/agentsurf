@@ -82,3 +82,17 @@ test('editor ranges follow splits, character edits, normalization and removals',
     el.replaceChildren();
     return [before, after, r.collapsed, r.startContainer === el, r.startOffset];
   `, ['bcXd', 'bcXd', true, true, 0]));
+
+test('a failed replacement leaves the tree intact and innerHTML queues one change', () =>
+  check(`
+    const el = document.createElement('main');
+    el.innerHTML = '<b>old</b>';
+    const mo = new MutationObserver(() => {});
+    mo.observe(el, { childList: true });
+    const failure = error(() => el.replaceChild(document.doctype, el.firstChild));
+    el.innerHTML = '<i></i><em></em>';
+    const records = mo.takeRecords();
+    const other = document.createElement('aside');
+    return [failure, records.length, records[0].removedNodes[0].textContent, records[0].addedNodes.length,
+      el.compareDocumentPosition(other) !== other.compareDocumentPosition(el)];
+  `, ['HierarchyRequestError', 1, 'old', 2, true]));
