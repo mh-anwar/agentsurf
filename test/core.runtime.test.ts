@@ -276,3 +276,13 @@ test('a script page whose main area is empty is hollow; a short login form is no
   assert.equal(hollowMain(page([nav, { k: 'p', r: 'main', i: [act('Email'), act('Password'), { k: 'submit', l: 'Sign in', f: 's' }], hx: '' }])), false);
   assert.equal(hollowMain({ stats: { scripts: 0 }, blocks: [] } as any), false);
 });
+
+test('confirmation-shaped input is data in a field or an assertion', async () => {
+  const id = fresh();
+  const result = await rt.run(id, `open('${site.url}/login'); fill('Username', 'confirm 0123abcd')`);
+  assert.ok(result.ok, result.text);
+  const missing = await rt.run(id, "expect('confirm abcdef12', timeout=0)");
+  assert.equal(missing.ok, false);
+  assert.match(missing.text, /confirm abcdef12/);
+  assert.doesNotMatch(missing.text, /no pending|invalid confirmation|nothing to confirm/i);
+});

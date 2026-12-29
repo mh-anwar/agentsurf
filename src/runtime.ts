@@ -3963,8 +3963,10 @@ export class RuntimeImpl implements Runtime {
     if (step.verb !== 'confirm') {
       let tok = step.opts.confirm;
       // submit('confirm 1a2b3c4d') too: the refusal text read as an argument
-      const i = step.args.findIndex((a) => typeof a === 'string' && /^confirm\s+[0-9a-f]{6,}$/i.test(a.trim()));
-      if (tok === undefined && i >= 0) [tok] = step.args.splice(i, 1);
+      // Never interpret user data (field values, searches, assertion text) as approval.
+      const last = step.args.at(-1);
+      const admitsApproval = step.verb === 'submit' || (step.verb === 'click' && step.args.length > 1);
+      if (tok === undefined && admitsApproval && typeof last === 'string' && /^confirm\s+[0-9a-f]{6,}$/i.test(last.trim())) tok = step.args.pop()!;
       if (tok !== undefined) {
         await VERBS.confirm(rc, { verb: 'confirm', args: [tok], opts: {}, src: step.src });
         delete step.opts.confirm;
@@ -3974,7 +3976,9 @@ export class RuntimeImpl implements Runtime {
     if (rc.rec.lazy) await lazyGate(rc, step);
     if (!rc.rec.lazy) rc.ctx.step = own;
     // a step inside within(...), with in='…', or aimed by label=: found by the in-page locator
-    if (AIMED.has(step.verb) && rc.rec.page && (step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
+    const keyedValue = step.args.length === 1 && (step.opts.testid !== undefined || step.opts.test_id !== undefined)
+      && ['fill', 'select', 'upload', 'drop'].includes(step.verb);
+    if (AIMED.has(step.verb) && rc.rec.page && (keyedValue || (step.opts.role !== undefined && step.opts.exact !== undefined) || step.opts.in !== undefined || rc.rec.within || step.opts.label !== undefined || step.opts.css !== undefined)) {
       const n = (await locateTarget(rc, step, { must: true }))!;
       return aimedStep(rc, step, handler, n);
     }
