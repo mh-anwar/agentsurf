@@ -93,6 +93,11 @@ export function installSelectors(win: any, host: any, K: any): void {
   const editable = (el: any): boolean => (el[TAG] === 'textarea' || (el[TAG] === 'input' && !/^(checkbox|radio|submit|button|reset|image|file|hidden|range|color)$/.test(el.type)) ? attrOf(el, 'readonly') === null && !isDisabled(el) : !!el.isContentEditable);
   const isLink = (el: any) => (el[TAG] === 'a' || el[TAG] === 'area') && attrOf(el, 'href') !== null;
   const no: Test = () => false;
+  /** is `el` the element the pointer is on, or around it? */
+  const under = (el: any, at: any): boolean => {
+    for (let n = at; n; n = n[P] || n[HOST]) if (n === el) return true;
+    return false;
+  };
   const active = (el: any) => el[S.doc][ST].active;
   const SIMPLE: Record<string, Test> = {
     root: (el) => el[P] === el[S.doc],
@@ -122,8 +127,8 @@ export function installSelectors(win: any, host: any, K: any): void {
     link: isLink,
     'any-link': isLink,
     visited: no,
-    hover: no,
-    active: no,
+    hover: (el) => under(el, K.hovered),
+    active: (el) => under(el, K.pressing),
     focus: (el) => active(el) === el,
     'focus-visible': (el) => active(el) === el,
     'focus-within': (el) => {

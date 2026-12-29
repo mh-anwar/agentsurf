@@ -254,13 +254,13 @@ export function installHtml(win: any, host: any, K: any): void {
     for (const n of l) upgrade(n, defFor(n));
   };
   const importNode = win.Document.prototype.importNode;
-  win.Document.prototype.importNode = function (n: any, deep?: any) {
+  win.Document.prototype.importNode = function (this: any, n: any, deep?: any) {
     const c = importNode.call(this, n, deep);
     if (live(this)) upgradeTree(c);
     return c;
   };
   const cloneNode = win.Node.prototype.cloneNode;
-  win.Node.prototype.cloneNode = function (deep?: any) {
+  win.Node.prototype.cloneNode = function (this: any, deep?: any) {
     const c = cloneNode.call(this, deep);
     if (defs.size && c[DOC] && live(c[DOC])) upgradeTree(c);
     return c;
@@ -418,7 +418,7 @@ export function installHtml(win: any, host: any, K: any): void {
   };
 
   // ───────────── SVG ─────────────
-  class SVGElement extends win.Element {
+  class SVGElement extends (win.Element as any) {
     get className() {
       const el = this;
       return {
@@ -482,7 +482,7 @@ export function installHtml(win: any, host: any, K: any): void {
   expose('SVGSVGElement', SVGSVGElement);
   class SVGPathElement extends SVGGraphicsElement {}
   expose('SVGPathElement', SVGPathElement);
-  class MathMLElement extends win.Element {}
+  class MathMLElement extends (win.Element as any) {}
   expose('MathMLElement', MathMLElement);
   defineProperty(MathMLElement.prototype, 'style', Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'style')!);
 
@@ -501,26 +501,26 @@ export function installHtml(win: any, host: any, K: any): void {
   /** properties that mirror an attribute: 'prop' or 'prop:attribute' */
   const split = (s: string): [string, string][] => s.split(' ').filter(Boolean).map((x) => (x.includes(':') ? (x.split(':') as [string, string]) : [x, x.toLowerCase()]));
   const reflect = (C: any, o: { str?: string; bool?: string; int?: string; url?: string }) => {
-    for (const [k, a] of split(o.str || '')) accessor(C, k, function () {
+    for (const [k, a] of split(o.str || '')) accessor(C, k, function (this: any) {
       return attrOf(this, a) ?? '';
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, a, String(v));
     });
-    for (const [k, a] of split(o.bool || '')) accessor(C, k, function () {
+    for (const [k, a] of split(o.bool || '')) accessor(C, k, function (this: any) {
       return attrOf(this, a) !== null;
-    }, function (v) {
+    }, function (this: any, v: any) {
       if (v) setAttr(this, a, '');
       else this.removeAttribute(a);
     });
-    for (const [k, a] of split(o.int || '')) accessor(C, k, function () {
+    for (const [k, a] of split(o.int || '')) accessor(C, k, function (this: any) {
       return parseInt(attrOf(this, a) || '', 10) || 0;
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, a, String(Math.trunc(+v) || 0));
     });
-    for (const [k, a] of split(o.url || '')) accessor(C, k, function () {
+    for (const [k, a] of split(o.url || '')) accessor(C, k, function (this: any) {
       const v = attrOf(this, a);
       return v === null ? '' : K.absolute(v, this);
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, a, String(v));
     });
   };
@@ -546,12 +546,11 @@ export function installHtml(win: any, host: any, K: any): void {
   reflect(win.HTMLQuoteElement, { url: 'cite' });
   reflect(cls('Details', 'details'), { bool: 'open', str: 'name' });
   reflect(cls('Dialog', 'dialog'), { bool: 'open' });
-  accessor(win.HTMLDialogElement, 'returnValue', function () {
+  accessor(win.HTMLDialogElement, 'returnValue', function (this: any) {
     return stateOf(this).ret || '';
-  }, function (v) {
+  }, function (this: any, v: any) {
     stateOf(this).ret = String(v);
   });
-  K.handlers(win.HTMLBodyElement.prototype, []);
   // <body onload> and its kind are the window's handlers
   for (const t of ['load', 'error', 'resize', 'scroll', 'blur', 'focus', ...K.WINDOW_EVENTS]) accessor(win.HTMLBodyElement, 'on' + t, () => K.getHandler(win, t), (v: any) => K.setHandler(win, t, v));
   const setHandler = K.setHandler;
@@ -560,66 +559,66 @@ export function installHtml(win: any, host: any, K: any): void {
   // links
   const anchor = (C: any) => {
     reflect(C, { str: 'target download rel hreflang type ping referrerPolicy name shape coords alt' });
-    accessor(C, 'href', function () {
+    accessor(C, 'href', function (this: any) {
       const v = attrOf(this, 'href');
       return v === null ? '' : K.absolute(v, this);
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, 'href', String(v));
     });
-    accessor(C, 'relList', function () {
+    accessor(C, 'relList', function (this: any) {
       return K.tokenList(this, 'rel');
     });
     const PARTS = ['', 'origin', 'protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'];
     for (let i = 1; i < PARTS.length; i++)
-      accessor(C, PARTS[i], function () {
+      accessor(C, PARTS[i], function (this: any) {
         const v = attrOf(this, 'href');
         const u = v === null ? undefined : host.url(v.trim(), this[DOC].baseURI);
         return u === undefined ? (PARTS[i] === 'protocol' ? ':' : '') : u.split('\n')[i];
-      }, function (v) {
+      }, function (this: any, v: any) {
         const u = host.urlSet(this.href, PARTS[i], String(v));
         if (u !== undefined) setAttr(this, 'href', u.split('\n')[0]);
       });
-    C.prototype.toString = function () {
+    C.prototype.toString = function (this: any) {
       return this.href;
     };
   };
   anchor(cls('Anchor', 'a'));
-  accessor(win.HTMLAnchorElement, 'text', function () {
+  accessor(win.HTMLAnchorElement, 'text', function (this: any) {
     return this.textContent;
-  }, function (v) {
+  }, function (this: any, v: any) {
     this.textContent = v;
   });
   anchor(cls('Area', 'area'));
   const Link = cls('Link', 'link');
   reflect(Link, { str: 'rel media type hreflang as crossOrigin integrity referrerPolicy fetchPriority sizes:sizes', bool: 'disabled', url: 'href' });
-  accessor(Link, 'relList', function () {
+  accessor(Link, 'relList', function (this: any) {
     return K.tokenList(this, 'rel');
   });
-  accessor(Link, 'sheet', function () {
+  accessor(Link, 'sheet', function (this: any) {
     return K.sheetOf(this);
   });
   const Style = cls('Style', 'style');
   reflect(Style, { str: 'media type' });
-  accessor(Style, 'sheet', function () {
+  accessor(Style, 'sheet', function (this: any) {
     return this[ON] ? K.sheetOf(this) : null;
   });
-  accessor(Style, 'disabled', function () {
+  accessor(Style, 'disabled', function (this: any) {
     return !!(this[ON] && K.sheetOf(this)?.disabled);
-  }, function (v) {
+  }, function (this: any, v: any) {
     if (this[ON] && K.sheetOf(this)) K.sheetOf(this).disabled = !!v;
   });
   const Script = cls('Script', 'script');
   reflect(Script, { str: 'type charset crossOrigin integrity referrerPolicy event htmlFor:for fetchPriority', bool: 'defer noModule', url: 'src' });
-  accessor(Script, 'async', function () {
+  accessor(Script, 'async', function (this: any) {
     return attrOf(this, 'async') !== null || (stateOf(this).async ?? !stateOf(this).parsed);
-  }, function (v) {
+  }, function (this: any, v: any) {
     stateOf(this).async = false;
     if (v) setAttr(this, 'async', '');
     else this.removeAttribute('async');
   });
-  accessor(Script, 'text', function () {
+  accessor(Script, 'text', function (this: any) {
     return K.textOf(this);
-  }, function (v) {
+  }, function (this: any, v: any) {
     this.textContent = v;
   });
   Script.supports = (t: any) => t === 'classic' || t === 'module' || t === 'importmap';
@@ -635,7 +634,7 @@ export function installHtml(win: any, host: any, K: any): void {
     }
     return st.content;
   };
-  accessor(Template, 'content', function () {
+  accessor(Template, 'content', function (this: any) {
     return content(this);
   });
   K.contentOf = (el: any) => (el[TAG] === 'template' && el[NS] === HTML ? content(el) : el);
@@ -649,13 +648,13 @@ export function installHtml(win: any, host: any, K: any): void {
   // slot
   const Slot = cls('Slot', 'slot');
   reflect(Slot, { str: 'name' });
-  Slot.prototype.assignedNodes = function (o?: any) {
+  Slot.prototype.assignedNodes = function (this: any, o?: any) {
     return K.assigned(this, !!(o && o.flatten));
   };
-  Slot.prototype.assignedElements = function (o?: any) {
+  Slot.prototype.assignedElements = function (this: any, o?: any) {
     return K.assigned(this, !!(o && o.flatten)).filter((n: any) => n.nodeType === 1);
   };
-  Slot.prototype.assign = function (...nodes: any[]) {
+  Slot.prototype.assign = function (this: any, ...nodes: any[]) {
     stateOf(this).manual = nodes;
     K.ver++;
     const r = this.getRootNode();
@@ -690,7 +689,7 @@ export function installHtml(win: any, host: any, K: any): void {
   // pictures, media, canvas, frames
   const Img = cls('Image', 'img');
   reflect(Img, { str: 'alt srcset sizes crossOrigin useMap loading decoding referrerPolicy name fetchPriority', bool: 'isMap', int: 'width height', url: 'src' });
-  accessor(Img, 'currentSrc', function () {
+  accessor(Img, 'currentSrc', function (this: any) {
     return this.src;
   });
   const Image: any = function (this: any, w?: any, h?: any) {
@@ -729,13 +728,13 @@ export function installHtml(win: any, host: any, K: any): void {
   }
   expose('HTMLMediaElement', HTMLMediaElement);
   reflect(HTMLMediaElement, { str: 'preload crossOrigin', bool: 'autoplay loop controls muted defaultMuted:muted', url: 'src' });
-  accessor(HTMLMediaElement, 'currentSrc', function () {
+  accessor(HTMLMediaElement, 'currentSrc', function (this: any) {
     return this.src;
   });
   const Video = cls('Video', 'video', class extends HTMLMediaElement {});
   reflect(Video, { int: 'width height', url: 'poster', bool: 'playsInline' });
   cls('Audio', 'audio', class extends HTMLMediaElement {});
-  const Audio: any = function (src?: any) {
+  const Audio: any = function (this: any, src?: any) {
     const el = win.document.createElement('audio');
     if (src !== undefined) el.src = src;
     return el;
@@ -743,26 +742,26 @@ export function installHtml(win: any, host: any, K: any): void {
   Audio.prototype = win.HTMLAudioElement.prototype;
   defineProperty(win, 'Audio', { value: Audio, configurable: true, writable: true });
   const Canvas = cls('Canvas', 'canvas');
-  for (const [k, d] of [['width', 300], ['height', 150]] as const) accessor(Canvas, k, function () {
+  for (const [k, d] of [['width', 300], ['height', 150]] as const) accessor(Canvas, k, function (this: any) {
     const v = parseInt(attrOf(this, k) || '', 10);
     return v >= 0 ? v : d;
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, k, String(Math.trunc(+v) || 0));
   });
   for (const [n, t] of [['IFrame', 'iframe'], ['Frame', 'frame'], ['Object', 'object'], ['Embed', 'embed']]) {
     const F = cls(n, t);
     reflect(F, { str: 'name srcdoc width height allow loading referrerPolicy type scrolling frameBorder', bool: 'allowFullscreen', url: n === 'Object' ? 'data' : 'src' });
     if (n === 'Embed') continue;
-    accessor(F, 'contentDocument', function () {
+    accessor(F, 'contentDocument', function (this: any) {
       return K.frame ? K.frame(this).document : null;
     });
-    accessor(F, 'contentWindow', function () {
+    accessor(F, 'contentWindow', function (this: any) {
       return K.frame ? K.frame(this).window : null;
     });
   }
-  accessor(win.HTMLIFrameElement, 'sandbox', function () {
+  accessor(win.HTMLIFrameElement, 'sandbox', function (this: any) {
     return K.tokenList(this, 'sandbox');
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, 'sandbox', String(v));
   });
 
@@ -779,70 +778,70 @@ export function installHtml(win: any, host: any, K: any): void {
     return i === -1 ? null : l[i] || null;
   };
   const Table = cls('Table', 'table');
-  accessor(Table, 'rows', function () {
+  accessor(Table, 'rows', function (this: any) {
     return cached(this, 'rows', () => [...tagKids(this, /^thead$/).flatMap((s: any) => tagKids(s, /^tr$/)), ...tagKids(this, /^(tr|tbody)$/).flatMap((s: any) => (s[TAG] === 'tr' ? [s] : tagKids(s, /^tr$/))), ...tagKids(this, /^tfoot$/).flatMap((s: any) => tagKids(s, /^tr$/))]);
   });
-  accessor(Table, 'tBodies', function () {
+  accessor(Table, 'tBodies', function (this: any) {
     return cached(this, 'tbodies', () => tagKids(this, /^tbody$/));
   });
   for (const [k, t, make, del] of [['tHead', 'thead', 'createTHead', 'deleteTHead'], ['tFoot', 'tfoot', 'createTFoot', 'deleteTFoot'], ['caption', 'caption', 'createCaption', 'deleteCaption']]) {
-    accessor(Table, k, function () {
+    accessor(Table, k, function (this: any) {
       return tagKids(this, new RegExp(`^${t}$`))[0] || null;
     });
-    Table.prototype[make] = function () {
+    Table.prototype[make] = function (this: any) {
       if (!this[k]) this.insertBefore(this[DOC].createElement(t), k === 'tFoot' ? null : tagKids(this, /^(?!caption|colgroup)/)[0] || null);
       return this[k];
     };
-    Table.prototype[del] = function () {
+    Table.prototype[del] = function (this: any) {
       if (this[k]) this[k].remove();
     };
   }
-  Table.prototype.createTBody = function () {
+  Table.prototype.createTBody = function (this: any) {
     return this.appendChild(this[DOC].createElement('tbody'));
   };
-  Table.prototype.insertRow = function (i?: any) {
+  Table.prototype.insertRow = function (this: any, i?: any) {
     const ref = at(this.rows, i);
     const row = this[DOC].createElement('tr');
     const last = this.rows[this.rows.length - 1];
     (ref ? ref[P] : last ? last[P] : this.tBodies[0] || this.createTBody()).insertBefore(row, ref);
     return row;
   };
-  Table.prototype.deleteRow = function (i: any) {
+  Table.prototype.deleteRow = function (this: any, i: any) {
     (at(this.rows, i) || this.rows[this.rows.length - 1])?.remove();
   };
   const Section = cls('TableSection', 'thead tbody tfoot');
-  accessor(Section, 'rows', function () {
+  accessor(Section, 'rows', function (this: any) {
     return cached(this, 'rows', () => tagKids(this, /^tr$/));
   });
-  Section.prototype.insertRow = function (i?: any) {
+  Section.prototype.insertRow = function (this: any, i?: any) {
     return this.insertBefore(this[DOC].createElement('tr'), at(this.rows, i));
   };
   Section.prototype.deleteRow = Table.prototype.deleteRow;
   const Row = cls('TableRow', 'tr');
-  accessor(Row, 'cells', function () {
+  accessor(Row, 'cells', function (this: any) {
     return cached(this, 'cells', () => tagKids(this, /^t[dh]$/));
   });
-  accessor(Row, 'rowIndex', function () {
+  accessor(Row, 'rowIndex', function (this: any) {
     const t = this.closest('table');
     return t ? [...t.rows].indexOf(this) : -1;
   });
-  accessor(Row, 'sectionRowIndex', function () {
+  accessor(Row, 'sectionRowIndex', function (this: any) {
     return this[P] && this[P].rows ? [...this[P].rows].indexOf(this) : -1;
   });
-  Row.prototype.insertCell = function (i?: any) {
+  Row.prototype.insertCell = function (this: any, i?: any) {
     return this.insertBefore(this[DOC].createElement('td'), at(this.cells, i));
   };
-  Row.prototype.deleteCell = function (i: any) {
+  Row.prototype.deleteCell = function (this: any, i: any) {
     (at(this.cells, i) || this.cells[this.cells.length - 1])?.remove();
   };
   const Cell = cls('TableCell', 'td th');
   reflect(Cell, { str: 'headers scope abbr' });
-  for (const k of ['colSpan', 'rowSpan']) accessor(Cell, k, function () {
+  for (const k of ['colSpan', 'rowSpan']) accessor(Cell, k, function (this: any) {
     return parseInt(attrOf(this, k.toLowerCase()) || '', 10) || 1;
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, k.toLowerCase(), String(v));
   });
-  accessor(Cell, 'cellIndex', function () {
+  accessor(Cell, 'cellIndex', function (this: any) {
     return this[P] && this[P].cells ? [...this[P].cells].indexOf(this) : -1;
   });
   cls('TableCaption', 'caption');
@@ -873,8 +872,8 @@ export function installHtml(win: any, host: any, K: any): void {
       if (is !== undefined) stateOf(el).is = String(is);
       return el;
     }
-    if (ns === SVG) return new (tag === 'svg' ? SVGSVGElement : tag === 'path' ? SVGPathElement : /^(g|circle|rect|line|ellipse|polygon|polyline|text|tspan|use|image|a|defs|foreignObject|switch|symbol|textPath)$/.test(tag) ? SVGGraphicsElement : SVGElement)(TOKEN, doc, tag, ns, pre);
-    if (ns === 'http://www.w3.org/1998/Math/MathML') return new MathMLElement(TOKEN, doc, tag, ns, pre);
+    if (ns === SVG) return new ((tag === 'svg' ? SVGSVGElement : tag === 'path' ? SVGPathElement : /^(g|circle|rect|line|ellipse|polygon|polyline|text|tspan|use|image|a|defs|foreignObject|switch|symbol|textPath)$/.test(tag) ? SVGGraphicsElement : SVGElement) as any)(TOKEN, doc, tag, ns, pre);
+    if (ns === 'http://www.w3.org/1998/Math/MathML') return new (MathMLElement as any)(TOKEN, doc, tag, ns, pre);
     return new win.Element(TOKEN, doc, tag, ns, pre);
   };
 

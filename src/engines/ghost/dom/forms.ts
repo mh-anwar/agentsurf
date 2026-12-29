@@ -36,7 +36,7 @@ export function installForms(win: any, host: any, K: any): void {
     return out;
   };
 
-  const formProp = (C: any) => accessor(C, 'form', function () {
+  const formProp = (C: any) => accessor(C, 'form', function (this: any) {
     return formOf(this);
   });
   const labelable = (n: any) => /^(button|meter|output|progress|select|textarea)$/.test(n[TAG]) || (n[TAG] === 'input' && n.type !== 'hidden') || !!(n[DEF] && n[DEF].form);
@@ -44,13 +44,13 @@ export function installForms(win: any, host: any, K: any): void {
     const st = stateOf(el);
     return (st.labels ||= K.collection(() => K.select('label', el.getRootNode(), false).filter((l: any) => l.control === el), win.NodeList));
   };
-  const labels = (C: any) => accessor(C, 'labels', function () {
+  const labels = (C: any) => accessor(C, 'labels', function (this: any) {
     return this.type === 'hidden' ? null : K.labelsOf(this);
   });
 
   const Label = cls('Label', 'label');
   reflect(Label, { str: 'htmlFor:for' });
-  accessor(Label, 'control', function () {
+  accessor(Label, 'control', function (this: any) {
     const id = attrOf(this, 'for');
     if (id !== null) {
       const r = this.getRootNode();
@@ -60,7 +60,7 @@ export function installForms(win: any, host: any, K: any): void {
     for (let n = after(this, this); n; n = after(n, this)) if (n.nodeType === 1 && labelable(n)) return n;
     return null;
   });
-  accessor(Label, 'form', function () {
+  accessor(Label, 'form', function (this: any) {
     return this.control ? formOf(this.control) : null;
   });
 
@@ -124,7 +124,7 @@ export function installForms(win: any, host: any, K: any): void {
     set value(v: any) {
       const t = typeOf(this);
       v = v === null ? '' : String(v);
-      if (/^(checkbox|radio|hidden|submit|image|reset|button)$/.test(t)) return setAttr(this, 'value', v);
+      if (/^(checkbox|radio|hidden|submit|image|reset|button)$/.test(t)) return void setAttr(this, 'value', v);
       if (t === 'file') {
         if (v) throw err('InvalidStateError', 'This input element accepts a filename, which may only be programmatically set to the empty string.');
         stateOf(this).files = undefined;
@@ -235,17 +235,17 @@ export function installForms(win: any, host: any, K: any): void {
 
   // text selection inside a field
   const selectable = (C: any, may: (el: any) => boolean) => {
-    for (const [k, s] of [['selectionStart', 'from'], ['selectionEnd', 'to']]) accessor(C, k, function () {
+    for (const [k, s] of [['selectionStart', 'from'], ['selectionEnd', 'to']]) accessor(C, k, function (this: any) {
       return may(this) ? stateOf(this)[s] ?? this.value.length : null;
-    }, function (v) {
+    }, function (this: any, v: any) {
       if (may(this)) stateOf(this)[s] = Math.min(Math.max(0, +v || 0), this.value.length);
     });
-    accessor(C, 'selectionDirection', function () {
+    accessor(C, 'selectionDirection', function (this: any) {
       return may(this) ? stateOf(this).way || 'none' : null;
-    }, function (v) {
+    }, function (this: any, v: any) {
       stateOf(this).way = v;
     });
-    C.prototype.setSelectionRange = function (a: any, b: any, way?: any) {
+    C.prototype.setSelectionRange = function (this: any, a: any, b: any, way?: any) {
       if (!may(this)) throw err('InvalidStateError', `The input element's type ('${this.type}') does not support selection.`);
       const n = this.value.length;
       const st = stateOf(this);
@@ -253,13 +253,13 @@ export function installForms(win: any, host: any, K: any): void {
       st.from = Math.min(+a || 0, st.to);
       st.way = way || 'none';
     };
-    C.prototype.select = function () {
+    C.prototype.select = function (this: any) {
       const st = stateOf(this);
       st.from = 0;
       st.to = this.value.length;
       fire(this, 'select', { bubbles: true });
     };
-    C.prototype.setRangeText = function (s: any, a?: any, b?: any) {
+    C.prototype.setRangeText = function (this: any, s: any, a?: any, b?: any) {
       const v = this.value;
       const from = a === undefined ? this.selectionStart ?? v.length : +a;
       const to = b === undefined ? this.selectionEnd ?? v.length : +b;
@@ -295,22 +295,22 @@ export function installForms(win: any, host: any, K: any): void {
   cls('TextArea', 'textarea', HTMLTextAreaElement);
   reflect(HTMLTextAreaElement, { str: 'name placeholder wrap autocomplete dirName', bool: 'required disabled readOnly' });
   selectable(HTMLTextAreaElement, () => true);
-  for (const [k, d] of [['rows', 2], ['cols', 20]] as const) accessor(HTMLTextAreaElement, k, function () {
+  for (const [k, d] of [['rows', 2], ['cols', 20]] as const) accessor(HTMLTextAreaElement, k, function (this: any) {
     return parseInt(attrOf(this, k) || '', 10) || d;
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, k, String(v));
   });
   for (const C of [HTMLInputElement, HTMLTextAreaElement]) {
-    for (const k of ['maxLength', 'minLength']) accessor(C, k, function () {
+    for (const k of ['maxLength', 'minLength']) accessor(C, k, function (this: any) {
       const v = parseInt(attrOf(this, k.toLowerCase()) || '', 10);
       return v >= 0 ? v : -1;
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, k.toLowerCase(), String(v));
     });
   }
-  accessor(HTMLInputElement, 'size', function () {
+  accessor(HTMLInputElement, 'size', function (this: any) {
     return parseInt(attrOf(this, 'size') || '', 10) || 20;
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, 'size', String(v));
   });
 
@@ -475,7 +475,7 @@ export function installForms(win: any, host: any, K: any): void {
   }
   cls('Option', 'option', HTMLOptionElement);
   reflect(HTMLOptionElement, { bool: 'disabled defaultSelected:selected' });
-  const Option: any = function (text?: any, value?: any, def?: any, sel?: any) {
+  const Option: any = function (this: any, text?: any, value?: any, def?: any, sel?: any) {
     const o = win.document.createElement('option');
     if (text !== undefined && text !== '') o.appendChild(win.document.createTextNode(String(text)));
     if (value !== undefined) o.value = value;
@@ -487,55 +487,55 @@ export function installForms(win: any, host: any, K: any): void {
   Object.defineProperty(win, 'Option', { value: Option, configurable: true, writable: true });
   reflect(cls('OptGroup', 'optgroup'), { str: 'label', bool: 'disabled' });
   const Datalist = cls('DataList', 'datalist');
-  accessor(Datalist, 'options', function () {
+  accessor(Datalist, 'options', function (this: any) {
     return K.cachedCollection(this, 'options', () => K.select('option', this, false));
   });
 
   // ───────────── the other controls ─────────────
   const Button = cls('Button', 'button');
   reflect(Button, { str: 'name value formMethod formEnctype formTarget', bool: 'disabled formNoValidate' });
-  accessor(Button, 'type', function () {
+  accessor(Button, 'type', function (this: any) {
     const t = (attrOf(this, 'type') || '').toLowerCase();
     return t === 'button' || t === 'reset' ? t : 'submit';
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, 'type', String(v));
   });
-  for (const C of [Button, HTMLInputElement]) accessor(C, 'formAction', function () {
+  for (const C of [Button, HTMLInputElement]) accessor(C, 'formAction', function (this: any) {
     const v = attrOf(this, 'formaction');
     return v ? K.absolute(v, this) : this[DOC].URL;
-  }, function (v) {
+  }, function (this: any, v: any) {
     setAttr(this, 'formaction', String(v));
   });
-  for (const C of [Button, HTMLInputElement]) accessor(C, 'popoverTargetElement', function () {
+  for (const C of [Button, HTMLInputElement]) accessor(C, 'popoverTargetElement', function (this: any) {
     return stateOf(this).pop || this[DOC].getElementById(attrOf(this, 'popovertarget') || '') || null;
-  }, function (v) {
+  }, function (this: any, v: any) {
     stateOf(this).pop = v;
   });
   const Fieldset = cls('FieldSet', 'fieldset');
   reflect(Fieldset, { str: 'name', bool: 'disabled' });
   accessor(Fieldset, 'type', () => 'fieldset');
-  accessor(Fieldset, 'elements', function () {
+  accessor(Fieldset, 'elements', function (this: any) {
     return K.cachedCollection(this, 'elements', () => K.select('*', this, false).filter(isListed));
   });
-  accessor(cls('Legend', 'legend'), 'form', function () {
+  accessor(cls('Legend', 'legend'), 'form', function (this: any) {
     return this[P] && this[P][TAG] === 'fieldset' ? formOf(this[P]) : null;
   });
   const Output = cls('Output', 'output');
   reflect(Output, { str: 'name' });
-  accessor(Output, 'value', function () {
+  accessor(Output, 'value', function (this: any) {
     return this.textContent;
-  }, function (v) {
+  }, function (this: any, v: any) {
     this.textContent = v;
   });
   accessor(Output, 'type', () => 'output');
   for (const [n, t, max] of [['Progress', 'progress', 1], ['Meter', 'meter', 1]] as const) {
     const C = cls(n, t);
-    for (const [k, d] of [['value', 0], ['max', max], ['min', 0], ['low', 0], ['high', max], ['optimum', max / 2]] as const) accessor(C, k, function () {
+    for (const [k, d] of [['value', 0], ['max', max], ['min', 0], ['low', 0], ['high', max], ['optimum', max / 2]] as const) accessor(C, k, function (this: any) {
       return num(attrOf(this, k), d);
-    }, function (v) {
+    }, function (this: any, v: any) {
       setAttr(this, k, String(v));
     });
-    accessor(C, 'position', function () {
+    accessor(C, 'position', function (this: any) {
       return attrOf(this, 'value') === null ? -1 : this.value / this.max;
     });
     labels(C);
@@ -598,20 +598,20 @@ export function installForms(win: any, host: any, K: any): void {
     return [Object.assign(Object.create(ValidityState.prototype), v), msg];
   };
   for (const C of [HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, Button, Output, Fieldset, win.HTMLObjectElement]) {
-    accessor(C, 'willValidate', function () {
+    accessor(C, 'willValidate', function (this: any) {
       return candidate(this);
     });
-    accessor(C, 'validity', function () {
+    accessor(C, 'validity', function (this: any) {
       return validity(this)[0];
     });
-    accessor(C, 'validationMessage', function () {
+    accessor(C, 'validationMessage', function (this: any) {
       return candidate(this) ? validity(this)[1] : '';
     });
-    C.prototype.setCustomValidity = function (m: any) {
+    C.prototype.setCustomValidity = function (this: any, m: any) {
       stateOf(this).custom = String(m);
       K.ver++;
     };
-    C.prototype.checkValidity = C.prototype.reportValidity = function () {
+    C.prototype.checkValidity = C.prototype.reportValidity = function (this: any) {
       if (!candidate(this) || validity(this)[0].valid) return true;
       fire(this, 'invalid', { cancelable: true });
       return false;
@@ -627,9 +627,9 @@ export function installForms(win: any, host: any, K: any): void {
   expose('HTMLFormControlsCollection', HTMLFormControlsCollection);
   class RadioNodeList extends win.NodeList {}
   expose('RadioNodeList', RadioNodeList);
-  accessor(RadioNodeList, 'value', function () {
+  accessor(RadioNodeList, 'value', function (this: any) {
     return [...this].find((e: any) => e.type === 'radio' && e.checked)?.value ?? '';
-  }, function (v) {
+  }, function (this: any, v: any) {
     for (const e of this) if (e.type === 'radio' && e.value === String(v)) e.checked = true;
   });
   /** form.elements.name: one control, or the list of those that share the name */
