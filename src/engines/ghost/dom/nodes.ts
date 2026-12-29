@@ -1310,11 +1310,11 @@ export function installNodes(win: any, host: any, K: any): void {
     set innerHTML(v: any) {
       refill(K.contentOf(this), K.fragment(v === null ? '' : String(v), this));
     }
-    getHTML() {
-      return this.innerHTML;
+    getHTML(options?: any) {
+      return K.serialize(this, options);
     }
     setHTMLUnsafe(v: any) {
-      this.innerHTML = v;
+      refill(K.contentOf(this), K.fragment(String(v), this, true));
     }
     get outerHTML() {
       return K.serializeNode(this);
@@ -1350,7 +1350,7 @@ export function installNodes(win: any, host: any, K: any): void {
       }
       const r = new ShadowRoot(TOKEN, t[DOC]);
       r[HOST] = t;
-      r[ST] = { mode: o.mode, delegatesFocus: !!o.delegatesFocus, slotAssignment: o.slotAssignment || 'named', declared: false, adopted: [] };
+      r[ST] = { mode: o.mode, clonable: !!o.clonable, serializable: !!o.serializable, delegatesFocus: !!o.delegatesFocus, slotAssignment: o.slotAssignment || 'named', declared: false, adopted: [] };
       r[ON] = t[ON];
       t[SH] = r;
       K.shadows = true;
@@ -1463,6 +1463,12 @@ export function installNodes(win: any, host: any, K: any): void {
     get mode() {
       return (this as any)[ST].mode;
     }
+    get clonable() {
+      return (this as any)[ST].clonable;
+    }
+    get serializable() {
+      return (this as any)[ST].serializable;
+    }
     get delegatesFocus() {
       return (this as any)[ST].delegatesFocus;
     }
@@ -1475,11 +1481,11 @@ export function installNodes(win: any, host: any, K: any): void {
     set innerHTML(v: any) {
       refill(this, K.fragment(v === null ? '' : String(v), (this as any)[HOST]));
     }
-    getHTML() {
-      return this.innerHTML;
+    getHTML(options?: any) {
+      return K.serialize(this, options);
     }
     setHTMLUnsafe(v: any) {
-      this.innerHTML = v;
+      refill(this, K.fragment(String(v), (this as any)[HOST], true));
     }
     get activeElement() {
       // the focused element as this tree sees it: itself, or the host around it in here
@@ -1540,6 +1546,12 @@ export function installNodes(win: any, host: any, K: any): void {
         c[AT] = n[AT].map((a: any) => ({ ...a, node: null }));
         for (const a of c[AT]) if (a.name.startsWith('on') && n[NS] === HTML) K.setHandler(c, a.name.slice(2), a.v);
         if (K.cloned) K.cloned(n, c, deep);
+        if (n[SH]?.[ST].clonable) {
+          const { mode, delegatesFocus, slotAssignment, serializable, declared } = n[SH][ST];
+          const root = c.attachShadow({ mode, delegatesFocus, slotAssignment, serializable, clonable: true });
+          root[ST].declared = declared;
+          for (let k = n[SH][FIRST]; k; k = k[NEXT]) link(root, clone(k, deep, doc), null);
+        }
         break;
       case 3:
       case 8:

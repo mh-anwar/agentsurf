@@ -669,6 +669,9 @@ export function installHtml(win: any, host: any, K: any): void {
 
   // template
   const Template = cls('Template', 'template');
+  enumerated('shadowRootMode', 'open closed');
+  enumerated('shadowRootSlotAssignment', 'named manual', 'named');
+  reflect(Template, { str: 'shadowRootMode shadowRootSlotAssignment', bool: 'shadowRootDelegatesFocus shadowRootClonable shadowRootSerializable' });
   let inert: any = null;
   const content = (el: any) => {
     const st = stateOf(el);

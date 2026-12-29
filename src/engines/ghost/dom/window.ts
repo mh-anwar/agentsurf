@@ -1773,11 +1773,16 @@ export function installWindow(win: any, host: any, K: any): void {
   expose('DOMImplementation', DOMImplementation);
   const impl = new DOMImplementation();
   K.implementation = () => impl;
+  win.Document.parseHTMLUnsafe = function (html: any) {
+    const d = K.newDocument('about:blank');
+    K.parseInto(d, String(html));
+    return d;
+  };
   class DOMParser {
     parseFromString(s: any, type: any) {
       if (type === 'text/html') {
         const d = K.newDocument(here());
-        K.parseInto(d, String(s));
+        K.parseInto(d, String(s), false);
         return d;
       }
       if (!/^(text\/xml|application\/(xml|xhtml\+xml)|image\/svg\+xml)$/.test(String(type))) throw new TypeError(`Failed to execute 'parseFromString' on 'DOMParser': The provided value '${type}' is not a valid enum value of type SupportedType.`);

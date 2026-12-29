@@ -180,3 +180,14 @@ test('manual slot reassignment removes the previous assignment and respects clos
     root.lastChild.assign(child, child);
     return [root.firstChild.assignedNodes().length, root.lastChild.assignedNodes().length, child.assignedSlot];
   `, [0, 1, null]));
+
+test('only opted-in HTML parsing attaches and serializes declarative shadow trees', () =>
+  check(`
+    const host = document.createElement('div');
+    const markup = '<template shadowrootmode="open" shadowrootclonable shadowrootserializable><b>shadow</b></template>';
+    host.innerHTML = markup;
+    const inert = host.shadowRoot === null;
+    host.setHTMLUnsafe(markup);
+    const clone = host.cloneNode(true);
+    return [inert, clone.shadowRoot.textContent, host.innerHTML, host.getHTML({serializableShadowRoots:true}).includes('<b>shadow</b>')];
+  `, [true, 'shadow', '', true]));
