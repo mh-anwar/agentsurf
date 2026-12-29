@@ -129,6 +129,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
 
   const blocks: Block[] = [];
   const forms: FormDef[] = [];
+  // A catalogue may have one form per product. Number only earlier forms with this submission identity.
+  const formCounts = new Map<string, number>();
   const notes: string[] = [];
   let hiddenChars = 0;
   let hiddenRuns = 0;
@@ -1046,7 +1048,8 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
       if (x.c && x.t !== 'form') for (const c of x.c) scan(c);
     })({ ...n, t: 'div' });
     const keyBase = method + ' ' + path + (hidden.length ? ' ' + hash(hidden.sort().join('&')) : '');
-    const ordinal = forms.filter((f) => f.key.startsWith(keyBase + '#')).length;
+    const ordinal = formCounts.get(keyBase) ?? 0;
+    formCounts.set(keyBase, ordinal + 1);
     const def: FormDef = { key: keyBase + '#' + ordinal, action, method, enctype: (a.enctype ?? 'application/x-www-form-urlencoded').toLowerCase(), fields: [] };
     if (js) def.js = true;
     if (flat) {
@@ -1753,23 +1756,41 @@ function postProcess(blocks: Block[]): Block[] {
   return out;
 }
 
-/** Within one line, a second link to the same place adds nothing: keep the first, demote the rest to text. */
+/** Compare each repeated link with the earliest surviving name for that address on this line. */
 function dedupeLinks(b: Block) {
-  let seen: Set<string> | undefined;
+  let seen: Map<string, { positions: number[]; head: number; linked: boolean }> | undefined;
+  let hasLink = false;
   for (let i = 0; i < b.i.length; i++) {
     const x = b.i[i];
-    if (typeof x === 'string' || x.k !== 'link' || !x.href) continue;
-    seen ??= new Set();
-    if (seen.has(x.href)) {
-      const first = b.i.find((y) => typeof y !== 'string' && y.href === x.href) as Act;
-      // same place, same (or contained) name: drop it. Same place under a different name: both stay.
+    if (typeof x === 'string' || !x.href) continue;
+    // A submit button can have the same destination. It can be the first name, but only links trigger deduplication.
+    const link = x.k === 'link';
+    hasLink ||= link;
+    seen ??= new Map();
+    const entry = seen.get(x.href);
+    if (!entry) {
+      seen.set(x.href, { positions: [i], head: 0, linked: link });
+      continue;
+    }
+    if (link && entry.linked) {
+      const at = entry.positions[entry.head];
+      const first = b.i[at] as Act;
       const fa = first.l.toLowerCase().replace(/[.\u2026\s]+$/, '');
       const xa = x.l.toLowerCase().replace(/[.\u2026\s]+$/, '');
-      if (fa.includes(xa)) b.i[i] = '';
-      else if (xa.includes(fa)) b.i[b.i.indexOf(first)] = '';
-    } else seen.add(x.href);
+      if (fa.includes(xa)) {
+        b.i[i] = '';
+        continue;
+      }
+      if (xa.includes(fa)) {
+        b.i[at] = '';
+        // A distinct name between the two links now wins the next comparison.
+        entry.head++;
+      }
+    }
+    entry.positions.push(i);
+    entry.linked ||= link;
   }
-  if (seen) {
+  if (hasLink) {
     // tidy the holes left by removed duplicates
     const cleaned: Inline[] = [];
     for (const x of b.i) {

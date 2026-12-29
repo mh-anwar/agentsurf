@@ -613,6 +613,25 @@ interface Removed {
 
 const ALIGN_CELLS = 4_000_000;
 
+// A few in-place updates (counts, prices, statuses) can leave thousands of rows untouched.
+// If no changed line occurs on the opposite page, all the other positions must pair, even
+// when their lines repeat. Cap the membership scans so a wholesale replacement stays linear.
+function replacements(before: string[], now: string[]) {
+  const added: number[] = [];
+  for (let i = 0; i < now.length; i++) {
+    if (before[i] === now[i]) continue;
+    if (added.length === 8) return;
+    added.push(i);
+  }
+  const gone: [number, number][] = [];
+  for (let j = added.length - 1; j >= 0; j--) {
+    const i = added[j];
+    if (now.includes(before[i]) || before.includes(now[i])) return;
+    gone[j] = [i, added[j + 1] === i + 1 ? gone[j + 1][1] : i + 1];
+  }
+  return { added, gone };
+}
+
 /**
  * Which lines of `now` are new or changed (`added`, indices into now) and which lines of `before` are gone
  * (`gone`: index into before, and the index into now of the next line the two share). Lines are paired in
@@ -621,6 +640,10 @@ const ALIGN_CELLS = 4_000_000;
 export function alignLines(before: string[], now: string[]): { added: number[]; gone: [number, number][] } {
   const n = before.length;
   const m = now.length;
+  if (n === m) {
+    const changes = replacements(before, now);
+    if (changes) return changes;
+  }
   const match = new Int32Array(n).fill(-1); // before index -> now index
   const used = new Uint8Array(m);
   // the common head and tail cost nothing to pair
@@ -646,24 +669,58 @@ export function alignLines(before: string[], now: string[]): { added: number[]; 
   for (let k = lo; k < hiA; k++) if (inNow.has(before[k])) a.push(k);
   for (let k = lo; k < hiB; k++) if (inBefore.has(now[k])) b.push(k);
   if (a.length && b.length) {
-    if ((a.length + 1) * (b.length + 1) <= ALIGN_CELLS) {
-      const w = b.length + 1;
-      const L = new Uint16Array((a.length + 1) * w);
+    // Edits to distinct lines often leave every surviving line in order, including duplicates.
+    if (a.length === b.length && a.every((k, i) => before[k] === now[b[i]])) {
+      for (let i = 0; i < a.length; i++) {
+        match[a[i]] = b[i];
+        used[b[i]] = 1;
+      }
+    } else if ((a.length + 1) * (b.length + 1) <= ALIGN_CELLS) {
+      // L(x,y) is the LCS length of suffixes a[x..] and b[y..]. Only its differences matter.
+      // Pack 32 columns into a word, rightmost column at bit 0. Every key occurs on both sides,
+      // so the line masks together are bounded by the same cell limit as the traceback.
+      const width = Math.ceil(b.length / 32);
+      const offsets = new Map<string, number>();
+      const masks = new Uint32Array(Math.min(a.length, b.length) * width);
+      for (let j = 0; j < b.length; j++) {
+        const key = now[b[b.length - 1 - j]];
+        let offset = offsets.get(key);
+        if (offset === undefined) {
+          offset = offsets.size * width;
+          offsets.set(key, offset);
+        }
+        masks[offset + (j >>> 5)] |= 1 << (j & 31);
+      }
+      const horizontal = new Uint32Array(width);
+      const vertical = new Uint32Array(a.length * width);
       for (let x = a.length - 1; x >= 0; x--) {
-        for (let y = b.length - 1; y >= 0; y--) {
-          L[x * w + y] = before[a[x]] === now[b[y]] ? L[(x + 1) * w + y + 1] + 1 : Math.max(L[(x + 1) * w + y], L[x * w + y + 1]);
+        const offset = offsets.get(before[a[x]])!;
+        let carry = 0;
+        for (let j = 0; j < width; j++) {
+          // H is the gain from keeping column y in the next row. V is the gain from keeping
+          // row x here. Both are 0 or 1. LCS recurrence: V = !H && (equal || V to the right).
+          // This is exactly the carry out of adding !H and (!H & equal), from right to left.
+          const open = ~horizontal[j] >>> 0;
+          const start = (open & masks[offset + j]) >>> 0;
+          const sum = open + start + carry;
+          const into = sum ^ open ^ start; // carry into each bit
+          carry = sum > 0xffffffff ? 1 : 0;
+          const out = (into >>> 1) | (carry << 31);
+          vertical[x * width + j] = out;
+          horizontal[j] ^= into ^ out; // H on this row = H + V - V to the right, modulo 2
         }
       }
       let x = 0;
       let y = 0;
       while (x < a.length && y < b.length) {
+        const bit = b.length - 1 - y;
         if (before[a[x]] === now[b[y]]) {
           match[a[x]] = b[y];
           used[b[y]] = 1;
           x++;
           y++;
-        } else if (L[(x + 1) * w + y] >= L[x * w + y + 1]) x++;
-        else y++;
+        } else if (vertical[x * width + (bit >>> 5)] & (1 << (bit & 31))) y++;
+        else x++; // skip the old line on ties, just as the length matrix did
       }
     } else {
       // too large to align exactly (most of the page changed anyway): pair each line with the first unpaired
@@ -1073,6 +1130,9 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   const context = new Set<number>();
   const beside = new Set<number>();
   const hitAt = new Set(hits.map((h) => h.index));
+  // Nearby matches walk back over the same table. Parse its cells at most once per search.
+  const counts: number[] = [];
+  const columnsAt = (i: number) => counts[i] ??= figures(blocks[i]);
   const nWords = new Set(terms(query)).size;
   const top = Math.max(...hits.map((h) => h.score));
   let taken = 0;
@@ -1093,7 +1153,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     // the detail row of a ranked item ("92 points by x | 32 comments") is read with its numbered title row
     if (b.g !== undefined && h.index > 0 && blocks[h.index - 1].g === b.g && !RANKED.test(blockText(b)) && RANKED.test(blockText(blocks[h.index - 1])) && !chosen.has(h.index - 1) && !context.has(h.index - 1)) ctx.push(h.index - 1);
     if (b.g !== undefined && !b.hd) {
-      const columns = b.k === 'row' ? figures(b) : 0;
+      const columns = b.k === 'row' ? columnsAt(h.index) : 0;
       let group = b.k !== 'row' || !cellular(b);
       for (let j = h.index - 1; j >= 0 && blocks[j].g === b.g; j--) {
         // the name of the group of rows it is in ("Men, 20 years and over" across the table): the same row name comes back in each
@@ -1105,7 +1165,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
           continue;
         }
         // a header row, or in a table that marks none: the last row of words above a row of figures ("bench | MIN | PTS")
-        if (blocks[j].hd || (columns && figures(blocks[j]) === -columns)) {
+        if (blocks[j].hd || (columns && columnsAt(j) === -columns)) {
           if (!chosen.has(j) && !context.has(j)) ctx.push(j);
           break;
         }

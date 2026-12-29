@@ -147,3 +147,19 @@ test('find preserves distant code matches without consuming the intervening line
   assert.ok(result.tokens < 200);
   assert.deepEqual(state.seen, {}, 'excerpt does not mark the entire block read');
 });
+
+test('find selects the nearest table heading and rechecks changed figures on the next search', () => {
+  const p = page(`<table><tr><th>Item</th><th>Stock</th><th>Price</th></tr>
+    <tr><td>Blue</td><td>14</td><td>3</td></tr>
+    <tr><td>Colour</td><td>Count</td><td>Cost</td></tr>
+    <tr><td>Green mug</td><td>15</td><td>2</td></tr>
+    <tr><td>Green jar</td><td>16</td><td>2</td></tr></table>`);
+  const find = () => renderFind(p, { seq: 1, seen: {} }, numbering(), 'Green', 500).text;
+  const first = find();
+  assert.match(first, /Colour \| Count \| Cost\nGreen mug \| 15 \| 2\nGreen jar \| 16 \| 2/);
+  assert.doesNotMatch(first, /Stock/);
+  p.blocks[2].i = ['Yellow | 4 | 2'];
+  const next = find();
+  assert.match(next, /Item \| Stock \| Price/);
+  assert.doesNotMatch(next, /Colour|Yellow/);
+});
