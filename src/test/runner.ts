@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describeThrottle, planConditions, slowFactor, withConditions } from '../conditions.ts';
+import { relativePage } from '../localfiles.ts';
 import { replayFetch } from '../har.ts';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
@@ -417,7 +418,10 @@ export function stepToSource(s: Step): string {
 }
 
 /** open('/x') against the base; anything with a scheme or a host is left alone. */
-export function resolveUrl(url: string, base?: string): string {
+export function resolveUrl(url: string, base?: string, testFile?: string): string {
+  // Explicitly local fixtures travel with the test, even when a web --base is supplied.
+  const local = testFile && relativePage(url, testFile);
+  if (local) return local;
   const relative = url.startsWith('/') || url.startsWith('?') || url.startsWith('#') || url.startsWith('.') || url === '';
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) || !relative) return url;
   if (!base) throw new Error(`'${url}' is a relative address and there is no base: add "# base: http://…" to the file or pass --base`);
@@ -764,7 +768,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         else {
           step = parseProgram(st.src)[0];
           if (step.verb === 'expect' && expectMs && step.opts.timeout === undefined) step = { ...step, opts: { ...step.opts, timeout: expectMs / 1000 } };
-          if (step.verb === 'open' && typeof step.args[0] === 'string') step = { ...step, args: [withBase(step.args[0], base), ...step.args.slice(1)] };
+          if (step.verb === 'open' && typeof step.args[0] === 'string') step = { ...step, args: [withBase(step.args[0], base, tc.file), ...step.args.slice(1)] };
         }
       } catch (e) {
         await fail(st0, (e as Error).message, '');
@@ -1439,7 +1443,7 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
  * become the control's visible label, URLs under the base become relative. The recording is
  * replayed once in a fresh session; a program that does not pass again is not worth saving.
  */
-export async function recordCase(rt: RuntimeImpl, name: string, program: string, o: RunOptions & { profile?: string }): Promise<{ ok: boolean; text?: string; message?: string; result?: TestResult }> {
+export async function recordCase(rt: RuntimeImpl, name: string, program: string, o: RunOptions & { profile?: string; file?: string }): Promise<{ ok: boolean; text?: string; message?: string; result?: TestResult }> {
   const sid = `aw-rec-${process.pid}-${++sessionCounter}`;
   const base = o.base;
   const out: string[] = [];
@@ -1460,7 +1464,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
         portable.args[0] = base && abs.startsWith(new URL(base).origin) ? abs.slice(new URL(base).origin.length) || '/' : abs;
       }
       const run = { ...portable, args: [...portable.args] };
-      if (run.verb === 'open' && typeof run.args[0] === 'string') run.args[0] = withBase(run.args[0], base);
+      if (run.verb === 'open' && typeof run.args[0] === 'string') run.args[0] = withBase(run.args[0], base, o.file ?? 'recording.aw');
       const r = await rt.run(sid, stepToSource(run), { budget: o.excerptTokens });
       if (!r.ok) return { ok: false, message: `${step.src}: ${firstError(r.text, stepToSource(run))}` };
       if (pre && si === 0) continue; // the header carries it
@@ -1476,7 +1480,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
   if (o.profile) text += `# profile: ${o.profile}\n`;
   text += '\n' + body.join('\n') + '\n';
   // replay in a fresh session: a recording that does not pass again is not worth saving
-  const [tc] = parseTestFile(text, 'recording.aw');
+  const [tc] = parseTestFile(text, o.file ?? 'recording.aw');
   if (tc) {
     const again = await runCase(rt, tc, { ...o, update: false, ci: false });
     if (!again.ok) return { ok: false, message: `the recording does not pass when replayed: line ${again.failure?.line} ${again.failure?.step} — ${again.failure?.message}`, result: again };

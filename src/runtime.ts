@@ -46,7 +46,7 @@ import { classifyStep } from './guard/actions.ts';
 import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
-import { localPage } from './localfiles.ts';
+import { localPage, relativePage } from './localfiles.ts';
 import { fileRoots, IDLE_MS, isAdvancedWait, netVerbs, waitMissed, waitVerb, parsePermissions, readDroppable } from './netcontrol.ts';
 import { localHost } from './engines/pictures.ts';
 import { keepPictures } from './pictures/page.ts';
@@ -294,6 +294,8 @@ export function normalizeUrl(input: string, base?: string): string {
   if (/^\d+$/.test(s)) throw new AwError('bad_request', `there is no link ${s} on this page`, "numbers come from the page view: view() shows the current ones, links('words') lists links with their addresses");
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return s;
   if (s.toLowerCase() === BLANK) return BLANK;
+  const local = relativePage(s);
+  if (local) return local;
   if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (!base || !/^https?:/.test(base))) return pathToFileURL(s).href;
   if (s.startsWith('//')) return 'https:' + s;
   if (/^[/?#.]/.test(s) && !/^\.\w/.test(s)) {

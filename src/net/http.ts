@@ -16,7 +16,8 @@ import { unescape as percentDecode } from 'node:querystring';
 import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import zlib from 'node:zlib';
-import { Agent, ProxyAgent, buildConnector } from 'undici';
+import { Agent, ProxyAgent, buildConnector, type Dispatcher } from 'undici';
+import { isFileOrigin } from '../localfiles.ts';
 import { resolveText } from '../engines/text/document.ts';
 import { parseDom, parseHtml, parsePlainHtml } from '../parse.ts';
 import { domHost, walkPictures } from '../pictures/find.ts';
@@ -57,9 +58,11 @@ export interface WireOptions {
   keepAliveMs?: number;
   /** TLS options for the connector (tests: a private CA) */
   tls?: { ca?: string | Buffer; rejectUnauthorized?: boolean };
+  /** Configured browser for a certificate-chain hint. Never launches a browser. */
+  tlsBrowser?: () => 'chrome' | 'firefox' | 'webkit' | undefined;
   /** default timeout when ctx.timeoutMs is 0 / missing (default 30 s) */
   defaultTimeoutMs?: number;
-  /** send every request through this HTTP(S) proxy (the proxy resolves host names, so the DNS check does not apply) */
+  /** send web requests through this HTTP(S) proxy (the proxy resolves host names, so the DNS check does not apply) */
   proxy?: string;
 }
 
@@ -107,7 +110,7 @@ export interface WireEngine extends Engine {
   readonly cache?: PageCache;
   readonly limiter?: Limiter;
   /** the connection pool with the DNS-rebinding check; other engines send their requests through it */
-  readonly dispatcher: Agent;
+  readonly dispatcher: Dispatcher;
   stats(): Record<string, number>;
 }
 
@@ -189,9 +192,13 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     }
     return baseConnect(o, cb);
   };
-  const agent = (opts.proxy
-    ? new ProxyAgent({ uri: opts.proxy, keepAliveTimeout: opts.keepAliveMs ?? 10_000, keepAliveMaxTimeout: 60_000 } as any)
-    : new Agent({ connect, keepAliveTimeout: opts.keepAliveMs ?? 10_000, keepAliveMaxTimeout: 60_000, pipelining: 1 } as any)) as unknown as Agent;
+  const keepAlive = { keepAliveTimeout: opts.keepAliveMs ?? 10_000, keepAliveMaxTimeout: 60_000 };
+  const direct = new Agent({ ...keepAlive, connect, pipelining: 1 });
+  const proxy = opts.proxy ? new ProxyAgent({ ...keepAlive, uri: opts.proxy }) : undefined;
+  // Both wire and Ghost use this dispatcher. Never send the random local file URL
+  // to a proxy. All ordinary web requests (even other loopback ports) still go through it.
+  const agent = proxy ? direct.compose(dispatch => (request, handler) =>
+    isFileOrigin(request.origin) ? dispatch(request, handler) : proxy.dispatch(request, handler)) : direct;
 
   // ── one origin request (with the Retry-After retry) ──
   async function originRequest(ctx: SessionCtx, url: URL, method: string, headers: Record<string, string>, body: string | Uint8Array | undefined, signal: AbortSignal, ownCookie?: string): Promise<RawHop> {
@@ -413,7 +420,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       }
     } catch (e) {
       st.errors++;
-      throw mapError(e, url, signal, ctx, timeoutMs);
+      throw mapError(e, url, signal, ctx, timeoutMs, req);
     }
   }
 
@@ -644,7 +651,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     return out;
   }
 
-  function mapError(e: unknown, url: URL, signal: AbortSignal, ctx: SessionCtx, timeoutMs: number): AwError {
+  function mapError(e: unknown, url: URL, signal: AbortSignal, ctx: SessionCtx, timeoutMs: number, req: NavRequest): AwError {
     if (signal.aborted) {
       if (ctx.signal?.aborted) {
         const r = ctx.signal.reason;
@@ -653,7 +660,7 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
       return new AwError('timeout', `timed out after ${timeoutMs} ms loading ${url.host}`, 'retry, or raise the timeout');
     }
     if (e instanceof AwError) return e;
-    return netError(e, url);
+    return netError(e, url, undefined, req.method === 'POST' ? undefined : opts.tlsBrowser);
   }
 
   return {
@@ -665,7 +672,8 @@ export function createWireEngine(opts: WireOptions = {}): WireEngine {
     open,
     async release() {},
     async close() {
-      await agent.close().catch(() => agent.destroy());
+      await direct.close().catch(() => direct.destroy());
+      if (proxy) await proxy.close().catch(() => proxy.destroy());
     },
     stats(): Record<string, number> {
       const out: Record<string, number> = { ...st };
@@ -790,7 +798,7 @@ function allCodes(e: unknown, out: string[] = [], depth = 0): string[] {
 }
 
 /** Map a socket / undici error to a short agent-facing AwError. */
-export function netError(e: unknown, url: URL | undefined, fallback = 'request failed'): AwError {
+export function netError(e: unknown, url: URL | undefined, fallback = 'request failed', tlsBrowser?: WireOptions['tlsBrowser']): AwError {
   const host = url?.host ?? 'the server';
   const codes = allCodes(e);
   const has = (...c: string[]) => codes.some((x) => c.includes(x));
@@ -807,7 +815,7 @@ export function netError(e: unknown, url: URL | undefined, fallback = 'request f
   if (has('UND_ERR_BODY_TIMEOUT')) return new AwError('timeout', `${host} stalled while sending the body`);
   if (has('EHOSTUNREACH', 'ENETUNREACH', 'EADDRNOTAVAIL')) return new AwError('net', `${host} is unreachable`);
   const tls = codes.find((c) => /CERT|SSL|TLS|ERR_OSSL|SELF_SIGNED|UNABLE_TO_(?:VERIFY|GET)/.test(c));
-  if (tls || /certificate|ssl|tls/i.test(msg)) return new AwError('net', `TLS error with ${host}: ${tlsReason(tls, msg)}`);
+  if (tls || /certificate|ssl|tls/i.test(msg)) return tlsError(host, codes, tls, msg, tlsBrowser);
   if (has('ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'ECONNABORTED')) return new AwError('net', `connection reset by ${host}${fallback === 'request failed' ? '' : ' (' + fallback + ')'}`);
   if (codes.some((c) => c.startsWith('HPE_')) || has('UND_ERR_INFO')) return new AwError('net', `${host} sent a malformed HTTP response`);
   if (has('UND_ERR_RES_CONTENT_LENGTH_MISMATCH', 'UND_ERR_REQ_CONTENT_LENGTH_MISMATCH')) return new AwError('net', `${host} sent a body that does not match its Content-Length`);
@@ -824,13 +832,22 @@ function findAddr(e: unknown, depth = 0): AddressRefused | undefined {
   return findAddr((e as { cause?: unknown }).cause, depth + 1);
 }
 
-function tlsReason(code: string | undefined, msg: string): string {
-  if (!code) return msg.slice(0, 80);
-  if (code === 'CERT_HAS_EXPIRED') return 'certificate expired';
-  if (code === 'DEPTH_ZERO_SELF_SIGNED_CERT' || code === 'SELF_SIGNED_CERT_IN_CHAIN') return 'self-signed certificate';
-  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') return 'certificate does not match the host name';
-  if (code.startsWith('UNABLE_TO')) return 'untrusted certificate chain';
-  return code.toLowerCase().replace(/_/g, ' ');
+function tlsError(host: string, codes: string[], code: string | undefined, msg: string, tlsBrowser?: WireOptions['tlsBrowser']): AwError {
+  const fail = (reason: string, hint?: string) => new AwError('net', `TLS error with ${host}: ${reason}`, hint);
+  // A specific certificate failure takes precedence over any missing issuer in an aggregate error.
+  if (codes.includes('CERT_HAS_EXPIRED')) return fail('certificate expired', 'Check your clock. If it is correct, ask the site owner to renew the certificate.');
+  if (codes.includes('CERT_NOT_YET_VALID')) return fail('certificate not yet valid');
+  if (codes.includes('CERT_REVOKED')) return fail('certificate revoked');
+  if (codes.includes('ERR_TLS_CERT_ALTNAME_INVALID')) return fail('certificate does not match the host name');
+  if (codes.includes('DEPTH_ZERO_SELF_SIGNED_CERT') || codes.includes('SELF_SIGNED_CERT_IN_CHAIN')) return fail('self-signed certificate');
+  if (codes.includes('UNABLE_TO_VERIFY_LEAF_SIGNATURE') || codes.includes('UNABLE_TO_GET_ISSUER_CERT_LOCALLY') ||
+      codes.includes('UNABLE_TO_GET_ISSUER_CERT') || codes.includes('CERT_UNTRUSTED')) {
+    const browser = tlsBrowser?.();
+    return fail('untrusted certificate chain', browser
+      ? `A browser may trust a different chain. If available, try engine('${browser}') then open the URL again.`
+      : 'Check that the server sends the full certificate chain and Node trusts the issuer.');
+  }
+  return fail(code ? code.toLowerCase().replace(/_/g, ' ') : msg.slice(0, 80));
 }
 
 /** the cache variant of a request: what besides the URL changes the response */

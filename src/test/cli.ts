@@ -92,6 +92,7 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
                # setup: import app/world.mjs#makeWorld   in-process: called with (base, {name, vars}); returns the values
                ## sign in works
                open('/login'); fill('Email','a@b.co'); submit(); expect('Welcome'); expect(url='/dashboard')
+               open('file:./page.html')           a local page next to this test file, independent of --base
   Commands:    exec('node scripts/otp.mjs', as='otp', retry=10); fill('Code', '\${otp}')
                mail(to='\${email}', wait=30); open('\${mail.link}')   newest message in a local Mailpit (AGENTSURF_MAILPIT=http://127.0.0.1:54324);
                                                                        also \${mail.subject}, \${mail.code}, \${mail.text}
@@ -260,7 +261,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     const rt = await mk();
     try {
       const name = f.str.name ?? basename(file).replace(/\.(aw|awtest)$/i, '').replace(/[-_]+/g, ' ');
-      const r = await recordCase(rt, name, program, { ...opts, profile: f.str.profile });
+      const r = await recordCase(rt, name, program, { ...opts, file, profile: f.str.profile });
       if (!r.ok) {
         io.out(`✗ not recorded: ${r.message}`);
         return 1;
