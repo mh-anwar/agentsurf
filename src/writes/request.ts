@@ -10,6 +10,8 @@ export interface Leaving {
   url: string;
   body?: string | Uint8Array;
   contentType?: string;
+  /** The engine is sending this on behalf of the step itself, outside page script. */
+  direct?: boolean;
   /** a page load (a form submission), not something a script fetches */
   nav?: boolean;
   /** a page load inside a frame */

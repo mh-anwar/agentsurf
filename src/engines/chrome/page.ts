@@ -281,7 +281,7 @@ export class PageDriver {
   doc: DocInfo = { status: 0, mime: '', headers: {}, method: 'GET', requestId: '' };
 
   // network
-  private inflight = new Map<string, { t: number; type: string; loader: string; url: string }>();
+  private inflight = new Map<string, { t: number; type: string; loader: string; url: string; action?: number }>();
   private lastNet = 0;
   /** the same without what frames of other sites asked for (foreign) */
   private lastOwnNet = 0;
@@ -718,6 +718,8 @@ export class PageDriver {
       this.lastNet = now;
       if (!this.foreignLoaders.has(String(p.loaderId ?? ''))) this.lastOwnNet = now;
       this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? ''), url: String(p.request?.url ?? '') });
+      const click = this.clickWrites;
+      if (click && click.action === this.ctx?.writes?.lastAction && click.ids.length < 200 && main(p.frameId) && !p.redirectResponse && isWrite(p.request?.method ?? 'GET')) click.ids.push(p.requestId);
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
       if (this.netLog.size < 400 && !p.redirectResponse) {
         this.netLog.set(p.requestId, {
@@ -1022,8 +1024,10 @@ export class PageDriver {
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
     if (!this.ctx?.writes || !(isWrite(method) || ((riskyGet(String(q.url)) || (this.ctx.writes.strict && /^(?:Document|XHR|Fetch)$/.test(String(p.resourceType)))) && !p.redirectedRequestId)) || this.writeIds.has(net)) return 'go';
     const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', frame: p.resourceType === 'Document' && p.frameId !== this.mainFrame, own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
-    if (o) w.body = o.body;
-    else Object.assign(w, await this.bodyOf(p, s));
+    if (o) {
+      w.body = o.body;
+      w.direct = true;
+    } else Object.assign(w, await this.bodyOf(p, s));
     const nav = p.resourceType === 'Document';
     if (this.pressed && w.own) {
       if (!this.pressed.label) await sleep(20); // told over another way than the request: it may be a moment behind
@@ -1044,6 +1048,8 @@ export class PageDriver {
     if (net) {
       if (this.writeIds.size > 200) this.writeIds.clear();
       this.writeIds.set(net, id);
+      const action = this.inflight.get(net)?.action;
+      if (action !== undefined) this.ctx.writes.attribute(id, action);
     }
     return 'go';
   }
@@ -1089,6 +1095,9 @@ export class PageDriver {
       // (in the ledger now; one that belongs to something else is held again)
       const go = await this.leaves(h.p, h.s);
       if (go === 'go') {
+        // The current confirmation explicitly released this request.
+        const ledger = this.ctx?.writes;
+        if (ledger?.observing) ledger.attribute(this.writeIds.get(String(h.p.networkId)), ledger.lastAction);
         // (its answer is waited for again)
         if (h.row) this.inflight.set(String(h.p.networkId), { ...h.row, t: Date.now() });
         await h.s.send('Fetch.continueRequest', { requestId: h.p.requestId }).catch(() => {
@@ -1112,6 +1121,47 @@ export class PageDriver {
     clearTimeout(this.heldTimer);
     this.heldTimer = undefined;
     await Promise.all(this.held.splice(0).filter((h) => !h.nav && !h.dead).map((h) => h.s.send('Fetch.failRequest', { requestId: h.p.requestId, errorReason: 'Aborted' }).catch(noop)));
+  }
+
+  private clickBinding = '';
+  private clickWrites?: { action: number; ids: string[] };
+
+  /** Bracket the next trusted click in the isolated world. A timer can still have user activation
+   * after a different step starts. Only attribute requests between capture and bubble, and only
+   * if both markers arrive. Missing markers (e.g. stopPropagation) leave the receipt unnumbered. */
+  async watchClickWrites(): Promise<void> {
+    const ledger = this.ctx?.writes;
+    if (!ledger?.observing || this.opts.lightpanda || this.opts.shared) return;
+    if (!this.clickBinding) {
+      const name = this.probeName + 'w';
+      await this.s.send('Runtime.addBinding', { name, executionContextName: WORLD }, 1000);
+      this.clickBinding = name;
+      this.s.on('Runtime.bindingCalled', (p) => {
+        if (p.name !== this.clickBinding || p.executionContextId !== this.isoCtx) return;
+        const l = this.ctx?.writes;
+        const click = this.clickWrites;
+        this.clickWrites = undefined;
+        if (!l?.observing) return;
+        if (p.payload === String(l.lastAction)) this.clickWrites = { action: l.lastAction, ids: [] };
+        if (p.payload !== 'end' || click?.action !== l.lastAction) return;
+        // Fetch.requestPaused and the marker can arrive in either order.
+        for (const net of click.ids) {
+          const row = this.inflight.get(net);
+          if (row) row.action = click.action;
+          l.attribute(this.writeIds.get(net), click.action);
+        }
+      });
+    }
+    await this.run(`(()=>{
+      self.__awClick?.abort();
+      const signal=(self.__awClick=new AbortController()).signal;
+      const mark=self[${JSON.stringify(this.clickBinding)}];
+      addEventListener('click',e=>{
+        if(!e.isTrusted)return;
+        mark('${ledger.lastAction}');
+        addEventListener('click',end=>{if(end===e)mark('end')},{once:true,signal});
+      },{capture:true,once:true,signal});
+    })()`, { timeoutMs: 1000 });
   }
 
   /** the control a script of the agent pressed last, by name; undefined outside a js() step */

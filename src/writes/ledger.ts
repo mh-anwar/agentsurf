@@ -12,7 +12,7 @@ import { describe, doesWhat, fieldsOf, graphql, isSignIn, isWrite, noise, reques
 /** no HTTP status: under way; `failed` says why there never was one */
 export interface Entry {
   id: number;
-  /** the step that caused it */
+  /** Action window used for approvals and retries. A timer can outlive its initiating action. */
   step: number;
   method: string;
   /** as shown: masked, without query */
@@ -96,6 +96,8 @@ const MAKES = /\b(?:checkout|new|create|add|edit|compose|pay|place|submit|confir
 export const showsWrites = (words: string): boolean => SHOWS.test(words.replace(/[/_\-.]+/g, ' ')) && !MAKES.test(words.replace(/[/_\-.]+/g, ' '));
 
 const MAX_ENTRIES = 20;
+// Keep the first evictions as well as the last 20 entries for this call only. One click can send many requests.
+const MAX_OBSERVED = 200;
 /** how long after a step what the page sends is still that step's doing; a script may have set a timer */
 const TAIL_MS = 5000;
 const SCRIPT_TAIL_MS = 30_000;
@@ -104,6 +106,7 @@ export class Ledger {
   readonly secret: string;
   private rev = 0;
   private entries: Entry[] = [];
+  private observed?: { earlier: Map<number, Entry>; direct: WeakMap<Entry, number> };
   private ids = 0;
   private step = 0;
   /** requests count as the agent's until then, and only those of this page (an engine's id for it) */
@@ -170,6 +173,7 @@ export class Ledger {
 
   /** a new call: what held for the last one is over */
   fresh(guard: Guard): this {
+    this.observed = undefined;
     this.guard = guard;
     this.granted = undefined;
     this.rehearsing = false;
@@ -266,8 +270,8 @@ export class Ledger {
   }
 
   /** Does the entry count, or did its step send something that is plainly the act? */
-  private counts(e: Entry): boolean {
-    return !e.weak || !this.entries.some((x) => x.step === e.step && !x.weak);
+  private counts(e: Entry, entries = this.entries): boolean {
+    return !e.weak || !entries.some((x) => x.step === e.step && !x.weak);
   }
 
   /** What was not sent during the step, handed over once. */
@@ -303,13 +307,32 @@ export class Ledger {
     return this.step;
   }
 
-  /** Project the same changes as receipt(), without marking them told or returning any request data. */
-  changes() {
-    return this.entries.filter((e) => this.changed(e)).map((e) => ({ action: e.step, outcome: outcomeOf(e), status: e.status }));
+  /** Extra history is opt-in, never persisted or consulted by the guard. */
+  observe(): void {
+    this.observed = { earlier: new Map(), direct: new WeakMap() };
   }
 
-  private changed(e: Entry): boolean {
-    return e.told !== said(e) && this.counts(e);
+  get observing(): boolean {
+    return !!this.observed;
+  }
+
+  /** Only an engine that observed a direct dispatch can link a receipt to an action. */
+  attribute(id: number | undefined, action: number): void {
+    if (!this.observed) return;
+    const e = this.entry(id);
+    if (e) this.observed.direct.set(e, action);
+  }
+
+  /** Finish the snapshot without marking anything told or returning any request data. */
+  changes() {
+    const observed = this.observed;
+    this.observed = undefined;
+    const entries = observed ? [...observed.earlier.values(), ...this.entries] : this.entries;
+    return entries.filter((e) => this.changed(e, entries)).map((e) => ({ action: observed?.direct.get(e), outcome: outcomeOf(e), status: e.status }));
+  }
+
+  private changed(e: Entry, entries = this.entries): boolean {
+    return e.told !== said(e) && this.counts(e, entries);
   }
 
   /** What there is to say since the last time: one line, or ''. */
@@ -340,6 +363,7 @@ export class Ledger {
    * count, or 'stop': do not send it (takeStop() says why). `canHold`: the engine can keep it until confirm(): 'hold'.
    */
   async leaving(w: Leaving, pageId: string, engineHolds = false): Promise<number | undefined | 'stop' | 'hold'> {
+    const direct = w.direct ? this.step : undefined;
     const canHold = engineHolds && this.keeps;
     const get = !isWrite(w.method);
     if (get && !riskyGet(w.url)) {
@@ -426,8 +450,13 @@ export class Ledger {
       return 'stop';
     }
     const e: Entry = { id: ++this.ids, step: this.step, method: w.method.toUpperCase(), path: shownPath(w.url, this.page), key, at: now, ...(this.page ? { from: safePath(this.page) } : {}), ...(this.by ? { by: this.by } : {}), ...(act === 'step' ? { weak: true as const } : {}) };
+    if (direct !== undefined) this.observed?.direct.set(e, direct);
     this.entries.push(e);
-    if (this.entries.length > MAX_ENTRIES) this.entries.shift();
+    if (this.entries.length > MAX_ENTRIES) {
+      const old = this.entries.shift()!;
+      const earlier = this.observed?.earlier;
+      if (earlier && earlier.size < MAX_OBSERVED - MAX_ENTRIES) earlier.set(old.id, old);
+    }
     this.rev++;
     return e.id;
   }
@@ -438,7 +467,7 @@ export class Ledger {
     if (!e || !status) return;
     e.status = status;
     e.failed = undefined;
-    this.rev++;
+    if (!this.observed?.earlier.has(e.id)) this.rev++;
   }
 
   /** It ended without an answer. */
@@ -446,11 +475,11 @@ export class Ledger {
     const e = this.entry(id);
     if (!e || e.status !== undefined) return;
     e.failed = why.replace(/^net::/, '').slice(0, 40);
-    this.rev++;
+    if (!this.observed?.earlier.has(e.id)) this.rev++;
   }
 
   private entry(id: number | undefined): Entry | undefined {
-    return id === undefined ? undefined : this.entries.find((e) => e.id === id);
+    return id === undefined ? undefined : this.entries.find((e) => e.id === id) ?? this.observed?.earlier.get(id);
   }
 }
 

@@ -148,3 +148,60 @@ test('a late Chrome reply has no current step and is reported only once', async 
   ], late.text);
   assert.equal('evidence' in await run('view()', { evidence: true }), false);
 });
+
+test('a batch keeps the first HTTP failure even after the session ledger rolls over', async t => {
+  const form = '<main><form method="post" action="/save"><button>Save</button></form></main>';
+  let sent = 0;
+  const site = await serve({
+    '/': form,
+    'POST /save': (_, res) => { res.writeHead(++sent === 1 ? 500 : 201, { 'content-type': 'text/html' }).end(form); },
+  });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'wire', allowPrivate: true });
+  t.after(pool.close);
+  const { run } = pool.newSession();
+  let batch = steps().open(site.url);
+  for (let i = 0; i < 21; i++) batch = batch.click('Save');
+  const result = await run(batch, { evidence: true });
+  assert.equal(result.ok, true, result.text);
+  assert.equal(sent, 21);
+  assert.deepEqual(result.evidence, Array.from({ length: 21 }, (_, i) => ({
+    kind: 'write', step: i + 2, outcome: i ? 'ok' : 'unclear', status: i ? 201 : 500,
+  })));
+  assert.equal('evidence' in await run('view()', { evidence: true }), false);
+});
+
+test('Chrome does not credit a later click with a timer write from this or a previous call', async t => {
+  if (!findBrowser()) return t.skip('Chrome unavailable');
+  // Save starts the timer. Wait for Expand as well so slow dispatch cannot swap their order.
+  const site = await serve({
+    '/': `<main><button onclick="save()">Save</button>
+      <button onclick="fetch('/add', {method:'POST'}).then(() => expanded=true)">Expand</button><p id="result"></p></main>
+      <script>
+        let expanded = false;
+        function save() {
+          setTimeout(function later() {
+            if (!expanded) return setTimeout(later, 20);
+            fetch('/save', {method:'POST'}).then(() => result.textContent='Saved');
+          }, 1400);
+        }
+      </script>`,
+    'POST /save': (_, res) => { res.writeHead(201).end(); },
+    'POST /add': (_, res) => { res.writeHead(202).end(); },
+  });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'chrome', allowPrivate: true });
+  t.after(pool.close);
+  for (const split of [false, true]) {
+    const { run } = pool.newSession();
+    const save = steps().open(site.url).click('Save');
+    if (split) assert.equal((await run(save, { evidence: true })).evidence, undefined);
+    const done = await run((split ? steps() : save).click('Expand').expectText('Saved'), { evidence: true });
+    assert.deepEqual(done.evidence, [
+      { kind: 'expect', step: split ? 2 : 4, passed: true },
+      { kind: 'write', step: split ? 1 : 3, outcome: 'ok', status: 202 },
+      { kind: 'write', outcome: 'ok', status: 201 },
+    ], done.text);
+    assert.equal((await run('view()', { evidence: true })).evidence, undefined);
+  }
+});

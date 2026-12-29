@@ -287,6 +287,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     const mask = button === 'left' ? 1 : button === 'right' ? 2 : 4;
     await d.s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0, pointerType: 'mouse' });
     for (let i = 1; i <= (o.count ?? 1); i++) {
+      if (d.ctx?.writes?.observing) await d.watchClickWrites().catch(() => {});
       await d.s.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: mask, clickCount: i, pointerType: 'mouse' });
       await d.s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: i, pointerType: 'mouse' });
     }

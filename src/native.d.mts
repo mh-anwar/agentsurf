@@ -21,7 +21,7 @@ export type SurfErrorCode =
   | 'stale' | 'timeout' | 'net' | 'blocked' | 'policy' | 'unsupported'
   | 'gone' | 'bad_request' | 'too_large' | 'internal';
 export type SurfWriteOutcome = 'ok' | 'refused' | 'unclear' | 'unsent';
-/** One-based program steps. A late write response has no current step.
+/** One-based program steps. A write has no step when its source in this call is unknown.
  * A write receipt describes transport only. Verify the application state separately. */
 export type SurfStepEvidence =
   | { step: number; kind: 'find'; match: 'all' | 'some' | 'none' | 'title'; source: 'page' | 'site-search'; truncated?: true }

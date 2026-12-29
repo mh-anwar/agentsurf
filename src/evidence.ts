@@ -7,9 +7,11 @@ import type { Ledger } from './writes/ledger.ts';
 export class Evidence {
   private items: StepEvidence[] = [];
   private starts: number[] = [];
+  private finished = false;
 
   /** Include follow-up reads after a failed wait. Nested programs keep their caller's step number. */
   begin(ledger?: Ledger): void {
+    if (!this.starts.length) ledger?.observe();
     this.starts.push(ledger?.lastAction ?? 0);
   }
 
@@ -23,8 +25,10 @@ export class Evidence {
 
   /** Snapshot before receipt() marks replies as seen. A previous call's late reply has no step here. */
   finish(ledger?: Ledger): StepEvidence[] {
+    if (this.finished) return this.items;
+    this.finished = true;
     for (const { action, outcome, status } of ledger?.changes() ?? []) {
-      const step = this.starts.findLastIndex((start) => start < action) + 1;
+      const step = action === undefined ? undefined : this.starts.findLastIndex((start) => start < action) + 1;
       this.items.push({ kind: 'write', ...(step ? { step } : {}), outcome, ...(status !== undefined ? { status } : {}) });
     }
     return this.items;

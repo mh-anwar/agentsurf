@@ -722,7 +722,7 @@ export interface RunOptions {
   evidence?: boolean;
 }
 
-/** One-based program step. A delayed receipt from a previous call has no current step.
+/** One-based program step. A write has no step when its source in this call is unknown.
  * Write outcomes describe transport only. They cannot verify a change in the application. */
 export type StepEvidence =
   | { step: number; kind: 'find'; match: 'all' | 'some' | 'none' | 'title'; source: 'page' | 'site-search'; truncated?: true }
