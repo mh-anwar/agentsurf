@@ -151,6 +151,15 @@ test('a failed local page assertion keeps its route but not URL values in the HT
   assert.match(html, /Receipt/);
 });
 
+test('local file excerpts show relative paths and preserve heading markers', () => {
+  const excerpt = 'Quiz — http://127.0.0.1:41573/abcdef0123456789abcdef01/demo/quiz.html?x=secret [chrome]\n## Try again\n### Hint';
+  const failed = result({ ok: false, failure: { line: 8, step: "expect('Done')", message: 'Missing answer', excerpt } });
+  const html = htmlReport(summarize([failed], 120));
+  assert.doesNotMatch(html, /127\.0\.0\.1|abcdef0123456789abcdef01|secret/);
+  assert.match(html, /Quiz — file:\.\/demo\/quiz\.html\?x=\*\*\* \[chrome\]\n## Try again\n### Hint/);
+  assert.equal(failed.failure!.excerpt, excerpt);
+});
+
 test('skipped rows do not advertise steps, attempts or runs from repeat metadata', () => {
   const repeated = { runs: 4, attempts: 6, steps: 3 };
   const dom = new JSDOM(htmlReport(summarize([result({ skipped: true, ...repeated }), result(repeated)], 1)));

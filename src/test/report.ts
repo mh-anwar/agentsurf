@@ -128,6 +128,9 @@ const proseParts = reportParts(/[^\s<>"\x60]*/);
 const labelParts = reportParts(/[^\r\n]*/);
 
 function reportText(text: string, parts: RegExp): string {
+  // A local file is served from a short-lived, random path. Show the useful
+  // relative path without baking that process's private URL into shared HTML.
+  text = text.replace(/http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{24}\//gi, 'file:./');
   // Mask credentials before splitting on whitespace or quotes. Both can occur
   // in raw userinfo, including in URLs embedded in code or punctuation.
   if (text.includes('@')) text = text.replace(/(\\?\/\\?\/)(?:[^/\\?#\r\n]|\\["'\x60])*@/g, '$1***@');
@@ -136,6 +139,7 @@ function reportText(text: string, parts: RegExp): string {
     if (actual !== undefined) return `the address is ${maskQueryAndFragment(actual)}, expected ${maskQueryAndFragment(expected)}`;
     if (reference) return reference;
     const word = address ?? match;
+    if (/^#{1,6}$/.test(word)) return match;
     if (/^#[\w-]+$/.test(word) && /(?:\bcss\s*=|\bquerySelector(?:All)?\()\s*$/i.test(text.slice(Math.max(0, index - 40), index))) return match;
     return quote + maskQueryAndFragment(word) + quote;
   });
