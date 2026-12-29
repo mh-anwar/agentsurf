@@ -17,8 +17,9 @@ import type { Tier } from '../types.ts';
 import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
-import { fileOf, savedPath } from '../checks/shot.ts';
-import { parseWidths, SHOT_LINE } from '../checks/shots.ts';
+import { fileOf } from '../checks/shot.ts';
+import { parseWidths } from '../checks/shots.ts';
+import { pictureInfo, trackFiles, type SettledFile } from '../pictures/files.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
@@ -799,30 +800,20 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
           await fail(st, 'PDFs cannot be attached to a report. Omit pdf= and use a .png screenshot, or remove attach= to save a PDF.', '');
           break;
         }
-        const r = await rt.run(cur, stepToSource({ ...step, opts: { ...rest, save: path ?? 1 } }), { budget: 200, signal: deadline });
-        if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
-        if (!r.ok) {
-          await fail(st, firstError(r.text, step.src), '');
+        try {
+          const { r, shots } = await reportShots(rt, cur, o.report, tc.name, deadline, {
+            src: stepToSource({ ...step, opts: { ...rest, save: path ?? 1 } }),
+            label: String(attach), widths: rest.widths, path,
+          });
+          if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
+          if (!r.ok) {
+            await fail(st, firstError(r.text, step.src), '');
+            break;
+          }
+          (res.shots ??= []).push(...shots);
+        } catch (e) {
+          await fail(st, (e as Error).message, '');
           break;
-        }
-        // Named files have one "saved … (WxH)" line each. Automatic names at widths= use shotLine instead.
-        const expected = rest.widths === undefined || /^(now|current)$/i.test(String(rest.widths)) ? 1 : parseWidths(rest.widths).length;
-        const pictures: { from: string; label: string }[] = [];
-        for (const line of r.text.split('\n')) {
-          const wide = SHOT_LINE.exec(line);
-          const from = wide?.[2] ?? savedPath(line);
-          if (!from) continue;
-          const size = wide ? `(${wide[3]}x${wide[4]})` : line.slice(line.lastIndexOf('('));
-          pictures.push({ from, label: rest.widths === undefined ? String(attach) : `${attach} ${size}` });
-          if (pictures.length === expected) break;
-        }
-        if (pictures.length !== expected || pictures.some(p => !existsSync(p.from))) {
-          await fail(st, 'the screenshot was not saved', '');
-          break;
-        }
-        for (const { from, label } of pictures) {
-          const file = saveShot(o.report, from, `${tc.name} ${label}`);
-          (res.shots ??= []).push({ label, file });
         }
         continue;
       }
@@ -978,9 +969,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     if (o.report && tiers.length && ['chrome', 'firefox', 'webkit'].includes(tiers[tiers.length - 1])) {
       // the screen as the test left it, for a person to look at afterwards
       try {
-        const r = await rt.run(cur, 'shot(full=1, save=1)', { budget: 200, signal: AbortSignal.timeout(20_000) });
-        const from = savedPath(r.text);
-        if (from && existsSync(from)) res.shot = saveShot(o.report, from, tc.name);
+        const { shots } = await reportShots(rt, cur, o.report, tc.name, AbortSignal.timeout(20_000));
+        if (shots.length) res.shot = shots[0].file;
       } catch {}
     }
     if (tc.teardown?.length) await hook(tc.teardown, 'teardown');
@@ -1057,14 +1047,42 @@ async function readMail(o: { to: string; subject?: string; waitMs: number; api?:
 
 let shotCounter = 0;
 
-/** Move a saved screenshot into the report folder under a name that says which test it is from. */
+/** Only clean up files this capture created for the report. A saved path can also refer to an older, identical file. */
+async function reportShots(
+  rt: RuntimeImpl, sid: string, dir: string, name: string, signal: AbortSignal,
+  attachment?: { src: string; label: string; widths?: Arg; path?: string },
+) {
+  const src = attachment?.src ?? 'shot(full=1, save=1)';
+  const widths = attachment?.widths;
+  const files: SettledFile[] = [];
+  try {
+    const r = await trackFiles(files, () => rt.run(sid, src, { budget: 200, signal }));
+    if (!r.ok) return { r, shots: [] };
+    const expected = widths === undefined || /^(now|current)$/i.test(String(widths)) ? 1 : parseWidths(widths).length;
+    if (files.length !== expected) throw new Error('the screenshot was not saved');
+    const shots = files.map(({ path }) => {
+      let label = attachment?.label ?? '';
+      if (widths !== undefined) {
+        const { w, h } = pictureInfo(readFileSync(path));
+        if (w && h) label += ` (${w}x${h})`;
+      }
+      return { label, file: saveShot(dir, path, attachment ? `${name} ${label}` : name) };
+    });
+    return { r, shots };
+  } finally {
+    if (attachment?.path === undefined) {
+      for (const file of files) if (!file.had) rmSync(file.path, { force: true });
+    }
+  }
+}
+
+/** Copy a saved screenshot into the report folder under a name that says which test it is from. */
 function saveShot(dir: string, from: string, label: string): string {
   mkdirSync(dir, { recursive: true });
   // Parameterized test names can contain URLs. Keep credentials and URL parameters out of filenames too.
   if (/[?#@&]/.test(label)) label = 'screenshot';
   const name = `${String(++shotCounter).padStart(3, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'test'}${extname(from) || '.jpg'}`;
   copyFileSync(from, join(dir, name), constants.COPYFILE_EXCL);
-  rmSync(from, { force: true });
   return name;
 }
 
