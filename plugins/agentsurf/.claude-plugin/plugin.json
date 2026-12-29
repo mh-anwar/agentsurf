@@ -1,7 +1,7 @@
 {
   "name": "agentsurf",
   "displayName": "agentsurf",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Browser automation for AI agents. Open a page, click and find the answer in one MCP call.",
   "author": { "name": "agentsurf", "url": "https://github.com/mh-anwar/agentsurf" },
   "homepage": "https://agentsurf.mohammadanwar.dev/",
