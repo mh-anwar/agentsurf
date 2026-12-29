@@ -51,6 +51,13 @@ const PUNCT: Record<string, [string, number, boolean]> = {
   '^': ['Digit6', 54, true], '&': ['Digit7', 55, true], '*': ['Digit8', 56, true], '(': ['Digit9', 57, true], ')': ['Digit0', 48, true],
 };
 
+// Blink inserts the text sent over CDP verbatim, even with Shift held.
+// Use the same US layout for Shift+1 and !, Shift+/ and ?, etc.
+const SHIFTED_BY_CODE = new Map<string, string>();
+for (const [symbol, [code, , shifted]] of Object.entries(PUNCT)) {
+  if (shifted) SHIFTED_BY_CODE.set(code, symbol);
+}
+
 export const MOD = { Alt: 1, Control: 2, Meta: 4, Shift: 8 } as const;
 type ModName = keyof typeof MOD;
 
@@ -103,7 +110,10 @@ export function parseChord(spec: string): Chord {
   if (key.text && key.text.length === 1) {
     const shifted = PUNCT[key.text]?.[2] || (/[A-Z]/.test(key.text) && key.code.startsWith('Key'));
     if (shifted && !mods.includes('Shift')) mods.push('Shift');
-    else if (mods.includes('Shift') && /[a-z]/.test(key.text)) key = { ...key, key: key.text.toUpperCase(), text: key.text.toUpperCase() };
+    else if (!shifted && mods.includes('Shift')) {
+      const text = key.code.startsWith('Key') ? key.text.toUpperCase() : SHIFTED_BY_CODE.get(key.code);
+      if (text) key = { ...key, key: text, text };
+    }
   }
   return { mods, key };
 }
