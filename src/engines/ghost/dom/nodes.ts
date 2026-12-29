@@ -1773,7 +1773,9 @@ export function installNodes(win: any, host: any, K: any): void {
       const n = String(name).toLowerCase().replace(/s$/, '');
       const C: any = ({ event: 'Event', htmlevent: 'Event', svgevent: 'Event', uievent: 'UIEvent', mouseevent: 'MouseEvent', customevent: 'CustomEvent', keyboardevent: 'KeyboardEvent', messageevent: 'MessageEvent', focusevent: 'FocusEvent', compositionevent: 'CompositionEvent', touchevent: 'TouchEvent', hashchangeevent: 'HashChangeEvent', storageevent: 'StorageEvent', beforeunloadevent: 'BeforeUnloadEvent', dragevent: 'DragEvent' } as any)[n];
       if (!C) throw err('NotSupportedError', `The provided event type ('${name}') is invalid.`);
-      return new win[C]('');
+      const event = new win[C]('');
+      event[S.ev].uninitialized = true;
+      return event;
     }
     importNode(n: any, deep?: any) {
       return clone(n, deep === true || !!(deep && typeof deep === 'object' && !deep.selfOnly), this);

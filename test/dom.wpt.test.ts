@@ -138,3 +138,17 @@ test('custom elements receive both documents after adoption, including attribute
     doc.body.appendChild(el);
     return [...log, internals.ariaLabel, el.ariaLabel, error(() => customElements.define('bad name-x', class {}))];
   `, [true, true, true, 'note', null, 'SyntaxError']));
+
+test('abort marks dependent signals and removes bound listeners before notifying', () =>
+  check(`
+    const ctl = new AbortController();
+    const log = [];
+    ctl.signal.onabort = () => { log.push(dependent.aborted); document.dispatchEvent(new Event('cleanup')); };
+    const dependent = AbortSignal.any([ctl.signal]);
+    dependent.onabort = () => log.push(dependent.reason);
+    document.addEventListener('cleanup', () => log.push('late'), {signal: ctl.signal});
+    ctl.abort('done');
+    document.addEventListener('wheel', e => e.preventDefault());
+    return [...log, document.dispatchEvent(new Event('wheel', {cancelable:true})),
+      error(() => document.dispatchEvent(document.createEvent('Event')))];
+  `, [true, 'done', true, 'InvalidStateError']));
