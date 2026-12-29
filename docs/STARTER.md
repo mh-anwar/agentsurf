@@ -5,14 +5,13 @@ With agentsurf installed, run these commands in a shell. If you just ran
 `agentsurf` to reuse the cached package.
 
 ```sh
-export DO_NOT_TRACK=1
 agentsurf init
 cd agentsurf-example
 agentsurf test library.aw --verbose
 ```
 
-Look for **2 passed**. The page and both engines are local. The first line
-also skips the packaged CLI's [install count](TELEMETRY.md) for this shell.
+Look for **2 passed**. The page and both engines are local. Set the environment
+variable `DO_NOT_TRACK=1` to also skip the packaged CLI's [install count](TELEMETRY.md).
 You need no browser download, running app or agent configuration.
 
 - **Check Sunday hours** uses `wire` to read the title and posted hours from
