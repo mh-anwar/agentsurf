@@ -364,7 +364,7 @@ export function installNodes(win: any, host: any, K: any): void {
       let tell: any[] | null = null;
       for (const n of nodes) {
         const t = connect(n);
-        if (t) tell = tell ? tell.concat(t) : t;
+        if (t) tell = [...((tell as any[] | null) || []), ...t];
       }
       tellIn(tell);
     }
