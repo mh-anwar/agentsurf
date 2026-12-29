@@ -135,6 +135,8 @@ export function installHtml(win: any, host: any, K: any): void {
       if ((this as any)[DOC][ST].active === this) setActive((this as any)[DOC], null);
     }
     attachInternals() {
+      const def = (this as any)[DEF];
+      if (!def || def.name !== def.tag || def.noInternals) throw err('NotSupportedError', 'This element cannot attach internals.');
       const st = stateOf(this);
       if (st.internals) throw err('NotSupportedError', 'ElementInternals for the specified element was already attached.');
       return (st.internals = new ElementInternals(TOKEN, this));
@@ -206,6 +208,14 @@ export function installHtml(win: any, host: any, K: any): void {
     }
   }
   expose('ElementInternals', ElementInternals);
+  // Accessibility defaults on internals do not mutate the host's attributes.
+  const defaults = new WeakMap<object, Record<string, string | null>>();
+  for (const key of K.aria) accessor(ElementInternals, key, function () {
+    return defaults.get(this)?.[key] ?? null;
+  }, function (v) {
+    if (!defaults.has(this)) defaults.set(this, Object.create(null));
+    defaults.get(this)![key] = v == null ? null : String(v);
+  });
 
   const call = (el: any, name: string, ...args: any[]) => {
     const f = el[DEF] && el[DEF].cb[name];
@@ -245,6 +255,7 @@ export function installHtml(win: any, host: any, K: any): void {
     }
   };
   K.disconnected = (el: any) => call(el, 'disconnectedCallback');
+  K.adopted = (el: any, old: any, doc: any) => call(el, 'adoptedCallback', old, doc);
   const upgradeTree = (top: any) => {
     if (!defs.size) return;
     const l: any[] = [];
@@ -266,19 +277,28 @@ export function installHtml(win: any, host: any, K: any): void {
     return c;
   };
 
+  const reserved = new Set('annotation-xml color-profile font-face font-face-src font-face-uri font-face-format font-face-name missing-glyph'.split(' '));
+  const validName = (name: string) => /^[a-z][.0-9_a-z\xB7\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u037D\u037F-\u1FFF\u200C\u200D\u203F\u2040\u2070-\u218F\u2C00-\u2FEF\u3001-\uD7FF\uF900-\uFDCF\uFDF0-\uFFFD\u{10000}-\u{EFFFF}-]*$/u.test(name) && name.includes('-') && !reserved.has(name);
   class CustomElementRegistry {
     define(name: any, ctor: any, o?: any) {
       name = String(name);
       if (typeof ctor !== 'function') throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not of type 'Function'.");
-      if (!/^[a-z][^\sA-Z/>]*-[^\sA-Z/>]*$/.test(name)) throw err('SyntaxError', `Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`);
+      if (!validName(name)) throw err('SyntaxError', `Failed to execute 'define' on 'CustomElementRegistry': "${name}" is not a valid custom element name`);
       if (defs.has(name)) throw err('NotSupportedError', `Failed to execute 'define' on 'CustomElementRegistry': the name "${name}" has already been used with this registry`);
       if (byCtor.has(ctor)) throw err('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': this constructor has already been used with this registry");
+      if (o?.extends !== undefined && (!classes[String(o.extends)] && !KNOWN.has(String(o.extends)))) throw err('NotSupportedError', 'Unknown built-in element.');
       const proto = ctor.prototype;
       if (!proto || typeof proto !== 'object') throw new TypeError('The prototype is not an object.');
       const cb: any = {};
-      for (const k of ['connectedCallback', 'disconnectedCallback', 'adoptedCallback', 'attributeChangedCallback', 'formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback']) if (typeof proto[k] === 'function') cb[k] = proto[k];
-      const observed = cb.attributeChangedCallback && ctor.observedAttributes ? [...ctor.observedAttributes].map(String) : [];
-      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated };
+      for (const k of ['connectedCallback', 'disconnectedCallback', 'adoptedCallback', 'attributeChangedCallback', 'formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback']) {
+        const f = proto[k];
+        if (f === undefined) continue;
+        if (typeof f !== 'function') throw new TypeError('Invalid custom element callback.');
+        cb[k] = f;
+      }
+      const attrs = cb.attributeChangedCallback ? ctor.observedAttributes : undefined;
+      const observed = attrs === undefined ? [] : [...attrs].map(String);
+      const def = { name, tag: o && o.extends ? String(o.extends) : name, ctor, observed, cb, stack: [] as any[], form: !!ctor.formAssociated, noInternals: ctor.disabledFeatures?.includes('internals') };
       defs.set(name, def);
       byCtor.set(ctor, def);
       K.ver++;
@@ -297,11 +317,13 @@ export function installHtml(win: any, host: any, K: any): void {
       return d && d.ctor;
     }
     getName(ctor: any) {
+      if (typeof ctor !== 'function') throw new TypeError('Expected a constructor.');
       const d = byCtor.get(ctor);
       return d ? d.name : null;
     }
     whenDefined(name: any) {
       name = String(name);
+      if (!validName(name)) return Promise.reject(err('SyntaxError', 'Invalid custom element name.'));
       const d = defs.get(name);
       if (d) return Promise.resolve(d.ctor);
       let p = promised.get(name);
@@ -880,6 +902,7 @@ export function installHtml(win: any, host: any, K: any): void {
         if (def && def.tag === tag) {
           try {
             const el = new def.ctor();
+            if (pre) el[S.pre] = pre;
             if (is !== undefined) stateOf(el).is = String(is);
             return el;
           } catch (e) {

@@ -345,9 +345,16 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   const adopt = (node: any, doc: any) => {
     if (node[DOC] === doc) return;
+    const previous = node[DOC];
+    const callbacks: any[] = [];
     everyNode(node, (n) => {
       n[DOC] = doc;
+      if (n[AT]) for (const a of n[AT]) if (a.node) a.node[DOC] = doc;
+      if (n[S.def]?.cb.adoptedCallback) callbacks.push(n);
     });
+    return () => {
+      for (const n of callbacks) K.adopted(n, previous, doc);
+    };
   };
   /** the parser's way in: no checks, no records, nothing told twice */
   K.append = (parent: any, node: any, ref?: any) => {
@@ -419,12 +426,14 @@ export function installNodes(win: any, host: any, K: any): void {
     const doc = parent.nodeType === 9 ? parent : parent[DOC];
     if (ref && K.ranges) K.ranges.insert(ref, nodes.length);
     const prev = ref ? ref[PREV] : parent[LAST];
+    let adopted: (() => void)[] | undefined;
     for (const n of nodes) {
-      if (n[DOC] !== doc) adopt(n, doc);
+      if (n[DOC] !== doc) (adopted ||= []).push(adopt(n, doc)!);
       link(parent, n, ref);
     }
     K.ver++;
     if (watching && !quiet) queueRecord(parent, 'childList', { addedNodes: K.fixed(nodes), previousSibling: prev, nextSibling: ref });
+    if (adopted) for (const notify of adopted) notify();
     if (parent[ON]) {
       let tell: any[] | null = null;
       for (const n of nodes) {
@@ -1393,8 +1402,10 @@ export function installNodes(win: any, host: any, K: any): void {
   };
   type(expose('Element', Element), 1);
   mix(Element, parentNode, finder, childNode);
-  for (const k of ('role ariaLabel ariaHidden ariaExpanded ariaChecked ariaSelected ariaDisabled ariaPressed ariaCurrent ariaModal ariaLive ariaBusy ariaHasPopup ariaValueNow ariaValueMin ariaValueMax ariaValueText ariaDescription ' +
-    'ariaInvalid ariaLevel ariaMultiSelectable ariaOrientation ariaPlaceholder ariaPosInSet ariaReadOnly ariaRequired ariaRoleDescription ariaSetSize ariaSort ariaAtomic ariaAutoComplete ariaColCount ariaRowCount').split(' ')) {
+  K.aria = ('role ariaLabel ariaHidden ariaExpanded ariaChecked ariaSelected ariaDisabled ariaPressed ariaCurrent ariaModal ariaLive ariaBusy ariaHasPopup ariaValueNow ariaValueMin ariaValueMax ariaValueText ariaDescription ' +
+    'ariaInvalid ariaLevel ariaMultiSelectable ariaOrientation ariaPlaceholder ariaPosInSet ariaReadOnly ariaRequired ariaRoleDescription ariaSetSize ariaSort ariaAtomic ariaAutoComplete ariaColCount ariaRowCount ' +
+    'ariaBrailleLabel ariaBrailleRoleDescription ariaColIndex ariaColSpan ariaKeyShortcuts ariaMultiLine ariaRelevant ariaRowIndex ariaRowSpan ariaColIndexText ariaRowIndexText').split(' ');
+  for (const k of K.aria) {
     const name = k === 'role' ? k : 'aria-' + k.slice(4).toLowerCase();
     defineProperty(Element.prototype, k, {
       configurable: true,
@@ -1768,8 +1779,11 @@ export function installNodes(win: any, host: any, K: any): void {
       return clone(n, deep === true || !!(deep && typeof deep === 'object' && !deep.selfOnly), this);
     }
     adoptNode(n: any) {
+      if (!(n instanceof Node)) throw new TypeError('Expected a Node.');
+      if (n.nodeType === 9) throw err('NotSupportedError', 'Cannot adopt a document.');
+      if (n[HOST]) throw err('HierarchyRequestError', 'Cannot adopt a shadow root.');
       if (n[P]) n[P].removeChild(n);
-      adopt(n, this);
+      adopt(n, this)?.();
       return n;
     }
     open() {

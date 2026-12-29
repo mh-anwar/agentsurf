@@ -123,3 +123,18 @@ test('controlled inputs keep the caret on repeat writes and adjust for replaceme
     input.type = 'checkbox';
     return [direction, selected, input.value, error(() => input.selectionStart = 1)];
   `, ['backward', 'te', 'abcotes', 'InvalidStateError']));
+
+test('custom elements receive both documents after adoption, including attribute ownership', () =>
+  check(`
+    const log = [];
+    const doc = document.implementation.createHTMLDocument();
+    customElements.define('note-item', class extends HTMLElement {
+      adoptedCallback(a, b) { log.push(a === document, b === doc, this.attributes[0].ownerDocument === b); }
+    });
+    const el = document.createElement('note-item');
+    el.id = 'a';
+    const internals = el.attachInternals();
+    internals.ariaLabel = 'note';
+    doc.body.appendChild(el);
+    return [...log, internals.ariaLabel, el.ariaLabel, error(() => customElements.define('bad name-x', class {}))];
+  `, [true, true, true, 'note', null, 'SyntaxError']));
