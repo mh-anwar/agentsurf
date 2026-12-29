@@ -541,7 +541,12 @@ export function installNodes(win: any, host: any, K: any): void {
       }
     }
     lookupNamespaceURI(prefix: any) {
-      for (let n: any = this.nodeType === 9 ? (this as any).documentElement : this; n; n = n[P]) if (n.nodeType === 1 && (n[PRE] || null) === (prefix || null)) return n[NS];
+      const start = this.nodeType === 9 ? (this as any).documentElement : this.nodeType === 2 ? (this as any).ownerElement : this;
+      for (let n: any = start; n; n = n[P]) if (n.nodeType === 1) {
+        if (n[NS] && (n[PRE] || null) === (prefix || null)) return n[NS];
+        const declaration = n.getAttributeNS(XMLNS, prefix || 'xmlns');
+        if (declaration !== null) return declaration || null;
+      }
       return null;
     }
     lookupPrefix() {
@@ -764,6 +769,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     return a.node;
   };
+  K.attrNode = attrNode;
   class NamedNodeMap {
     get length() {
       return (this as any)[LISTS]().length;

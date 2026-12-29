@@ -5,7 +5,7 @@ no imports, nothing referenced outside its body, erasable TypeScript only. `K` i
 the only way out. Page code must never receive `K`, `host`, a host function, or any object made in the host's realm (that is a
 way out of the sandbox): only primitives cross over, and byte arrays the page side made.
 
-Order: events, nodes, select, parse, css, html, window. A part may use what a later part puts on `K` once a page runs.
+Order: events, nodes, select, parse, css, html, forms, window, xpath, page. A part may use what a later part puts on `K` once a page runs.
 
 | on `K` | from | meaning |
 |---|---|---|
@@ -13,7 +13,7 @@ Order: events, nodes, select, parse, css, html, window. A part may use what a la
 | `contentOf(el)` | html | a `<template>`'s content fragment, otherwise `el` itself |
 | `append(parent, node, ref?)` | nodes | the parser's insert: no checks. Connects, registers ids, runs `K.inserted[tag]` |
 | `insert`, `take`, `refill`, `after`, `kidsOf`, `everyNode`, `clone` | nodes | tree work |
-| `el[S.attrs]` | nodes | attribute records `{ name, v, ns, pre, local, node: null }`; `attrOf(el, name)`, `setAttr(...)` |
+| `el[S.attrs]` | nodes | attribute records `{ name, v, ns, pre, local, node: null }`; `attrOf(el, name)`, `attrNode(el, record)`, `setAttr(...)` |
 | `stateOf(el)` | nodes | what an element carries beyond the tree |
 | `ver` | nodes | bumped on every tree or attribute change; cache against it |
 | `selector(text)`, `matches`, `select` | select | compiled selectors `{ test(el, scope), spec, key, pseudo }` or null when invalid |

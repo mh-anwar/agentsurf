@@ -22,6 +22,7 @@ import { installCss } from './dom/css.ts';
 import { installHtml } from './dom/html.ts';
 import { installForms } from './dom/forms.ts';
 import { installWindow } from './dom/window.ts';
+import { installXPath } from './dom/xpath.ts';
 import { installPage } from './dom/page.ts';
 import type { LoadMsg, View, ViewHost } from './view.ts';
 
@@ -61,7 +62,7 @@ let source: vm.Script | undefined;
 /** compiled once per process: the page process is started ahead of need, so a page does not wait for this */
 export function prepare(): void {
   harden();
-  const parts = [installEvents, installNodes, installSelectors, installParser, installCss, installHtml, installForms, installWindow, installPage, installSurface];
+  const parts = [installEvents, installNodes, installSelectors, installParser, installCss, installHtml, installForms, installWindow, installXPath, installPage, installSurface];
   source ??= new vm.Script(`[${parts.map((f) => '(' + f.toString() + ')').join(',\n')}]`, { filename: 'agentsurf:dom' });
 }
 
@@ -237,7 +238,7 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
   }
 
   // ───────────── putting it together ─────────────
-  const [events, nodes, selectors, parser, css, html, forms, window, page, surface] = source!.runInContext(ctx) as any[];
+  const [events, nodes, selectors, parser, css, html, forms, window, xpath, page, surface] = source!.runInContext(ctx) as any[];
   K = events(win, api);
   nodes(win, api, K);
   selectors(win, api, K);
@@ -246,6 +247,7 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
   html(win, api, K);
   forms(win, api, K);
   window(win, api, K);
+  xpath(win, api, K);
   page(win, api, K, { url: msg.url, referrer: msg.referrer });
   const hooks = surface(win, api, { idBase: msg.idBase, streams: {} });
   for (const [k, v] of [['userAgent', msg.userAgent], ['appVersion', msg.userAgent.replace(/^Mozilla\//, '')]]) Object.defineProperty(win.navigator, k, { get: win.Function(`return ${JSON.stringify(v)}`), configurable: true });
