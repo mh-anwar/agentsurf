@@ -96,28 +96,51 @@ export function formatReport(s: Summary, o: { verbose?: boolean; streamed?: bool
 // Reports contain excerpts and code as well as whole URLs. Keep the route and parameter
 // names for diagnosis, but never depend on a list of sensitive key names. Do this before
 // HTML escaping so separators in the original text are still unambiguous.
-function reportText(text: string): string {
-  if (!/[?#@&]/.test(text)) return text;
-  // Quoted URL arguments can contain spaces and escaped quotes. A bare web URL can
-  // contain apostrophes. Elsewhere, consider one word at a time for relative references.
-  const parts = /(?<!\\)(["'\x60])((?:\w+:\/\/|\.{0,2}\/|[^\s<>"'\x60?#]*[?#](?=\S))(?:\\.|[^\\\r\n])*?)\1|(?:\w+:)?\/\/[^\s<>"\x60]+|[^\s<>"'\x60]+/g;
-  return text.replace(parts, (match, quote = '', address: string | undefined, index: number) => {
-    const word = (address ?? match).replace(/(\\?\/\\?\/)[^/\\?#]*@/g, '$1***@');
-    const start = word.search(/[?#]|&[\w.%+\[\]~-]+=/);
-    if (start < 0 || start === word.length - 1) return quote + word + quote;
-    // Preserve ordinary references such as "Order #42" and explicit CSS selectors.
-    if (!quote && /^#\d+[.,:]?$/.test(word) && index && /\s/.test(text[index - 1])) return match;
+function maskQueryAndFragment(word: string): string {
+  const start = word.search(/[?#]|&[\w.%+\[\]~-]+=/);
+  if (start < 0 || start === word.length - 1) return word;
+  const fragment = word.indexOf('#', start);
+  const query = word.slice(start, fragment < 0 ? undefined : fragment);
+  const masked = query.replace(/([?&])([^&]*)/g, (_, separator, field: string) => {
+    const key = field.match(/^(?:amp;)?[\w.%+\[\]~-]+=/)?.[0] ?? '';
+    return separator + key + '***';
+  });
+  return word.slice(0, start) + masked + (fragment < 0 ? '' : '#***');
+}
+
+function reportParts(tail: RegExp): RegExp {
+  return new RegExp([
+    // Quoted arguments can have spaces and escaped quotes. An apostrophe inside
+    // a name like O'Brien is not the end of a single-quoted URL in prose.
+    /(?<!\\)(["'\x60])((?:\w+:\/\/|\.{0,2}\/|[^\s<>"'\x60?#]*[?#](?=\S))(?:\\.|[^\\\r\n])*?)\1(?=$|[\s),;\]}>]|[.:!?](?=\s|$))/.source,
+    // checkExpect prints the expected value unquoted through the end of the line.
+    /the address is (\S+), expected ([^\r\n]*)/.source,
+    // Keep ordinary references like "Order #42" separate from the next URL.
+    /(?<=\s)(#\d+[.,:]?)(?=\s|$)/.source,
+    /[^\s<>"'\x60?#]*(?:[?#](?=\S)|&[\w.%+\[\]~-]+=)/.source + tail.source,
+    /[^\s<>"'\x60]+/.source,
+  ].join('|'), 'g');
+}
+
+// In prose keep surrounding diagnostics like "→ 503", but include apostrophes
+// in the URL. In names and captions a bare value could extend to the end of the line.
+const proseParts = reportParts(/[^\s<>"\x60]*/);
+const labelParts = reportParts(/[^\r\n]*/);
+
+function reportText(text: string, parts: RegExp): string {
+  // Mask credentials before splitting on whitespace or quotes. Both can occur
+  // in raw userinfo, including in URLs embedded in code or punctuation.
+  if (text.includes('@')) text = text.replace(/(\\?\/\\?\/)(?:[^/\\?#\r\n]|\\["'\x60])*@/g, '$1***@');
+  if (!/[?#&]/.test(text)) return text;
+  return text.replace(parts, (match, quote = '', address, actual, expected, reference, index: number) => {
+    if (actual !== undefined) return `the address is ${maskQueryAndFragment(actual)}, expected ${maskQueryAndFragment(expected)}`;
+    if (reference) return reference;
+    const word = address ?? match;
     if (/^#[\w-]+$/.test(word) && /(?:\bcss\s*=|\bquerySelector(?:All)?\()\s*$/i.test(text.slice(Math.max(0, index - 40), index))) return match;
-    const fragment = word.indexOf('#', start);
-    const query = word.slice(start, fragment < 0 ? undefined : fragment);
-    const masked = query.replace(/([?&])([^&]*)/g, (_, separator, field: string) => {
-      const key = field.match(/^(?:amp;)?[\w.%+\[\]~-]+=/)?.[0] ?? '';
-      return separator + key + '***';
-    });
-    return quote + word.slice(0, start) + masked + (fragment < 0 ? '' : '#***') + quote;
+    return quote + maskQueryAndFragment(word) + quote;
   });
 }
-const esc = (x: string) => reportText(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (x: string, parts = proseParts) => reportText(x, parts).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const labels = { all: 'All tests', failed: 'Failed', flaky: 'Flaky', passed: 'Passed', skipped: 'Skipped' };
 const order = Object.keys(labels) as (keyof typeof labels)[];
 const status = (t: TestResult): keyof typeof labels => t.skipped ? 'skipped' : !t.ok ? 'failed' : t.flaky ? 'flaky' : 'passed';
@@ -127,7 +150,7 @@ const duration = (ms: number) => ms < 60_000 ? secs(ms) : `${Math.floor(ms / 60_
 // saveShot writes siblings of index.html. HTML escaping alone would still allow a URL as an href.
 function attachment(file: string, label: string, embedded?: Map<string, string>): string {
   if (!/^[a-z0-9_-]+\.(?:png|jpe?g|webp|pdf)$/i.test(file)) return '';
-  const caption = esc(label || 'Screenshot');
+  const caption = esc(label || 'Screenshot', labelParts);
   const data = embedded?.get(file);
   if (data && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(data)) {
     return `<figure><a href="#preview" data-download="${file}" aria-label="Open ${caption}"><img loading="lazy" src="${data}" alt="${caption}"></a><figcaption>${caption}</figcaption></figure>`;
@@ -162,7 +185,7 @@ function resultRow(t: TestResult, index: number, open: boolean, embedded?: Map<s
   return `<details class="test ${state}" data-status="${state}" data-index="${index}" data-ms="${t.ms}"${open ? ' open' : ''}>
 <summary>
   <span class="badge">${labels[state]}</span>
-  <h2>${esc(t.name)}</h2> <span class="path">${esc(t.file)}:${f?.line || t.line}</span>
+  <h2>${esc(t.name, labelParts)}</h2> <span class="path">${esc(t.file)}:${f?.line || t.line}</span>
   <span class="engine">${esc(engine)}</span>
   <span class="steps">${t.skipped ? '' : count(t.steps, 'step')}</span>
   <span class="time">${duration(t.ms)}</span>

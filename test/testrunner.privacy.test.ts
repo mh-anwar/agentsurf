@@ -53,6 +53,9 @@ test('relative URLs and query-only references keep useful diagnostics and litera
     'open("https://privateAccount@shop.example/orders?name=O\'privateAfterQuote")',
     "open('/orders?name=O\\'privateEscaped')",
     "See https://o'privateName@example.test/cart#o'privateFragment",
+    "open('https://o\\'privateName:privatePass@example.test/cart?key=privateKey')",
+    "GET /search?q=O'privateName → 404",
+    "querySelector('#orders'); expect(css='#cart')",
     "Order #42: expect(css='#orders'); open('#123')",
     'Ready? # Heading <script>example()</script> & "ordinary text"',
   ];
@@ -71,10 +74,65 @@ test('relative URLs and query-only references keep useful diagnostics and litera
     'open("https://***@shop.example/orders?name=***")',
     "open('/orders?name=***')",
     'See https://***@example.test/cart#***',
+    "open('https://***@example.test/cart?key=***')",
+    'GET /search?q=*** → 404',
+    "querySelector('#orders'); expect(css='#cart')",
     "Order #42: expect(css='#orders'); open('#***')",
     warnings.at(-1),
   ].join('\n'));
   dom.window.close();
+});
+
+test('names and screenshot captions mask relative URL values containing apostrophes or spaces', () => {
+  const urls = [
+    ["/search?name=O'privateName&sort=privateSort#O'privatePart", '/search?name=***&sort=***#***'],
+    ["../orders#O'privateAnchor", '../orders#***'],
+    ["callback?name=O'privateName", 'callback?name=***'],
+    ["?name=O'privateName", '?name=***'],
+    ['?name=First privateTail', '?name=***'],
+    ['Order #42: ./orders#First privateTail', 'Order #42: ./orders#***'],
+    ["'/search?name=O'ÀprivateName' again", "'/search?name=***' again"],
+    ["url=//o'privateUser:privatePass@example.test/cart", 'url=//***@example.test/cart'],
+    ['//first privateUser:privatePass@example.test/cart', '//***@example.test/cart'],
+    ["//o'privateUser:privatePass@example.test/cart?name=O'privateName", '//***@example.test/cart?name=***'],
+  ];
+  const tests = urls.map(([url]) => result({ name: 'Visit ' + url, shots: [{ file: 'screen.png', label: 'Before ' + url }] }));
+  const html = htmlReport(summarize(tests, 100));
+  assert.doesNotMatch(html, /private[A-Z]/);
+  const dom = new JSDOM(html);
+  const rows = dom.window.document.querySelectorAll('.test');
+  for (const [i, [, masked]] of urls.entries()) {
+    assert.equal(rows[i].querySelector('h2')!.textContent, 'Visit ' + masked);
+    assert.equal(rows[i].querySelector('figcaption')!.textContent, 'Before ' + masked);
+    assert.equal(rows[i].querySelector('img')!.alt, 'Before ' + masked);
+    assert.equal(rows[i].querySelector('a')!.getAttribute('aria-label'), 'Open Before ' + masked);
+  }
+  dom.window.close();
+});
+
+test('failed URL expectations mask the complete unquoted address as well as the source step', async t => {
+  const site = await serve({ '/orders': '<main>Orders</main>' });
+  t.after(site.close);
+  const rt = await createAgentsurf({ store: 'memory:', atlas: false, lightpanda: false,
+    env: { AGENTSURF_NO_BROWSER: '1', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '' } });
+  t.after(() => rt.close());
+  for (const [url, masked] of [
+    ["/search?name=O'privateTail", '/search?name=***'],
+    ['?name=First privateTail', '?name=***'],
+    ["//first privateUser:privatePass@example.test/path?name=First privateTail#O'privatePart", '//***@example.test/path?name=***#***'],
+    ['/search#First privateTail', '/search#***'],
+  ]) {
+    const [tc] = parseTestFile(`open('${site.url}/orders?key=privateKey#privateHash'); expect(url="${url}", timeout=0.1)`, 'orders.aw');
+    const failed = await runCase(rt, tc, { workers: 1, timeoutMs: 10_000, excerptTokens: 300 });
+    assert.ok(failed.failure!.message.endsWith(', expected ' + url));
+    const html = htmlReport(summarize([failed], failed.ms));
+    assert.doesNotMatch(html, /private[A-Z]/);
+    const dom = new JSDOM(html);
+    const doc = dom.window.document;
+    assert.equal(doc.querySelector('.error pre')!.textContent, 'the address is /orders?key=***#***, expected ' + masked);
+    assert.ok(doc.body.textContent!.includes(`expect(url="${masked}", timeout=0.1)`));
+    dom.window.close();
+  }
 });
 
 test('a failed local page assertion keeps its route but not URL values in the HTML', async t => {
