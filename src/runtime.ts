@@ -160,14 +160,14 @@ export interface RuntimeOptions {
   lightpandaTryMs?: number;
   /**
    * which engine fills the one light script engine slot between wire and the real browser (AGENTSURF_LIGHT): ghost (default),
-   * lightpanda (ghost when its binary is not installed), or auto (for now the same as lightpanda). There is never more
+   * lightpanda (ghost when its binary is not installed), or auto (the same as ghost). There is never more
    * than one light rung: a page that needs a browser never pays both light engines' try time.
    */
   light?: LightChoice;
 }
 
 export type LightChoice = 'ghost' | 'lightpanda' | 'auto';
-/** The baseline light slot. Interactive text reads can also use an installed Lightpanda (RunCtx.lightSlot). */
+/** The baseline light slot. Lightpanda is used only when it is asked for. */
 export const DEFAULT_LIGHT: LightChoice = 'ghost';
 
 export type BrowserTier = 'chrome' | 'firefox' | 'webkit';
@@ -203,29 +203,25 @@ export const isBrowser = (t: Tier | undefined): t is BrowserTier => t === 'chrom
 /** a light script engine (JS + DOM, no pixels): the ladder's one slot between wire and the real browser */
 export const isLight = (t: Tier | undefined): t is 'ghost' | 'lightpanda' => t === 'ghost' || t === 'lightpanda';
 
-/**
- * Why this light engine is unlikely to read the page in good time (see ghostUnfit), or undefined. Lightpanda is not
- * slow on large script bundles the way ghost (jsdom) is, so only the script challenge rules it out up front.
- */
+/** Why this light engine is unlikely to read the page in good time (see ghostUnfit), or undefined. */
 export function lightUnfit(tier: Tier, p: Pick<Page, 'status' | 'stats'>): string | undefined {
   if (tier === 'ghost') return ghostUnfit(p);
   return p.status === 202 && p.stats?.scripts ? 'a script challenge' : undefined;
 }
 
 /**
- * Why the light script engine (ghost, jsdom) is unlikely to read this page in good time, judged from the page as fetched
- * without scripts, or undefined when it is worth a try. Ghost is a clear win on small script-built pages; on a large
- * application (hundreds of KB of inline code, dozens of scripts) or behind a script challenge it spends many seconds,
- * or runs out of memory, before a real browser is tried anyway.
+ * Why the light script engine is unlikely to read this page in good time, judged from the page as fetched without
+ * scripts, or undefined when it is worth a try. It has seconds, not the whole call (ghostTryMs); a page of this size
+ * would use them up before a real browser is tried anyway. bench/apps has pages below these limits.
  */
 export function ghostUnfit(p: Pick<Page, 'status' | 'stats'>): string | undefined {
   const st = p.stats;
   if (!st?.scripts) return undefined;
   // 202 + scripts: an interstitial that computes a token and reloads (bot challenges); the real page behind it is unknown
   if (p.status === 202) return 'a script challenge';
-  if (st.scripts >= 40) return `${st.scripts} scripts`;
-  if ((st.js ?? 0) >= 150_000) return `${Math.round((st.js ?? 0) / 1000)} KB of inline script`;
-  if (st.bytes >= 600_000 && st.scripts >= 8) return `a ${Math.round(st.bytes / 1000)} KB page with ${st.scripts} scripts`;
+  if (st.scripts >= 80) return `${st.scripts} scripts`;
+  if ((st.js ?? 0) >= 600_000) return `${Math.round((st.js ?? 0) / 1000)} KB of inline script`;
+  if (st.bytes >= 2_000_000 && st.scripts >= 8) return `a ${Math.round(st.bytes / 1000)} KB page with ${st.scripts} scripts`;
   return undefined;
 }
 
@@ -285,7 +281,7 @@ const LATE_TARGET_MS = 1200;
 const ACTS = new Set(['open', 'click', 'fill', 'select', 'check', 'uncheck', 'press', 'submit', 'hover', 'scroll', 'back', 'forward', 'reload', 'search', 'js']);
 /** steps that only look: they are still worth running after one of them, or a wait, found nothing */
 const LOOKS = new Set(['find', 'read', 'view', 'links', 'outline', 'images', 'console', 'network', 'data', 'extract', 'cookies', 'url', 'html']);
-// Only these steps can share the automatic Lightpanda path. New verbs and programs that act or measure
+// Only these steps can share the automatic path through the light engine. New verbs and programs that act or measure
 // keep their usual browser, so filling a field and then taking a screenshot never requires a second navigation.
 const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 'records', 'url', 'html']);
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
@@ -642,19 +638,19 @@ export class RunCtx {
     this.rec.signedAt = [...new Set([...(this.rec.signedAt ?? []), ...hosts.map(siteOf)])].filter(Boolean).slice(-40);
   }
 
-  /** Installed Lightpanda is a good first script engine for text. Never replace a chosen engine or browser identity. */
+  /** Our own script engine reads text sooner than a browser starts. Never replace a chosen engine or browser identity. */
   private async lightRead(): Promise<boolean> {
     const options = this.rt.deps.options;
     if (!this.textReads || options?.light || options?.browser || options?.defaultEngine || options?.userBrowser || options?.userAgent) return false;
     if (this.rec.engine || this.rec.net || this.keepsIdentity()) return false;
-    return this.rt.available('lightpanda');
+    return this.rt.available('ghost');
   }
 
   /** A page never runs through both light engines. */
   async lightSlot(): Promise<Tier | undefined> {
     const slot = this.rt.ladder.find(isLight);
     if (!slot) return undefined;
-    if (await this.lightRead()) return 'lightpanda';
+    if (await this.lightRead()) return 'ghost';
     if (await this.straightUp()) return undefined;
     if (slot === 'lightpanda' && !this.keepsIdentity() && (await this.rt.available('lightpanda'))) return 'lightpanda';
     return (await this.rt.available('ghost')) ? 'ghost' : undefined;
@@ -3806,7 +3802,7 @@ export class RuntimeImpl implements Runtime {
     const o = deps.options ?? {};
     const light = o.light ?? DEFAULT_LIGHT;
     // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
-    this.ladder = ['wire', light !== 'ghost' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
+    this.ladder = ['wire', light === 'lightpanda' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,

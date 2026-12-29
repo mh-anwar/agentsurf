@@ -13,6 +13,7 @@ import { createGuard, defaultPolicy } from '../src/guard/index.ts';
 import { MemoryStore } from '../src/store/index.ts';
 import { readBody, mineEmbedded } from '../src/readers/index.ts';
 import { parseHtml } from '../src/parse.ts';
+import { AwError } from '../src/types.ts';
 import type { Atlas, Engine, EngineCaps, Loaded, Tier } from '../src/types.ts';
 
 const SHELL = (scripts: string) => `<!doctype html><html><head><title>App</title>${scripts}</head><body><div id="root"></div></body></html>`;
@@ -23,7 +24,7 @@ const pages: Record<string, { status?: number; html: string }> = {
   '/crash': { html: SHELL('<script>1</script>') },
   '/half': { html: SHELL('<script>1</script>') },
   '/challenge': { status: 202, html: SHELL('<script src="/c.js"></script>') },
-  '/heavy': { html: SHELL(Array.from({ length: 45 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
+  '/heavy': { html: SHELL(Array.from({ length: 90 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
   '/walled': { html: SHELL('<script>1</script>') },
   // a web component the page's own script fills in (its price is in a shadow root): wire reads the card empty
   '/wc': { html: `<!doctype html><html><head><title>Range</title></head><body><main><h1>Kitchen range</h1><p>${'Kettles, toasters and blenders for every kitchen. '.repeat(10)}</p><product-card sku="1"><span slot="title">Fjord Kettle</span></product-card></main><script>class C extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<b>$29.99</b><slot></slot>'}}customElements.define('product-card',C)</script></body></html>` },
@@ -38,7 +39,7 @@ const acted: { tier: Tier; what: string }[] = [];
 let n = 0;
 const fresh = () => 'ls' + ++n;
 
-function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; behave?: (path: string) => void } = {}): Engine {
+function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; hollow?: boolean; behave?: (path: string) => void } = {}): Engine {
   return {
     tier,
     caps: o.caps,
@@ -49,7 +50,7 @@ function fake(tier: Tier, o: { caps?: EngineCaps; available?: boolean; behave?: 
       o.behave?.(path);
       // lightpanda reads /half as a page that has a heading but no body: hollow, a full browser is needed
       // the script engines are served a verification page on /walled (its title says nothing); chrome gets through
-      const body = tier === 'lightpanda' && path === '/half' ? '<main><h1>Loading</h1></main>' : path === '/walled' && isLight(tier) ? '<main><h1>One moment</h1><p>Please verify you are human to continue.</p></main>' : `<main><h1>Rendered by ${tier}</h1><p>${'content '.repeat(150)}</p><button>Go</button></main>`;
+      const body = (tier === 'lightpanda' || o.hollow) && path === '/half' ? '<main><h1>Loading</h1></main>' : path === '/walled' && isLight(tier) ? '<main><h1>One moment</h1><p>Please verify you are human to continue.</p></main>' : `<main><h1>Rendered by ${tier}</h1><p>${'content '.repeat(150)}</p><button>Go</button></main>`;
       const head = path === '/half' ? '<script>1</script>' : '';
       const html = `<!doctype html><html><head><title>${tier} ${path}</title>${head}</head><body>${body}</body></html>`;
       return { url: req.url, status: 200, method: 'GET', contentType: 'text/html', doc: parseHtml(html), bytes: html.length, ms: tier !== 'chrome' && path === '/slow' ? 5200 : 40 };
@@ -110,9 +111,9 @@ const since = (from: number, path: string) => opened.slice(from).filter((o) => o
 test('isLight / isBrowser / lightUnfit / hasCap', () => {
   assert.ok(isLight('ghost') && isLight('lightpanda') && !isLight('wire') && !isLight('chrome'));
   assert.ok(!isBrowser('lightpanda'), 'lightpanda is not a real browser (bot-wall retry, Atlas browser mapping)');
-  const st = { bytes: 10_000, ms: 0, hidden: 0, scripts: 60, words: 0, acts: 0 };
+  const st = { bytes: 10_000, ms: 0, hidden: 0, scripts: 90, words: 0, acts: 0 };
   assert.equal(lightUnfit('lightpanda', { status: 200, stats: st }), undefined, 'many scripts do not rule lightpanda out');
-  assert.match(lightUnfit('ghost', { status: 200, stats: st })!, /60 scripts/);
+  assert.match(lightUnfit('ghost', { status: 200, stats: st })!, /90 scripts/);
   assert.match(lightUnfit('lightpanda', { status: 202, stats: st })!, /challenge/);
   const rt = mk({ light: 'lightpanda' });
   assert.equal(hasCap(rt, 'lightpanda', 'pixels'), false);
@@ -130,7 +131,7 @@ test('non-interactive calls keep ghost as the default light slot, even with ligh
   assert.deepEqual(since(at, '/app'), ['ghost']);
 });
 
-test('interactive text reads use installed lightpanda only when HTTP needs scripts, even without a browser', async () => {
+test('interactive text reads use our own script engine only when HTTP needs scripts, never an installed lightpanda, even without a browser', async () => {
   for (const browser of [true, false]) {
     const rt = mk();
     if (!browser) delete rt.deps.engines.chrome;
@@ -139,25 +140,27 @@ test('interactive text reads use installed lightpanda only when HTTP needs scrip
     assert.equal(plain.stats.tier, 'wire');
     const r = await rt.run(fresh(), `open('${base}/app'); find('Rendered')`, { interactive: true });
     assert.ok(r.ok, r.text);
-    assert.match(r.text, /Rendered by lightpanda/);
-    assert.deepEqual(opened.slice(at), [{ tier: 'lightpanda', path: '/app' }]);
+    assert.match(r.text, /Rendered by ghost/);
+    assert.deepEqual(opened.slice(at), [{ tier: 'ghost', path: '/app' }]);
   }
 });
 
-test('a likely script page does not start a speculative browser when lightpanda can read it', async () => {
+test('a likely script page does not start a speculative browser when our own engine can read it', async () => {
   const atlas: Atlas = { site: async (origin) => ({ origin, updated: Date.now(), tier: 'chrome', tierConf: 0.4 }), observe: () => {}, flush: async () => {} };
   const rt = mk({ atlas });
   let starts = 0;
   rt.deps.engines.chrome!.prewarm = async () => void starts++;
   rt.deps.engines.chrome!.live = () => false;
   const r = await rt.run(fresh(), `open('${base}/app')`, { interactive: true });
-  assert.equal(r.stats.tier, 'lightpanda');
+  assert.equal(r.stats.tier, 'ghost');
   assert.equal(starts, 0);
 });
 
 test('default interactive routing respects engine choice, identity and programs needing browser capabilities', async () => {
   for (const [o, tail, want] of [
-    [{ lp: { available: false } }, '', 'chrome'],
+    [{ lp: { available: false } }, '', 'ghost'],
+    [{ light: 'lightpanda' }, '', 'lightpanda'],
+    [{ light: 'auto' }, '', 'ghost'],
     [{ light: 'ghost' }, '', 'ghost'],
     [{ opts: { userAgent: 'Custom/1.0' } }, '', 'chrome'],
     [{ opts: { browser: 'chrome' } }, '', 'chrome'],
@@ -175,11 +178,12 @@ test('default interactive routing respects engine choice, identity and programs 
 test('automatic interactive reads still recover from a hollow or failing light engine', async () => {
   for (const path of ['/half', '/crash']) {
     const rt = mk();
+    rt.deps.engines.ghost = fake('ghost', { hollow: true, behave: (p) => { if (p === '/crash') throw new AwError('internal', 'the page process exited'); } });
     const at = opened.length;
     const r = await rt.run(fresh(), `open('${base}${path}')`, { interactive: true });
     assert.ok(r.ok, r.text);
     assert.match(r.text, /Rendered by chrome/);
-    assert.deepEqual(since(at, path), ['lightpanda', 'chrome']);
+    assert.deepEqual(since(at, path), ['ghost', 'chrome']);
   }
 });
 
@@ -423,7 +427,7 @@ test('only an interactive open with one final positive text check hints that the
     };
   }
   for (const [tail, interactive, tier, hint] of [
-    ["expect('Rendered')", true, 'lightpanda', 'Rendered'],
+    ["expect('Rendered')", true, 'ghost', 'Rendered'],
     ["expect(not='Error')", true, 'chrome', undefined],
     ["expect('Rendered', count=1)", true, 'chrome', undefined],
     ["expect('Rendered'); view()", true, 'chrome', undefined],

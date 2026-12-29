@@ -111,6 +111,17 @@ try {
   } finally {
     await auto.close();
   }
+  // The script engine and its DOM are part of the package: no browser, no jsdom.
+  const scripted = await sdk.createSurf({ engine: 'ghost', allowPrivate: true });
+  try {
+    const read = await scripted.newSession().run(sdk.steps()
+      .open(`http://127.0.0.1:${site.address().port}/stock`).expectText('13 in stock'));
+    assert.ok(read.ok, read.text);
+    assert.equal(read.stats.tier, 'ghost');
+    console.log('Minimal package ran a page script on its own engine');
+  } finally {
+    await scripted.close();
+  }
   for (const engine of process.env.AGENTSURF_CHROME ? ['wire', 'chrome'] : ['wire']) {
     const minimal = await sdk.createSurf({ engine, allowPrivate: true });
     try {

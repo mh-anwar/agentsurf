@@ -16,12 +16,12 @@ import type { Engine, Loaded, Tier } from '../src/types.ts';
 const SHELL = (scripts: string) => `<!doctype html><html><head><title>App</title>${scripts}</head><body><div id="root"></div></body></html>`;
 const pages: Record<string, { status?: number; html: string }> = {
   '/small': { html: SHELL('<script>document.getElementById("root").textContent="hi"</script>') },
-  '/many': { html: SHELL(Array.from({ length: 45 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
-  '/inline': { html: SHELL(`<script>var x="${'a'.repeat(160_000)}"</script>`) },
+  '/many': { html: SHELL(Array.from({ length: 90 }, (_, i) => `<script src="/s${i}.js"></script>`).join('')) },
+  '/inline': { html: SHELL(`<script>var x="${'a'.repeat(650_000)}"</script>`) },
   '/challenge': { status: 202, html: SHELL('<script src="/challenge.js"></script><script>/* solve and reload */</script>') },
   '/slow': { html: SHELL('<script>1</script>') },
   '/oom': { html: SHELL('<script>1</script>') },
-  '/jsbutton': { html: `<!doctype html><html><head><title>Btn</title><script>${'var y=1;'.repeat(20_000)}</script></head><body><main><h1>Scores</h1><p>${'word '.repeat(200)}</p><button onclick="go()">Previous date</button></main></body></html>` },
+  '/jsbutton': { html: `<!doctype html><html><head><title>Btn</title><script>${'var y=1;'.repeat(80_000)}</script></head><body><main><h1>Scores</h1><p>${'word '.repeat(200)}</p><button onclick="go()">Previous date</button></main></body></html>` },
 };
 
 let srv: http.Server;
@@ -92,10 +92,10 @@ test('ghostUnfit: small script pages are worth a try; challenges, script-heavy a
   assert.equal(ghostUnfit({ status: 200, stats: st({}) }), undefined);
   assert.equal(ghostUnfit({ status: 202, stats: st({ scripts: 0 }) }), undefined, 'no scripts: nothing for any script engine to do');
   assert.match(ghostUnfit({ status: 202, stats: st({}) })!, /challenge/);
-  assert.match(ghostUnfit({ status: 200, stats: st({ scripts: 60 }) })!, /60 scripts/);
-  assert.match(ghostUnfit({ status: 200, stats: st({ js: 200_000 }) })!, /inline script/);
-  assert.match(ghostUnfit({ status: 200, stats: st({ bytes: 1_300_000, scripts: 12 }) })!, /KB page/);
-  assert.equal(ghostUnfit({ status: 200, stats: st({ bytes: 1_300_000, scripts: 3 }) }), undefined, 'a long article with a few scripts');
+  assert.match(ghostUnfit({ status: 200, stats: st({ scripts: 90 }) })!, /90 scripts/);
+  assert.match(ghostUnfit({ status: 200, stats: st({ js: 700_000 }) })!, /inline script/);
+  assert.match(ghostUnfit({ status: 200, stats: st({ bytes: 2_300_000, scripts: 12 }) })!, /KB page/);
+  assert.equal(ghostUnfit({ status: 200, stats: st({ bytes: 2_300_000, scripts: 3 }) }), undefined, 'a long article with a few scripts');
 });
 
 test('a small script-built page still goes to ghost', async () => {

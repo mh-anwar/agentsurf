@@ -26,7 +26,7 @@ export async function createSurf(options: SurfOptions): Promise<Surf> {
   });
   if (preferred && !(await rt.available(preferred))) {
     await rt.close();
-    if (preferred === 'ghost') throw new Error('Ghost requires jsdom. Install the optional dependencies.');
+    if (preferred === 'ghost') throw new Error('The ghost engine is not in this installation. Install agentsurf again.');
     if (preferred === 'lightpanda') throw new Error('Install Lightpanda or set AGENTSURF_LIGHTPANDA to its executable');
     throw new Error('Install Chrome or set AGENTSURF_CHROME to a Chromium executable');
   }
