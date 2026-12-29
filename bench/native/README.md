@@ -18,3 +18,19 @@ idle limits, with time for the pool sweep. It checks the browser exits, no backg
 occur and a returning member retains the cookie and local storage while a guest receives
 neither. Logs include the process count, proportional memory of the process tree (PSS), and
 Node heap after garbage collection. Memory totals depend on the machine and browser.
+
+## Recorded sample
+
+On Linux x64, Node 24.24.0 and sandboxed Chromium 159, a 20-round run at commit
+`14cc65f` produced the measurements below. Each adapter ran in its own process. The
+Playwright adapter used playwright-core 1.66.1. A single startup is sensitive to load.
+
+| Adapter | Cold (ms) | Median warm (ms) | Five role checks (ms) | Five text checks (ms) | Warm output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Native CDP | 1,176 | 675.8 | 20.1 | 77.8 | 83 |
+| Test adapter | 1,813 | 925.5 | 33.6 | 110.2 | 83 |
+
+An earlier five-round comparison of the same fixture measured 2,364 tokens before
+successful programs ending in an assertion stopped emitting the page automatically.
+Both adapters then measured 83. This saving depends on the page size and the mix of
+actions and checks. An explicit `view()` still requests the page.

@@ -76,3 +76,20 @@ page. Each series excludes three warm-ups and times 15 observations, including a
 The input case writes the DOM property directly, without sending input events. A final stale-value
 check must reject. These measurements describe the TypeScript fixture only. They are separate from
 the three-tool comparison.
+
+## Follow-up with isolated Chrome contexts
+
+A later run at `14cc65f` on Linux x64 with Chromium 159, Node 24.24.0, playwright-core
+1.66.1 and agent-browser 0.45.1 used 36 measured rounds after warmup. Compare tools within
+this run. The machine load differed from the earlier sample.
+
+| Tool | Passed | Total time | Median per task | Activity median | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| agentsurf | 180/180 | 8,411 ms | 32.3 ms | 87.0 ms | 7,020 |
+| playwright | 180/180 | 19,331 ms | 74.1 ms | 73.6 ms | 7,956 |
+| agent-browser | 180/180 | 17,271 ms | 41.9 ms | 38.8 ms | 12,816 |
+
+The largest win came from HTTP sign-in. The activity step, which creates a new isolated Chrome
+context for agentsurf while the other tools reuse pages, still took longer. With
+`AGENTSURF_LIGHT=ghost` a separate nine-round check passed all 45 agentsurf tasks using only
+HTTP and Ghost. That result covers this synthetic fixture and its exact request trace.

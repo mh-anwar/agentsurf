@@ -9,6 +9,42 @@ view of the result. There are no pixels anywhere in the default path.
 This document is the contract every module builds against. The type definitions it refers to are
 in [`src/types.ts`](../src/types.ts) and [`src/tree.ts`](../src/tree.ts).
 
+## Native sessions and driver boundaries
+
+The package root exports `createSurf` and `steps`. Importing the builder loads only its
+serializer and validation helpers. Creating a pool loads the runtime. Static HTTP reads
+can finish before a browser driver is initialized. The [build check](../scripts/check-entrypoints.mjs)
+follows static imports across shared chunks and rejects an eager runtime in the builder or
+eager browser engines in the CLI or native entry. The package smoke test checks the installed
+dependency tree in a fresh project.
+
+A pool owns one in-memory runtime. A session has an ordered queue and a private record.
+A fork copies only the saved cookies and origin-keyed local storage at its position in that
+queue. It gets a new ID and independent approval state. A server can still invalidate a
+cookie used by two forks. Closing a session drains earlier commands, releases browser pages
+and deletes the record. Closing the pool drains all sessions and closes its engines.
+
+| Work | First implementation | When more is loaded |
+| --- | --- | --- |
+| Build a typed program | Immutable step builder | Execution submits one bounded DSL program |
+| Static document or form | HTTP and HTML compiler | Automatic sessions can escalate for scripts or interaction |
+| Lightweight scripts | Ghost or an installed Lightpanda | Layout and pixels require Chrome |
+| Browser interaction | AgentSurf's CDP transport and page driver | An isolated context starts when a page is needed |
+| Existing Playwright handles, Firefox or WebKit | Optional Playwright adapter | Requires separate driver and browser installation |
+
+A named native engine disables other script engines. In particular, `engine: 'wire'`
+disallows a Chrome launch even if the program asks for it. A missing requested driver
+fails during pool creation. Browser launches in the native API require the sandbox.
+Explicitly configured Chrome viewports select Chrome from the first page.
+
+Repeated short interactive sessions can leave one blank, isolated context ready for the next
+session for up to five seconds on an idle local Chrome. No site request is issued to prepare it.
+This costs one renderer briefly. A single visit, an HTTP-only workflow, a shared browser or a
+remote debugging endpoint does not trigger this optimization.
+
+See the [typed API](GUIDE.md#native-typescript-sessions), [step builder](STEPS.md),
+[scripted account benchmarks](../bench/native/README.md) and [verification scope](VERIFICATION.md).
+
 ## Why it exists
 
 Design motivations, informed by historical measurements (sources in the README):

@@ -479,6 +479,11 @@ Chrome DevTools Protocol. No Playwright package or browser download is required 
 Use an installed Chrome or Chromium for interactive pages. Set `AGENTSURF_CHROME` if discovery
 misses it. The native API requires the Chrome sandbox.
 
+A dedicated Node project can install just the core with `npm install --omit=optional agentsurf`.
+This leaves out jsdom and the PDF reader and still supports HTTP and direct Chrome. npm applies
+that flag to the whole install, so check your project's other dependencies before using it.
+The standard install includes the optional readers and does not install Playwright.
+
 ```ts
 import { createSurf } from 'agentsurf';
 
