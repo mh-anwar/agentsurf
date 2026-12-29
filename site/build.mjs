@@ -100,14 +100,17 @@ const pageIds = ['agentsurf', 'playwright-mcp', 'chrome-devtools-mcp', 'agent-br
 /** What a call was, as one readable line. */
 const callText = (c) => (c.tool === 'web' ? c.input.run : `${c.tool}(${Object.values(c.input).map((v) => String(v).replace(/\s+/g, ' ')).join(', ')})`).trim();
 const firstSentence = (s) => s.replace(/\*\*/g, '').split('\n')[0].match(/^.*?[a-z\d)]\.(?=\s|$)/)?.[0] ?? s;
-const lane = (id, after) => {
+// The recording as a depth chart: a turn is as tall as what the model read in it, so a tool that reads more goes deeper.
+const lane = (id) => {
   const r = demoRun[id];
   const turns = r.turnLog.map((t, i) => {
     const said = i === r.turnLog.length - 1 ? `<span class="said">${esc(firstSentence(t.text))}</span>` : '';
-    return `<li class="turn" style="--read:${(t.inputTokens / 1000).toFixed(3)};--lines:${t.calls.length > 1 ? 2 : t.inputTokens > 9000 ? 4 : 3}"><span class="n">read ${k1(t.inputTokens)}</span>${said}${t.calls.map((c) => `<code>${esc(callText(c))}</code>`).join('')}</li>`;
+    return `<li style="--read:${(t.inputTokens / 1000).toFixed(3)};--lines:${t.calls.length > 1 ? 2 : 3}"><span class="n">reads ${k1(t.inputTokens)}</span>${said}${t.calls.map((c) => `<code>${esc(callText(c))}</code>`).join('')}</li>`;
   }).join('\n');
-  return `<div class="lane"><h3>${NAMES[id]}</h3><p class="sum"><b>${k(r.totalInputTokens)} tokens</b>${r.toolCalls} calls in ${r.turnLog.length} turns, ${s1(r.durationMs / 1000)} s</p><ol class="turns">${turns}</ol>${after}</div>`;
+  return `<div class="lane"><h3>${NAMES[id]}</h3><ol>${turns}</ol><p class="sum"><b>${k(r.totalInputTokens)} tokens</b> ${r.toolCalls} calls, ${s1(r.durationMs / 1000)} s</p></div>`;
 };
+const deepest = Math.max(...Object.values(demoRun).map((r) => r.totalInputTokens)) / 1000;
+const marks = Array.from({ length: Math.floor(deepest / 10) }, (_, i) => `<span style="--at:${(i + 1) * 10}">${(i + 1) * 10}k</span>`).join('');
 const demoLog = (id) => demoRun[id].turnLog.map((t, i) => `<div class="log stack"><h3>Turn ${i + 1}: read ${t.inputTokens.toLocaleString('en-US')} tokens, ${t.cachedTokens.toLocaleString('en-US')} of them from the cache</h3>${t.text ? `<p>${esc(t.text.replace(/\*\*/g, '')).replace(/\n+/g, '<br>')}</p>` : ''}${t.calls.map((c) => `<pre class="sample" tabindex="0"><b>${esc(c.tool === 'web' ? c.input.run : `${c.tool} ${JSON.stringify(c.input, null, 1)}`)}</b>\n\n${esc(c.reply)}</pre>`).join('')}</div>`).join('\n');
 
 const versus = (id) => table(['', 'agentsurf', NAMES[id]], [
@@ -157,8 +160,7 @@ const V = {
   'bars.seconds': bars('Median seconds per task', byTokens, (t) => T[t].seconds, (t) => s1(T[t].seconds)),
   'bars.hard.passed': bars(`Tasks passed of ${H.all.of}`, HT, (t) => H.all.tools[t].passed, (t) => H.all.tools[t].passed),
   'bars.hard.tokens': bars('Median tokens read per task', HT, (t) => H.all.tools[t].tokens, (t) => k(H.all.tools[t].tokens)),
-  'lane.agentsurf': lane('agentsurf', '<div class="spare"><img src="assets/wave.webp" width="600" height="640" alt=""></div>'),
-  'lane.playwright': lane('playwright-mcp', ''),
+  'lane.agentsurf': lane('agentsurf'), 'lane.playwright': lane('playwright-mcp'), 'depth.marks': marks,
   'log.agentsurf': demoLog('agentsurf'), 'log.playwright': demoLog('playwright-mcp'),
   'sample.call': esc(demoRun.agentsurf.turnLog[0].calls[0].input.run),
   'sample.reply': esc(demoRun.agentsurf.turnLog[0].calls[0].reply.split('\n').slice(0, 10).join('\n')),
