@@ -14,7 +14,7 @@ import { findBrowser, launch } from '../src/engines/chrome/launch.ts';
 test('the studio is a self-contained file for the Lantern Reef starter', () => {
   const source = studioHtml();
   assert.match(source, /<title>Lantern Reef/);
-  assert.match(source, /agentsurf capture index.html --timeline take.json --out reef.mp4/);
+  assert.match(source, /agentsurf capture index.html --timeline take.json --out take.mp4/);
   assert.doesNotMatch(source, /<(?:iframe|link|script[^>]+src)|https?:\/\/|getUserMedia|\bfetch\(/i);
 });
 

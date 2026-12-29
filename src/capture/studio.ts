@@ -354,7 +354,7 @@ function icon(path: string): string {
 }
 
 /** Build an offline preview of the trusted starter, independent of local files. */
-export function studioHtml(): string {
+export function studioHtml(throughNpx = false): string {
   const script = exampleHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   if (!script) throw new Error('Missing Lantern Reef starter script');
   return `<!doctype html>
@@ -413,7 +413,7 @@ export function studioHtml(): string {
       <section class="card render">
         <div class="heading"><h2>Render video</h2><button id="copy" aria-label="Copy render command">${icon('M9 9h12v12H9z M15 5V3H3v12h2')}Copy</button></div>
         <p>Save <code>take.json</code> beside <code>index.html</code>. Run this command in that folder.</p>
-        <code id="command">agentsurf capture index.html --timeline take.json --out reef.mp4</code>
+        <code id="command">${throughNpx ? 'npx --offline -y ' : ''}agentsurf capture index.html --timeline take.json --out take.mp4</code>
       </section>
     </aside>
   </div>

@@ -206,7 +206,7 @@ expect('Look for the rows of suckers.')
 
 **One test fails on purpose.** The quiz recognizes the octopus, but choosing **Moon jelly** should reveal a hint.
 
-The example runs offline with Chrome or Chromium. From the example folder, generate the first report.
+The example runs offline with Chrome or Chromium. If you used npx to create the workshop, replace \`agentsurf\` with \`npx --offline -y agentsurf\` below. From the example folder, generate the first report.
 
 \`\`\`sh
 agentsurf test field-guide.aw --report-file report.html
@@ -216,10 +216,10 @@ Expect one failure, one pass and exit code 1. Open [report.html](report.html) in
 
 ## Follow the failure
 
-1. Expand **Offer a hint after a wrong answer**. The two **Before answering** screenshots show the same question at 390 and 1280 pixels wide. Select a picture to enlarge it or save the original.
+1. Start with **Offer a hint after a wrong answer**. It opens automatically. The two **Before answering** screenshots show the same question at 390 and 1280 pixels wide. Select a picture to enlarge it or save the original.
 2. Check **Final screen**. The quiz says “No hint found for this choice.” The failed assertion is on line 15 of [field-guide.aw](field-guide.aw).
 3. Read **Evidence**. The button uses \`moon-jelly\` on line 142 of [quiz.html](quiz.html). The hint list uses \`jellyfish\` on line 156.
-4. Choose **Passed** and expand **Recognize the octopus** to see the fourth screenshot and the correct answer. You can also open the quiz directly and try both choices.
+4. Choose **Passed** and expand **Recognize the octopus** to see the fourth screenshot and the correct answer. You can also open the quiz directly and try all three choices.
 
 ## Make both tests pass
 

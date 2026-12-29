@@ -38,7 +38,9 @@ test('the editable capture demo is portable, validates offline and never overwri
   env.AGENTSURF_NO_BROWSER = '1';
   env.AGENTSURF_FFMPEG = file('absent');
   const dir = 'sample & test';
+  env.npm_command = 'exec';
   const target = run(['--example', dir]);
+  assert.match(readFileSync(file(dir + '/studio.html'), 'utf8'), /npx --offline -y agentsurf capture index\.html --timeline take\.json --out take\.mp4/);
   assert.equal(target.directory, file(dir));
   assert.deepEqual(readdirSync(file(dir)).sort(), ['index.html', 'studio.html', 'timeline.json']);
   const args = [dir + '/index.html', '--timeline', dir + '/timeline.json', '--out', 'out/clip.mp4'];

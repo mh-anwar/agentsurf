@@ -883,7 +883,19 @@ Web fonts load alongside pictures on local pages and in programs that open a pag
 viewport, run `emulate(1440, 900); open('example.com'); shot()`. If an earlier call opened the page for text and
 skipped fonts, Chromium retries same-origin fonts with one source in readable CSS before capture or
 layout checks. It keeps unsaved edits. If fonts remain missing, the warning suggests `reload(); shot()`.
-The browser waits for fonts within the same five seconds as pictures. Video stays off.
+The browser waits for fonts within the same five seconds as pictures.
+
+Chrome blocks audio, video and caption requests by default. To check playback in a trusted
+local app, set `AGENTSURF_LOCAL_MEDIA=1` before starting agentsurf. For example, with
+`demo.html` and its media files in the current directory, run
+
+```sh
+AGENTSURF_LOCAL_MEDIA=1 agentsurf run "engine('chrome'); open('file:./demo.html'); click('Play'); js('document.querySelector(\"video\").paused')"
+```
+
+The opt-in covers the top-level page and media from its own loopback HTTP origin.
+It excludes HTTPS, subframes, remote browsers and proxies. Browser playback rules still
+apply. Screen recordings and MP4 captures do not include page sound.
 
 **`record('name')` ... `record(stop=1)`** captures the chrome page (screencast frames, at most about 10 a second,
 800 px wide, at most 30 s) and saves an animated GIF in the downloads folder, made by a small encoder in agentsurf

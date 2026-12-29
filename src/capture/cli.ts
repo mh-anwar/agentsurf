@@ -100,8 +100,9 @@ export async function captureCommand(args: string[]): Promise<number> {
       code = 1;
       const { exampleHtml, exampleTimeline } = await import('./example.ts');
       const { studioHtml } = await import('./studio.ts');
-      writeExample(dir, { 'index.html': exampleHtml, 'timeline.json': exampleTimeline, 'studio.html': studioHtml() });
-      const cli = process.env.npm_command === 'exec' ? 'npx --offline -y agentsurf' : 'agentsurf';
+      const throughNpx = process.env.npm_command === 'exec';
+      writeExample(dir, { 'index.html': exampleHtml, 'timeline.json': exampleTimeline, 'studio.html': studioHtml(throughNpx) });
+      const cli = throughNpx ? 'npx --offline -y agentsurf' : 'agentsurf';
       print({ ok: true, directory: resolve(dir) }, `Created index.html, timeline.json and studio.html in ${dir}. Open studio.html to record your own take.\n\n  cd ${shellPath(dir)}\n  ${cli} capture index.html --timeline timeline.json --out reef.mp4`);
       return 0;
     }

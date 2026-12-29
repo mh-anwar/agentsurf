@@ -33,6 +33,10 @@ Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot`
 
 ## Make your first test
 
+The starter, workshop and capture examples below require a build that includes
+`init` and `capture`. When working from a checkout, run `npm run build` and replace
+`npx -y agentsurf` with `node /absolute/path/to/dist/agentsurf.mjs`.
+
 Create an [editable example](docs/STARTER.md) with a local library page and two tests.
 One reads the opening hours. The other clicks a button and checks the JavaScript response.
 
