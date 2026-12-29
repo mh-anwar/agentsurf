@@ -70,6 +70,7 @@ jobs:
       - run: node --test --test-concurrency=4 --test-shard=${{ matrix.shard }}/8 test/*.test.ts
         env:
           CI: '' # `agentsurf test` reads it as --ci, and its own tests are about both
+          DO_NOT_TRACK: '1'
 
   package:
     name: Package on ${{ matrix.os }}, Node ${{ matrix.node }}

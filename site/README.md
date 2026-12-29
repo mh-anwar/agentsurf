@@ -23,3 +23,5 @@ The canonical site is https://agentsurf.mohammadanwar.dev/. To publish the stati
 The build embeds the root `server.json` in [ai-catalog.json](https://agentsurf.mohammadanwar.dev/ai-catalog.json)
 using the [PulseMCP directory format](https://www.pulsemcp.com/api). This describes the local npm server.
 Building the site never submits the catalog.
+
+`worker.mjs` serves the files and takes the [count of installs](../docs/TELEMETRY.md). Its table is in `counts.sql`: `wrangler d1 execute agentsurf-counts --remote --config site/wrangler.jsonc --file site/counts.sql`. `node scripts/installs.mjs` shows the totals.

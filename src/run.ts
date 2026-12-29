@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { config, parseArgs, runOptions, type Flags } from './args.ts';
 import { ask, type Lost } from './helper/client.ts';
 import { sayFailure, survivePipe } from './lastline.ts';
+import { countUse } from './telemetry.ts';
 import type { RunResult } from './types.ts';
 
 export interface Handed {
@@ -23,6 +24,7 @@ export async function quickRun(argv: string[]): Promise<Handed> {
   const program = await programOf(f);
   if (program === undefined) return { done: true, program: '' };
   survivePipe();
+  countUse('cli');
   const r = await ask(config(f), {
     session: typeof f.session === 'string' ? f.session : 'cli',
     program,
