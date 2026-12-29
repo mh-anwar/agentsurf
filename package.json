@@ -1,6 +1,6 @@
 {
   "name": "agentsurf",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "mcpName": "io.github.mh-anwar/agentsurf",
   "description": "Browser automation for AI agents with fewer tokens. Open a page, click and find the answer in one MCP call or CLI command.",
   "type": "module",
