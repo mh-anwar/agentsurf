@@ -383,6 +383,7 @@ export class RunCtx {
   acted = false;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
+  navigationTimeoutMs?: number;
   /** The whole agent program consists of text reads. */
   textReads = false;
   /** A native or interactive text read can consume a complete text-only script. */
@@ -2405,7 +2406,23 @@ const VERBS: Record<string, VerbHandler> = {
     const inspect = planned === 'pixels' || planned === 'layout' || planned === 'locator';
     const hints = quickRead ? { readyText: rc.readyText, staticRead: !rc.readyText }
       : inspect && !rc.ctx.net && !rc.ctx.emulate ? { staticRead: true } : {};
-    await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
+    // A development server may compile the page on its first request. Keep explicit timeouts.
+    const local = /^https?:$/.test(u.protocol) && /^(?:localhost\.?|127(?:\.\d+){3}|\[::1\])$/.test(u.hostname);
+    const previous = rc.ctx.timeoutMs;
+    if (local && !rc.navigationTimeoutMs && rc.rt.deps.options?.timeoutMs === undefined) {
+      const remaining = rc.since + rc.rt.opts.runTimeoutMs - Date.now();
+      rc.ctx.timeoutMs = Math.max(1, Math.min(rc.waitLeft(), remaining));
+    }
+    try {
+      await rc.navigate({ url, ...hints }, engineUrl || planned ? { from: 'chrome', planned } : words ? { passing: true } : undefined);
+    } catch (e) {
+      if (local && e instanceof AwError && e.code === 'timeout' && (!rc.ctx.signal?.aborted || rc.ctx.signal.reason?.name === 'TimeoutError')) {
+        throw new AwError('timeout', `open timed out loading ${u.host} (budget ${rc.ctx.timeoutMs} ms)`, 'check that the local server is ready. Its first request may still be compiling the page.');
+      }
+      throw e;
+    } finally {
+      rc.ctx.timeoutMs = previous;
+    }
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
     if (rc.interactive && pathOf(url).length > 1 && pathOf(rc.page.url) === '/') rc.note(`${clipUrl(url)} redirects to ${rc.page.url}: that page is not there for this visitor`);
@@ -4108,7 +4125,7 @@ export class RuntimeImpl implements Runtime {
     rec.view.seq++;
     const rc = new RunCtx(this, rec, budget, signal, ask);
     if (opts.navigationTimeoutMs && steps.length === 1 && (steps[0].verb === 'open' || steps[0].verb === 'reload')) {
-      rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
+      rc.navigationTimeoutMs = rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
     }
     rc.program = program;
     rc.since = since;
