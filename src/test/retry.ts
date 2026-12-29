@@ -8,19 +8,19 @@ import type { Failure, TestResult } from './runner.ts';
 export async function withRetries(run: () => Promise<TestResult>, retries: number, stop?: () => boolean): Promise<TestResult> {
   let r = await run();
   if (r.ok || r.skipped || retries <= 0) return r;
-  const first = r;
+  let firstFailure: Failure | undefined;
   let ms = r.ms;
   let attempt = 1;
   while (!r.ok && attempt <= retries && !stop?.()) {
+    // A later repeat can pass even if these retries all fail. Keep the final error in r.failure.
+    firstFailure ??= r.failure;
     attempt++;
     r = await run();
     ms += r.ms;
   }
   const out: TestResult = { ...r, ms, attempts: attempt };
-  if (r.ok) {
-    out.flaky = true;
-    out.firstFailure = first.failure;
-  }
+  if (firstFailure) out.firstFailure = firstFailure;
+  if (r.ok) out.flaky = true;
   return out;
 }
 
@@ -45,8 +45,9 @@ export function mergeRepeats(results: TestResult[]): TestResult[] {
     if (g) g.push(r);
     else groups.set(key(r), [r]);
   }
-  return [...groups.values()].map((g) => {
-    if (g.length === 1) return g[0];
+  return [...groups.values()].map((group) => {
+    const g = group.filter((r) => !r.skipped);
+    if (g.length <= 1) return g[0] ?? group[0];
     const failed = g.filter((r) => !r.ok);
     const rescued = g.find((r) => r.flaky);
     // the report shows the first failing run when all failed, else a passing one (a rescued run if that is all there is)
@@ -54,7 +55,8 @@ export function mergeRepeats(results: TestResult[]): TestResult[] {
     const out: TestResult = { ...shown, ms: g.reduce((n, r) => n + r.ms, 0), attempts: g.reduce((n, r) => n + (r.attempts ?? 1), 0), runs: g.length, failedRuns: failed.length };
     if (failed.length < g.length && (failed.length || rescued)) {
       out.flaky = true;
-      out.firstFailure = failed[0]?.failure ?? rescued?.firstFailure;
+      const first = g.find((r) => r.firstFailure ?? r.failure);
+      out.firstFailure = first?.firstFailure ?? first?.failure;
     }
     return out;
   });
