@@ -2616,8 +2616,13 @@ export class PageDriver {
           ended('text');
           return;
         }
-        const tick = (o.staticRead || o.readyText) && now - started < 100 ? 4 : 20;
-        await sleep(Math.min(tick, o.deadline - now));
+        const tick = Math.min(20, o.deadline - now);
+        if ((o.staticRead || o.readyText) && now - started < 100) {
+          // A renderer round trip for text may have already covered the rest of the load.
+          if (!this.loaded(Date.now())) {
+            await this.s.once('Page.frameStoppedLoading', { timeoutMs: tick, where: (p) => p.frameId === this.mainFrame }).catch(noop);
+          }
+        } else await sleep(tick);
         if (tr) waitLoad += Date.now() - now;
         continue;
       }
@@ -2640,17 +2645,10 @@ export class PageDriver {
         ended('cap');
         return;
       }
-      if (await textStill()) {
-        ended('text');
-        return;
-      }
-      const gated = gateMs > 0 && now - since >= gateMs && untouched();
-      const idle = this.netIdle(now, since);
-      // A matching page that finished loading can satisfy the caller before the general
-      // quiet window. If the hint misses, keep the usual deadline and checks.
       // Stay in the same browser identity for cookie-bound reads. A small document
-      // with no active content does not need the full script-settling window.
-      if (o.staticRead && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
+      // with no active content can pass before even walking the DOM for a text signature.
+      const staticIdle = o.staticRead ? this.netIdle(now, since) : 0;
+      if (o.staticRead && staticIdle >= goalAt && staticIdle < netQuiet && this.loadAt && !this.popupUrl) {
         goalAt = Infinity;
         const seq = this.navSeq;
         const plain = await this.look<boolean>(`document.readyState === 'complete' && document.body && !__awq.active &&
@@ -2662,10 +2660,20 @@ export class PageDriver {
           return;
         }
       }
+      if (await textStill()) {
+        ended('text');
+        return;
+      }
+      const gated = gateMs > 0 && now - since >= gateMs && untouched();
+      // Count time spent reading the text towards network quiet.
+      const idle = this.netIdle(o.readyText || o.staticRead ? Date.now() : now, since);
       if (o.readyText && idle >= goalAt && idle < netQuiet && this.loadAt && !this.popupUrl) {
-        goalAt = goalAt === 24 ? 45 : goalAt === 45 ? 85 : Infinity;
         const seq = this.navSeq;
         const sample = await this.look<string>('__awh.readySample()');
+        // An empty sample can mean a busy region or a pending render. Give it one more
+        // chance after a short client-side delay, without rescanning a settled text page.
+        if (goalAt === 85 && sample === '') goalAt = 165;
+        else goalAt = goalAt === 24 ? 45 : goalAt === 45 ? 85 : Infinity;
         const ready = typeof sample === 'string' && sample.includes(o.readyText.toLowerCase().replace(/\s+/g, ' '));
         if (ready && seq === this.navSeq && !this.loading && !this.popupUrl && this.netIdle(Date.now(), since) >= 24) {
           ended('goal');

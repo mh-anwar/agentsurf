@@ -70,6 +70,15 @@ export interface PoolHooks<T> {
 }
 
 const noop = () => {};
+const BURST_MS = 5000;
+
+interface Spare<T> {
+  ready: Promise<Slot<T> | undefined>;
+  slot?: Slot<T>;
+  variant: string;
+  keepMs?: number;
+  startedBrowser: boolean;
+}
 
 export class Pool<T> {
   readonly maxContexts: number;
@@ -102,7 +111,9 @@ export class Pool<T> {
    * Blank pages made ahead of need (prewarm): a context with its page set up and resumed at about:blank, not yet
    * anybody's. The next new session takes one instead of making its own. `slot` is set once it is ready.
    */
-  private spares: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string; keepMs?: number }[] = [];
+  private spares: Spare<T>[] = [];
+  private lastRelease = 0;
+  private spareTimer?: NodeJS.Timeout;
   /** pagePerConnection: the connections of live pages and spares */
   private conns = new Set<Browser>();
   private connIds = new WeakMap<Browser, number>();
@@ -221,11 +232,27 @@ export class Pool<T> {
   }
 
   /** Dispose the session's context now. Waits for a call in flight on that session to finish. */
-  async release(id: string): Promise<void> {
+  async release(id: string, interactive = false): Promise<void> {
     const prev = this.locks.get(id);
     if (prev) await prev.catch(noop);
     const slot = this.slots.get(id);
-    if (slot) await this.drop(slot, 'released');
+    if (!slot) return;
+    await this.drop(slot, 'released');
+    // In a burst of short interactive sessions, use the gap between them to start one
+    // blank context. Only on an idle local browser. Never recycle the old page or jar.
+    if (!interactive || this.closed || this.slots.size || this.creating || this.spares.length || this.waiters.length ||
+        slot.browser.remote || slot.browser !== this.current()) return;
+    const now = Date.now();
+    const burst = this.lastRelease > 0 && now - this.lastRelease < BURST_MS;
+    this.lastRelease = now;
+    if (!burst) return;
+    const keep = Math.min(BURST_MS, this.idleMs || Infinity, this.browserIdleMs || Infinity);
+    void this.prewarm(1, slot.variant, keep).then(() => {
+      // The regular idle sweep can be 30 s away. Give the renderer back sooner.
+      if (this.closed || !this.spares.length) return;
+      clearTimeout(this.spareTimer);
+      this.spareTimer = setTimeout(() => this.sweep(), keep + 1).unref();
+    }).catch(noop);
   }
 
   /** Mark a slot unusable (page crashed, engine gave up on it); it is disposed on the next use. */
@@ -238,6 +265,7 @@ export class Pool<T> {
     this.closed = true;
     this.closing = true;
     if (this.timer) clearInterval(this.timer);
+    clearTimeout(this.spareTimer);
     this.timer = undefined;
     for (const w of this.waiters.splice(0)) w();
     const pending = this.starting;
@@ -317,6 +345,7 @@ export class Pool<T> {
     }
     await this.wire(b);
     this.browser = b;
+    this.lastRelease = 0;
     this.emptySince = Date.now();
     this.startTimer();
     return b;
@@ -560,7 +589,7 @@ export class Pool<T> {
     // one of them instead of making a page of its own next to them
     const want = Math.min(Math.max(0, Math.floor(pages)), this.maxContexts - this.slots.size - this.creating) - this.spares.filter((sp) => sp.variant === variant).length;
     for (let i = 0; i < want; i++) {
-      const sp: { ready: Promise<Slot<T> | undefined>; slot?: Slot<T>; variant: string; keepMs?: number } = { ready: Promise.resolve(undefined), variant, keepMs };
+      const sp: Spare<T> = { ready: Promise.resolve(undefined), variant, keepMs, startedBrowser: !this.current() };
       sp.ready = this.newSlot('', Date.now() + 20_000, undefined, false, variant).then(
         async (slot) => {
           if (this.closed) {
@@ -629,6 +658,7 @@ export class Pool<T> {
 
   private async newSlot(id: string, deadline: number, adopt: string | undefined, register: boolean, variant = ''): Promise<Slot<T>> {
     await this.makeRoom(deadline);
+    if (this.closed) throw new AwError('gone', 'the browser engine is closed');
     this.creating++;
     let contextId = '';
     let sharedTarget = '';
@@ -782,7 +812,7 @@ export class Pool<T> {
     try {
       this.hooks.dispose?.(slot, reason);
     } catch {}
-    if (!this.slots.size) this.emptySince = Date.now();
+    if (slot.id && !this.slots.size) this.emptySince = Date.now();
   }
 
   private async drop(slot: Slot<T>, reason: string): Promise<void> {
@@ -823,7 +853,7 @@ export class Pool<T> {
         this.spares = this.spares.filter((x) => x !== sp);
         void this.disposeSpare(sp.slot, 'idle');
         // nobody else has a page either: the browser started for this one goes with it
-        if (sp.keepMs && !this.slots.size) this.emptySince = 0;
+        if (sp.keepMs && sp.startedBrowser && !this.slots.size) this.emptySince = 0;
       }
     }
     const b = this.browser;

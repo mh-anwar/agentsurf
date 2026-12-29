@@ -1283,7 +1283,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     },
 
     async release(sessionId: string): Promise<void> {
-      await pool.release(sessionId);
+      const interactive = driverOpts.endsWithUs && !opts.pagePerConnection && !!pool.peek(sessionId)?.ctx?.agent;
+      await pool.release(sessionId, interactive);
     },
 
     async close(): Promise<void> {
