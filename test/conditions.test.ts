@@ -84,6 +84,14 @@ describe('conditions of test files', () => {
     assert.deepEqual(planConditions(parseConditionSpec('offline cpu=2')), { start: { cpu: 2 }, offline: true });
   });
 
+  it('reads viewport dimensions in # emulate and rejects malformed sizes', () => {
+    const parse = (size: string) => parseTestFile(`# emulate: ${size} mobile=1\nopen('/')`, 'a.aw')[0].emulate;
+    for (const size of ['360x740', '360, 740', '360 × 740']) {
+      assert.deepEqual(parse(size), { width: 360, height: 740, mobile: 1 });
+    }
+    for (const size of ['360x', '360x740px', '0x740', 'width=bad height=740']) assert.throws(() => parse(size));
+  });
+
   const FILE = "# emulate: cpu=2\n## cart\n# conditions: fast; slow3g cpu=4; offline\nopen('/')\n## plain\nopen('/')\n## own\n# emulate:\nopen('/')";
 
   it('one test per condition, named', () => {

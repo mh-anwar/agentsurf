@@ -160,9 +160,18 @@ const FULL_SPEED = /^(fast|full|none|off|normal|unthrottled)$/i;
 export function parseConditionSpec(spec: string): ConditionOpts {
   const out: ConditionOpts = {};
   const rx = /\s*(?:([A-Za-z_]+)\s*=\s*)?(?:'([^']*)'|"([^"]*)"|([^\s'"]+))/y;
+  const size = /\s*(\d+)\s*[x×,]\s*(\d+)(?=\s|$)/iy;
   const text = spec.trim();
   let at = 0;
   while (at < text.length) {
+    size.lastIndex = at;
+    const dimensions = size.exec(text);
+    if (dimensions) {
+      out.width = Number(dimensions[1]);
+      out.height = Number(dimensions[2]);
+      at = size.lastIndex;
+      continue;
+    }
     rx.lastIndex = at;
     const m = rx.exec(text);
     if (!m) throw bad(`cannot read '${text.slice(at)}'`, "write options as in emulate(): slow3g cpu=4 device='iPhone 15'");
@@ -183,6 +192,11 @@ export function parseConditionSpec(spec: string): ConditionOpts {
         if (d?.name !== value.toLowerCase()) throw bad(`'${value}' is not a network speed or a device`, d ? "quote a device name: device='iPhone 15'" : (e as AwError).hint);
         out.device = value;
       }
+    }
+  }
+  for (const n of [out.width, out.height]) {
+    if (n !== undefined && (typeof n !== 'number' || !Number.isInteger(n) || n < 100 || n > 4000)) {
+      throw bad('invalid viewport size', 'use 360x740 with each dimension between 100 and 4000 pixels');
     }
   }
   withConditions({}, out);
