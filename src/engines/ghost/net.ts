@@ -2,6 +2,9 @@
 // and the engine decides here what the request is allowed to carry (cookies, SameSite, CORS)
 // before handing it to `fetch` (the default below, or one supplied by the caller).
 
+import { domainToASCII } from 'node:url';
+import { parseSetCookie } from '../../net/cookies.ts';
+import { registrable } from '../../net/psl.ts';
 import { AwError } from '../../types.ts';
 import type { CookieData, CookieJar, NavRequest, SessionCtx } from '../../types.ts';
 import { replayFetch } from '../../har.ts';
@@ -21,6 +24,10 @@ export interface GhostRequest extends NavRequest {
   site?: 'same' | 'lax' | 'none';
   /** follow redirects (default true) */
   follow?: boolean;
+  /** made by fetch(), XMLHttpRequest or a module: the rules a redirect to another origin has to follow */
+  cors?: { origin: string; mode: string; include: boolean; omit: boolean; simple?: boolean };
+  /** document that initiated the request, for redirect cookie policy */
+  initiator?: string;
   /** largest body accepted */
   maxBytes?: number;
   /** false: asked for by a page that has just opened, not by the one the agent's step acted on */
@@ -35,6 +42,8 @@ export interface GhostResponse {
   headers: Record<string, string>;
   bytes: Uint8Array;
   redirected?: boolean;
+  /** the Origin this answer was asked for with, when a redirect changed it */
+  corsOrigin?: string;
 }
 
 export type GhostFetch = (ctx: SessionCtx, req: GhostRequest) => Promise<GhostResponse>;
@@ -50,13 +59,15 @@ const ACCEPT: Record<FetchKind, string> = {
 const FORBIDDEN = /^(accept-charset|accept-encoding|access-control-request-.*|connection|content-length|cookie2?|date|dnt|expect|host|keep-alive|origin|referer|te|trailer|transfer-encoding|upgrade|via|user-agent|proxy-.*|sec-.*)$/;
 
 export function cleanHeaders(h: Record<string, string> | [string, string][] | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   if (!h) return out;
   const pairs = Array.isArray(h) ? h : Object.entries(h);
   for (const [k, v] of pairs) {
     const name = String(k).toLowerCase().trim();
     if (!/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(name) || FORBIDDEN.test(name)) continue;
-    const val = String(v).replace(/[\r\n]+/g, ' ');
+    const val = String(v);
+    if (/[\x00-\x08\x0a-\x1f\x7f\u0100-\uffff]/.test(val)) continue;
+    if (/^x-http-method(?:-override)?$|^x-method-override$/.test(name) && /(?:^|,)\s*(?:CONNECT|TRACE|TRACK)\s*(?:,|$)/i.test(val)) continue;
     out[name] = out[name] !== undefined ? out[name] + ', ' + val : val;
   }
   return out;
@@ -64,20 +75,10 @@ export function cleanHeaders(h: Record<string, string> | [string, string][] | un
 
 // ───────────── sites and cookies ─────────────
 
-/** a cheap registrable-domain guess (no public suffix list): last two labels, three for co.uk-style */
+/** Schemeful site using the same built-in suffix table as the cookie jar. */
 export function siteOf(url: string): string {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return url;
-  }
-  const host = u.hostname.replace(/\.$/, '');
-  if (/^[\d.]+$/.test(host) || host.includes(':') || !host.includes('.')) return u.protocol + '//' + host;
-  const parts = host.split('.');
-  let n = 2;
-  if (parts.length > 2 && parts[parts.length - 1].length === 2 && parts[parts.length - 2].length <= 3) n = 3;
-  return u.protocol + '//' + parts.slice(-n).join('.');
+  const u = URL.parse(url);
+  return u ? u.protocol + '//' + registrable(u.hostname.replace(/\.$/, '')) : url;
 }
 
 export const sameSite = (a: string, b: string): boolean => siteOf(a) === siteOf(b);
@@ -138,17 +139,14 @@ export function documentCookie(jar: CookieJar, url: string): string {
 
 /** a `document.cookie = v` write, applied to the jar with the rules a browser applies */
 export function applyScriptCookie(jar: CookieJar, url: string, value: string): void {
-  if (/;\s*httponly\s*(;|$)/i.test(value)) return;
-  const name = (/^\s*([^=;]*)=/.exec(value)?.[1] ?? '').trim();
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return;
-  }
-  // a script may not overwrite an HttpOnly cookie
-  const now = Date.now() / 1000;
-  if (name && jar.all().some((c) => c.name === name && c.httpOnly && cookieMatches(c, u, now))) return;
+  const cookie = parseSetCookie(value);
+  const u = URL.parse(url);
+  if (!cookie || cookie.httpOnly || !u || !/^https?:$/.test(u.protocol)) return;
+  // Use the requested cookie identity, even when its path is outside this document.
+  const host = u.hostname.replace(/\.$/, '');
+  const domain = cookie.domain ? domainToASCII(cookie.domain).replace(/\.$/, '') : host;
+  const path = cookie.path ?? (u.pathname.slice(0, u.pathname.lastIndexOf('/')) || '/');
+  if (jar.all().some((c) => c.httpOnly && c.name === cookie.name && c.path === path && (c.domain === domain || c.domain === host))) return;
   jar.setFromHeaders(url, [value]);
 }
 
@@ -203,7 +201,7 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
     let method = (req.method || 'GET').toUpperCase();
     let body = req.body;
     let ctype = req.contentType;
-    const creds = req.credentials !== false;
+    let creds = req.credentials !== false;
     const max = req.maxBytes ?? 16 << 20;
     const first = req.kind === 'document' ? (method === 'POST' ? 'submit' : 'open') : 'sub';
     const signals = [AbortSignal.timeout(Math.max(1000, Math.min(o.timeoutMs ?? 30000, ctx.timeoutMs || 30000)))];
@@ -211,6 +209,11 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
     const signal = AbortSignal.any(signals);
     let authz: string | undefined;
     let answered = false;
+    let site = req.site;
+    const { cors } = req;
+    /** what the Origin header says, once the request has left the page's own origin */
+    let corsOrigin = cors?.origin;
+    const origin = new URL(req.url).origin;
     for (let hop = 0; ; hop++) {
       let target: URL;
       try {
@@ -218,9 +221,12 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
       } catch {
         throw new AwError('bad_request', `not a URL: ${url}`);
       }
+      if (target.username || target.password) throw new AwError('bad_request', 'credentials in fetch URLs are not supported');
       if (!/^https?:$/.test(target.protocol)) throw new AwError('bad_request', `cannot fetch ${target.protocol} URLs`);
       const v = await ctx.guard.checkUrl(url, hop === 0 ? first : 'redirect');
       if (!v.ok) throw new AwError('policy', v.reason);
+      // cookies go along to the page's own origin, elsewhere only when it said so
+      if (cors) creds = !cors.omit && (cors.include || (target.origin === cors.origin && corsOrigin !== 'null'));
       // headers() of the session sit under what the page itself set on a request
       const h: Record<string, string> = {
         accept: ACCEPT[req.kind] || '*/*',
@@ -229,15 +235,21 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
         ...sessionHeaders(ctx.net),
         ...cleanHeaders(req.headers),
       };
-      if (!authz) authz = preemptiveBasic(ctx, target.origin);
+      if (target.origin !== origin) delete h.authorization;
+      if (!authz && creds) authz = preemptiveBasic(ctx, target.origin);
       if (authz && !h.authorization) h.authorization = authz;
       // headers only the engine itself may set (a page cannot): the origin, and the two lines of a CORS preflight.
       // Dropping the preflight's header list makes servers that echo it back (Supabase, many gateways) refuse.
       if (req.headers) for (const [k, val] of Object.entries(req.headers)) if (/^(origin|access-control-request-(method|headers))$/i.test(k)) h[k.toLowerCase()] = String(val);
+      if (cors && cors.mode === 'cors' && target.origin !== cors.origin) h.origin = corsOrigin!;
       if (req.referer) h.referer = req.referer;
       if (body !== undefined && body !== null && ctype) h['content-type'] = ctype;
+      if (!creds) delete h.cookie;
       if (creds) {
-        const c = cookieHeader(ctx.jar, url, req.site);
+        if (req.initiator && !sameSite(req.initiator, url)) {
+          site = req.kind === 'document' && method === 'GET' && site !== 'none' ? 'lax' : 'none';
+        }
+        const c = cookieHeader(ctx.jar, url, site);
         if (c) h.cookie = c;
       }
       let res: Response;
@@ -254,11 +266,14 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
         throw new AwError('net', `could not reach ${target.host}: ${cause}`);
       }
       if (creds) {
-        const sc = res.headers.getSetCookie();
+        const cookies = res.headers.getSetCookie();
+        const sc = site === 'none' && req.kind !== 'document'
+          ? cookies.filter((line) => parseSetCookie(line)?.sameSite === 'None')
+          : cookies;
         if (sc.length) ctx.jar.setFromHeaders(url, sc);
       }
       // auth(): answer a basic-auth challenge once. A page's own sub-requests are not asked for the password unless the origin has challenged before.
-      if (res.status === 401 && ctx.net?.auth) {
+      if (creds && res.status === 401 && ctx.net?.auth) {
         if (!authz && !answered && basicChallenge(res.headers.get('www-authenticate') ?? undefined) && (req.kind === 'document' ? mayAnswer(ctx.net, target.origin, target.origin) : !!ctx.net.auth.origins?.length && mayAnswer(ctx.net, target.origin, ''))) {
           await res.body?.cancel().catch(() => {});
           authz = basicFor(ctx, target.origin);
@@ -272,8 +287,17 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
       if (req.follow !== false && loc && [301, 302, 303, 307, 308].includes(res.status)) {
         await res.body?.cancel().catch(() => {});
         if (hop >= maxRedirects) throw new AwError('net', `too many redirects from ${req.url}`);
+        if (cors && target.origin !== cors.origin && cors.mode === 'cors' && !corsAllows(Object.fromEntries(res.headers), corsOrigin!, cors.include)) throw new AwError('net', 'blocked by CORS policy on redirect');
         const nextUrl = new URL(loc, url);
-        if (nextUrl.origin !== target.origin) authz = undefined;
+        if (nextUrl.origin !== target.origin) {
+          if (cors) {
+            if (cors.mode === 'same-origin') throw new AwError('net', 'cross-origin redirect in same-origin mode');
+            // (it would need a new preflight)
+            if (cors.mode === 'cors' && cors.simple === false) throw new AwError('net', 'a request that needs a preflight was redirected to another origin');
+            if (target.origin !== cors.origin) corsOrigin = 'null'; // a second origin does not learn who asks
+          }
+          authz = undefined;
+        }
         url = nextUrl.href;
         if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
           if (method !== 'HEAD') method = 'GET';
@@ -285,13 +309,13 @@ export function defaultFetch(o: DefaultFetchOptions = {}): GhostFetch {
       const bytes = method === 'HEAD' ? new Uint8Array(0) : await readCapped(res, max);
       const headers: Record<string, string> = {};
       res.headers.forEach((val, k) => {
-        if (k === 'set-cookie') return;
+        if (/^set-cookie2?$/.test(k)) return;
         headers[k] = headers[k] !== undefined ? headers[k] + ', ' + val : val;
       });
       // the body is already decoded
       delete headers['content-encoding'];
       delete headers['content-length'];
-      return { url, status: res.status, headers, bytes, redirected: hop > 0 };
+      return { url, status: res.status, headers, bytes, redirected: hop > 0, corsOrigin };
     }
   };
 }
@@ -302,13 +326,17 @@ const SAFE_TYPES = /^(application\/x-www-form-urlencoded|multipart\/form-data|te
 const SAFE_REQ = new Set(['accept', 'accept-language', 'content-language', 'content-type']);
 const SAFE_RES = new Set(['cache-control', 'content-language', 'content-length', 'content-type', 'expires', 'last-modified', 'pragma']);
 
+export function unsafeHeaderNames(headers: Record<string, string>): string[] {
+  return Object.entries(headers).filter(([k, v]) => {
+    if (!SAFE_REQ.has(k) || v.length > 128) return true;
+    if (k === 'accept-language' || k === 'content-language') return !/^[0-9A-Za-z *,;=.-]*$/.test(v);
+    if (/[\x00-\x08\x0a-\x1f"():<>?@\x5b-\x5d{}\x7f]/.test(v)) return true;
+    return k === 'content-type' && !SAFE_TYPES.test(v.split(';')[0].trim());
+  }).map(([k]) => k).sort();
+}
+
 export function isSimple(method: string, headers: Record<string, string>): boolean {
-  if (!['GET', 'HEAD', 'POST'].includes(method)) return false;
-  for (const [k, v] of Object.entries(headers)) {
-    if (!SAFE_REQ.has(k)) return false;
-    if (k === 'content-type' && !SAFE_TYPES.test(v.split(';')[0].trim())) return false;
-  }
-  return true;
+  return ['GET', 'HEAD', 'POST'].includes(method) && unsafeHeaderNames(headers).length === 0;
 }
 
 /** does a cross-origin response let `origin` read it? */
@@ -326,14 +354,14 @@ export function preflightAllows(headers: Record<string, string>, origin: string,
   const methods = list(headers['access-control-allow-methods']);
   if (!['GET', 'HEAD', 'POST'].includes(method) && !methods.includes(method.toLowerCase()) && !(methods.includes('*') && !creds)) return false;
   const allowed = list(headers['access-control-allow-headers']);
-  for (const h of reqHeaders) if (!SAFE_REQ.has(h) && !allowed.includes(h) && !(allowed.includes('*') && !creds)) return false;
+  for (const h of reqHeaders) if (!allowed.includes(h) && !(allowed.includes('*') && !creds)) return false;
   return true;
 }
 
 /** response headers a cross-origin page may read */
-export function exposed(headers: Record<string, string>): Record<string, string> {
+export function exposed(headers: Record<string, string>, credentials = false): Record<string, string> {
   const extra = new Set((headers['access-control-expose-headers'] || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(headers)) if (SAFE_RES.has(k) || extra.has(k) || extra.has('*')) out[k] = v;
+  for (const [k, v] of Object.entries(headers)) if (SAFE_RES.has(k) || extra.has(k) || (!credentials && extra.has('*'))) out[k] = v;
   return out;
 }

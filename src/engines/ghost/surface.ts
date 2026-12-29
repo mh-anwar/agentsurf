@@ -377,7 +377,13 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
   win.ResizeObserver = ResizeObserver;
 
   // ───────────── structured clone and message channels ─────────────
-  const clone = (value: any, seen = new Map()): any => {
+  const clone = (value: any, seen = new Map(), budget = { entries: 0, bytes: 0 }, depth = 0): any => {
+    if (++budget.entries > 1_000_000 || depth > 256) throw domErr('message is too complex', 'DataCloneError');
+    const charge = (n: number) => {
+      budget.bytes += n;
+      if (budget.bytes > 64 * 1024 * 1024) throw domErr('message is too large', 'DataCloneError');
+    };
+    if (typeof value === 'string') charge(value.length * 2);
     if (value === null || typeof value !== 'object') {
       if (typeof value === 'function' || typeof value === 'symbol') throw domErr('value could not be cloned', 'DataCloneError');
       return value;
@@ -388,19 +394,28 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
     if (tag === 'Date') return new RealDate(value.getTime());
     if (tag === 'RegExp') return new RegExp(value.source, value.flags);
     if (tag === 'Boolean' || tag === 'Number' || tag === 'String') return Object(value.valueOf());
-    if (tag === 'ArrayBuffer') return value.slice(0);
-    if (ArrayBuffer.isView(value)) return tag === 'DataView' ? new DataView((value as any).buffer.slice(0), value.byteOffset, value.byteLength) : (value as any).slice();
-    if (tag === 'Blob' || tag === 'File') return value;
+    if (tag === 'ArrayBuffer') {
+      charge(value.byteLength);
+      return value.slice(0);
+    }
+    if (ArrayBuffer.isView(value)) {
+      charge(value.byteLength);
+      return tag === 'DataView' ? new DataView(value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)) : (value as any).slice();
+    }
+    if (tag === 'Blob' || tag === 'File') {
+      charge(value.size);
+      return value;
+    }
     if (tag === 'Map') {
       out = new Map();
       seen.set(value, out);
-      for (const [k, v] of value) out.set(clone(k, seen), clone(v, seen));
+      for (const [k, v] of value) out.set(clone(k, seen, budget, depth + 1), clone(v, seen, budget, depth + 1));
       return out;
     }
     if (tag === 'Set') {
       out = new Set();
       seen.set(value, out);
-      for (const v of value) out.add(clone(v, seen));
+      for (const v of value) out.add(clone(v, seen, budget, depth + 1));
       return out;
     }
     if (tag === 'Error') {
@@ -409,15 +424,19 @@ export function installSurface(win: any, host: any, cfg: SurfaceConfig): Surface
       return out;
     }
     if (Array.isArray(value)) {
+      if (value.length > 1_000_000) throw domErr('message array is too large', 'DataCloneError');
       out = new Array(value.length);
       seen.set(value, out);
-      for (let i = 0; i < value.length; i++) if (i in value) out[i] = clone(value[i], seen);
+      for (let i = 0; i < value.length; i++) if (i in value) out[i] = clone(value[i], seen, budget, depth + 1);
       return out;
     }
     if (tag !== 'Object') throw domErr(tag + ' object could not be cloned', 'DataCloneError');
     out = {};
     seen.set(value, out);
-    for (const k of Object.keys(value)) out[k] = clone(value[k], seen);
+    for (const k of Object.keys(value)) {
+      charge(k.length * 2);
+      Object.defineProperty(out, k, { value: clone(value[k], seen, budget, depth + 1), writable: true, enumerable: true, configurable: true });
+    }
     return out;
   };
   win.structuredClone = function structuredClone(v: any) {

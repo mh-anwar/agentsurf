@@ -27,22 +27,29 @@ export function installPage(win: any, host: any, K: any): void {
   let loading = 0;
   let parsed = false;
   const early = new Map<string, any>();
+  let earlyChars = 0;
   const load = (kind: string, url: string, cb: (e: string | null, text: string, url: string, status: number) => void) => {
     const key = kind + ' ' + url;
     const e = early.get(key);
     if (!e) return host.load(kind, url, cb);
     early.delete(key);
-    if (e.got) cb.apply(null, e.got);
-    else e.cb = cb;
+    if (e.got) {
+      earlyChars -= e.got[1].length;
+      cb.apply(null, e.got);
+    } else e.cb = cb;
   };
   const fetchEarly = (kind: string, url: string) => {
     const key = kind + ' ' + url;
-    if (early.has(key)) return;
+    if (early.size >= 256 || early.has(key)) return;
     const e: any = { got: null, cb: null };
     early.set(key, e);
-    host.load(kind, url, (...got: any[]) => {
-      if (e.cb) e.cb(...got);
-      else e.got = got;
+    host.load(kind, url, (error: string | null, text: string, finalUrl: string, status: number) => {
+      if (e.cb) e.cb(error, text, finalUrl, status);
+      else if (earlyChars + text.length > 32 * 1024 * 1024) early.delete(key);
+      else {
+        earlyChars += text.length;
+        e.got = [error, text, finalUrl, status];
+      }
     });
   };
   const hold = () => {

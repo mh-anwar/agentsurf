@@ -12,6 +12,8 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 import { randomFillSync, randomUUID } from 'node:crypto';
 import { decodeHTML, decodeHTMLAttribute } from 'entities';
+import { ActError } from './actions.ts';
+import { pageErrorBridge } from './page-error.ts';
 import { bindLineage } from './clock.ts';
 import { installSurface } from './surface.ts';
 import { installEvents } from './dom/events.ts';
@@ -71,6 +73,7 @@ interface Blank {
   win: any;
   K: any;
   hooks: any;
+  safeError(e: unknown): unknown;
   bind(msg: LoadMsg, host: ViewHost): void;
 }
 
@@ -87,6 +90,8 @@ function blank(): Blank {
   let msg!: LoadMsg;
   let host!: ViewHost;
   let clock!: ViewHost['clock'];
+  const safeError = pageErrorBridge(ctx);
+  const PageSyntaxError = win.SyntaxError;
   let K: any;
 
   // ───────────── running page code ─────────────
@@ -96,13 +101,13 @@ function blank(): Blank {
     try {
       script = new vm.Script(code, { filename: file, importModuleDynamically: importer(file) });
     } catch (e: any) {
-      return failed(new win.SyntaxError(text(e)));
+      return failed(new PageSyntaxError(text(e)));
     }
     try {
       script.runInContext(ctx, { displayErrors: false, timeout: host.cpuMs });
     } catch (e: any) {
       if (e && e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') host.cpuKilled();
-      else failed(e);
+      else failed(safeError(e));
     }
   };
 
@@ -130,6 +135,7 @@ function blank(): Blank {
   const keys: CryptoKey[] = [];
   const isKey = (v: any): v is CryptoKey => v instanceof (globalThis as any).CryptoKey;
   const keyJson = (k: CryptoKey) => {
+    if (keys.length >= 2048) throw new RangeError('too many Web Crypto keys in this page');
     keys.push(k);
     const alg: any = { ...k.algorithm };
     if (alg.publicExponent) alg.publicExponent = [...alg.publicExponent];
@@ -206,7 +212,10 @@ function blank(): Blank {
     decode: (label: string, b: Uint8Array, fatal: boolean, ignoreBOM: boolean) => {
       const key = label + fatal + ignoreBOM;
       let d = decoders.get(key);
-      if (!d) decoders.set(key, (d = new TextDecoder(label, { fatal, ignoreBOM })));
+      if (!d) {
+        d = new TextDecoder(label, { fatal, ignoreBOM });
+        if (decoders.size < 128) decoders.set(key, d);
+      }
       return d.decode(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
     },
     btoa: (s: string) => Buffer.from(s, 'latin1').toString('base64'),
@@ -247,7 +256,9 @@ function blank(): Blank {
     const f = raw[k];
     api[k] = (...a: any[]) => {
       try {
-        return f(...a);
+        // Object payloads go through explicit callback adapters in this file.
+        const value = f(...a);
+        return value === null || (typeof value !== 'object' && typeof value !== 'function') ? value : undefined;
       } catch {
         return undefined;
       }
@@ -271,6 +282,7 @@ function blank(): Blank {
     win,
     K,
     hooks,
+    safeError,
     bind(m, h) {
       msg = m;
       host = h;
@@ -280,7 +292,7 @@ function blank(): Blank {
 }
 
 export function openOwn(msg: LoadMsg, host: ViewHost): View {
-  const { win, K, hooks, bind } = spare ?? blank();
+  const { win, K, hooks, safeError, bind } = spare ?? blank();
   spare = undefined;
   bind(msg, host);
   K.begin(msg.url, msg.referrer, msg.idBase);
@@ -292,15 +304,22 @@ export function openOwn(msg: LoadMsg, host: ViewHost): View {
     win,
     ctx: win,
     hooks,
-    start: () => K.start(decodeHtml(msg)),
+    start() {
+      try {
+        K.start(decodeHtml(msg));
+      } catch (e: any) {
+        if (e?.name === 'QuotaExceededError') throw new ActError('too_large', 'the page exceeded its HTML parser limits');
+        throw e;
+      }
+    },
     listens: (el) => K.listens(el),
     hover(el) {
       if (K.hovered === el) return;
       K.hovered = el;
       K.ver++;
     },
-    report: (e, url) => K.report(e, url),
-    rejected: (e) => K.rejected(e),
+    report: (e, url) => K.report(safeError(e), url),
+    rejected: (e) => K.rejected(safeError(e)),
     back() {
       if (K.at < 1) return false;
       win.history.back();
