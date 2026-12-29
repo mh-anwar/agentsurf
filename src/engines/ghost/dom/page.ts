@@ -229,8 +229,18 @@ export function installPage(win: any, host: any, K: any): void {
       soon(() => fire(el, 'load'));
     }
   };
-  K.inserted.link = linked;
+  K.inserted.link = (el: any) => {
+    K.cssVer++;
+    linked(el);
+  };
+  // a sheet is read when somebody asks for a style, but what it imports is fetched now
+  const styled = (el: any) => {
+    K.cssVer++;
+    if (el.isConnected && /@import/i.test(K.textOf(el))) K.sheetOf(el);
+  };
+  K.inserted.style = K.onChildren.style = K.onAttr.style = styled;
   K.onAttr.link = (el: any, name: string) => {
+    K.cssVer++;
     if (name === 'href' || name === 'rel' || name === 'disabled') linked(el);
   };
   K.onAttr.base = K.inserted.base = K.removed.base = () => void K.bases++;
@@ -308,6 +318,9 @@ export function installPage(win: any, host: any, K: any): void {
         return true;
       }
       return false;
+    },
+    popped(el: any) {
+      if (el[TAG] === 'style') styled(el); // its text is all there now
     },
     end() {
       parsed = true;

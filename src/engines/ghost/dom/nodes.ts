@@ -1517,6 +1517,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     set adoptedStyleSheets(l: any) {
       (this as any)[ST].adopted = [...l];
+      K.cssVer++;
       K.ver++;
     }
     elementFromPoint() {
@@ -1745,6 +1746,7 @@ export function installNodes(win: any, host: any, K: any): void {
     }
     set adoptedStyleSheets(l: any) {
       (this as any)[ST].adopted = [...l];
+      K.cssVer++;
       K.ver++;
     }
     get implementation() {

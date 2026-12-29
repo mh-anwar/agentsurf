@@ -24,6 +24,10 @@ function page(install = installCss) {
   const doc = (w.document = K.newDocument('https://example.test/'));
   const html = doc.createElement('html');
   K.append(doc, html);
+  // dom/page.ts does this on a real page
+  K.childrenChanged = (parent: any) => {
+    if (parent.localName === 'style') K.cssVer++;
+  };
   function add(tag: string, cls = '', parent = html) {
     const el = doc.createElement(tag);
     if (cls) el.className = cls;

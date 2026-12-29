@@ -2,6 +2,12 @@
 export function installCss(win: any, host: any, K: any): void {
   const { S, expose, attrOf, stateOf, err } = K;
   const words = (s: string) => s.trim().split(/\s+/);
+  /** bumped when a stylesheet comes, goes or changes: the index of rules stands while it does, whatever happens to the tree */
+  K.cssVer = 1;
+  const changedSheets = () => {
+    K.ver++;
+    K.cssVer++;
+  };
   const clean = (s: string) => s.replace(/"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\*[\s\S]*?(?:\*\/|$)/g, (m) => (m.startsWith('/*') ? '' : m));
   // Find a delimiter outside strings, functions and attribute selectors.
   function end(s: string, i: number, stops: string): number {
@@ -427,7 +433,7 @@ export function installCss(win: any, host: any, K: any): void {
     set mediaText(v: string) {
       const a = (this as any)[S.lists]();
       a.splice(0, a.length, ...split(String(v), ','));
-      K.ver++;
+      changedSheets();
     }
     appendMedium(v: string) {
       if (![...this].includes(v)) this.mediaText = [...this, v].join(',');
@@ -529,7 +535,7 @@ export function installCss(win: any, host: any, K: any): void {
     if (!i && o instanceof CSSStyleSheet) o[front].push(a[0]);
     else if (i === o[rules].length) o[rules].push(a[0]);
     else o[rules].splice(i, 0, a[0]);
-    K.ver++;
+    changedSheets();
     return i;
   }
   function removeRule(o: any, i: number) {
@@ -537,7 +543,7 @@ export function installCss(win: any, host: any, K: any): void {
     if (i >= o[rules].length) throw err('IndexSizeError', 'Rule index out of bounds');
     const [removed] = o[rules].splice(i, 1);
     removed.parentRule = removed.parentStyleSheet = null;
-    K.ver++;
+    changedSheets();
   }
   class CSSStyleRule extends CSSGroupingRule {
     type = 1;
@@ -554,7 +560,7 @@ export function installCss(win: any, host: any, K: any): void {
     set selectorText(s: string) {
       if (K.selector(String(s))) {
         this[source] = String(s);
-        K.ver++;
+        changedSheets();
       }
     }
     get style(): CSSStyleDeclaration {
@@ -594,7 +600,7 @@ export function installCss(win: any, host: any, K: any): void {
     }
     set conditionText(s: string) {
       this[source] = String(s);
-      K.ver++;
+      changedSheets();
     }
   }
   class CSSMediaRule extends CSSConditionRule {
@@ -625,6 +631,13 @@ export function installCss(win: any, host: any, K: any): void {
     }
     get cssText() {
       return '@container ' + this.conditionText + ' { ' + super.cssText + ' }';
+    }
+  }
+  class CSSScopeRule extends CSSGroupingRule {
+    start: string | null = null;
+    end: string | null = null;
+    get cssText() {
+      return '@scope' + (this.start === null ? '' : ' (' + this.start + ')') + (this.end === null ? '' : ' to (' + this.end + ')') + ' { ' + super.cssText + ' }';
     }
   }
   class CSSLayerBlockRule extends CSSGroupingRule {
@@ -681,8 +694,9 @@ export function installCss(win: any, host: any, K: any): void {
     media = media('');
     styleSheet: any = null;
     layerName: string | null = null;
+    supportsText: string | null = null;
     get cssText() {
-      return '@import url("' + this.href + '")' + (this.media.mediaText ? ' ' + this.media.mediaText : '') + ';';
+      return '@import url("' + this.href + '")' + (this.layerName === null ? '' : this.layerName ? ' layer(' + this.layerName + ')' : ' layer') + (this.supportsText === null ? '' : ' supports(' + this.supportsText + ')') + (this.media.mediaText ? ' ' + this.media.mediaText : '') + ';';
     }
   }
   class StyleSheet {
@@ -698,7 +712,7 @@ export function installCss(win: any, host: any, K: any): void {
     }
     set disabled(v: boolean) {
       this[data] = !!v;
-      K.ver++;
+      changedSheets();
     }
     get media() {
       return this[source];
@@ -749,7 +763,7 @@ export function installCss(win: any, host: any, K: any): void {
     }
     replaceSync(text: string) {
       this[rules] = parseRules(clean(String(text)), this);
-      K.ver++;
+      changedSheets();
     }
     async replace(text: string) {
       this.replaceSync(text);
@@ -769,6 +783,7 @@ export function installCss(win: any, host: any, K: any): void {
     CSSMediaRule,
     CSSSupportsRule,
     CSSContainerRule,
+    CSSScopeRule,
     CSSLayerBlockRule,
     CSSLayerStatementRule,
     CSSKeyframesRule,
@@ -788,7 +803,14 @@ export function installCss(win: any, host: any, K: any): void {
     r.href = host.url(href, String(base))?.split('\n')[0] || href;
     const layer = /^layer(?:\(([^)]*)\))?\s*/.exec(m[6]);
     if (layer) r.layerName = layer[1] || '';
-    r.media = media(m[6].slice(layer?.[0].length || 0));
+    let rest = m[6].slice(layer?.[0].length || 0);
+    if (/^supports\(/i.test(rest)) {
+      const close = end(rest, 9, ')');
+      r.supportsText = rest.slice(9, close).trim();
+      rest = rest.slice(close + 1).trim();
+      if (!supports(/^\(|^not\b|^selector\(/i.test(r.supportsText) ? r.supportsText : '(' + r.supportsText + ')')) return r;
+    }
+    r.media = media(rest);
     if (!matchesMedia(r.media.mediaText) || !host.load || !r.href) return r;
     let depth = 0;
     for (let a = sheet; a; a = a.parentStyleSheet) if (a.href === r.href || ++depth > 32) return r;
@@ -836,6 +858,18 @@ export function installCss(win: any, host: any, K: any): void {
               r.nameList = split(pre, ',');
             }
             break;
+          case 'scope': {
+            r = new CSSScopeRule();
+            let from = pre.trim();
+            if (from[0] === '(') {
+              const close = end(from, 1, ')');
+              r.start = from.slice(1, close).trim();
+              from = from.slice(close + 1).trim();
+            }
+            const to = /^to\s*\(/i.exec(from);
+            if (to) r.end = from.slice(to[0].length, end(from, to[0].length, ')')).trim();
+            break;
+          }
           case 'media':
             r = new CSSMediaRule();
             r.media = media(pre);
@@ -910,9 +944,10 @@ export function installCss(win: any, host: any, K: any): void {
     return sheet;
   }
   K.linkSheet = (el: any, css: string, url: string) => {
-    K.ver++;
+    changedSheets();
     return attach(el, css, url);
   };
+  for (const t of ['style', 'link']) K.inserted[t] = K.removed[t] = changedSheets;
   K.sheetOf = (el: any) => {
     const st = stateOf(el);
     if (el[S.tag] === 'style') {
@@ -936,13 +971,15 @@ export function installCss(win: any, host: any, K: any): void {
   K.sheetList = (root: any) => (stateOf(root).cssList ||= K.live(StyleSheetList, () => sheets(root)));
 
   // One selector index per document/shadow root. Only a matching rule needs its declarations parsed.
-  type Candidate = { sel: any; rule: CSSStyleRule; layer: number; order: number; slot?: any; cross: boolean };
+  type Candidate = { sel: any; rule: CSSStyleRule; layer: number; order: number; slot?: any; cross: boolean; scope?: Scope };
+  /** @scope (start) to (end): the rule reaches what is inside a start and not inside an end below it */
+  type Scope = { text: string; start: any[] | null; end: any[] | null; owner: any; up?: Scope };
   type Index = { ver: number; by: Map<string, Candidate[]>; props: Map<string, CSSPropertyRule> };
   const indices = new WeakMap<object, Index>();
   const unlayered = Number.MAX_SAFE_INTEGER;
   function index(root: any): Index {
     const old = indices.get(root);
-    if (old && old.ver === K.ver) return old;
+    if (old && old.ver === K.cssVer) return old;
     const by = new Map<string, Candidate[]>(),
       layers = new Map<string, number>(),
       props = new Map<string, CSSPropertyRule>();
@@ -951,11 +988,15 @@ export function installCss(win: any, host: any, K: any): void {
       if (!layers.has(name)) layers.set(name, layers.size + 1);
       return layers.get(name)!;
     }
-    function walk(list: CSSRule[], outer = '', path = '', depth = 0) {
+    function walk(list: CSSRule[], outer = '', path = '', depth = 0, scope?: Scope) {
       if (depth > 64) return;
       for (const rule of list) {
         if (rule instanceof CSSStyleRule) {
           let text = rule.selectorText;
+          if (scope && !outer) {
+            const top = scope.start ? ':is(' + scope.text + ')' : ':scope';
+            text = split(text, ',').map((s) => (/^[>+~]/.test(s) ? top + ' ' + s : s).replace(/:scope\b|&/g, () => top)).join(', ');
+          }
           if (outer) {
             const parent = ':is(' + outer + ')';
             if (text.length + parent.length * (text.split('&').length + split(text, ',').length) > 65536) continue;
@@ -971,21 +1012,26 @@ export function installCss(win: any, host: any, K: any): void {
           for (const sel of selectors) {
             let a = by.get(sel.key);
             if (!a) by.set(sel.key, (a = []));
-            a.push({ sel, rule, order: order++, layer: path ? layer(path) : unlayered, slot: slotTest, cross: /:host\b|::slotted\(/.test(text) });
+            a.push({ sel, rule, order: order++, layer: path ? layer(path) : unlayered, slot: slotTest, cross: /:host\b|::slotted\(/.test(text), scope });
           }
-          if (rule[rules].length) walk(rule[rules], text, path, depth + 1);
+          if (rule[rules].length) walk(rule[rules], text, path, depth + 1, scope);
         } else if (rule instanceof CSSLayerStatementRule) {
           for (const name of rule.nameList) layer(path + '.' + name);
         } else if (rule instanceof CSSLayerBlockRule) {
           const name = path + '.' + (rule.name || '#' + layers.size);
           layer(name);
-          walk(rule[rules], outer, name, depth + 1);
+          walk(rule[rules], outer, name, depth + 1, scope);
         } else if (rule instanceof CSSImportRule && rule.styleSheet && !rule.styleSheet.disabled && matchesMedia(rule.media.mediaText)) {
           const name = rule.layerName === null ? path : path + '.' + (rule.layerName || '#' + layers.size);
-          walk(rule.styleSheet[rules], outer, name, depth + 1);
+          walk(rule.styleSheet[rules], outer, name, depth + 1, scope);
+        } else if (rule instanceof CSSScopeRule) {
+          const start = rule.start === null ? null : K.selector(rule.start);
+          const stop = rule.end === null ? null : K.selector(rule.end.replace(/:scope\b|&/g, () => (rule.start ? ':is(' + rule.start + ')' : ':scope')));
+          if ((rule.start !== null && !start) || (rule.end !== null && !stop)) continue;
+          walk(rule[rules], outer, path, depth + 1, { text: rule.start || '', start, end: stop, owner: rule.parentStyleSheet?.ownerNode?.parentElement, up: scope });
         } else if (rule instanceof CSSPropertyRule) props.set(rule.name, rule);
         else if ((rule instanceof CSSContainerRule && matchesContainer(rule.containerQuery)) || (rule instanceof CSSMediaRule && matchesMedia(rule.conditionText)) || (rule instanceof CSSSupportsRule && supports(rule.conditionText)))
-          walk(rule[rules], outer, path, depth + 1);
+          walk(rule[rules], outer, path, depth + 1, scope);
       }
     }
     const state = stateOf(root);
@@ -993,20 +1039,29 @@ export function installCss(win: any, host: any, K: any): void {
     if (state.adopted !== state.cssAdopted)
       state.cssAdopted = state.adopted = new Proxy(state.adopted, {
         set(a, k, v) {
-          K.ver++;
+          changedSheets();
           return Reflect.set(a, k, v);
         },
         deleteProperty(a, k) {
-          K.ver++;
+          changedSheets();
           return Reflect.deleteProperty(a, k);
         },
       });
     for (const sheet of [...sheets(root), ...state.adopted]) {
       if (sheet instanceof CSSStyleSheet && !sheet.disabled && matchesMedia(sheet.media.mediaText)) walk(sheet[rules]);
     }
-    const idx = { ver: K.ver, by, props };
+    const idx = { ver: K.cssVer, by, props };
     indices.set(root, idx);
     return idx;
+  }
+  function inScope(el: any, s: Scope | undefined): boolean {
+    if (!s) return true;
+    if (!inScope(el, s.up)) return false;
+    for (let n = el; n && n.nodeType === 1; n = n[S.parent]) {
+      if (s.end?.some((x) => x.test(n, null))) return false;
+      if (s.start ? s.start.some((x) => x.test(n, null)) : n === s.owner) return true;
+    }
+    return false;
   }
   type Match = { d: Decls; spec: number; layer: number; order: number; inner: boolean };
   type Context = {
@@ -1047,7 +1102,7 @@ export function installCss(win: any, host: any, K: any): void {
       if (!a) return;
       for (const m of a) {
         const { sel, rule, layer, order } = m;
-        if (sel.pseudo !== pseudo || !sel.test(el, m.cross ? scope : null) || (m.slot && !m.slot.some((s: any) => s.test(slot, null)))) continue;
+        if (sel.pseudo !== pseudo || !sel.test(el, m.cross ? scope : null) || (m.slot && !m.slot.some((s: any) => s.test(slot, null))) || !inScope(el, m.scope)) continue;
         t.matches.push({ d: read(rule.style), spec: sel.spec, layer, order, inner: scope !== root });
       }
     }
