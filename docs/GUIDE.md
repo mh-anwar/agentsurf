@@ -495,8 +495,18 @@ try {
 ```
 
 Omit `engine` for automatic selection starting with HTTP. Only set `allowPrivate` for trusted
-local fixtures. Pass `viewport: { width: 360, height: 740 }` to set browser dimensions and
-`budget` to limit output tokens. Each session keeps its own in-memory sign-in state. Sessions
+local fixtures. Pass `viewport: { width: 360, height: 740 }` for a sized Chrome page. A named
+engine disables the other script engines for the whole pool, including explicit switches.
+HTTP remains available for networking. Missing engines fail at creation.
+
+| Engine | Use it for |
+| --- | --- |
+| `wire` | HTTP only. Scripts cannot run and a browser cannot launch. |
+| `ghost` | JavaScript and a DOM through the optional jsdom package, without a layout engine. |
+| `lightpanda` | An installed Lightpanda process. Set `AGENTSURF_LIGHTPANDA` to its executable if needed. |
+| `chrome` | Sandboxed Chrome via direct CDP for layout, pixels and full browser interaction. |
+
+Choose `budget` from 200 to 30,000 estimated output tokens. Each session keeps its own in-memory sign-in state. Sessions
 can share a browser process and run concurrently. Calls within a session run in order.
 `surf` returns text and throws on a failed step. Close individual sessions with `await member.close()`
 to release their pages early. Pool shutdown waits for queued work. Successful calls ending in `expect`
@@ -506,6 +516,15 @@ Use `pool.newSession({ storageState })` to start with an existing test account. 
 accepts cookies and per-origin local storage in the same format as a Playwright storage state
 export. It is copied in memory. Treat it as a credential and keep it out of logs and source control.
 The native API does not expose Playwright page objects or import IndexedDB.
+
+For structured results, `await session.run(program, { budget: 500, signal })` returns
+`{ ok, text, stats, images? }`. Both `run` and `surf` accept an optional AbortSignal and budget
+and accept a string or a [typed batch](STEPS.md). A failed step returns `ok: false` through
+`run` and throws through `surf`. Invalid options or a closed session reject either call.
+Check `stats.tier` for the last page engine and `stats.steps`, `stats.ms`, `stats.tokens` and
+`stats.fetches` for completed steps, elapsed time, estimated text tokens and runtime fetches.
+Fetches exclude browser subresources. Explicit `shot()` results include base64 images. Keep
+text and images from signed-in pages private.
 
 ### TypeScript tests on one live page
 

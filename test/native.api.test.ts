@@ -72,3 +72,69 @@ test('a native session restores cookies and localStorage together without a driv
   await restored.surf(`open('${site.url}'); expect('Editor')`);
   await pool.newSession().surf(`open('${site.url}'); expect('Anonymous')`);
 });
+
+test('wire-only sessions cannot launch a script engine and expose per-call costs without URL data', async t => {
+  const site = await serve({ '/': '<main>Initial note</main><script>document.querySelector("main").textContent="Updated note"</script>' });
+  t.after(site.close);
+  const pool = await createSurf({ engine: 'wire', allowPrivate: true });
+  t.after(pool.close);
+  const { run, surf } = pool.newSession();
+  const result = await run(`open('${site.url}'); expect('Initial note')`, { budget: 200 });
+  assert.equal(result.ok, true, result.text);
+  assert.equal(result.stats.tier, 'wire');
+  assert.equal(result.stats.steps, 2);
+  assert.equal(result.stats.fetches, 1);
+  assert.ok(result.stats.tokens > 0);
+  assert.ok(!('url' in result.stats));
+  assert.ok(!('images' in result));
+  for (const engine of ['chrome', 'mine', 'ghost', 'lightpanda', 'firefox', 'webkit']) {
+    const failed = await run(`engine('${engine}')`);
+    assert.equal(failed.ok, false, failed.text);
+  }
+  const missing = await run("expect('Updated note', timeout=0)");
+  assert.equal(missing.ok, false);
+  assert.equal(missing.stats.tier, 'wire');
+  await assert.rejects(surf('view()', { budget: 0 }), /budget/);
+  const cancelled = await run(`open('${site.url}/again')`, { signal: AbortSignal.abort() });
+  assert.equal(cancelled.ok, false);
+  assert.equal(site.hits.length, 1);
+  assert.match(await surf('view()'), /Initial note/);
+});
+
+test('native viewport sizing is applied on first open and screenshots are available as data', async t => {
+  if (!findBrowser()) return t.skip('Chrome unavailable');
+  const site = await serve({ '/': '<main>Ready</main><script>document.querySelector("main").textContent=innerWidth+"x"+innerHeight</script>' });
+  t.after(site.close);
+  const pool = await createSurf({ viewport: { width: 360, height: 740 }, allowPrivate: true });
+  t.after(pool.close);
+  const { run } = pool.newSession();
+  const result = await run(`open('${site.url}'); expect('360x740'); shot()`);
+  assert.ok(result.ok, result.text);
+  assert.equal(result.stats.tier, 'chrome');
+  assert.ok(result.images && result.images[0].mime.startsWith('image/'));
+  assert.ok(Buffer.from(result.images[0].data, 'base64').length > 200);
+});
+
+test('native engine and size validation rejects ambiguous requests', async () => {
+  await assert.rejects(createSurf({ engine: 'other' as 'wire' }), /engine/);
+  await assert.rejects(createSurf({ engine: 'wire', viewport: { width: 360, height: 740 } }), /Chrome/);
+  await assert.rejects(createSurf({ viewport: { width: 0, height: 740 } }), /viewport/);
+  await assert.rejects(createSurf({ allowPrivate: 'false' as unknown as boolean }), /allowPrivate/);
+  await assert.rejects(createSurf({ budget: Infinity }), /budget/);
+});
+
+for (const engine of ['ghost', 'lightpanda'] as const) {
+  test('a native ' + engine + ' script session cannot escalate to Chrome', async t => {
+    if (engine === 'lightpanda' && !(await import('../src/engines/lightpanda/binary.ts')).findLightpanda()) return t.skip('Lightpanda unavailable');
+    const site = await serve({ '/': '<main>Initial</main><script>document.querySelector("main").textContent="Rendered with script"</script>' });
+    t.after(site.close);
+    const pool = await createSurf({ engine, allowPrivate: true });
+    t.after(pool.close);
+    const { run } = pool.newSession();
+    const result = await run(`open('${site.url}'); expect('Rendered with script')`);
+    assert.ok(result.ok, result.text);
+    assert.equal(result.stats.tier, engine);
+    assert.equal((await run("engine('chrome')")).ok, false);
+    assert.equal(site.hits.filter(h => h === 'GET /').length, 1);
+  });
+}

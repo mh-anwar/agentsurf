@@ -43,7 +43,7 @@ async function run(adapter: Adapter) {
   const samples: Sample[] = [];
   try {
     const start = performance.now();
-    let session: (member: boolean) => Promise<SurfSession>;
+    let session: (member: boolean) => Promise<Pick<SurfSession, 'surf' | 'close'>>;
     let close: () => Promise<void>;
     if (adapter === 'native') {
       const { createSurf } = await import('../../src/native.ts');
