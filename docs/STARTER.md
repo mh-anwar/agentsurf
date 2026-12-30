@@ -64,3 +64,5 @@ Expect one pass, one failure and exit code 1. Open `report.html` and compare the
 phone and desktop screenshots with the final screen. The console message identifies
 a missing hint. The generated README walks through a one-line fix in `quiz.html`.
 Rerun with `--report-file after.html` to keep both reports.
+
+![The missing hint in the test report alongside phone and desktop screenshots](images/workshop.jpg)

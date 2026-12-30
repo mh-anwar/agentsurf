@@ -29,6 +29,8 @@ and tap **Sonar**. Scrub the timeline or replay the result. **Save JSON** downlo
 render. The studio contains its own copy of the original scene. Edits to
 `index.html` affect CLI renders only.
 
+![Lantern Reef studio with Boost and Sonar inputs on the timeline](images/studio.jpg)
+
 The page and timeline are editable. Run `--example "another take"` from the parent
 directory to get a clean copy. You can also point the command at your own app.
 
