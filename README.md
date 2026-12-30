@@ -128,6 +128,15 @@ On sites that let every tool in, finish rates were too close to call, and agents
 
 **Six tools on 60 easier tasks:** they all finished about the same number, and agentsurf did it with the fewest tokens, the fewest calls and the lowest cost.
 
+|  | Tasks finished | Tokens per task | Calls per task | Cost per task |
+|:--|--:|--:|--:|--:|
+| **agentsurf** | **48** | **30k** | **4** | **$0.0025** |
+| browser-use | 47 | 57k | 6 | $0.0035 |
+| Playwright MCP | 45 | 95k | 6 | $0.0049 |
+| Chrome DevTools MCP | 48 | 148k | 7 | $0.0064 |
+| Lightpanda MCP | 49 | 164k | 7 | $0.0059 |
+| agent-browser | 45 | 175k | 9 | $0.0077 |
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts for six tools: tasks passed, which is about the same for all, and tokens read per task, where agentsurf is lowest.">
