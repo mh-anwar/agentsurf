@@ -12,6 +12,7 @@ import { parseHtml } from '../src/parse.ts';
 import { createPlaywrightEngine } from '../src/engines/playwright/index.ts';
 import type { Engine, Loaded, NavRequest, SessionCtx, Tier } from '../src/types.ts';
 import { startSite, type TestSite } from './core.site.ts';
+import { serve } from './ghost.helpers.ts';
 import { cannotRun } from './xbrowser.helpers.ts';
 
 const policy = defaultPolicy('local');
@@ -98,6 +99,21 @@ for (const name of ['firefox', 'webkit'] as const) {
     });
 
     if (name === 'webkit') {
+      it('opens a gallery and follows a link before either video plays', async t => {
+        const gallery = await serve({
+          '/': `<h1>Clips</h1>
+            <video controls playsinline preload="none" poster="/one.jpg" src="/one.mp4"></video>
+            <video controls playsinline preload="none" poster="/two.jpg" src="/two.mp4"></video>
+            <a href="/quiz">Take the quiz</a>`,
+          '/quiz': '<h1>Question one</h1>',
+        });
+        t.after(() => gallery.close());
+        const r = await rt.run(fresh(), `engine('webkit'); open('${gallery.url}/'); expect('Clips'); click('Take the quiz'); expect('Question one')`);
+        assert.equal(r.ok, true, r.text);
+        assert.equal(r.stats.tier, 'webkit');
+        assert.ok(!gallery.hits.some(hit => hit.endsWith('.mp4')));
+      });
+
       it("engine('safari') is WebKit, and says so", async () => {
         const r = await rt.run(fresh(), "engine('safari')");
         assert.equal(r.ok, true, r.text);
