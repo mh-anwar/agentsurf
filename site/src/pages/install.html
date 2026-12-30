@@ -5,7 +5,7 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <div class="wrap stack prose">
 <h1>Install agentsurf</h1>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
-<p>You need Node 22.15 or newer. Chrome is optional: agentsurf uses it when a page needs a real browser, and tells the agent when it is missing.</p>
+<p>You need Node 22.15+ on the 22.x line, or Node 23.8 or newer. Chrome is optional: agentsurf uses it when a page needs a real browser, and tells the agent when it is missing.</p>
 <p>If you would rather have your agent do it, tell it: “Read <a href="../install.md" class="nowrap">agentsurf.mohammadanwar.dev/install.md</a> and set it up.”</p>
 
 <h2 id="try">Try it without changing your agent’s settings</h2>
@@ -14,6 +14,14 @@ description: One command adds agentsurf to Claude Code, Codex, Cursor, VS Code, 
 <pre class="sample" tabindex="0">{{trial.mcp}}</pre>
 
 <p>For an offline trial after the package downloads, run <code>npx -y agentsurf demo</code>. It opens a sample library and follows a link. Look for <code>Saturday 10 am to 4 pm</code>.</p>
+
+<h2 id="local-tests">Check the local engines and run two tests</h2>
+<p>With the development CLI on your path, try these commands from the same folder. The first checks that Wire can follow a link and Ghost can click a scripted button on a temporary local page.</p>
+<div class="command"><code>agentsurf doctor --check wire,ghost</code><button type="button">Copy</button></div>
+<div class="command"><code>agentsurf init</code><button type="button">Copy</button></div>
+<div class="command"><code>agentsurf test --report results agentsurf-example</code><button type="button">Copy</button></div>
+<p>Look for <strong>2 passed</strong> and open <code>results/index.html</code>. Try changing the Sunday hours in <code>agentsurf-example/library.html</code> and run the last command again. The <a href="{{repo}}/blob/main/docs/STARTER.md">starter guide</a> shows how to update the test.</p>
+<p>For a visual walkthrough, see the <a href="../capture/">local video capture preview</a>. It uses Chromium to replay timed inputs.</p>
 
 <h2>What the setup command does</h2>
 <ul>

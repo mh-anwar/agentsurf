@@ -70,7 +70,7 @@ describe('hidden text parity: chrome vs lightpanda', { skip }, () => {
   };
 
   it('both engines mark the same elements hidden and screen-reader-only', async () => {
-    const chrome = createChromeEngine({ noSandbox: true });
+    const chrome = createChromeEngine({ noSandbox: false });
     const lp = createLightpandaEngine({ bin: LP });
     engines.push(chrome, lp);
     const c = await states(chrome);

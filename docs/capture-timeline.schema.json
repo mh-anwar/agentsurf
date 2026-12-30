@@ -1,0 +1,90 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "agentsurf capture timeline",
+  "description": "List keyboard and click events in time order. Events at the same time run in array order. Capture also checks the last frame, viewport and held keys against your settings.",
+  "type": "array",
+  "maxItems": 10000,
+  "items": {
+    "title": "Input event",
+    "description": "Set an absolute time in seconds and choose one action.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["at"],
+    "properties": {
+      "at": {
+        "description": "Seconds since frame zero. The event must fall on or before the last sampled frame.",
+        "type": "number",
+        "minimum": 0,
+        "examples": [0, 0.25, 1.5]
+      },
+      "press": {
+        "description": "Press and immediately release a key.",
+        "allOf": [{ "$ref": "#/definitions/key" }],
+        "examples": ["Space", "Enter"]
+      },
+      "down": {
+        "description": "Hold a key until a matching up event or the end of capture.",
+        "allOf": [{ "$ref": "#/definitions/key" }],
+        "examples": ["ArrowRight", "Shift"]
+      },
+      "up": {
+        "description": "Release a key held by an earlier down event.",
+        "allOf": [{ "$ref": "#/definitions/key" }],
+        "examples": ["ArrowRight", "Shift"]
+      },
+      "click": {
+        "description": "Click at [x, y] in CSS pixels from the viewport's top left. Both coordinates must be inside the viewport.",
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "items": { "type": "number", "minimum": 0 },
+        "examples": [[120, 80]]
+      }
+    },
+    "oneOf": [
+      { "required": ["press"] },
+      { "required": ["down"] },
+      { "required": ["up"] },
+      { "required": ["click"] }
+    ]
+  },
+  "definitions": {
+    "key": {
+      "$comment": "The enum offers editor completions. The patterns also accept the aliases and mixed case supported by parseChord. A literal plus is valid on its own.",
+      "description": "One character or a key name. Names are case insensitive. To combine keys, hold each modifier with down and release it with up.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "anyOf": [
+        {
+          "enum": [
+            "ArrowUp", "ArrowRight", "ArrowDown", "ArrowLeft", "Space", "Enter", "Escape", "Tab",
+            "Shift", "Control", "Alt", "Meta", "Backspace", "Delete", "Insert", "Home", "End",
+            "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"
+          ]
+        },
+        { "pattern": "^(?:[\\u0000-\\uFFFF]|\\s*(?![+\\s])[\\u0000-\\uFFFF]\\s*)$" },
+        { "pattern": "^\\s*[Ff](?:0?[1-9]|1[0-2])\\s*$" },
+        { "pattern": "^\\s*(?:[Aa][Rr][Rr][Oo][Ww])?(?:[Uu][Pp]|[Dd][Oo][Ww][Nn]|[Ll][Ee][Ff][Tt]|[Rr][Ii][Gg][Hh][Tt])\\s*$" },
+        { "pattern": "^\\s*(?:[Hh][Oo][Mm][Ee]|[Ee][Nn][Dd]|[Pp](?:[Aa][Gg][Ee]|[Gg])(?:[Uu][Pp]|[Dd][Oo][Ww][Nn])|[Pp][Gg][Dd][Nn])\\s*$" },
+        { "pattern": "^\\s*(?:[Ee][Nn][Tt][Ee][Rr]|[Rr][Ee][Tt][Uu][Rr][Nn]|[Tt][Aa][Bb]|[Ee][Ss][Cc](?:[Aa][Pp][Ee])?|[Ss][Pp][Aa][Cc][Ee](?:[Bb][Aa][Rr])?)\\s*$" },
+        { "pattern": "^\\s*(?:[Bb][Aa][Cc][Kk][Ss][Pp][Aa][Cc][Ee]|[Dd][Ee][Ll](?:[Ee][Tt][Ee])?|[Ii][Nn][Ss](?:[Ee][Rr][Tt])?)\\s*$" },
+        { "pattern": "^\\s*(?:[Ss][Hh][Ii][Ff][Tt]|[Cc](?:[Tt][Rr][Ll]|[Oo][Nn][Tt][Rr][Oo][Ll])|[Aa][Ll][Tt]|[Oo][Pp][Tt](?:[Ii][Oo][Nn])?)\\s*$" },
+        { "pattern": "^\\s*(?:[Mm][Ee][Tt][Aa]|[Cc][Mm][Dd]|[Cc][Oo][Mm][Mm][Aa][Nn][Dd]|[Ww][Ii][Nn]|[Ss][Uu][Pp][Ee][Rr])\\s*$" }
+      ]
+    }
+  },
+  "examples": [
+    [
+      { "at": 0, "click": [120, 80] },
+      { "at": 0.25, "down": "ArrowRight" },
+      { "at": 0.5, "press": "Space" },
+      { "at": 1.5, "up": "ArrowRight" }
+    ],
+    [
+      { "at": 0, "down": "Shift" },
+      { "at": 0, "press": "a" },
+      { "at": 0, "up": "Shift" }
+    ]
+  ]
+}

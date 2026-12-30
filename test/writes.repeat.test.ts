@@ -11,7 +11,7 @@ import { startShop, type Shop } from '../bench/writes/site.ts';
 let shop: Shop;
 let rt: RuntimeImpl;
 let n = 0;
-const env = { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never' };
+const env = { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never' };
 const STOP = /✗ .* — not sent again: the same POST \/(?:api\/)?order went out \d+ s ago and got .*, so it may have gone through already\n/;
 
 /** one session on one page, with its own orders in the record */
@@ -27,7 +27,7 @@ function visit(engine: string, path: string) {
 
 before(async () => {
   shop = await startShop({ slowMs: 5000 });
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, env });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env });
 });
 after(async () => {
   await rt?.close();
@@ -75,7 +75,7 @@ describe('a repeat', () => {
   });
 
   it('of a consequential request: the person is told of the earlier try', async () => {
-    const own = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...env, AGENTSURF_CONFIRM: 'consequential' } });
+    const own = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env: { ...env, AGENTSURF_CONFIRM: 'consequential' } });
     const said: (string | undefined)[] = [];
     const ask = async (q: Question) => (said.push(q.said), 'yes' as const);
     for (const page of ['/form', '/app']) {

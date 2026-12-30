@@ -89,7 +89,7 @@ before(async () => {
   server = createServer((q, s) => void s.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[q.url!] ?? 'no'));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, ghost: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, ghost: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1' } });
 });
 after(async () => {
   await rt?.close();

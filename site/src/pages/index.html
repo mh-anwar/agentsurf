@@ -46,8 +46,9 @@ description: agentsurf is a web browser that Claude Code, Codex, Cursor and othe
 
 <h2>Does it need Chrome?</h2>
 <p>Not for reading. Ordinary pages come over HTTP, and pages built by JavaScript run in a small engine we wrote for this, which is in the package. Chrome gets started for screenshots, layout checks and clicking around. The <a href="{{repo}}/blob/main/docs/ARCHITECTURE.md">architecture notes</a> go into it.</p>
+<p>Try <a href="install/#local-tests">two editable tests</a> on a local library page. For a preview of video capture with Chromium and FFmpeg, see <a href="capture/">how to turn Lantern Reef into an MP4</a>.</p>
 
 <h2>Installing it</h2>
 <div class="command"><code>npx -y agentsurf setup</code><button type="button">Copy</button></div>
-<p>Setup looks for Claude Code, Codex, Cursor, VS Code, Gemini CLI and a few others, and adds itself to the ones you have. It backs up every file it touches. You need Node 22.15 or newer. The <a href="install/">install page</a> also covers doing it by hand and taking it out again.</p>
+<p>Setup looks for Claude Code, Codex, Cursor, VS Code, Gemini CLI and a few others, and adds itself to the ones you have. It backs up every file it touches. You need Node 22.15+ on the 22.x line, or Node 23.8 or newer. The <a href="install/">install page</a> also covers doing it by hand and taking it out again.</p>
 </section>

@@ -34,9 +34,10 @@ describe('engine notes', { skip: findBrowser() ? false : 'no Chromium' }, () => 
     base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
     home = mkdtempSync(join(tmpdir(), 'aw-engine-notes-'));
     rt = await createAgentsurf({
+      requireSandbox: true,
       store: 'memory:',
       atlas: false,
-      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_HOME: home, ...(LP ? { AGENTSURF_LIGHTPANDA: LP } : {}) },
+      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_HOME: home, ...(LP ? { AGENTSURF_LIGHTPANDA: LP } : {}) },
     });
   });
   after(async () => {

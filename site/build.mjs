@@ -216,6 +216,8 @@ In our WebBench run, agents using agentsurf **finished {{hard.playwright-mcp.mor
     ...HT.map((t) => { const h = H.all.tools[t]; return [t === 'agentsurf', NAMES[t], h.passed, k(h.tokens), h.calls, usd(h.cost)]; }).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
     fill('On sites that let every tool in, finish rates were too close to call, and agentsurf still read the least.', 'README hard'), '',
     fill('**Six tools on {{tasks.of}} easier tasks:** they all finished about the same number, and agentsurf did it with the fewest tokens, the fewest calls and the lowest cost.', 'README numbers'), '',
+    mdRow(['', 'Tasks finished', 'Tokens per task', 'Calls per task', 'Cost per task']), '|:--|--:|--:|--:|--:|',
+    ...byTokens.map((t) => { const h = T[t]; return [t === 'agentsurf', NAMES[t], `${h.passed}`, k(h.tokens), h.calls, usd(h.cost)]; }).map(([us, ...c]) => mdRow(us ? c.map((v) => `**${v}**`) : c)), '',
     `<picture>
   <source media="(prefers-color-scheme: dark)" srcset="${DARK}benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts for six tools: tasks passed, which is about the same for all, and tokens read per task, where agentsurf is lowest.">

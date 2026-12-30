@@ -118,6 +118,11 @@ test('help() lists topics and help(topic) shows syntax; the tool description sta
   assert.match(helpText(), /network - mock or block requests/);
   assert.match(helpText('route'), /route\('\*\/api\/cart\*', status=500/);
   assert.match(helpText('testing'), /agentsurf test/);
+  assert.match(helpText('file'), /--open-file/);
+  assert.match(helpText('fork'), /trustedTestOrigin/);
+  assert.match(helpText('doctor'), /doctor --check/);
+  assert.match(helpText('fonts'), /document\.fonts/);
+  assert.match(helpText('rehearse'), /fixtures refuse/);
   assert.match(helpText('nonsense-zzz'), /no help topic/);
   const rt = await createAgentsurf({ store: 'memory:', ghost: false, chrome: false, atlas: false });
   try {

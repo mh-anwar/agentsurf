@@ -144,6 +144,8 @@ export type PageKind = 'html' | 'json' | 'text' | 'markdown' | 'feed' | 'csv' | 
 
 export interface Page {
   url: string;
+  /** Process that served this page from disk. Absent for ordinary HTTP pages, including loopback. */
+  fileOwner?: string;
   status: number;
   title: string;
   tier: Tier;
@@ -456,6 +458,8 @@ export interface SessionCtx {
   agent?: boolean;
   /** this program takes a picture, checks layout or reads a picture (src/pictures/wanted.ts): pages it opens load theirs from the start */
   pictures?: boolean;
+  /** JavaScript in this program measures text or inspects the font set. */
+  fonts?: boolean;
   /** the step being run ("line 12: click('Pay')"): stamped on the console errors logged meanwhile */
   step?: string;
   /** the session's ledger of writes: engines report each request that changes something as it leaves, and its answer */
@@ -718,7 +722,7 @@ export interface RunOptions {
   evidence?: boolean;
 }
 
-/** One-based program step. A delayed receipt from a previous call has no current step.
+/** One-based program step. A write has no step when its source in this call is unknown.
  * Write outcomes describe transport only. They cannot verify a change in the application. */
 export type StepEvidence =
   | { step: number; kind: 'find'; match: 'all' | 'some' | 'none' | 'title'; source: 'page' | 'site-search'; truncated?: true }

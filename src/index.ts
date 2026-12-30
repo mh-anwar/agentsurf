@@ -4,7 +4,7 @@
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
-import { createRuntime, type RuntimeImpl, type RuntimeOptions } from './runtime.ts';
+import { BROWSERS, createRuntime, type RuntimeImpl, type RuntimeOptions } from './runtime.ts';
 import { deferredEngine } from './engines/deferred.ts';
 import { findDevice } from './devices.ts';
 import { createJar, createWireEngine, encodeForm } from './net/index.ts';
@@ -110,10 +110,13 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
 
   const proxy = config.proxy ?? env.AGENTSURF_PROXY ?? undefined;
   const socks = !!proxy && /^socks/i.test(proxy);
+  const ignoreHttpsErrors = config.ignoreHttpsErrors || /^(1|true|yes|on)$/i.test(env.AGENTSURF_IGNORE_HTTPS_ERRORS ?? '');
   const wire = createWireEngine({
     proxy: proxy && !socks ? proxy : undefined,
     checkAddress: policy.allowPrivate ? undefined : (ip: string) => isPublicAddress(ip),
     cache: config.cache === false ? undefined : store,
+    // Only suggest a configured browser. Don't start one or suggest a retry with validation disabled.
+    tlsBrowser: ignoreHttpsErrors ? undefined : () => browser && engines[browser] ? browser : BROWSERS.find(b => engines[b]),
   });
   const engines: Partial<Record<Tier, Engine>> & { wire: Engine } = { wire };
   /** every session's browser pages are in the user's own browser (the extension, or a shared debugging port) */
@@ -157,10 +160,11 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
       const mod = await import('./engines/chrome/index.ts');
       const isolated = mod.createChromeEngine({
         ...common,
+        localMedia: env.AGENTSURF_LOCAL_MEDIA === '1' && policy.mode === 'local' && policy.allowPrivate,
         noSandbox: config.requireSandbox ? false : undefined,
         endpoint: viaExtension ? 'extension:' : config.cdp ?? env.AGENTSURF_CDP,
         shared: viaExtension || (config.cdpShared ?? /^(1|true|yes|on)$/i.test(env.AGENTSURF_CDP_SHARED ?? '')),
-        args: config.ignoreHttpsErrors || /^(1|true|yes|on)$/i.test(env.AGENTSURF_IGNORE_HTTPS_ERRORS ?? '') ? ['--ignore-certificate-errors'] : undefined,
+        args: ignoreHttpsErrors ? ['--ignore-certificate-errors'] : undefined,
       });
       let own: Engine | undefined;
       const mine = () => (own ??= mod.createChromeEngine({ ...common, proxy: undefined, endpoint: 'extension:', shared: true }));

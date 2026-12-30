@@ -232,3 +232,30 @@ it('approval still sees every request, also those without a receipt', async () =
   for (const p of ['/counter', '/api/x', '/order']) await l.leaving(json(p, { a: 1 }), 'p');
   assert.deepEqual(seen, ['/counter', '/api/x', '/order']);
 });
+
+it('evidence keeps bounded early answers without expanding the retry history', async () => {
+  const l = new Ledger();
+  l.stopRepeats = true;
+  l.observe();
+  l.begin('p', at);
+  const first = json('/save', { item: 'first' });
+  const last = json('/save', { item: 'last' });
+  const id = (await l.leaving(first, 'p')) as number;
+  const failed = (await l.leaving(json('/save', { item: 'second' }), 'p')) as number;
+  for (let i = 0; i < 198; i++) l.answered((await l.leaving(json('/save', { item: i }), 'p')) as number, 201);
+  await l.leaving(last, 'p');
+  const state = l.state();
+  assert.equal(state.e?.length, 20);
+  l.answered(id, 500);
+  l.failed(failed, 'ERR_CONNECTION_REFUSED');
+  assert.deepEqual(l.state(), state);
+  // While the observer still has the first request, only the recent one can stop a repeat.
+  l.begin('p', at);
+  assert.equal(typeof await l.leaving(first, 'p'), 'number');
+  assert.equal(await l.leaving(last, 'p'), 'stop');
+  const changes = l.changes();
+  assert.equal(changes.length, 200);
+  assert.deepEqual(changes.slice(0, 2).map(c => c.outcome), ['unclear', 'unsent']);
+  assert.equal(changes.at(-1)?.status, undefined);
+  assert.equal(l.observing, false);
+});

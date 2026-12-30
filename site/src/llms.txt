@@ -1,6 +1,6 @@
 # agentsurf
 
-> agentsurf lets an AI agent search the web, read pages, extract rows, fill forms and test layouts. One MCP tool, `web`, runs several steps in a single call. The CLI runs the same programs. Node 22.15 or newer, MIT licence.
+> agentsurf lets an AI agent search the web, read pages, extract rows, fill forms and test layouts. One MCP tool, `web`, runs several steps in a single call. The CLI runs the same programs. Node 22.15+ on the 22.x line, or Node 23.8 or newer, MIT licence.
 
 ## First call
 
@@ -31,6 +31,12 @@ expectations and write receipts. Verify the resulting page before treating a wri
 - Extract structured data with `collect(name='link', price='money', pages=3)`. Check `coverage.complete`.
 - Check a layout with `look('example.com', widths='390,1280')`. Screenshots need Chrome.
 - Call `help()` for more steps.
+
+## Local CLI workflows (development preview)
+
+- [Check the local engines]({{site}}install/#local-tests) with `agentsurf doctor --check wire,ghost`. Add `,chrome` to check a screenshot.
+- [Create editable tests]({{repo}}/blob/main/docs/STARTER.md) with `agentsurf init`. Run `agentsurf test --report results agentsurf-example` from the same folder. Look for two passing tests and open `results/index.html`.
+- [Capture a trusted local page]({{site}}capture/). Create the example with `agentsurf capture --example reef`. Preview it with `agentsurf capture reef/index.html --timeline reef/timeline.json --still 2 --out reef.jpg`. Replace `--still 2 --out reef.jpg` with `--out reef.mp4 --report reef.html` for video and an offline contact sheet. Capture requires Chromium and MP4 export also requires FFmpeg with libx264.
 
 ## Install
 

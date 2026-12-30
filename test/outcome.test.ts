@@ -55,7 +55,7 @@ describe('action outcomes', { skip: findBrowser() ? false : 'no Chromium' }, () 
     srv = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(PAGES[q.url!.split('?')[0]!] ?? page('?'))).listen(0, '127.0.0.1');
     await new Promise((r) => srv.once('listening', r));
     base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-    rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
   });
   after(async () => {
     await rt?.close();

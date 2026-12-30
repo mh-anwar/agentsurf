@@ -15,7 +15,7 @@ In our WebBench run, agents using agentsurf **finished 29% more tasks than with 
 
 ## Try it before setup
 
-With Node 22.15 or newer, try a four-step task on a temporary local page. The demo leaves your agent settings alone.
+With Node 22.15+ (22.x) or Node 23.8 or newer, try a four-step task on a temporary local page. The demo leaves your agent settings alone.
 
 ```sh
 npx -y agentsurf demo
@@ -30,6 +30,40 @@ For a live page, try `npx -y agentsurf run "open('example.com'); find('documenta
 ```
 
 Use `npx -y agentsurf help web` for the language or `npx -y agentsurf help shot` for screenshots.
+
+## Make your first test
+
+Create an [editable example](docs/STARTER.md) with a local library page and two tests.
+One reads the opening hours. The other clicks a button and checks the JavaScript response.
+
+```sh
+npx -y agentsurf init
+npx -y agentsurf test agentsurf-example --verbose
+```
+
+Look for **2 passed**. Change the Sunday hours in `agentsurf-example/library.html` and rerun
+the tests to see the failing line. To [check your install](docs/INSTALL.md#check-it) on a temporary
+page, run `npx -y agentsurf doctor --check wire,ghost`. Add `,chrome` to check screenshots too.
+
+To review the results offline, add `--report-file results.html`. Search for a test or
+error, filter failures and open the screenshots saved by real browser tests.
+For a [guided debugging exercise](docs/STARTER.md#learn-to-diagnose-a-failure),
+`npx -y agentsurf init --workshop` creates a quiz with one deliberately failing test.
+
+## Record a local demo
+
+[Capture a trusted local page](docs/CAPTURE.md) with timed keyboard input and clicks.
+The editable example includes an offline studio for recording your own six-second take.
+
+```sh
+npx -y agentsurf capture --example
+cd agentsurf-capture
+npx -y agentsurf capture index.html --timeline timeline.json --out reef.mp4 --report reef.html
+```
+
+Open `studio.html` to rehearse or `reef.html` to review the rendered frames. MP4 needs
+sandboxed Chromium and FFmpeg with libx264. For a preview without FFmpeg, replace
+`--out reef.mp4 --report reef.html` with `--still 2 --out preview.jpg`.
 
 ## Why it's better
 
@@ -90,6 +124,15 @@ On sites that let every tool in, finish rates were too close to call, and agents
 
 **Six tools on 60 easier tasks:** they all finished about the same number, and agentsurf did it with the fewest tokens, the fewest calls and the lowest cost.
 
+|  | Tasks finished | Tokens per task | Calls per task | Cost per task |
+|:--|--:|--:|--:|--:|
+| **agentsurf** | **48** | **30k** | **4** | **$0.0025** |
+| browser-use | 47 | 57k | 6 | $0.0035 |
+| Playwright MCP | 45 | 95k | 6 | $0.0049 |
+| Chrome DevTools MCP | 48 | 148k | 7 | $0.0064 |
+| Lightpanda MCP | 49 | 164k | 7 | $0.0059 |
+| agent-browser | 45 | 175k | 9 | $0.0077 |
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/mh-anwar/agentsurf/HEAD/assets/benchmark-dark.svg">
   <img src="assets/benchmark-light.svg" width="860" alt="Two bar charts for six tools: tasks passed, which is about the same for all, and tokens read per task, where agentsurf is lowest.">
@@ -104,7 +147,7 @@ We ran both tests in December 2026 with Claude Haiku 5.5; tokens, calls and cost
 npx -y agentsurf setup
 ```
 
-It finds your coding agents, adds agentsurf to each one and backs up every file it changes. You need Node 22.15 or newer. Chrome is optional.
+It finds your coding agents, adds agentsurf to each one and backs up every file it changes. You need Node 22.15+ on the 22.x line, or Node 23.8 or newer. Chrome is optional.
 
 You can also give your agent the link to this page and say "set this up".
 
@@ -134,6 +177,9 @@ A standard install includes no Playwright packages. The [typed steps builder](do
 quotes dynamic inputs and batches a workflow into one call. Use `engine: 'wire'` for HTTP only,
 or choose `ghost`, `lightpanda` or `chrome` explicitly.
 
+For [typed results](docs/NATIVE-EVIDENCE.md), pass `{ evidence: true }` to `session.run()`
+to inspect find matches, assertions and write outcomes.
+
 This example assumes a trusted local Notes fixture.
 
 ```ts
@@ -157,6 +203,10 @@ For suites that need Playwright page handles, install `playwright-core` separate
 Use [`agentsurf/test`](docs/GUIDE.md#typescript-tests-on-one-live-page) to launch Chromium, Firefox or
 WebKit and run retrying assertions alongside agentsurf steps on one page. Each test gets an isolated context. For simpler cases,
 [`agentsurf test --from-playwright`](docs/GUIDE.md#converting-a-playwright-spec) translates a spec into a text test and flags unsupported steps.
+
+For [one account on two devices](docs/MULTI-SESSION.md), call `await fixture.fork()` after sign-in.
+For [mock checkouts and message forms](docs/LOCAL-TESTS.md), opt in to one disposable local app
+with `trustedTestOrigin`. See [typography and layout](docs/FIDELITY.md) for font checks.
 
 ## Verification
 

@@ -42,7 +42,7 @@ before(async () => {
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
 });
 
 after(async () => {
@@ -75,7 +75,7 @@ describe('chrome parity verbs', { concurrency: false }, () => {
   });
 
   it('js is refused in read-only mode', async () => {
-    const ro = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_READ_ONLY: '1', AGENTSURF_NO_SANDBOX: '1' } });
+    const ro = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_READ_ONLY: '1' } });
     try {
       const r = await ro.run('x', `open('${base}'); engine('chrome'); js('1')`);
       assert.match(r.text, /read-only/);

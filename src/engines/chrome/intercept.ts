@@ -10,8 +10,18 @@ export interface FetchPattern {
   requestStage: 'Request' | 'Response';
 }
 
-/** Always pause fonts to decide per page. Media and pings are dropped outright. */
+/** Always pause fonts and media to decide per page. Pings are dropped outright. */
 export const DROPPED_TYPES: readonly string[] = ['Font', 'Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch'];
+
+/** Local files also use HTTP, on the loopback server in localfiles.ts. No DNS lookup or private LAN addresses. */
+export function sameLocalMediaOrigin(page: string, securityOrigin: string | undefined, request: string): boolean {
+  const doc = URL.parse(page);
+  const media = URL.parse(request);
+  return !!doc && !!media && doc.protocol === 'http:' && media.protocol === 'http:' &&
+    !doc.username && !doc.password && !media.username && !media.password &&
+    /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(doc.hostname) &&
+    doc.origin === securityOrigin && media.origin === securityOrigin;
+}
 
 /** Full interception: what a page starts with (init) and what any enforcing guard keeps. */
 export const ALL_REQUESTS: readonly FetchPattern[] = [{ urlPattern: '*', requestStage: 'Request' }];

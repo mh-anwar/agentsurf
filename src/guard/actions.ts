@@ -326,6 +326,8 @@ const TOKEN_RE = /^[0-9a-f]{8}$/;
 
 const LOOPBACK = /^https?:\/\/(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?$/i;
 
+export const MOCK_APP_HINT = ' (for a disposable local mock only, use trustedTestOrigin with createSurfTest from agentsurf/test)';
+
 export class StepGate {
   private sid: string;
   private key: string;
@@ -387,7 +389,7 @@ export class StepGate {
     return {
       ok: false,
       needs: { token: this.token(s), kind: c.kind, why: `${c.why}${where}` },
-      reason: `${c.why}${where} looks like a ${c.kind} step and needs the user's approval. If the user approves, run it again preceded by confirm('${this.token(s)}'), then the same step${LOOPBACK.test(s.origin ?? '') ? ' (a script for your own local app: run it with AGENTSURF_CONFIRM=never)' : ''}`,
+      reason: `${c.why}${where} looks like a ${c.kind} step and needs the user's approval. If the user approves, run it again preceded by confirm('${this.token(s)}'), then the same step${LOOPBACK.test(s.origin ?? '') ? MOCK_APP_HINT : ''}`,
     };
   }
 

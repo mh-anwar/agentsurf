@@ -3,10 +3,11 @@
 // and a failure carries a small excerpt of the page instead of a trace.
 
 import { spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describeThrottle, planConditions, slowFactor, withConditions } from '../conditions.ts';
+import { relativePage } from '../localfiles.ts';
 import { replayFetch } from '../har.ts';
 import { createJar } from '../net/cookies.ts';
 import { parseProgram, type Arg, type Step } from '../dsl.ts';
@@ -16,7 +17,9 @@ import type { Tier } from '../types.ts';
 import { squash } from '../tree.ts';
 import { baseName, parseTestFile, type TestCase, type TestStep } from './parse.ts';
 import { compareScreenshot, SCREENSHOT } from './screenshots.ts';
-import { savedPath } from '../checks/shot.ts';
+import { fileOf } from '../checks/shot.ts';
+import { parseWidths } from '../checks/shots.ts';
+import { pictureInfo, trackFiles, type SettledFile } from '../pictures/files.ts';
 import { mergeProblems, PROBLEM_CAP } from '../engines/chrome/problems.ts';
 import { problemLines } from '../checks/index.ts';
 import { addToTotals, formatBucket, newBucket, traced, tracing } from '../trace.ts';
@@ -417,7 +420,10 @@ export function stepToSource(s: Step): string {
 }
 
 /** open('/x') against the base; anything with a scheme or a host is left alone. */
-export function resolveUrl(url: string, base?: string): string {
+export function resolveUrl(url: string, base?: string, testFile?: string): string {
+  // Explicitly local fixtures travel with the test, even when a web --base is supplied.
+  const local = testFile && relativePage(url, testFile);
+  if (local) return local;
   const relative = url.startsWith('/') || url.startsWith('?') || url.startsWith('#') || url.startsWith('.') || url === '';
   if (/^[a-z][a-z0-9+.-]*:/i.test(url) || !relative) return url;
   if (!base) throw new Error(`'${url}' is a relative address and there is no base: add "# base: http://…" to the file or pass --base`);
@@ -764,7 +770,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         else {
           step = parseProgram(st.src)[0];
           if (step.verb === 'expect' && expectMs && step.opts.timeout === undefined) step = { ...step, opts: { ...step.opts, timeout: expectMs / 1000 } };
-          if (step.verb === 'open' && typeof step.args[0] === 'string') step = { ...step, args: [withBase(step.args[0], base), ...step.args.slice(1)] };
+          if (step.verb === 'open' && typeof step.args[0] === 'string') step = { ...step, args: [withBase(step.args[0], base, tc.file), ...step.args.slice(1)] };
         }
       } catch (e) {
         await fail(st0, (e as Error).message, '');
@@ -783,15 +789,32 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
         res.steps++;
         if (!o.report) continue;
         const { attach, ...rest } = step.opts;
-        const r = await rt.run(cur, stepToSource({ ...step, opts: { ...rest, save: 1 } }), { budget: 200, signal: deadline });
-        if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
-        const from = savedPath(r.text);
-        if (!r.ok || !from || !existsSync(from)) {
-          await fail(st, r.ok ? 'the screenshot was not saved' : firstError(r.text, step.src), '');
+        let path: string | undefined;
+        try {
+          path = fileOf(step).path;
+        } catch (e) {
+          await fail(st, (e as Error).message, '');
           break;
         }
-        const file = saveShot(o.report, from, `${tc.name} ${attach}`);
-        (res.shots ??= []).push({ label: String(attach), file });
+        if ((rest.pdf !== undefined && !/^(0|no|false|off)$/i.test(String(rest.pdf))) || /\.pdf$/i.test(path ?? '')) {
+          await fail(st, 'PDFs cannot be attached to a report. Omit pdf= and use a .png screenshot, or remove attach= to save a PDF.', '');
+          break;
+        }
+        try {
+          const { r, shots } = await reportShots(rt, cur, o.report, tc.name, deadline, {
+            src: stepToSource({ ...step, opts: { ...rest, save: path ?? 1 } }),
+            label: String(attach), widths: rest.widths, path,
+          });
+          if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
+          if (!r.ok) {
+            await fail(st, firstError(r.text, step.src), '');
+            break;
+          }
+          (res.shots ??= []).push(...shots);
+        } catch (e) {
+          await fail(st, (e as Error).message, '');
+          break;
+        }
         continue;
       }
       if (step.verb === 'expect' && step.opts.same !== undefined) {
@@ -852,7 +875,7 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
       if (r.stats.tier && tiers[tiers.length - 1] !== r.stats.tier) tiers.push(r.stats.tier);
       for (const m of r.text.matchAll(/^note: (profile '.*' has no cookies for .*)$/gm)) (res.warnings ??= []).push(m[1]);
       // a step that downloaded a file: ${download.name}, ${download.path}, ${download.bytes}; expect(download='…') checks it
-      for (const m of r.text.matchAll(/downloaded (.+?): (\S+) \((\d+) bytes\)/g)) {
+      for (const m of r.text.matchAll(/downloaded ([^\r\n]+?): ([^\r\n]+?) \((\d+) bytes\)/g)) {
         vars['download.name'] = m[1];
         vars['download.path'] = m[2];
         vars['download.bytes'] = m[3];
@@ -946,9 +969,8 @@ export async function runCase(rt: RuntimeImpl, tc: TestCase, o: RunOptions, shar
     if (o.report && tiers.length && ['chrome', 'firefox', 'webkit'].includes(tiers[tiers.length - 1])) {
       // the screen as the test left it, for a person to look at afterwards
       try {
-        const r = await rt.run(cur, 'shot(full=1, save=1)', { budget: 200, signal: AbortSignal.timeout(20_000) });
-        const from = savedPath(r.text);
-        if (from && existsSync(from)) res.shot = saveShot(o.report, from, tc.name);
+        const { shots } = await reportShots(rt, cur, o.report, tc.name, AbortSignal.timeout(20_000));
+        if (shots.length) res.shot = shots[0].file;
       } catch {}
     }
     if (tc.teardown?.length) await hook(tc.teardown, 'teardown');
@@ -1025,12 +1047,42 @@ async function readMail(o: { to: string; subject?: string; waitMs: number; api?:
 
 let shotCounter = 0;
 
-/** Move a saved screenshot into the report folder under a name that says which test it is from. */
+/** Only clean up files this capture created for the report. A saved path can also refer to an older, identical file. */
+async function reportShots(
+  rt: RuntimeImpl, sid: string, dir: string, name: string, signal: AbortSignal,
+  attachment?: { src: string; label: string; widths?: Arg; path?: string },
+) {
+  const src = attachment?.src ?? 'shot(full=1, save=1)';
+  const widths = attachment?.widths;
+  const files: SettledFile[] = [];
+  try {
+    const r = await trackFiles(files, () => rt.run(sid, src, { budget: 200, signal }));
+    if (!r.ok) return { r, shots: [] };
+    const expected = widths === undefined || /^(now|current)$/i.test(String(widths)) ? 1 : parseWidths(widths).length;
+    if (files.length !== expected) throw new Error('the screenshot was not saved');
+    const shots = files.map(({ path }) => {
+      let label = attachment?.label ?? '';
+      if (widths !== undefined) {
+        const { w, h } = pictureInfo(readFileSync(path));
+        if (w && h) label += ` (${w}x${h})`;
+      }
+      return { label, file: saveShot(dir, path, attachment ? `${name} ${label}` : name) };
+    });
+    return { r, shots };
+  } finally {
+    if (attachment?.path === undefined) {
+      for (const file of files) if (!file.had) rmSync(file.path, { force: true });
+    }
+  }
+}
+
+/** Copy a saved screenshot into the report folder under a name that says which test it is from. */
 function saveShot(dir: string, from: string, label: string): string {
   mkdirSync(dir, { recursive: true });
+  // Parameterized test names can contain URLs. Keep credentials and URL parameters out of filenames too.
+  if (/[?#@&]/.test(label)) label = 'screenshot';
   const name = `${String(++shotCounter).padStart(3, '0')}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'test'}${extname(from) || '.jpg'}`;
-  copyFileSync(from, join(dir, name));
-  rmSync(from, { force: true });
+  copyFileSync(from, join(dir, name), constants.COPYFILE_EXCL);
   return name;
 }
 
@@ -1439,7 +1491,7 @@ export async function runAll(rt: RuntimeImpl, cases: TestCase[], o: RunOptions, 
  * become the control's visible label, URLs under the base become relative. The recording is
  * replayed once in a fresh session; a program that does not pass again is not worth saving.
  */
-export async function recordCase(rt: RuntimeImpl, name: string, program: string, o: RunOptions & { profile?: string }): Promise<{ ok: boolean; text?: string; message?: string; result?: TestResult }> {
+export async function recordCase(rt: RuntimeImpl, name: string, program: string, o: RunOptions & { profile?: string; file?: string }): Promise<{ ok: boolean; text?: string; message?: string; result?: TestResult }> {
   const sid = `aw-rec-${process.pid}-${++sessionCounter}`;
   const base = o.base;
   const out: string[] = [];
@@ -1460,7 +1512,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
         portable.args[0] = base && abs.startsWith(new URL(base).origin) ? abs.slice(new URL(base).origin.length) || '/' : abs;
       }
       const run = { ...portable, args: [...portable.args] };
-      if (run.verb === 'open' && typeof run.args[0] === 'string') run.args[0] = withBase(run.args[0], base);
+      if (run.verb === 'open' && typeof run.args[0] === 'string') run.args[0] = withBase(run.args[0], base, o.file ?? 'recording.aw');
       const r = await rt.run(sid, stepToSource(run), { budget: o.excerptTokens });
       if (!r.ok) return { ok: false, message: `${step.src}: ${firstError(r.text, stepToSource(run))}` };
       if (pre && si === 0) continue; // the header carries it
@@ -1476,7 +1528,7 @@ export async function recordCase(rt: RuntimeImpl, name: string, program: string,
   if (o.profile) text += `# profile: ${o.profile}\n`;
   text += '\n' + body.join('\n') + '\n';
   // replay in a fresh session: a recording that does not pass again is not worth saving
-  const [tc] = parseTestFile(text, 'recording.aw');
+  const [tc] = parseTestFile(text, o.file ?? 'recording.aw');
   if (tc) {
     const again = await runCase(rt, tc, { ...o, update: false, ci: false });
     if (!again.ok) return { ok: false, message: `the recording does not pass when replayed: line ${again.failure?.line} ${again.failure?.step} — ${again.failure?.message}`, result: again };

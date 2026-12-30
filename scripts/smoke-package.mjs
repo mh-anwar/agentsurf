@@ -82,6 +82,9 @@ try {
     assert.equal(result.ok, true, result.text);
     assert.equal(result.text, 'ok');
     assert.equal(result.stats.tier, 'wire');
+    const checked = await session.run(steps().expectText('It works from a clean machine'), { evidence: true });
+    assert.ok(checked.evidence?.some(e => e.kind === 'expect' && e.passed && e.step === 1));
+    assert.equal('evidence' in result, false);
     const child = await session.fork();
     assert.equal((await child.run('view()')).ok, false);
   } finally {
@@ -140,6 +143,28 @@ try {
   assert.equal(demo.ok, true);
   assert.match(demo.text, /Saturday 10 am to 4 pm/);
   console.log(`local demo: ${demo.stats.steps} steps, ${demo.stats.fetches} fetches, ${demo.stats.ms} ms`);
+
+  // Exercise the published starter without any dev dependencies, browsers or project setup.
+  const cli = join(lean, 'node_modules', 'agentsurf', 'dist', 'agentsurf.mjs');
+  const local = (...args) => execFileSync(process.execPath, [cli, ...args], { cwd: lean, env, encoding: 'utf8' });
+  const doctor = JSON.parse(local('doctor', '--check', 'wire,ghost', '--no-browser', '--json'));
+  assert.equal(doctor.ok, true);
+  assert.equal(doctor.network, 'skipped');
+  assert.deepEqual(doctor.engines.filter(row => row.check?.ok).map(row => row.engine), ['wire', 'ghost']);
+  local('init', 'Library example');
+  assert.match(local('test', 'Library example', '--no-browser', '--no-exec'), /2 passed/);
+  assert.match(local('run', '--open-file', join('Library example', 'library.html'), "expect('Sunday closed')"), /ok/);
+  local('init', '--workshop', 'Field guide');
+  assert.match(readFileSync(join(lean, 'Field guide', 'field-guide.aw'), 'utf8'), /Moon jelly/);
+  local('capture', '--example', 'Reef demo');
+  assert.match(readFileSync(join(lean, 'Reef demo', 'studio.html'), 'utf8'), /Record take/);
+  const plan = JSON.parse(local('capture', 'Reef demo/index.html', '--timeline', 'Reef demo/timeline.json',
+    '--out', 'reef.mp4', '--dry-run', '--json'));
+  assert.equal(plan.frames, 144);
+  assert.equal(plan.events, 6);
+  assert.equal(existsSync(join(lean, 'reef.mp4')), false);
+  assert.equal(JSON.parse(local('capture', '--schema')).type, 'array');
+  console.log('Minimal package passed diagnostics, starter tests, a temporary file session and offline capture planning');
 
   mkdirSync(join(home, '.cursor'));
   mkdirSync(join(home, '.codex'));

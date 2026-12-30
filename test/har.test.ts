@@ -33,7 +33,7 @@ let dir = '';
 let up = true;
 let hits = 0;
 let cart = 0;
-const env = () => ({ ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never', AGENTSURF_SECRET_PIN: 'pin-9731-x', AGENTSURF_SECRET_PIN_ORIGINS: base });
+const env = () => ({ ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: dir, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'never', AGENTSURF_SECRET_PIN: 'pin-9731-x', AGENTSURF_SECRET_PIN_ORIGINS: base });
 
 async function site(q: IncomingMessage, s: ServerResponse): Promise<void> {
   hits++;
@@ -205,7 +205,7 @@ describe('wire and ghost', { concurrency: false }, () => {
 describe('chrome', { concurrency: false }, () => {
   let rt: Awaited<ReturnType<typeof createAgentsurf>>;
   before(async () => {
-    rt = await createAgentsurf({ store: 'memory:', ghost: false, env: env() });
+    rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: env() });
   });
   after(() => rt.close());
   const go = (s: string, p: string) => rt.run(s, p).then((r) => r.text);
@@ -295,7 +295,7 @@ describe('agentsurf test --har', { concurrency: false }, () => {
     const run = async (...args: string[]) => {
       let out = '';
       const old = { ...process.env };
-      Object.assign(process.env, { AGENTSURF_NO_SANDBOX: '1', AGENTSURF_TEST_MEMORY: '0' });
+      process.env.AGENTSURF_TEST_MEMORY = '0';
       try {
         const code = await testCommand([aw, '--workers', '1', '--quiet', ...args], { out: (s) => (out += s + '\n'), err: (s) => (out += s + '\n') });
         return { code, out };

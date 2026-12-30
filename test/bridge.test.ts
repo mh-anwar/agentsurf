@@ -69,7 +69,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     const bg = join(ext, 'background.js');
     // the person pastes the pairing code into the popup once; here it is the extension's default
     writeFileSync(bg, readFileSync(bg, 'utf8').replace('const DEFAULT_PORT = 4466;', `const DEFAULT_PORT = ${hub.port};`).replace("const DEFAULT_CODE = '';", `const DEFAULT_CODE = '${hub.pairCode}';`));
-    child = spawn(exe!, ['--headless=new', '--no-sandbox', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, 'about:blank'], { stdio: 'ignore', detached: true });
+    child = spawn(exe!, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--no-first-run', `--disable-extensions-except=${ext}`, `--load-extension=${ext}`, 'about:blank'], { stdio: 'ignore', detached: true });
     await waitFor('the browser to publish its port', () => {
       try {
         debugPort = readFileSync(join(dir, 'profile', 'DevToolsActivePort'), 'utf8').split('\n')[0];
@@ -150,7 +150,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       const mine = await rt.run('mine', `engine('mine'); open('${base}/who'); click('Press me')`);
       assert.ok(mine.ok, mine.text);
@@ -214,7 +214,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       const refused = await rt.run('iso', "tab('shared')");
       assert.ok(!refused.ok);
@@ -277,7 +277,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     process.env.AGENTSURF_EXTENSION_PORT = String(hub.port);
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = (() => true) as any;
-    const rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
+    const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
       await say({ type: 'mode', mode: 'ask' });
       const first = await rt.run('perm', `engine('mine'); open('${base}/who')`);

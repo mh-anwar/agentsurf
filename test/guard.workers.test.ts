@@ -140,7 +140,7 @@ describe('shared and service workers under the guard: chrome', { concurrency: fa
     home = await site({ '/': PAGE, '/sw.js': SW, '/shared.js': SHARED, '/importing.js': IMPORTING });
     other = await site();
     refused = await site();
-    e = createChromeEngine({ noSandbox: true });
+    e = createChromeEngine({ noSandbox: false });
   });
   after(async () => {
     await e?.close();

@@ -15,7 +15,7 @@ import { hash } from '../../tree.ts';
 import { AwError, type CookieData, type Emulation, type EngineCaps, type ErrCode, type FetchedDoc, type SessionCtx, type Verdict } from '../../types.ts';
 import { VERSION } from '../../version.ts';
 import { isContextLost, type Cdp, type CdpSession } from './cdp.ts';
-import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts } from './intercept.ts';
+import { ALL_REQUESTS, ALL_RESPONSES, blockedUrls, DOCUMENT_RESPONSES, fetchPatterns, guardChecksSubresources, hasExoticHosts, sameLocalMediaOrigin } from './intercept.ts';
 import { fencedRules, wsGateSource, wsHttpUrl, wsOriginPattern, wsRules, type NetCond } from './wsgate.ts';
 import { failureOf, harBody, harCovers, lookup, maskRow, maskUrl, MAX_HAR_BODY, missText, record, track, type HarAnswer } from '../../har.ts';
 import { basicFor, buildHar, cdpPermissions, mayAnswer, matchRoute, mockResponse, rememberChallenge, takeRoute, untakeRoute, wouldTake, type HarRow } from '../../netcontrol.ts';
@@ -30,13 +30,14 @@ import { toolsEvent } from '../../webmcpline.ts';
 import { retryFonts } from './fonts.ts';
 import { installWaiter } from './waiter.ts';
 import { isWrite, riskyGet, type Leaving } from '../../writes/index.ts';
-import { CANVAS_NOTE, FONT_NOTE, blankSized, loadPictures, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
+import { CANVAS_NOTE, blankSized, fontNote, picturesExprForCapture, waitForFonts, localHost, missingNote, PICTURES_MS, unmarkPicture, type PicturesReport, type PicturesWanted } from '../pictures.ts';
 
 export const WORLD = 'agentsurf';
 /** a request waits this long for the user's approval, then it is given up */
 const HOLD_MS = 10 * 60_000;
 
 export interface DriverOptions {
+  localMedia?: boolean;
   viewport: { width: number; height: number };
   images: boolean;
   /** pages on this machine and private addresses have their pictures from the start */
@@ -153,6 +154,7 @@ interface NetRow {
 }
 
 interface DocInfo {
+  securityOrigin?: string;
   status: number;
   mime: string;
   headers: Record<string, string>;
@@ -165,7 +167,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const oneLine = (s: unknown) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-const BLOCKED_TYPES = new Set(['Media', 'TextTrack', 'Ping', 'CSPViolationReport', 'Prefetch']);
+const BLOCKED_TYPES = new Set(['Ping', 'CSPViolationReport', 'Prefetch']);
 /** request kinds that never stop on their own and so cannot hold up "network quiet" */
 const STREAMING = new Set(['EventSource', 'WebSocket', 'Ping', 'Media']);
 /** requests whose answer adds nothing to read (PageDriver.textDue) */
@@ -281,7 +283,7 @@ export class PageDriver {
   doc: DocInfo = { status: 0, mime: '', headers: {}, method: 'GET', requestId: '' };
 
   // network
-  private inflight = new Map<string, { t: number; type: string; loader: string; url: string }>();
+  private inflight = new Map<string, { t: number; type: string; loader: string; url: string; action?: number }>();
   private lastNet = 0;
   /** the same without what frames of other sites asked for (foreign) */
   private lastOwnNet = 0;
@@ -380,6 +382,7 @@ export class PageDriver {
   private undecided = 0;
   /** a screenshot or a layout check wants this document's pictures: from now on they are fetched */
   private picturesOn = false;
+  private fontsOn = false;
   private skippedFonts = this.skipped.fonts;
   /** frames a background was put on for a screenshot (restorePictures takes it off) */
   private styledFrames: string[] = [];
@@ -548,6 +551,7 @@ export class PageDriver {
       this.markedAsks.clear();
       this.markedCame.clear();
       this.picturesOn = false;
+      this.fontsOn = false;
       this.harMissed = 0;
       for (const [id, r] of this.netLog) if (r.type !== 'Document' || id !== f.loaderId) this.netLog.delete(id);
       this.unlogged = { n: 0, bytes: 0 };
@@ -556,6 +560,7 @@ export class PageDriver {
       this.loadAt = 0;
       const res = this.responses.get(f.loaderId);
       this.doc = {
+        securityOrigin: f.securityOrigin,
         status: res ? res.status : 0,
         mime: this.pdf?.id === f.loaderId ? 'application/pdf' : (res ? res.mime : String(f.mimeType ?? '')).toLowerCase(),
         headers: res ? res.headers : {},
@@ -716,6 +721,8 @@ export class PageDriver {
       this.lastNet = now;
       if (!this.foreignLoaders.has(String(p.loaderId ?? ''))) this.lastOwnNet = now;
       this.inflight.set(p.requestId, { t: now, type, loader: String(p.loaderId ?? ''), url: String(p.request?.url ?? '') });
+      const click = this.clickWrites;
+      if (click && click.action === this.ctx?.writes?.lastAction && click.ids.length < 200 && main(p.frameId) && !p.redirectResponse && isWrite(p.request?.method ?? 'GET')) click.ids.push(p.requestId);
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
       if (this.netLog.size < 400 && !p.redirectResponse) {
         this.netLog.set(p.requestId, {
@@ -888,13 +895,14 @@ export class PageDriver {
           await s.send('Fetch.fulfillRequest', { requestId: id, ...blankImage(p.request?.headers?.Origin) }).catch(noop);
           return;
         }
-        if (type === 'Font' && (this.opts.lightpanda || !(await this.pictureWanted()))) {
+        if (type === 'Font' && (this.opts.lightpanda || (!this.ctx?.fonts && !(await this.pictureWanted()) && !this.fontsOn))) {
           this.skipped.skip(type, url, p.frameId, p.networkId, this.inflight.get(p.networkId)?.loader);
           this.counters.blocked++;
           await fail();
           return;
         }
-        if (BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
+        const blockMedia = (type === 'Media' || type === 'TextTrack') && (!this.opts.localMedia || !(await this.localMediaRequest(p, s)));
+        if (blockMedia || BLOCKED_TYPES.has(type) || (type === 'Image' && this.opts.lightpanda && !this.opts.images)) {
           this.counters.blocked++;
           await fail();
           return;
@@ -1020,8 +1028,10 @@ export class PageDriver {
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
     if (!this.ctx?.writes || !(isWrite(method) || ((riskyGet(String(q.url)) || (this.ctx.writes.strict && /^(?:Document|XHR|Fetch)$/.test(String(p.resourceType)))) && !p.redirectedRequestId)) || this.writeIds.has(net)) return 'go';
     const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', frame: p.resourceType === 'Document' && p.frameId !== this.mainFrame, own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
-    if (o) w.body = o.body;
-    else Object.assign(w, await this.bodyOf(p, s));
+    if (o) {
+      w.body = o.body;
+      w.direct = true;
+    } else Object.assign(w, await this.bodyOf(p, s));
     const nav = p.resourceType === 'Document';
     if (this.pressed && w.own) {
       if (!this.pressed.label) await sleep(20); // told over another way than the request: it may be a moment behind
@@ -1040,8 +1050,17 @@ export class PageDriver {
       return 'hold';
     }
     if (net) {
-      if (this.writeIds.size > 200) this.writeIds.clear();
+      // Keep pending responses across bookkeeping rollover. Retain recent completed IDs
+      // until their click markers have had a chance to arrive, even on a busy page.
+      if (this.writeIds.size >= 200) {
+        for (const old of this.writeIds.keys()) {
+          if (!this.inflight.has(old)) this.writeIds.delete(old);
+          if (this.writeIds.size < 200) break;
+        }
+      }
       this.writeIds.set(net, id);
+      const action = this.inflight.get(net)?.action;
+      if (action !== undefined) this.ctx.writes.attribute(id, action);
     }
     return 'go';
   }
@@ -1087,6 +1106,9 @@ export class PageDriver {
       // (in the ledger now; one that belongs to something else is held again)
       const go = await this.leaves(h.p, h.s);
       if (go === 'go') {
+        // The current confirmation explicitly released this request.
+        const ledger = this.ctx?.writes;
+        if (ledger?.observing) ledger.attribute(this.writeIds.get(String(h.p.networkId)), ledger.lastAction);
         // (its answer is waited for again)
         if (h.row) this.inflight.set(String(h.p.networkId), { ...h.row, t: Date.now() });
         await h.s.send('Fetch.continueRequest', { requestId: h.p.requestId }).catch(() => {
@@ -1110,6 +1132,47 @@ export class PageDriver {
     clearTimeout(this.heldTimer);
     this.heldTimer = undefined;
     await Promise.all(this.held.splice(0).filter((h) => !h.nav && !h.dead).map((h) => h.s.send('Fetch.failRequest', { requestId: h.p.requestId, errorReason: 'Aborted' }).catch(noop)));
+  }
+
+  private clickBinding = '';
+  private clickWrites?: { action: number; ids: string[] };
+
+  /** Bracket the next trusted click in the isolated world. A timer can still have user activation
+   * after a different step starts. Only attribute requests between capture and bubble, and only
+   * if both markers arrive. Missing markers (e.g. stopPropagation) leave the receipt unnumbered. */
+  async watchClickWrites(): Promise<void> {
+    const ledger = this.ctx?.writes;
+    if (!ledger?.observing || this.opts.lightpanda || this.opts.shared) return;
+    if (!this.clickBinding) {
+      const name = this.probeName + 'w';
+      await this.s.send('Runtime.addBinding', { name, executionContextName: WORLD }, 1000);
+      this.clickBinding = name;
+      this.s.on('Runtime.bindingCalled', (p) => {
+        if (p.name !== this.clickBinding || p.executionContextId !== this.isoCtx) return;
+        const l = this.ctx?.writes;
+        const click = this.clickWrites;
+        this.clickWrites = undefined;
+        if (!l?.observing) return;
+        if (p.payload === String(l.lastAction)) this.clickWrites = { action: l.lastAction, ids: [] };
+        if (p.payload !== 'end' || click?.action !== l.lastAction) return;
+        // Fetch.requestPaused and the marker can arrive in either order.
+        for (const net of click.ids) {
+          const row = this.inflight.get(net);
+          if (row) row.action = click.action;
+          l.attribute(this.writeIds.get(net), click.action);
+        }
+      });
+    }
+    await this.run(`(()=>{
+      self.__awClick?.abort();
+      const signal=(self.__awClick=new AbortController()).signal;
+      const mark=self[${JSON.stringify(this.clickBinding)}];
+      addEventListener('click',e=>{
+        if(!e.isTrusted)return;
+        mark('${ledger.lastAction}');
+        addEventListener('click',end=>{if(end===e)mark('end')},{once:true,signal});
+      },{capture:true,once:true,signal});
+    })()`, { timeoutMs: 1000 });
   }
 
   /** the control a script of the agent pressed last, by name; undefined outside a js() step */
@@ -1157,6 +1220,22 @@ export class PageDriver {
     else this.ctx?.writes?.failed(id, end);
   }
 
+  /** Only the committed main document, never a worker, subframe or a request left over from another navigation. */
+  private async localMediaRequest(p: any, s: CdpSession): Promise<boolean> {
+    if (s !== this.s || !p.frameId || p.frameId !== this.mainFrame || !p.networkId || p.request?.method !== 'GET') return false;
+    const url = p.request.url;
+    // Fetch can pause before Network supplies the loader or Page reports the commit. Redirects reuse the network id.
+    if (this.inflight.get(p.networkId)?.url !== url) {
+      await s.once('Network.requestWillBeSent', { timeoutMs: 500, where: q => q.requestId === p.networkId && q.request?.url === url }).catch(noop);
+    }
+    const row = this.inflight.get(p.networkId);
+    if (!row?.loader || row.url !== url) return false;
+    if (row.loader !== this.doc.requestId) {
+      await s.once('Page.frameNavigated', { timeoutMs: 500, where: q => q.frame?.id === p.frameId && q.frame.loaderId === row.loader }).catch(noop);
+    }
+    return p.frameId === this.mainFrame && row.loader === this.doc.requestId && sameLocalMediaOrigin(this.url, this.doc.securityOrigin, url);
+  }
+
   /** Are this document's pictures fetched? On this machine and private addresses always; elsewhere when a step needs them. */
   private wantsPictures(): boolean | Promise<boolean> {
     if (this.opts.images || this.picturesOn || this.ctx?.pictures) return true;
@@ -1201,15 +1280,36 @@ export class PageDriver {
 
   // ───────────────────────────── pictures (../pictures.ts) ─────────────────────────────
 
+  /** Recover skipped faces once in the live document, then wait for the active face on each measurement. */
+  private async visual<T extends Pick<PicturesReport, 'fonts'>>(expression: string): Promise<T | undefined> {
+    const seq = this.docSeq;
+    const retry = !this.fontsOn && this.skippedFonts.size > 0;
+    this.fontsOn = true;
+    const wrapped = retry ? `(async()=>{
+      const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
+      const report = await ${expression};
+      report.retried = retried;
+      return report;
+    })()` : expression;
+    const r = await this.inFrame<T & { retried?: boolean }>(this.mainFrame, wrapped).catch(() => undefined);
+    if (r?.retried && seq === this.docSeq) this.skippedFonts.clear();
+    const note = fontNote(r?.fonts, this.skippedFonts.size > 0);
+    if (note) this.warn(note);
+    return r;
+  }
+
+  async waitFonts(): Promise<void> {
+    if (this.opts.lightpanda) return;
+    await this.visual(`(async()=>({fonts: await (${waitForFonts.toString()})(self,${PICTURES_MS})}))()`);
+  }
+
   /**
    * Fetch the blocked pictures in `box` (page coordinates; none: the whole page) and wait for them and for the ones still
    * on their way. Backgrounds (css) stay on the page until restorePictures().
    */
   async showPictures(o: Pick<PicturesWanted, 'box' | 'max'> & { css?: boolean } = {}): Promise<PicturesReport> {
-    const none: PicturesReport & { fontsReady?: boolean } = { missing: [], canvas: false, styled: [] };
+    const none: PicturesReport = { missing: [], canvas: false, styled: [] };
     if (this.opts.lightpanda) return none;
-    const retry = !this.picturesOn && this.skippedFonts.size > 0;
-    const seq = this.docSeq;
     this.picturesOn = true;
     const failed: string[] = [];
     for (const r of this.netLog.values()) if (r.type === 'Image' && !r.ours && (r.failed || (r.status >= 400 && !/^image\//i.test(r.mime ?? '')))) failed.push(r.url);
@@ -1225,16 +1325,8 @@ export class PageDriver {
         const box = main ? o.box : await this.frameView(frame, o.box);
         if (!main && !box) return none;
         const want: PicturesWanted = { ...o, css, box, blank, failed, ms: PICTURES_MS };
-        const load = `(${loadPictures.toString()})(self,${JSON.stringify(want)})`;
-        const restore = main && retry;
-        const expression = restore ? `(async()=>{
-          const retried = (${retryFonts.toString()})(self,${JSON.stringify([...this.skippedFonts])});
-          const report = await ${load};
-          report.fontsReady = retried && [...document.fonts].every(f=>f.status !== 'error' && f.status !== 'loading');
-          return report;
-        })()` : load;
-        const r = await this.inFrame<typeof none>(frame, expression).catch(() => none);
-        if (restore && r.fontsReady && seq === this.docSeq) this.skippedFonts.clear();
+        const load = picturesExprForCapture(want);
+        const r = main ? (await this.visual<PicturesReport>(load)) ?? none : await this.inFrame<PicturesReport>(frame, load).catch(() => none);
         if (r.styled.length) this.styledFrames.push(frame);
         return r;
       }),
@@ -1264,7 +1356,6 @@ export class PageDriver {
   tellPictures(r: PicturesReport): void {
     if (r.missing.length) this.warn(missingNote(r.missing));
     if (r.canvas) this.warn(CANVAS_NOTE);
-    if (this.skippedFonts.size) this.warn(FONT_NOTE);
   }
 
   async restorePictures(): Promise<void> {

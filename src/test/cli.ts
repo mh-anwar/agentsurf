@@ -10,7 +10,8 @@ import { flushHars } from '../har.ts';
 import { convertPlaywright } from './convert.ts';
 import { lintFiles } from './lint.ts';
 import { expandConditions, parseTestFile, type TestCase } from './parse.ts';
-import { formatReport, htmlReport, summarize, testLine } from './report.ts';
+import { stageReport } from './artifacts.ts';
+import { formatReport, summarize, testLine } from './report.ts';
 import { recordCase, runAll, type RunOptions, type TestResult } from './runner.ts';
 import { formatTotals, resetTotals, tracing } from '../trace.ts';
 import { watchResources } from './resources.ts';
@@ -39,6 +40,7 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
         --json                      machine-readable result (each test: engine, engines, emulation, ms, failure, evidence;
                                     with --retries/--repeat: attempts, flaky, firstFailure, runs, failedRuns)
         --verbose                   one line per test, with the engine that ran it, printed as each test ends
+        --report-file FILE.html     one offline HTML report with embedded screenshots (64 MiB of images max)
         --report DIR                write DIR/index.html: every test's result with a full-page screenshot of where it ended
                                     (and of every shot(full=1, attach='label') step in between)
         --quiet                     no "… 12/46 done" lines on stderr while a long run is going
@@ -92,6 +94,7 @@ const TEST_HELP = `agentsurf test - end-to-end tests in agentsurf programs, fail
                # setup: import app/world.mjs#makeWorld   in-process: called with (base, {name, vars}); returns the values
                ## sign in works
                open('/login'); fill('Email','a@b.co'); submit(); expect('Welcome'); expect(url='/dashboard')
+               open('file:./page.html')           a local page next to this test file, independent of --base
   Commands:    exec('node scripts/otp.mjs', as='otp', retry=10); fill('Code', '\${otp}')
                mail(to='\${email}', wait=30); open('\${mail.link}')   newest message in a local Mailpit (AGENTSURF_MAILPIT=http://127.0.0.1:54324);
                                                                        also \${mail.subject}, \${mail.code}, \${mail.text}
@@ -111,7 +114,7 @@ interface TestFlags {
 }
 
 const BOOL = new Set(['lazy', 'quiet', 'images', 'bail', 'update', 'ci', 'json', 'verbose', 'help', 'v', 'no-ghost', 'no-lightpanda', 'no-browser', 'no-chrome', 'no-exec', 'record', 'last-failed', 'no-reuse-server', 'check', 'fail-on-flaky', 'har-update']);
-const VALUE = new Set(['from-playwright', 'navigation-wrappers', 'out', 'grep-test', 'setup', 'teardown', 'report', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
+const VALUE = new Set(['from-playwright', 'navigation-wrappers', 'out', 'grep-test', 'setup', 'teardown', 'report', 'report-file', 'base', 'workers', 'grep', 'timeout', 'excerpt', 'engine', 'browser', 'record', 'profile', 'name', 'reporter', 'output-dir', 'shard', 'order', 'server', 'wait-url', 'server-timeout', 'retries', 'repeat', 'throttle', 'cpu', 'device', 'matrix', 'har', 'har-missing']);
 
 function parseTestArgs(argv: string[]): TestFlags {
   const f: TestFlags = { paths: [], str: {}, bool: new Set() };
@@ -172,6 +175,12 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     return 2;
   }
   if (f.str['from-playwright'] !== undefined) return fromPlaywright(f, io);
+  const portable = f.str['report-file'];
+  if (f.bool.has('report') || f.bool.has('report-file') || f.str.report === '' ||
+      (portable !== undefined && (f.str.report !== undefined || !/\.html$/i.test(portable)))) {
+    io.err('Choose --report DIR or --report-file FILE.html');
+    return 2;
+  }
   const env = process.env;
   // a test's own `agentsurf run` commands start clean and leave nothing running (src/helper)
   env.AGENTSURF_STAY_OPEN ??= '0';
@@ -190,7 +199,6 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     timeoutSet: !!Number(f.str.timeout),
     excerptTokens: Math.max(200, Number(f.str.excerpt) || 200),
     verbose: f.bool.has('verbose'),
-    report: f.str.report ? resolve(process.cwd(), f.str.report) : undefined,
     runSetup: f.str.setup ? [f.str.setup] : undefined,
     runTeardown: f.str.teardown ? [f.str.teardown] : undefined,
   };
@@ -260,7 +268,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     const rt = await mk();
     try {
       const name = f.str.name ?? basename(file).replace(/\.(aw|awtest)$/i, '').replace(/[-_]+/g, ' ');
-      const r = await recordCase(rt, name, program, { ...opts, profile: f.str.profile });
+      const r = await recordCase(rt, name, program, { ...opts, file, profile: f.str.profile });
       if (!r.ok) {
         io.out(`✗ not recorded: ${r.message}`);
         return 1;
@@ -324,25 +332,49 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     io.err('agentsurf test: --har-update has no file to write: add --har FILE, or "# har: FILE" to a test file');
     return 2;
   }
+  const reportOutput = portable || f.str.report;
+  const prepareReport = () => reportOutput ? stageReport(resolve(cwd, reportOutput), !!portable) : undefined;
+  function publish(report: ReturnType<typeof stageReport> | undefined, summary: ReturnType<typeof summarize>) {
+    if (!report) return '';
+    try {
+      const warning = report.publish(summary);
+      if (warning) io.err(warning);
+      return `\nreport: ${report.path}`;
+    } catch (error) {
+      summary.ok = false;
+      summary.reportError = `could not write the report: ${(error as Error).message}`;
+      io.err(summary.reportError);
+      return '';
+    } finally {
+      report.cleanup();
+    }
+  }
+  // A successful empty selection still replaces the previous HTML. Do not start the app or browser.
+  function emptyRun(message: string) {
+    const summary = summarize([], 0);
+    summary.executions = 0;
+    const path = publish(prepareReport(), summary);
+    io.out(reportOutput && f.bool.has('json') ? JSON.stringify(summary, null, 2) : message + path);
+    return summary.ok ? 0 : 1;
+  }
   const failedStore = lastFailedPath(cwd);
   if (f.bool.has('last-failed')) {
     const prev = new Set(failedStore ? readLastFailed(failedStore) : []);
     cases = cases.filter((c) => prev.has(lastFailedKey(rel(c.file), c.name)));
     if (!cases.length && !bad.length) {
-      io.out('no failed tests from the previous run');
-      return 0;
+      return emptyRun('no failed tests from the previous run');
     }
   }
   if (shard) {
     cases = shardCases(cases, shard.index, shard.total);
     if (!cases.length && !bad.length) {
-      io.out(`shard ${shard.index}/${shard.total}: no tests`);
-      return 0;
+      return emptyRun(`shard ${shard.index}/${shard.total}: no tests`);
     }
   }
   if (!cases.length && !bad.length) {
+    if (files.length && !grep) return emptyRun('no tests match');
     io.out(files.length ? 'no tests match' : 'no test files found (*.aw, *.awtest)');
-    return files.length && !grep ? 0 : 1;
+    return 1;
   }
   // --repeat N: each test N times, next to each other (a file's tests stay together for its setup); merged after the run
   // (each repeat its own copy: results are put back in file order by object)
@@ -396,6 +428,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const mem = env.AGENTSURF_TEST_MEMORY;
   const memory = opts.engine || mem === '0' ? undefined : mem && mem !== '1' ? resolve(cwd, mem) : existsSync(join(cwd, 'node_modules')) ? join(cwd, 'node_modules', '.cache', 'agentsurf', 'engines.json') : undefined;
   const tierMemory = memory ? loadTierMemory(memory, rt) : undefined;
+  let report: ReturnType<typeof stageReport> | undefined;
   let results: TestResult[];
   let resources: ReturnType<typeof watch.stop>;
   // A long run is not silent: with --verbose each test's line is printed as it ends; otherwise stderr gets a count
@@ -406,6 +439,8 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const beat = f.bool.has('quiet') || live ? undefined : setInterval(() => io.err(`… ${done}/${cases.length} done${failedSoFar ? `, ${failedSoFar} failed` : ''} (${Math.round((performance.now() - t0) / 1000)}s)`), 15_000);
   beat?.unref();
   try {
+    report = prepareReport();
+    if (report) opts.report = report.staging;
     const ran = await runAll(rt, cases, opts, (r) => {
       done++;
       if (!r.ok) failedSoFar++;
@@ -413,6 +448,9 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
     });
     // the report keeps file order whatever order the tests ran in; tests --bail never started are left out
     results = inFileOrder(fileOrder, cases, ran);
+  } catch (error) {
+    report?.cleanup();
+    throw error;
   } finally {
     if (beat) clearInterval(beat);
     // measured before the browser is closed: after that its processes are gone from the tree
@@ -436,14 +474,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   const s = summarize(results, ms, { failOnFlaky });
   if (executions !== undefined) s.executions = executions;
   if (resources) s.resources = resources;
-  if (opts.report) {
-    try {
-      mkdirSync(opts.report, { recursive: true });
-      writeFileSync(join(opts.report, 'index.html'), htmlReport(s));
-    } catch (e) {
-      io.err(`could not write the report: ${(e as Error).message}`);
-    }
-  }
+  const reportPath = publish(report, s);
   if (failedStore) try {
     writeLastFailed(failedStore, results.map((r) => lastFailedKey(r.file, r.name)), results.filter((r) => !r.ok || (failOnFlaky && r.flaky)).map((r) => lastFailedKey(r.file, r.name)));
   } catch {}
@@ -459,7 +490,7 @@ export async function testCommand(argv: string[], io: { out: (s: string) => void
   }
   const annotations = reporters.some((r) => r.name === 'github') ? githubAnnotations(s) : [];
   if (annotations.length) io.out(annotations.join('\n'));
-  io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + (opts.report ? `\nreport: ${join(opts.report, 'index.html')}` : ''));
+  io.out(f.bool.has('json') ? JSON.stringify(s, null, 2) : formatReport(s, { verbose: f.bool.has('verbose'), streamed: live }) + reportPath);
   return s.ok ? 0 : 1;
 }
 

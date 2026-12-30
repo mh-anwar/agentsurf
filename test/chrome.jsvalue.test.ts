@@ -17,7 +17,7 @@ before(async () => {
   server = createServer((q, s) => void s.writeHead(200, { 'content-type': 'text/html' }).end(q.url === '/two' ? '<title>Two</title><h1>Second page</h1>' : `<title>One</title><h1>One</h1><p id=o>before</p>${rows}<input aria-label=Name>`));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SECRET_KEY1: 'hunter2-secret' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SECRET_KEY1: 'hunter2-secret' } });
 });
 after(async () => {
   await rt.close();

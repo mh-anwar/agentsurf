@@ -25,6 +25,8 @@ export async function quickRun(argv: string[]): Promise<Handed> {
   if (program === undefined) return { done: true, program: '' };
   survivePipe();
   countUse('cli');
+  // A local file outside the workspace is granted for this process only.
+  if (f['open-file']) return { done: false, program };
   const r = await ask(config(f), {
     session: typeof f.session === 'string' ? f.session : 'cli',
     program,
@@ -68,11 +70,14 @@ async function programOf(f: Flags): Promise<string | undefined> {
     process.exitCode = 2;
     return undefined;
   };
+  const page = f['open-file'];
+  if (page !== undefined && (typeof page !== 'string' || !page || page === '-')) return bad('agentsurf run: --open-file needs a file path');
+  if (page && (f.session || f.store || f.cdp)) return bad('agentsurf run: --open-file uses a temporary session, omit --session, --store and --cdp');
   if (f.js !== undefined && (typeof f.js !== 'string' || !f.js || f.js === '-')) return bad('agentsurf run: --js needs a JavaScript file');
   if (f.file === true || (f.file && given)) return bad(f.file === true ? 'agentsurf run: -f needs a file (or - for stdin)' : 'agentsurf run: give the program as an argument or with -f, not both');
   const from = typeof f.file === 'string' ? f.file : given;
   let program = given;
-  if (from === '-' || (!from && !f.js && !process.stdin.isTTY)) program = await readStdin();
+  if (from === '-' || (!from && !page && !f.js && !process.stdin.isTTY)) program = await readStdin();
   else if (f.file) {
     try {
       program = readFileSync(from, 'utf8').replace(/^\ufeff/, '');
@@ -88,7 +93,7 @@ async function programOf(f: Flags): Promise<string | undefined> {
       return bad(`agentsurf run: cannot read ${f.js}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
     }
   }
-  return program.trim() ? program : bad('usage: agentsurf run "<program>"   (or -f FILE, or - for stdin)');
+  return page || program.trim() ? program : bad('usage: agentsurf run "<program>"   (or -f FILE, or - for stdin)');
 }
 
 function readStdin(): Promise<string> {

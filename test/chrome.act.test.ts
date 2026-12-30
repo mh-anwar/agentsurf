@@ -12,7 +12,7 @@ let engine: ChromeEngine;
 
 before(async () => {
   site = await startSite();
-  engine = createChromeEngine({ noSandbox: true });
+  engine = createChromeEngine({ noSandbox: false });
 });
 
 after(async () => {

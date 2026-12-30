@@ -60,7 +60,7 @@ before(async () => {
   }).listen(0, '127.0.0.1');
   await new Promise((r) => srv.once('listening', r));
   base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
-  rt = await createAgentsurf({ store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'consequential' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_CONFIRM: 'consequential' } });
 });
 after(async () => {
   await rt?.close();
@@ -71,7 +71,8 @@ after(async () => {
 describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'no Chromium' }, () => {
   it('from a script is held, shown with secrets masked, readable meanwhile, and sent by confirm() without a new click', async () => {
     const v = visit('/app');
-    const r = await v.go(`${v.open}; click('Continue'); find('Thank')`);
+    const r = await v.go(`${v.open}; click('Continue'); find('Thank')`, { evidence: true });
+    assert.equal(r.evidence, undefined);
     assert.equal(r.ok, false);
     const m = HELD.exec(r.text);
     assert.ok(m, r.text);
@@ -79,7 +80,8 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
     assert.match((await v.go(`find('Placing')`)).text, /Placing/);
     assert.doesNotMatch(JSON.stringify((await rt.deps.store.get<{ last?: unknown }>('session', v.id))?.last ?? 'no record'), /Ada|no record/, 'what bug() would report');
     assert.equal(v.orders(), 0);
-    const done = await v.go(`confirm('${m[2]}'); find('answer')`);
+    const done = await v.go(`confirm('${m[2]}'); find('answer')`, { evidence: true });
+    assert.deepEqual(done.evidence?.filter(e => e.kind === 'write'), [{ kind: 'write', step: 1, outcome: 'ok', status: 200 }]);
     assert.match(done.text, /sent: POST \/order → 200/);
     assert.match(done.text, /answer 200/);
     assert.equal(v.orders(), 1);
@@ -104,7 +106,9 @@ describe('a consequential request in Chrome', { skip: findBrowser() ? false : 'n
       assert.match(r.text, HELD);
       assert.match((await v.go(`find('Shop')`)).text, /Shop/);
       assert.equal(v.orders(), 0);
-      assert.match((await v.go(`confirm('${token(r.text)}'); view()`)).text, /Thank you/);
+      const sent = await v.go(`confirm('${token(r.text)}'); view()`, { evidence: true });
+      assert.match(sent.text, /Thank you/);
+      assert.deepEqual(sent.evidence, [{ kind: 'write', step: 1, outcome: 'ok', status: 200 }]);
       assert.deepEqual(v.got().map((x) => [x.url, x.body, x.origin]), [['/order?from=form', 'name=Grace&csrf=tok', base]]);
     }
   });

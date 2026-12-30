@@ -1,6 +1,7 @@
 // Files on this machine: where download() may write, what a file from the web may be called, what it really is
 // (read from its first bytes), and keeping it without ever replacing something else.
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { copyFileSync, constants, createReadStream, existsSync, linkSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -169,11 +170,29 @@ async function sha256(path: string): Promise<string> {
   return h.digest('hex');
 }
 
+export interface SettledFile {
+  path: string;
+  had: boolean;
+}
+
+// A run can capture several files, even if a later width fails. Keep concurrent runs' receipts separate.
+let receipts: AsyncLocalStorage<SettledFile[]> | undefined;
+
+export function trackFiles<T>(files: SettledFile[], run: () => Promise<T>): Promise<T> {
+  return (receipts ??= new AsyncLocalStorage<SettledFile[]>()).run(files, run);
+}
+
+function settled(path: string, had: boolean): SettledFile {
+  const file = { path, had };
+  receipts?.getStore()?.push(file);
+  return file;
+}
+
 /**
  * Give a finished temporary file its name in `dir`. A file of that name is never replaced: the same bytes are the file
  * already there, anything else gets the next free "name (1).ext".
  */
-export async function settle(tmp: string, dir: string, name: string, bytes: number, digest: string): Promise<{ path: string; had: boolean }> {
+export async function settle(tmp: string, dir: string, name: string, bytes: number, digest: string): Promise<SettledFile> {
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const ext = dot > 0 ? name.slice(dot) : '';
@@ -182,20 +201,20 @@ export async function settle(tmp: string, dir: string, name: string, bytes: numb
       const path = join(dir, i ? `${stem} (${i})${ext}` : name);
       try {
         const st = lstatSync(path);
-        if (st.isFile() && st.size === bytes && (await sha256(path)) === digest) return { path, had: true };
+        if (st.isFile() && st.size === bytes && (await sha256(path)) === digest) return settled(path, true);
         continue;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
       }
       try {
         linkSync(tmp, path); // fails when something took the name meanwhile, where rename would replace it
-        return { path, had: false };
+        return settled(path, false);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
       }
       try {
         copyFileSync(tmp, path, constants.COPYFILE_EXCL); // a file system without hard links
-        return { path, had: false };
+        return settled(path, false);
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
       }

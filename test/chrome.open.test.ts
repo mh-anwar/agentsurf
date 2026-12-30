@@ -10,18 +10,18 @@ let site: Site;
 let engine: ChromeEngine;
 let pid: number | undefined;
 
-before(async () => {
-  site = await startSite();
-  engine = createChromeEngine({ noSandbox: true });
-});
-
-after(async () => {
-  await engine.close();
-  await site.close();
-  if (pid) assert.ok(!chromePids().includes(pid), 'browser process survived close()');
-});
-
 describe('chrome open', () => {
+  before(async () => {
+    site = await startSite();
+    engine = createChromeEngine({ noSandbox: false });
+  });
+
+  after(async () => {
+    await engine.close();
+    await site.close();
+    if (pid) assert.ok(!chromePids().includes(pid), 'browser process survived close()');
+  });
+
   it('is available on this machine', async () => {
     assert.equal(engine.tier, 'chrome');
     assert.equal(await engine.available(), true);
@@ -87,7 +87,7 @@ describe('chrome open', () => {
   });
 
   it('with fast settle, finds a never-quiet page out from a mutation probe, well before the cap', async () => {
-    const fast = createChromeEngine({ noSandbox: true, fastSettle: { noisyMs: 800, gateMs: 0 } });
+    const fast = createChromeEngine({ noSandbox: false, fastSettle: { noisyMs: 800, gateMs: 0 } });
     try {
       await fast.open(makeCtx('warm-fast'), { url: site.base + '/hidden' });
       const t0 = Date.now();

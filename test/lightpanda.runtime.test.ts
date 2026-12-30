@@ -76,7 +76,6 @@ describe('lightpanda in the runtime (real binary, farm)', { skip }, () => {
   const env = (extra: Record<string, string> = {}) => ({
     ...process.env,
     AGENTSURF_ALLOW_PRIVATE: '1',
-    AGENTSURF_NO_SANDBOX: '1',
     AGENTSURF_USAGE_LOG: '',
     AGENTSURF_ATLAS: '0',
     AGENTSURF_SETTLE: 'test',
@@ -93,7 +92,7 @@ describe('lightpanda in the runtime (real binary, farm)', { skip }, () => {
     ...extra,
   });
   const make = async (extra: Record<string, string> = {}, o: { profileFiles?: boolean } = {}) => {
-    const r = await createAgentsurf({ store: 'memory:', atlas: false, light: 'lightpanda', profileFiles: o.profileFiles, env: env(extra) });
+    const r = await createAgentsurf({ requireSandbox: true, store: 'memory:', atlas: false, light: 'lightpanda', profileFiles: o.profileFiles, env: env(extra) });
     runtimes.push(r);
     return r;
   };

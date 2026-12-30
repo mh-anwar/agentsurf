@@ -15,6 +15,8 @@ import { hostMatcher, TRACKER_HOSTS } from '../chrome/blocklist.ts';
 import { axeExpression, runDomCheck, runLocator } from '../chrome/checks.ts';
 import { parseChord, type Chord } from '../chrome/keys.ts';
 import { isClosed, PwDriver, type DriverOptions } from './driver.ts';
+import { FONT_JS, MEASURE_JS } from '../pictures.ts';
+import { fixtureScript } from './script.ts';
 
 export type BrowserName = 'firefox' | 'webkit';
 
@@ -73,10 +75,14 @@ export function loadPlaywright(): Promise<any> {
     .catch(() => undefined));
 }
 
+function configuredPath(name: BrowserName, o: Pick<PlaywrightEngineOptions, 'executable' | 'env'>): string | undefined {
+  const env = o.env ?? process.env;
+  return o.executable ?? (name === 'firefox' ? env.AGENTSURF_FIREFOX : env.AGENTSURF_WEBKIT);
+}
+
 /** Where the browser binary is, or undefined when it is not installed. */
 export async function browserPath(name: BrowserName, o: { executable?: string; env?: Record<string, string | undefined>; loader?: () => Promise<any> } = {}): Promise<string | undefined> {
-  const env = o.env ?? process.env;
-  const own = o.executable ?? (name === 'firefox' ? env.AGENTSURF_FIREFOX : env.AGENTSURF_WEBKIT);
+  const own = configuredPath(name, o);
   const pw = await (o.loader ?? loadPlaywright)();
   if (!pw || !pw[name]) return undefined;
   if (own) return existsSync(own) ? own : undefined;
@@ -166,7 +172,7 @@ function makeEngine(opts: Omit<PlaywrightEngineOptions, 'browser'> & { browser: 
       if (!exe) throw new AwError('unsupported', `${name} is not installed`, `npx playwright-core install ${name}`);
       const t0 = performance.now();
       const launch: Record<string, unknown> = { headless: true, timeout: 30_000, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false };
-      if (opts.executable || (name === 'firefox' ? opts.env?.AGENTSURF_FIREFOX : opts.env?.AGENTSURF_WEBKIT)) launch.executablePath = exe;
+      if (configuredPath(name, opts)) launch.executablePath = exe;
       if (opts.env) launch.env = opts.env;
       if (name === 'firefox') {
         launch.firefoxUserPrefs = {
@@ -796,7 +802,19 @@ function makeEngine(opts: Omit<PlaywrightEngineOptions, 'browser'> & { browser: 
         const d = slot.d;
         const bytes0 = d.bytes;
         await resume(slot, ctx, fresh, deadline, true);
+        if (fixture && action.do === 'js') {
+          if (FONT_JS.test(action.code) || MEASURE_JS.test(action.code)) await d.waitFonts();
+          slot.committed = true;
+          d.setActing(!action.ro);
+          const since = Date.now();
+          const value = await d.run<string>(fixtureScript(action.code), { timeoutMs: Math.max(1, Math.min(15_000, deadline - since)) });
+          if (action.ro) return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value, warn: d.takeWarnings() };
+          await d.settle({ deadline: settleBy(deadline), since });
+          d.setActing(false);
+          return { ...await finish(d, ctx, t0, bytes0, deadline), value };
+        }
         if (fixture && action.do === 'probe' && (action.what === 'audit' || action.what === 'overflow' || action.what === 'controls')) {
+          await d.waitFonts();
           const args = action.args ?? {};
           // The fixture is a trusted test page. Install the project's axe only for this
           // evaluation, even if the page already exposes another version of axe.
@@ -815,11 +833,12 @@ function makeEngine(opts: Omit<PlaywrightEngineOptions, 'browser'> & { browser: 
                 }
               })()`)
             : await runDomCheck(d, action.what, args);
-          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
+          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value, warn: d.takeWarnings() };
         }
         if (action.do === 'probe' && action.what === 'locate') {
+          if (action.args?.measureOverflow) await d.waitFonts();
           const value = await runLocator(d, action.args ?? {});
-          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value };
+          return { url: d.url, status: 200, method: 'GET', contentType: 'text/html', bytes: 0, ms: Math.round(performance.now() - t0), value, warn: d.takeWarnings() };
         }
         if (action.do === 'probe' && action.what === 'pictures') {
           const value = JSON.stringify(await d.run(action.args?.ua ? 'navigator.userAgent' : picturesExpr('self', true), { timeoutMs: 15_000 }));

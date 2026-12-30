@@ -509,7 +509,7 @@ describe('review: styleRules on the real engines (Chrome is the reference)', { s
     });
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const chrome = createChromeEngine({ noSandbox: true });
+    const chrome = createChromeEngine({ noSandbox: false });
     const lp = createLightpandaEngine({ bin: LP });
     engines.push(chrome, lp);
     for (const e of engines) {

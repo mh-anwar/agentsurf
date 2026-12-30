@@ -9,7 +9,7 @@ export interface Flags {
 }
 
 /** options that never take a value: `agentsurf run --stats "program"` must not read the program as the value of --stats */
-const SWITCHES = new Set(['json', 'stats', 'no-chrome', 'no-browser', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
+const SWITCHES = new Set(['json', 'offline', 'stats', 'no-chrome', 'no-browser', 'no-ghost', 'no-cache', 'dry-run', 'with-lightpanda', 'remove', 'help', 'version', 'schedules', 'on-change', 'verbose']);
 
 export function parseArgs(argv: string[]): Flags {
   const f: Flags = { _: [] };

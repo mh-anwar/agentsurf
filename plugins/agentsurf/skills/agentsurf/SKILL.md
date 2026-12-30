@@ -11,7 +11,7 @@ If you have a tool named `web` from agentsurf, use that; it takes the same progr
 npx -y agentsurf run "open('news.ycombinator.com'); find('agent')"
 ```
 
-Needs Node 22.15 or newer. The first run downloads the package. Where it is installed (`agentsurf setup`),
+Needs Node 22.15+ on the 22.x line, or Node 23.8 or newer. The first run downloads the package. Where it is installed (`agentsurf setup`),
 `~/.agentsurf/bin/agentsurf run "…"` starts faster.
 
 A program is steps separated by `;`. Put several in one call. The answer is the page after the last step, and only what

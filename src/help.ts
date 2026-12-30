@@ -89,6 +89,13 @@ each('link words', find='words', n=8) - open matching links at once and show the
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.
 extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read('fs.readFile') - that entry of a reference page · read(url, outline=1)`,
   },
+  local: {
+    about: 'open a local file, try the starter tests, or compare two signed-in devices',
+    text: `open('file:./index.html') reads a project page and its linked assets. In .aw tests the path starts at the test file. In a shell or MCP session it starts at the working directory.
+For a standalone file elsewhere, use the CLI: agentsurf run --open-file "/path/to/example.png" "shot()". This grants access to one visible file in a temporary session. Open only trusted files, as page scripts can run.
+To try two editable tests, run agentsurf init and then agentsurf test agentsurf-example --verbose. Use help('testing') for assertions.
+With agentsurf/test, await fixture.fork() copies signed-in storage to a new blank page. Opt into local access again for each fork. For a disposable mock app only, pass trustedTestOrigin with its exact loopback origin to createSurfTest. Its backend and redirects must also be safe for mock actions.`,
+  },
   pictures: {
     about: 'the pictures of a page with their largest files, saving files',
     text: `images() · images('words') - one line per picture: [caption]number size largest-file-URL → the page its link opens. The largest of srcset, <picture>, lazy-load attributes, a link to the full size, CSS backgrounds, og:image. Icons, sprites and trackers are counted, not listed; all=1 lists them.
@@ -110,13 +117,23 @@ archived() - the page a site refused, as the Wayback Machine last saved it; arch
     text: `program('price-check', save="open('shop.example'); find('{item}')") · program('price-check', item='usb hub') · programs() · program('name', show=1) · program('name', delete=1)
 schedule() - what the user's scheduled programs found last; schedule('name', n=3) for recent runs. Schedules are added by the user on the command line (agentsurf schedule add NAME "daily 09:00" "program"), never from here.`,
   },
+  capture: {
+    about: 'CLI recording of a local demo as MP4, timed keys and clicks, preview frames and narration',
+    text: `In a shell, run agentsurf capture --example to make a page and an editable timeline in agentsurf-capture.
+From that directory: agentsurf capture index.html --timeline timeline.json --out reef.mp4 --report review.html
+For one frame use --still 2 --out frame.jpg instead of the MP4 and report. For longer videos set --duration 45 (max 300).
+Use trusted local pages, same-origin assets and sandboxed Chrome. MP4 needs FFmpeg with libx264. Check with agentsurf capture --check.
+Input times are seconds: [{"at":0,"down":"ArrowRight"},{"at":1,"up":"ArrowRight"},{"at":2,"click":[150,70]}].
+For a live browser session use record('name') … record(stop=1) to save a short GIF instead.`,
+  },
   shots: {
     about: 'screenshots saved to a file, at several widths, numbered; PDF, GIF recording',
     text: `shot() viewport · shot(full=1) whole page · shot(12) one element · shot('pics/home.png') also saves it, full size, and prints the path (.png .jpg .webp .pdf; a relative name is in the working directory; it never replaces a file) · shot(12, 'btn.png') · shot(save=1) picks a name in the downloads folder · shot(pdf=1) / pdf() saves a PDF
-The page's pictures are loaded for it; a note counts those still missing.
+The page's pictures are loaded for it. A note counts those still missing.
+To inspect fonts, use peek('[...document.fonts].map(f => [f.family, f.status])'). A skipped font can change text width. Save edits before trying reload() and shot() together.
 emulate(1440, 900); open('example.com'); shot() sets the viewport and loads pictures and web fonts from the start.
 shot('home.png', widths='375,768,1280') one picture per width: home-375.png … · shot(annotate=1) draws the element numbers of the text view on the picture
-record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path`,
+record('name') ... record(stop=1) saves the page as an animated GIF (at most 30 s) and prints its path. For longer local demos see help('capture')`,
   },
   checks: {
     about: 'look() checks a page in one step; layout overflow, accessibility audit, console and request errors, load performance, as steps or as assertions',
@@ -131,7 +148,8 @@ These run in the real browser and move the page there.`,
   engines: {
     about: 'which engine loads the page: plain HTTP, scripts without a browser, Chrome, Firefox, WebKit',
     text: `Pages load on the cheapest engine that works: wire (HTTP, no scripts) → ghost (built-in: scripts, no pixels; for reads, and where there is no browser) → chrome. It moves up on its own when a page needs it.
-engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engine('wire') pins one; engine('auto') unpins. The page header shows the engine in brackets.`,
+engine('chrome') / engine('firefox') / engine('webkit') / engine('ghost') / engine('wire') pins one; engine('auto') unpins. The page header shows the engine in brackets.
+In a shell, agentsurf doctor --offline lists local engines. agentsurf doctor --check wire,ghost,chrome --json runs local tasks, including a Chrome screenshot. Choose the engines you need.`,
   },
   testing: {
     about: 'writing end-to-end tests the user can run without a model',
@@ -152,7 +170,8 @@ agentsurf test --record out.aw "program" saves a passing program as a test. agen
     text: `After a step that sent something: "sent: POST /order → 201". A 5xx, or no answer, says "it may have gone through": look at the orders, history or sent page before trying again.
 A step that would send the same request again after such an answer is stopped once; repeating it sends it.
 A purchase, payment, transfer, deletion, message or cancellation is shown with its fields and needs the user's approval; some clients ask them directly, then their answer decides. Otherwise: when it says "held", confirm('token') sends exactly that request: do not repeat the step. If it says nothing of the kind, confirm('token'), then the same step.
-click('Continue', rehearse=1), or rehearse() before the steps: stops at the first request that would change something, shows it, sends nothing.`,
+click('Continue', rehearse=1), or rehearse() before the steps: stops at the first request that would change something, shows it, sends nothing.
+Use a native Chrome session for rehearsals. Typed agentsurf/test fixtures refuse them before acting.`,
   },
   bug: {
     about: 'report a bug in this tool',
@@ -173,8 +192,10 @@ const ALIASES: Record<string, string> = {
   images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
   map: 'site', crawl: 'site', sitemap: 'site', llms: 'site', archived: 'site', archive: 'site', wayback: 'site', blocked: 'site',
   program: 'programs', schedule: 'programs', schedules: 'programs', saved: 'programs',
-  shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
+  mp4: 'capture', video: 'capture', shot: 'shots', screenshot: 'shots', pdf: 'shots', record: 'shots', gif: 'shots', annotate: 'shots', widths: 'shots',
   look: 'checks', overflow: 'checks', audit: 'checks', a11y: 'checks', accessibility: 'checks', layout: 'checks', perf: 'checks', performance: 'checks', budget: 'checks', lcp: 'checks', vitals: 'checks',
+  file: 'local', 'open-file': 'local', fork: 'local', fixture: 'local', starter: 'local',
+  font: 'shots', fonts: 'shots', doctor: 'engines',
   engine: 'engines', chrome: 'engines', firefox: 'engines', webkit: 'engines', safari: 'engines',
   test: 'testing', tests: 'testing', matrix: 'testing', conditions: 'testing',
   bugs: 'bug', report: 'bug',

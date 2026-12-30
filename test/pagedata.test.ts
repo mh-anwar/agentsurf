@@ -72,7 +72,7 @@ before(async () => {
   });
   await listen(server);
   base = `http://127.0.0.1:${port(server)}`;
-  rt = await createAgentsurf({ store: 'memory:', env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1' } });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home } });
 });
 
 after(async () => {
@@ -174,7 +174,7 @@ for (const eng of ['ghost', 'chrome']) {
 
 describe('data(): the guard', () => {
   it('an address the policy denies is not asked, and parameters cannot carry signed-in data elsewhere', async () => {
-    const strict = await createAgentsurf({ store: 'memory:', env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_READ_ONLY: '1' } });
+    const strict = await createAgentsurf({ requireSandbox: true, store: 'memory:', env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_HOME: home, AGENTSURF_READ_ONLY: '1' } });
     try {
       const r = await strict.run('g', `engine('ghost'); open('${base}/list'); data('lamps', page=3)`);
       assert.ok(r.ok, r.text); // reading is allowed in read-only mode

@@ -49,6 +49,8 @@ The full reference is in [GUIDE.md](GUIDE.md). For the short version, see the [R
 - **The page's own data.** `data()` lists the JSON the page loaded, and `data('products', find='usb hub')` reads it as rows.
 - **Collect data.** `records('price', pages=3)` and `collect(...)` return structured rows across
   pages, with coverage receipts so a partial answer is never passed off as complete.
+- **Record a demo.** [Capture](CAPTURE.md) a trusted local page with timed keys and clicks.
+  Render MP4 with optional narration, preview one frame or review a contact sheet offline.
 - **Test your app.** `agentsurf test` runs `*.aw` test files with no model in the loop. Assertions
   wait for late content, failures are reported in a few lines, setup and teardown commands seed
   data, and every result says which engine checked it. Built-in checks for layout overflow,

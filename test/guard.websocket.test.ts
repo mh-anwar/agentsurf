@@ -159,7 +159,7 @@ for (const tier of ['chrome', 'lightpanda'] as const) {
     before(async () => {
       site = await wsSite({ '/': PAGE, '/w.js': '' });
       refused = await wsSite();
-      e = tier === 'chrome' ? createChromeEngine({ noSandbox: true }) : createLightpandaEngine({ bin: LP, netQuietMs: 80, domQuietMs: 50 });
+      e = tier === 'chrome' ? createChromeEngine({ noSandbox: false }) : createLightpandaEngine({ bin: LP, netQuietMs: 80, domQuietMs: 50 });
     });
     after(async () => {
       await e?.close();

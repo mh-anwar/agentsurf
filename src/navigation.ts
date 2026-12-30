@@ -3,7 +3,7 @@
 // of page, account or engine, or an unknown extension verb.
 import type { Step } from './dsl.ts';
 import { BUDGET_KEYS, wantsLocator } from './checks/keys.ts';
-import { PICTURE_JS } from './engines/pictures.ts';
+import { FONT_JS, PICTURE_JS } from './engines/pictures.ts';
 
 export type BrowserNeed = 'pixels' | 'layout' | 'locator' | 'coords' | 'performance' | 'diagnostics';
 
@@ -35,4 +35,5 @@ export function browserNeed(steps: readonly Step[], start: number): BrowserNeed 
 }
 
 /** layout and style reads: Lightpanda has no layout, so these return made-up values there */
-export const LAYOUT_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
+const GEOMETRY_JS = /getBoundingClientRect|getClientRects|offset(Width|Height|Top|Left|Parent)|client(Width|Height|Top|Left)|scroll(Width|Height|Top|Left|By|To|IntoView)|inner(Width|Height)|outer(Width|Height)|elementsFromPoint|elementFromPoint|getComputedStyle|checkVisibility|IntersectionObserver|ResizeObserver|matchMedia|devicePixelRatio|visualViewport/;
+export const LAYOUT_JS = new RegExp(GEOMETRY_JS.source + '|' + FONT_JS.source);

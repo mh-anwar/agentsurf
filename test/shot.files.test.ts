@@ -26,7 +26,7 @@ let work = '';
 let downloads = '';
 let rt: Awaited<ReturnType<typeof createAgentsurf>>;
 const was = process.cwd();
-const env = () => ({ AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: downloads, AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' });
+const env = () => ({ AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_DOWNLOADS: downloads, AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' });
 
 before(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'aw-shotfile-')));
@@ -37,7 +37,7 @@ before(async () => {
   server = createServer((_q, s) => void s.writeHead(200, { 'content-type': 'text/html' }).end(HTML));
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-  rt = await createAgentsurf({ store: 'memory:', ghost: false, env: env() });
+  rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: env() });
 });
 
 after(async () => {

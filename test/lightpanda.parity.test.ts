@@ -150,10 +150,11 @@ describe('lightpanda vs chrome: page text parity', { skip }, () => {
     await new Promise<void>((r) => fx.listen(0, '127.0.0.1', r));
     fxUrl = `http://127.0.0.1:${(fx.address() as AddressInfo).port}`;
     rt = await createAgentsurf({
+      requireSandbox: true,
       store: 'memory:',
       atlas: false,
       light: 'lightpanda',
-      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_NO_SANDBOX: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_LIGHTPANDA: BIN!, AGENTSURF_HOME: home },
+      env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0', AGENTSURF_SETTLE: 'test', AGENTSURF_LIGHTPANDA: BIN!, AGENTSURF_HOME: home },
     });
   });
 

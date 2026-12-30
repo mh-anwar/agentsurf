@@ -13,7 +13,7 @@ import type { RunCtx, RuntimeImpl } from '../runtime.ts';
 import { estimateTokens } from '../tokens.ts';
 import { AwError } from '../types.ts';
 import { resolveUrl } from '../test/runner.ts';
-import { cleanName, deleteProgramFile, fillPlaceholders, loadProgram, programNames, programText, validateProgram, valuesFromOpts, writeProgramFile, readProgramFile } from './files.ts';
+import { cleanName, deleteProgramFile, fillPlaceholders, loadProgram, parseProgramText, programNames, programText, validateProgram, valuesFromOpts, writeProgramFile, readProgramFile } from './files.ts';
 
 export { agentsurfHome, programsDir } from './files.ts';
 
@@ -31,6 +31,33 @@ type Env = Record<string, string | undefined>;
 export function register(rt: RuntimeImpl, env: Env = process.env): void {
   rt.register('program', (rc, step) => program(rc, step, env));
   rt.register('programs', (rc) => programs(rc, env));
+}
+
+/** Check a typed fixture's entire call before its first action. Mirror program
+ * saves and deletes in memory so a later call in the batch sees the same text. */
+export function preflightPrograms(steps: readonly Step[], env: Env, check: (step: Step) => void): void {
+  const changes = new Map<string, string | undefined>();
+  let count = 0;
+  function visit(batch: readonly Step[], level: number) {
+    for (const step of batch) {
+      if (level && ++count > MAX_STEPS) throw new AwError('bad_request', 'too many saved program steps');
+      check(step);
+      if (step.verb !== 'program') continue;
+      const name = cleanName(step.args[0]);
+      const o = step.opts;
+      if (o.save !== undefined) changes.set(name, programText(name, str(o.save)));
+      else if (truthy(o.delete)) changes.set(name, undefined);
+      else if (!truthy(o.show)) {
+        if (level >= MAX_DEPTH) throw new AwError('bad_request', `programs may call programs only ${MAX_DEPTH} deep`);
+        const text = changes.has(name) ? changes.get(name) : readProgramFile(env, name);
+        if (text === undefined) continue; // execution will report the missing program
+        const def = parseProgramText(name, text);
+        const filled = fillPlaceholders(def.steps, valuesFromOpts(o, RESERVED));
+        if (!filled.missing.length) visit(parseProgram(filled.steps.join('; ')), level + 1);
+      }
+    }
+  }
+  visit(steps, 0);
 }
 
 function listHint(env: Env): string {

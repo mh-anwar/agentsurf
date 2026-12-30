@@ -1,0 +1,52 @@
+title: Capture a local demo with agentsurf
+description: Rehearse a keyboard sequence on Lantern Reef, preview a frame and export a local page to MP4 with an offline contact sheet.
+---
+<section>
+<div class="wrap" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:var(--gap);align-items:center">
+<div class="stack prose">
+<p class="soft">CLI guide · Development preview</p>
+<h1>Turn a local page into an MP4</h1>
+<p>In Lantern Reef, hold the right arrow to speed up and press Space to send a sonar pulse. Move one key press in a text file and replay the dive to see what changed.</p>
+<p><a href="#preview">Preview a frame</a> · <a href="#timeline">Edit the inputs</a> · <a href="#export">Export the video</a></p>
+</div>
+<figure style="margin:0">
+<a href="{{root}}assets/lantern-reef.jpg" aria-label="Open the full-size Lantern Reef frame"><img src="{{root}}assets/lantern-reef.jpg" width="1280" height="720" style="display:block;width:100%;height:auto" alt="A yellow submarine sends sonar rings towards glowing jellyfish in Lantern Reef"></a>
+<figcaption class="soft" style="margin-top:.5rem">Frame 48, two seconds into the example. Open the image at full size.</figcaption>
+</figure>
+</div>
+</section>
+
+<section>
+<div class="wrap stack prose">
+<h2 id="preview">Preview a frame</h2>
+<p>Use a development build with <code>agentsurf capture</code>. A still image needs Chrome or Chromium. For video you also need FFmpeg with libx264. Run <code>agentsurf capture --check</code> to check for both.</p>
+<div class="command"><code>agentsurf capture --example reef</code><button type="button">Copy</button></div>
+<p>Open <code>reef/index.html</code> to play the scene. The timed inputs are in <code>reef/timeline.json</code>.</p>
+<p>From the folder containing <code>reef</code>, save the frame shown above.</p>
+<div class="command"><code>agentsurf capture reef/index.html --timeline reef/timeline.json --still 2 --out reef.jpg</code><button type="button">Copy</button></div>
+
+<h2 id="timeline">Change when the sonar fires</h2>
+<p>The first three entries in <code>timeline.json</code> hold the right arrow from 0.5 to 2.4 seconds and tap Space during the boost.</p>
+<pre class="sample" tabindex="0">[
+  { "at": 0.5, "down": "ArrowRight" },
+  { "at": 1.4, "press": "Space" },
+  { "at": 2.4, "up": "ArrowRight" }
+]</pre>
+<p>Change <code>1.4</code> to <code>1.9</code> and preview two seconds again with <code>--out later.jpg</code>. Look for one small ring just in front of the submarine. Capture leaves existing files alone.</p>
+<p>To rehearse the keys yourself, open <code>reef/studio.html</code> and choose <strong>Record take</strong>. Save <code>take.json</code> beside <code>index.html</code> and replace <code>reef/timeline.json</code> with <code>reef/take.json</code> in the command.</p>
+<p>Keep events in time order. Times start at zero and must fall on or before the last frame. On a page with a button, <code>{"at":1,"click":[120,80]}</code> clicks 120 pixels from the left and 80 from the top. Use <code>agentsurf capture --schema</code> for the full JSON format.</p>
+
+<h2 id="export">Export and review the video</h2>
+<div class="command"><code>agentsurf capture reef/index.html --timeline reef/timeline.json --out reef.mp4 --report reef.html</code><button type="button">Copy</button></div>
+<p>The default clip lasts six seconds at 24 frames per second, with a 1280 × 720 viewport. Add <code>--dry-run</code> first to check your plan without starting a browser.</p>
+<p>Open <code>reef.html</code> offline to scrub through up to 12 samples. Select an input to see the first sample at or after it. Keep the MP4 beside the report to open the video at that point. For just the video, omit <code>--report reef.html</code>.</p>
+<ul>
+<li>Add <code>--show-inputs</code> to show keys and clicks on screen. Check the clip and the embedded images for private information before sharing.</li>
+<li>Video is silent by default. Add <code>--narration voice.wav</code> with a local WAV or MP3 and an AAC-capable FFmpeg. Short tracks end in silence and long ones stop with the video.</li>
+</ul>
+
+<h2 id="local">Use your own page</h2>
+<p>Choose a trusted local HTML file or a loopback HTTP or HTTPS address. Keep assets on the same origin. Replace the example timeline with your own, or omit <code>--timeline</code> for a page that plays by itself.</p>
+<p>Capture advances the page clock one frame at a time. Network responses and media playback can still vary. For a check that passes or fails on what the page does, try the <a href="{{root}}install/#local-tests">editable local tests</a>.</p>
+</div>
+</section>

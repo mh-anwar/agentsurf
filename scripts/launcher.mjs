@@ -6,7 +6,7 @@ const have = process.versions.node.split('.').map(Number);
 // 23 got the parts of Node 22.15 that we use in 23.8
 if (have[0] < need[0] || (have[0] === need[0] && have[1] < need[1]) || (have[0] === 23 && have[1] < 8)) {
   console.error(
-    'agentsurf needs Node ' + need.join('.') + ' or newer; this is ' + process.versions.node + ' (' + process.execPath + ').\n' +
+    'agentsurf needs Node ' + need.join('.') + ' or newer (Node 23 requires 23.8+). This is ' + process.versions.node + ' (' + process.execPath + ').\n' +
       'Install the current version from https://nodejs.org, then run the same command again.',
   );
   process.exit(1);
