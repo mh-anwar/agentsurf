@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "AgentSurf · Share one Firefox tab",
+  "version": "0.1.0",
+  "description": "Let a paired local agent read approved text, scroll and request clicks while this popup stays open.",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_title": "Share this tab with AgentSurf", "default_popup": "popup.html" },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src ws://127.0.0.1:*"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "firefox-tab@agentsurf.mohammadanwar.dev",
+      "data_collection_permissions": {
+        "required": ["browsingActivity", "websiteContent", "websiteActivity"]
+      }
+    }
+  }
+}

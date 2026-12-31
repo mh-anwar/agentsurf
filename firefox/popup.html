@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Share one tab · AgentSurf</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+    body { width: 340px; margin: 0; padding: 18px; color: CanvasText; background: Canvas; }
+    header, footer { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+    h1 { font-size: 18px; margin: 0; letter-spacing: -.03em; }
+    p { margin: 10px 0 14px; }
+    small, #origin { color: light-dark(#475569,#cbd5e1); overflow-wrap: anywhere; }
+    #origin { display: block; margin: 5px 0; }
+    input, button { font: inherit; border: 1px solid light-dark(#cbd5e1,#526070); border-radius: 8px; padding: 8px 12px; }
+    input { display: block; margin: 6px 0 12px; width: 100%; box-sizing: border-box; }
+    button { font-weight: 600; cursor: pointer; }
+    button:hover { filter: brightness(.95); }
+    button:disabled { opacity: .6; cursor: default; }
+    #share, #approve { color: white; background: #254edb; border-color: transparent; }
+    #share { width: 100%; }
+    #stop { background: light-dark(#fff1ef,#4c1d22); color: light-dark(#981b26,#fecaca); border: none; }
+    #preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 190px; overflow-y: auto;
+      font: 13px/1.5 system-ui,sans-serif; padding: 10px; background: light-dark(#f1f5f9,#232931); border-radius: 8px; }
+    #status { font-weight: 500; }
+    small { display: block; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <header><h1>Share one tab</h1><button id="stop" hidden>Stop sharing</button></header>
+  <bdi id="origin"></bdi>
+  <p id="status" role="status">Checking this tab…</p>
+  <form id="pair" hidden>
+    <label>One-use pairing code
+      <input id="code" type="password" required maxlength="38" autocomplete="off" spellcheck="false">
+    </label>
+    <button id="share">Share this tab</button>
+  </form>
+  <section id="request" hidden>
+    <pre id="preview" tabindex="0"></pre>
+    <footer><button id="decline">Decline</button><button id="approve">Approve</button></footer>
+  </section>
+  <small>Only pair with a local AgentSurf session you trust. Close this popup to disconnect. Sharing ends after five minutes or when you leave the page.</small>
+  <script src="popup.js"></script>
+</body>
+</html>

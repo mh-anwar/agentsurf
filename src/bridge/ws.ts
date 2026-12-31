@@ -35,7 +35,7 @@ function frame(opcode: number, payload: Buffer): Buffer {
 }
 
 /** Answer an HTTP upgrade request. Returns undefined (and closes the socket) when it is not a WebSocket handshake. */
-export function acceptWs(req: IncomingMessage, socket: Duplex, head?: Buffer): WsConn | undefined {
+export function acceptWs(req: IncomingMessage, socket: Duplex, head?: Buffer, limit = MAX_MESSAGE): WsConn | undefined {
   const key = req.headers['sec-websocket-key'];
   if (typeof key !== 'string' || String(req.headers.upgrade ?? '').toLowerCase() !== 'websocket') {
     socket.destroy();
@@ -91,10 +91,11 @@ export function acceptWs(req: IncomingMessage, socket: Duplex, head?: Buffer): W
       } else if (len === 127) {
         if (buf.length < 10) return;
         const big = buf.readBigUInt64BE(2);
-        if (big > BigInt(MAX_MESSAGE)) return end();
+        if (big > BigInt(limit)) return end();
         len = Number(big);
         off = 10;
       }
+      if (len > limit) return end();
       const need = off + (masked ? 4 : 0) + len;
       if (buf.length < need) return;
       let payload = buf.subarray(off + (masked ? 4 : 0), need);
@@ -113,7 +114,7 @@ export function acceptWs(req: IncomingMessage, socket: Duplex, head?: Buffer): W
       if (opcode === 10) continue;
       parts.push(payload);
       partsLen += payload.length;
-      if (partsLen > MAX_MESSAGE) return end();
+      if (partsLen > limit) return end();
       if (!fin) continue;
       const whole = parts.length === 1 ? parts[0] : Buffer.concat(parts);
       parts = [];

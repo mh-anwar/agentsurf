@@ -22,6 +22,8 @@
   "files": [
     "dist",
     "extension",
+    "firefox",
+    "docs/FIREFOX.md",
     "README.md",
     "LICENSE",
     "NOTICE"
