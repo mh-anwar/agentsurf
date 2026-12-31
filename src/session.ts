@@ -20,6 +20,9 @@ export interface RefEntry {
   pic?: { u: string; s?: string; p?: number };
 }
 
+/** Only temporary file addresses need the identity of the process that served them. */
+export type HistoryEntry = string | { url: string; fileOwner: string };
+
 export interface SessionRecord {
   id: string;
   v: 1;
@@ -33,7 +36,7 @@ export interface SessionRecord {
   refPages?: string[];
   view: ViewState;
   /** URLs to return to with back() (GET pages only) */
-  history: string[];
+  history: HistoryEntry[];
   guard?: unknown;
   /** engine pinned by the agent with engine('…'); absent = automatic */
   engine?: Tier;
@@ -68,7 +71,7 @@ export interface SessionRecord {
   /** A sign-in was just loaded: check the next page against its cookies and stored data. */
   profileCheck?: { name: string; domains: string[] };
   /** pages left by back(), most recent last, for forward() */
-  forward?: string[];
+  forward?: HistoryEntry[];
   /** number of the tab the fields above describe (absent = 1) */
   tab?: number;
   /** the session's other tabs, set aside; they share its cookies and storage */
@@ -107,8 +110,8 @@ export interface SessionRecord {
 export interface ParkedTab {
   n: number;
   page?: Page;
-  history: string[];
-  forward?: string[];
+  history: HistoryEntry[];
+  forward?: HistoryEntry[];
   lastField?: string;
   dirty?: Record<string, string>;
 }

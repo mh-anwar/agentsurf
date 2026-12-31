@@ -56,7 +56,7 @@ import { afterJs, jsString, onlyReads, rawText } from './jsvalue.ts';
 import { callVerb, noteTools, toolsVerb } from './webmcp.ts';
 import { isToolsEvent } from './webmcpline.ts';
 import { keyedTarget, locateTarget, pressText, textTarget } from './checks/expectloc.ts';
-import { actByFp, allActs, liveId, checkoutSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
+import { actByFp, allActs, liveId, checkoutSession, MAX_TABS, offered, rehash, resolveTarget, sameControl, saveSession, SessionRefs, type HistoryEntry, type ParkedTab, type Resolved, type SessionRecord } from './session.ts';
 import { estimateTokens } from './tokens.ts';
 import { span, spanSync, tag } from './trace.ts';
 import { TOOL, toolSpec } from './tooldoc.ts';
@@ -289,7 +289,7 @@ const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
-export function normalizeUrl(input: string, base?: string): string {
+export function normalizeUrl(input: string, base?: string, expiredBase = false): string {
   const s = input.trim().replace(/^<|>$/g, '');
   if (!s) throw new AwError('bad_request', 'open needs a URL');
   // open(280) with a number this session never gave out: as a host it would be the address 0.0.1.24
@@ -298,7 +298,7 @@ export function normalizeUrl(input: string, base?: string): string {
   if (s.toLowerCase() === BLANK) return BLANK;
   const local = relativePage(s);
   if (local) return local;
-  if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (!base || !/^https?:/.test(base))) return pathToFileURL(s).href;
+  if (/^\.{1,2}\/.*\.x?html?(?:[?#]|$)/i.test(s) && (expiredBase || !base || !/^https?:/.test(base))) return pathToFileURL(s).href;
   if (s.startsWith('//')) return 'https:' + s;
   if (/^[/?#.]/.test(s) && !/^\.\w/.test(s)) {
     if (!base || !/^https?:/.test(base)) throw new AwError('bad_request', `'${s}' is a relative URL and no page is open`);
@@ -320,18 +320,48 @@ function siteOf(at: string): string {
 // A saved file page can outlive its temporary server. A later process can even reuse its port.
 const FILE_OWNER = randomBytes(12).toString('hex');
 
-function expiredFile(p: Page): boolean {
+function expiredFile(p: Pick<Page, 'fileOwner'>): boolean {
   return p.fileOwner !== undefined && p.fileOwner !== FILE_OWNER;
 }
 
 class ExpiredFileError extends AwError {
-  constructor() {
+  address?: string;
+  constructor(address?: string) {
     super('bad_request', 'this local file session has expired', "open the file again with its path, for example open('file:./page.html'), then retry the step");
+    this.address = address;
   }
 }
 
-function requireCurrentFile(p: Page): void {
+function requireCurrentFile(p: Pick<Page, 'fileOwner'>): void {
   if (expiredFile(p)) throw new ExpiredFileError();
+}
+
+function historyEntry({ url, fileOwner }: Pick<Page, 'url' | 'fileOwner'>): HistoryEntry {
+  return fileOwner ? { url, fileOwner } : url;
+}
+
+function historyUrl(entry?: HistoryEntry): string | undefined {
+  return typeof entry === 'string' ? entry : entry?.url;
+}
+
+function popHistory(entries: HistoryEntry[]): string | undefined {
+  const entry = entries.at(-1);
+  if (entry && typeof entry !== 'string') requireCurrentFile(entry);
+  return historyUrl(entries.pop());
+}
+
+/** Check before open() can reuse a snapshot, and before following links, including numbered links from earlier pages. */
+function checkFileDestination(rec: SessionRecord, url: string): void {
+  const dest = URL.parse(url);
+  if (dest?.hostname !== '127.0.0.1') return;
+  const stale = (entry: HistoryEntry | Page) => {
+    if (typeof entry === 'string' || !expiredFile(entry) || originOf(entry.url) !== dest.origin) return false;
+    // Reject even root-relative links on the expired page. If the port has been reassigned to a new
+    // file server, or we have since moved on, distinguish the old server by its random path.
+    if (entry === rec.page && !isFileOrigin(dest)) return true;
+    return new URL(entry.url).pathname.split('/')[1] === dest.pathname.split('/')[1];
+  };
+  if ((rec.page && stale(rec.page)) || rec.history.some(stale) || rec.forward?.some(stale)) throw new ExpiredFileError(url);
 }
 
 function originOf(url: string): string {
@@ -595,7 +625,7 @@ export class RunCtx {
     const old = this.rec.page;
     if (isFileOrigin(originOf(page.url))) page.fileOwner = FILE_OWNER;
     if (o?.push !== false && old && old.method === 'GET' && old.url !== page.url) {
-      this.rec.history.push(old.url);
+      this.rec.history.push(historyEntry(old));
       if (this.rec.history.length > 30) this.rec.history.shift();
       this.rec.forward = undefined;
     }
@@ -759,6 +789,7 @@ export class RunCtx {
 
   /** Load a URL on the cheapest engine that works, escalating only for GET. */
   async navigate(req: NavRequest, o?: { tier?: Tier; from?: Tier; planned?: BrowserNeed; push?: boolean; checked?: boolean; passing?: boolean; searchProbe?: Loaded }): Promise<void> {
+    checkFileDestination(this.rec, req.url);
     const method = req.method ?? 'GET';
     if (!o?.checked) {
       const v = await this.guard.checkStep({ verb: 'open', origin: this.rec.page ? originOf(this.rec.page.url) : undefined, dest: req.url, method });
@@ -1924,13 +1955,13 @@ async function straightToSearch(rc: RunCtx, url: string, q: string): Promise<boo
   }
   if (!(await landed(rc, undefined, q))) {
     learnSearch(rc, url, undefined);
-    if (rc.rec.history[rc.rec.history.length - 1] === to) rc.rec.history.pop();
+    if (historyUrl(rc.rec.history.at(-1)) === to) rc.rec.history.pop();
     return false;
   }
   rc.passed = { url, went: q };
   rc.rec.opened = { url: rc.page.url, final: rc.page.url, at: Date.now() };
   // back() from the results leads to the page the agent asked for
-  rc.rec.history.push(url);
+  rc.rec.history.push(isFileOrigin(originOf(url)) ? { url, fileOwner: FILE_OWNER } : url);
   return true;
 }
 
@@ -2403,9 +2434,12 @@ const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
     rc.passed = undefined;
-    let url = normalizeUrl(str(step.args[0]), rc.rec.page?.url);
+    const page = rc.rec.page;
+    // Resolve ./page.html from disk again once the previous process's file server is gone.
+    let url = normalizeUrl(str(step.args[0]), page?.url, page && expiredFile(page));
     if (/^file:/i.test(url)) url = await localPage(url, fileRoots(rc));
     if (!URL.canParse(url)) throw new AwError('bad_request', `not an address that can be opened: ${clipUrl(str(step.args[0]))}`, "open() takes web addresses, file:///full/path.html and about:blank (an empty page)");
+    checkFileDestination(rc.rec, url);
     const u = new URL(url);
     await rc.outflow(u.pathname + u.search + u.hash, u.origin, u.hash ? undefined : u.href);
     if (url !== BLANK && keepOpenPage(rc, step, url)) {
@@ -2474,14 +2508,14 @@ const VERBS: Record<string, VerbHandler> = {
       if (!alt || !alt.blocks.length) throw new AwError('blocked', `${eq.engine} is walling this address (${wall})`, `use search('${eq.q.replace(/'/g, "\\'")}'): it queries other engines and keyed APIs`);
       alt.notes.push(`${eq.engine} is walling this address (${wall}); these are search() results, not ${eq.engine}'s page`);
       rc.setPage(alt);
-      if (walled && rc.rec.history[rc.rec.history.length - 1] === walled) rc.rec.history.pop();
+      if (walled && historyUrl(rc.rec.history.at(-1)) === walled) rc.rec.history.pop();
     }
   },
 
   async forward(rc) {
     if (rc.isLive()) return void (await rc.ensureLive(), await rc.live({ do: 'forward' }));
     const fwd = rc.rec.forward ?? [];
-    const url = fwd.pop();
+    const url = popHistory(fwd);
     if (!url) throw new AwError('bad_request', 'there is no later page: forward() only follows back()');
     await rc.navigate({ url });
     rc.rec.forward = fwd;
@@ -2489,9 +2523,9 @@ const VERBS: Record<string, VerbHandler> = {
 
   async back(rc) {
     if (rc.isLive()) return void (await rc.ensureLive(), await rc.live({ do: 'back' }));
-    const url = rc.rec.history.pop();
+    const url = popHistory(rc.rec.history);
     if (!url) throw new AwError('bad_request', 'there is no earlier page in this session');
-    if (rc.rec.page && rc.rec.page.method === 'GET' && /^https?:/.test(rc.rec.page.url)) (rc.rec.forward ??= []).push(rc.rec.page.url);
+    if (rc.rec.page && rc.rec.page.method === 'GET' && /^https?:/.test(rc.rec.page.url)) (rc.rec.forward ??= []).push(historyEntry(rc.rec.page));
     const keep = rc.rec.forward;
     if (url.startsWith('search:')) return VERBS.search(rc, { verb: 'search', args: [url.slice(7)], opts: { site: 'web' }, src: 'back()' });
     await rc.navigate({ url }, { push: false });
@@ -2533,6 +2567,7 @@ const VERBS: Record<string, VerbHandler> = {
     const engineAsk = siteArg !== undefined && lc(siteArg) !== 'web' && webSearchHost(hostName(siteArg));
     if (!enginePage && !engineAsk && siteArg === undefined && rc.rec.page && /^https?:/.test(rc.rec.page.url)) {
       const start = rc.page.url;
+      const entry = historyEntry(rc.page);
       const past = [...rc.rec.history];
       const here = originOf(start);
       noBox = new URL(here).host.replace(/^www\./, '');
@@ -2551,7 +2586,7 @@ const VERBS: Record<string, VerbHandler> = {
       });
       rc.passed = undefined;
       // back() leads to the page searched from, not to the ways tried on the way
-      rc.rec.history = found === true && rc.page.url !== start ? [...past, start] : past;
+      rc.rec.history = found === true && rc.page.url !== start ? [...past, entry] : past;
       if (found === true) return web?.drop();
       if (skip) useless = `${before.why} earlier in this session, so it was not tried again`;
       else if (rc.interactive) (rc.rec.noSearch ??= {})[here] = { why: found || `no search box was found on ${noBox}`, on: pathOf(start), at: Date.now(), tries: 2 };
@@ -4246,7 +4281,7 @@ export class RuntimeImpl implements Runtime {
     // one view of where the agent ended up, unless the last thing it did was already an observation
     let viewText = '';
     // A retry error must not echo the expired server's capability URL in the view or stats.
-    const expired = failed?.err instanceof ExpiredFileError;
+    const expired = failed?.err instanceof ExpiredFileError ? failed.err : undefined;
     // still pending: the page was not read, and the caller's next step reads it
     if (rec.page && rc.stale && !rec.lazy && !expired) {
       try {
@@ -4288,6 +4323,7 @@ export class RuntimeImpl implements Runtime {
     }
     let text = parts.join('\n');
     // An explicit view() earlier in the same program can also include the address.
+    if (expired?.address) text = text.replaceAll(expired.address, '(expired local file)');
     if (expired && rec.page) text = text.replaceAll(rec.page.url, '(expired local file)');
 
     // what bug() in a later call reports: this call's program (typed secrets masked) and its status lines

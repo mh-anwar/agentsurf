@@ -26,7 +26,7 @@ function workspace(t: TestContext) {
   writeFileSync(join(cwd, 'first.html'), '<h1>First page</h1>');
   writeFileSync(join(cwd, 'next.html'), `<h1>Next page</h1><p></p>
     <script>document.querySelector('p').textContent = innerWidth + 'x' + innerHeight</script>`);
-  return async (source: string, expectOk = true) => {
+  const run = async (source: string, expectOk = true) => {
     const { stdout } = await execute(process.execPath, [cli, 'run', '-s', 'test', '--json', source], { cwd, env, timeout: 45_000 }).catch(error => {
       if (expectOk || error.code !== 1) throw error;
       return error;
@@ -35,6 +35,7 @@ function workspace(t: TestContext) {
     assert.equal(result.ok, expectOk, result.text);
     return result;
   };
+  return Object.assign(run, { cwd });
 }
 
 for (const tier of ['wire', 'chrome']) {
@@ -75,6 +76,43 @@ for (const tier of ['wire', 'chrome']) {
     assert.doesNotMatch(next.text, /open a page to use it/);
   });
 }
+
+test('an explicit relative HTML path reopens the edited file in a later process', async t => {
+  const run = workspace(t);
+  await run("open('./first.html'); expect('First page')");
+  writeFileSync(join(run.cwd, 'first.html'), '<h1>Updated page</h1>');
+  const reopened = await run("open('./first.html'); expect('Updated page')");
+  assert.equal(reopened.stats.fetches, 1);
+  assert.doesNotMatch(reopened.text, /already on this page/);
+  writeFileSync(join(run.cwd, '.private.html'), '<h1>Hidden item</h1>');
+  const denied = await run("open('./.private.html')", false);
+  assert.match(denied.text, /outside the folders/);
+  assert.doesNotMatch(denied.text, /Hidden item/);
+});
+
+test('expired file links, addresses and history never retry the old server', async t => {
+  const run = workspace(t);
+  writeFileSync(join(run.cwd, 'first.html'), '<h1>First page</h1><a href="second.html">Second</a>');
+  writeFileSync(join(run.cwd, 'second.html'), '<h1>Another page</h1>');
+  const first = await run("open('file:./first.html'); click('Second'); back(); forward(); back()");
+  assert.equal(first.stats.tier, 'wire');
+  const expired = async (step: string) => {
+    const failed = await run(step, false);
+    assert.equal(failed.stats.fetches, 0);
+    assert.match(failed.text, /local file.*expired/i);
+    assert.doesNotMatch(JSON.stringify(failed), /127\.0\.0\.1|ECONNREFUSED|ERR_CONNECTION_REFUSED/);
+  };
+  await expired(`open('${first.stats.url}')`);
+  await expired(`open('${new URL('second.html', first.stats.url)}', reload=1)`);
+  await expired("open('?refresh=1')");
+  await expired("click('Second')");
+  await expired('forward()');
+  await run("expect('First page'); open('file:./second.html'); expect('Another page')");
+  await expired(`open('${first.stats.url}', fresh=1)`);
+  await expired('click(1)');
+  await expired('back()');
+  await run("expect('Another page')");
+});
 
 test('standalone emulation keeps the saved file snapshot readable without a new request', async t => {
   const run = workspace(t);
