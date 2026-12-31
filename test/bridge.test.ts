@@ -50,6 +50,37 @@ const waitFor = async (what: string, fn: () => boolean | Promise<boolean>, ms = 
   assert.fail(`timed out waiting for ${what}`);
 };
 
+/** The actual popup in this test's temporary profile. Only it can grant access to a site. */
+async function sitePopup(user: Awaited<ReturnType<typeof connect>>) {
+  const targets = async () => (await user.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets')).targetInfos;
+  const evalIn = async (targetId: string, expression: string) => {
+    const { sessionId } = await user.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+    const r = await user.send<any>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { sessionId });
+    await user.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    return r.result?.value;
+  };
+  let extId: string | undefined;
+  for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
+    if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
+  }
+  assert.ok(extId);
+  const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
+  await waitFor('the popup page', async () => (await evalIn(popup, 'typeof chrome !== "undefined" && !!chrome.runtime && document.readyState').catch(() => '')) === 'complete');
+  const say = (msg: object) => evalIn(popup, `chrome.runtime.sendMessage(${JSON.stringify(msg)}).then((r) => JSON.stringify(r))`);
+  return { evalIn, targets, popup, say, close: () => user.send('Target.closeTarget', { targetId: popup }) };
+}
+
+async function allowTestSite() {
+  const user = await connect(`http://127.0.0.1:${debugPort}`);
+  try {
+    const popup = await sitePopup(user);
+    await popup.say({ type: 'site', host: '127.0.0.1', answer: 'once' });
+    await popup.close();
+  } finally {
+    user.close('done');
+  }
+}
+
 describe('browser extension bridge', { skip: exe ? false : 'no full Chromium found (set AGENTSURF_TEST_CHROMIUM)' }, () => {
   before(async () => {
     server = createServer((req, res) => {
@@ -105,6 +136,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
 
   it("opens pages in the user's own profile, acts on them, and closes only its own tabs", async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
+    await allowTestSite();
     assert.match(hub.status().browser, /^Chrome\/\d+/);
 
     // "the user" has a signed-in tab of their own
@@ -144,6 +176,7 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
 
   it("engine('mine') moves one session into the user's browser; other sessions stay isolated", async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
+    await allowTestSite();
     // a second agentsurf process on the machine: the port is taken, so it joins the running hub through the state file
     const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
     process.env.AGENTSURF_HOME = join(dir, 'home');
@@ -181,33 +214,31 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
   it('takes over a tab the user shared, hands a step to the person, and never closes their tab', async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
     const user = await connect(`http://127.0.0.1:${debugPort}`);
-    const evalIn = async (targetId: string, expression: string) => {
-      const { sessionId } = await user.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-      const r = await user.send<any>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { sessionId });
-      await user.send('Target.detachFromTarget', { sessionId }).catch(() => {});
-      return r.result?.value;
-    };
-    const targets = async () => (await user.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets')).targetInfos;
+    const { targets, evalIn, popup, say } = await sitePopup(user);
     // the user opens a page of their own and presses "Share this tab with the agent" in the extension's popup
     const { targetId: theirs } = await user.send<{ targetId: string }>('Target.createTarget', { url: base + '/who?mine=1' });
     await waitFor('their page', async () => (await targets()).some((t) => t.targetId === theirs && /mine=1/.test(t.url)));
-    // press "Share this tab" the way the popup does: from one of the extension's own pages
-    // (Chromium ships extensions of its own: ours is the one whose manifest says so)
-    let extId: string | undefined;
-    for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
-      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
-    }
-    assert.ok(extId, 'the extension is loaded: ' + (await targets()).map((t) => t.type + ' ' + t.url).join(' | '));
-    const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
-    let seen: unknown;
-    try {
-      await waitFor('the popup page', async () => (seen = await evalIn(popup, 'typeof chrome !== "undefined" && !!chrome.runtime && document.readyState').catch((e) => 'ERR ' + e.message)) === 'complete', 6000);
-    } catch (e) {
-      throw new Error(`popup not ready: ${JSON.stringify(seen)}; targets: ${(await targets()).map((t) => t.type + ' ' + t.url).join(' | ')}`);
-    }
-    await evalIn(popup, `chrome.tabs.query({}).then((all) => chrome.runtime.sendMessage({ type: 'share', tabId: all.find((x) => /mine=1/.test(x.url || '')).id, on: true }))`);
-    await user.send('Target.closeTarget', { targetId: popup });
+    const share = () => evalIn(popup, `chrome.tabs.query({}).then((all) => chrome.runtime.sendMessage({ type: 'share', tabId: all.find((x) => /mine=1/.test(x.url || '')).id, on: true }))`);
+    await say({ type: 'site', host: '127.0.0.1', answer: 'forget' });
+    await share();
+    const pending = JSON.parse(await say({ type: 'status' }));
+    assert.deepEqual(pending.asking, ['127.0.0.1']);
+    assert.deepEqual(pending.offered, [], 'the agent gets no tab metadata before approval');
+    await say({ type: 'site', host: '127.0.0.1', answer: 'once' });
+    await share();
     await waitFor('the hub to hear about the shared tab', () => hub.status().offered.length === 1);
+    // Consent can change after a tab was offered. Attachment must check again.
+    const agent = await connect(hub.url);
+    try {
+      const tabId = hub.status().offered[0]!.tabId;
+      await say({ type: 'site', host: '127.0.0.1', answer: 'block' });
+      await assert.rejects(agent.send('Target.attachToTarget', { targetId: `tab:${tabId}` }), /blocked/);
+      assert.equal(hub.status().tabs.length, 0);
+      await say({ type: 'site', host: '127.0.0.1', answer: 'once' });
+    } finally {
+      agent.close('done');
+      await user.send('Target.closeTarget', { targetId: popup });
+    }
 
     const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
     process.env.AGENTSURF_HOME = join(dir, 'home');
@@ -253,24 +284,10 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     user.close('done');
   });
 
-  it('asks the person before an agent uses a new site, when they switched that on; a blocked site stays blocked', async () => {
+  it('asks by default before navigating or creating a tab and preserves explicit site choices', async () => {
     await waitFor('the extension to connect', () => hub.status().extension);
     const user = await connect(`http://127.0.0.1:${debugPort}`);
-    const targets = async () => (await user.send<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets')).targetInfos;
-    const evalIn = async (targetId: string, expression: string) => {
-      const { sessionId } = await user.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
-      const r = await user.send<any>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { sessionId });
-      await user.send('Target.detachFromTarget', { sessionId }).catch(() => {});
-      return r.result?.value;
-    };
-    let extId: string | undefined;
-    for (const t of (await targets()).filter((x) => x.type === 'service_worker' && /^chrome-extension:\/\//.test(x.url))) {
-      if ((await evalIn(t.targetId, 'chrome.runtime.getManifest().name').catch(() => '')) === 'agentsurf') extId = /^chrome-extension:\/\/([^/]+)/.exec(t.url)?.[1];
-    }
-    assert.ok(extId);
-    const { targetId: popup } = await user.send<{ targetId: string }>('Target.createTarget', { url: `chrome-extension://${extId}/popup.html` });
-    await waitFor('the popup page', async () => (await evalIn(popup, 'typeof chrome !== "undefined" && !!chrome.runtime && document.readyState').catch(() => '')) === 'complete');
-    const say = (msg: object) => evalIn(popup, `chrome.runtime.sendMessage(${JSON.stringify(msg)}).then((r) => JSON.stringify(r))`);
+    const { say, popup, evalIn } = await sitePopup(user);
 
     const saved = { home: process.env.AGENTSURF_HOME, port: process.env.AGENTSURF_EXTENSION_PORT };
     process.env.AGENTSURF_HOME = join(dir, 'home');
@@ -279,7 +296,16 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
     process.stderr.write = (() => true) as any;
     const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false, env: { AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_USAGE_LOG: '', AGENTSURF_ATLAS: '0' } });
     try {
-      await say({ type: 'mode', mode: 'ask' });
+      await say({ type: 'site', host: '127.0.0.1', answer: 'forget' });
+      assert.equal(JSON.parse(await say({ type: 'status' })).mode, 'ask');
+      assert.equal(await evalIn(popup, "document.getElementById('ask').checked"), true);
+      const agent = await connect(hub.url);
+      try {
+        await assert.rejects(agent.send('Target.createTarget', { url: base + '/who' }), /has not allowed/);
+        assert.equal(hub.status().tabs.length, 0);
+      } finally {
+        agent.close('done');
+      }
       const first = await rt.run('perm', `engine('mine'); open('${base}/who')`);
       assert.ok(!first.ok, first.text);
       assert.match(first.text, /has not allowed 127\.0\.0\.1 for agents yet/);
@@ -291,12 +317,25 @@ describe('browser extension bridge', { skip: exe ? false : 'no full Chromium fou
       assert.match(second.text, /cookie:/);
 
       await say({ type: 'site', host: '127.0.0.1', answer: 'block' });
+      await say({ type: 'mode', mode: 'all' });
+      assert.equal(JSON.parse(await say({ type: 'status' })).mode, 'all');
       const third = await rt.run('perm', "click('Press me')");
       assert.ok(!third.ok, third.text);
       assert.match(third.text, /the user has blocked 127\.0\.0\.1/);
+
+      // Saved preferences from earlier versions survive a new popup and a settings read.
+      for (const mode of ['ask', 'all']) {
+        await evalIn(popup, `chrome.storage.local.set({mode: '${mode}', allowed: ['example.test']})`);
+        const reopened = await sitePopup(user);
+        const status = JSON.parse(await reopened.say({ type: 'status' }));
+        assert.equal(status.mode, mode);
+        assert.deepEqual(status.allowed, ['example.test']);
+        assert.deepEqual(status.blocked, ['127.0.0.1']);
+        await reopened.close();
+      }
     } finally {
       await say({ type: 'site', host: '127.0.0.1', answer: 'forget' }).catch(() => {});
-      await say({ type: 'mode', mode: 'all' }).catch(() => {});
+      await say({ type: 'mode', mode: 'ask' }).catch(() => {});
       process.stderr.write = write;
       await rt.close();
       for (const [k, v] of [['AGENTSURF_HOME', saved.home], ['AGENTSURF_EXTENSION_PORT', saved.port]] as const) {

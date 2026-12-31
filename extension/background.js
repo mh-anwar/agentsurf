@@ -39,7 +39,13 @@ async function proof(code, who, a, b) {
 // Which sites an agent may use in this browser is the person's call, made here and not by the agent's
 // host. mode 'all': any site except blocked ones. mode 'ask': only sites on the allowed list; a new one
 // waits in the popup for "Allow once", "Always allow" or "Block".
-const perms = () => chrome.storage.local.get({ mode: 'all', allowed: [], blocked: [] });
+// A missing preference includes upgrades where the person never chose a mode.
+// Only an explicit choice may expand access beyond the allowed sites.
+const siteMode = (mode) => mode === 'all' ? 'all' : 'ask';
+async function perms() {
+  const p = await chrome.storage.local.get({ mode: 'ask', allowed: [], blocked: [] });
+  return { ...p, mode: siteMode(p.mode) };
+}
 /** hosts allowed until the browser restarts ("Allow once") */
 const once = new Set();
 /** hosts an agent asked for and the person has not answered yet */
@@ -146,14 +152,22 @@ async function releaseAll() {
   }
 }
 
-async function sendOffered() {
+// A shared tab may have navigated since it was offered. Check both the visible
+// site and any pending navigation before disclosing its title or attaching.
+const tabRefusal = async (tab) => (await refusal(hostOf(tab.url))) || refusal(hostOf(tab.pendingUrl));
+
+async function offeredTabs() {
   const list = [];
   for (const tabId of [...offered]) {
     const t = await chrome.tabs.get(tabId).catch(() => undefined);
-    if (!t) offered.delete(tabId);
-    else list.push({ tabId, url: t.url || '', title: t.title || '' });
+    if (!t || await tabRefusal(t)) offered.delete(tabId);
+    else if (offered.has(tabId)) list.push({ tabId, url: t.url || '', title: t.title || '' });
   }
-  send({ event: 'offered', tabs: list });
+  return list;
+}
+
+async function sendOffered() {
+  send({ event: 'offered', tabs: await offeredTabs() });
 }
 
 async function intoGroup(tabId) {
@@ -178,6 +192,8 @@ const PASSIVE = /^(Runtime\.runIfWaitingForDebugger|Target\.|Page\.enable|Networ
 const handlers = {
   ping: async () => ({}),
   async createTab({ url, background }) {
+    const why = await refusal(hostOf(url));
+    if (why) throw new Error(why);
     const tab = await chrome.tabs.create({ url: url || 'about:blank', active: background === false });
     try {
       await chrome.debugger.attach({ tabId: tab.id }, '1.3');
@@ -186,17 +202,30 @@ const handlers = {
       throw e;
     }
     tabs.set(tab.id, { owned: true });
+    tabUrl.set(tab.id, tab.pendingUrl || tab.url || url || '');
     void intoGroup(tab.id);
     badge();
     return { tabId: tab.id, targetId: await targetOf(tab.id) };
   },
   async attachTab({ tabId }) {
     if (!offered.has(tabId)) throw new Error('that tab was not shared with agentsurf');
+    const initial = await chrome.tabs.get(tabId);
+    const why = await tabRefusal(initial);
+    if (why) throw new Error(why);
+    if (!offered.has(tabId)) throw new Error('that tab was not shared with agentsurf');
     await chrome.debugger.attach({ tabId }, '1.3');
+    try {
+      const t = await chrome.tabs.get(tabId);
+      const denied = await tabRefusal(t);
+      if (denied) throw new Error(denied);
+      if (!offered.has(tabId)) throw new Error('that tab was not shared with agentsurf');
+      tabUrl.set(tabId, t.url || '');
+    } catch (e) {
+      await chrome.debugger.detach({ tabId }).catch(() => {});
+      throw e;
+    }
     offered.delete(tabId);
     tabs.set(tabId, { owned: false });
-    const t = await chrome.tabs.get(tabId).catch(() => undefined);
-    if (t && t.url) tabUrl.set(tabId, t.url);
     badge();
     return { targetId: await targetOf(tabId) };
   },
@@ -231,12 +260,7 @@ const handlers = {
     return {};
   },
   async listTabs() {
-    const list = [];
-    for (const tabId of offered) {
-      const t = await chrome.tabs.get(tabId).catch(() => undefined);
-      if (t) list.push({ tabId, url: t.url || '', title: t.title || '' });
-    }
-    return { tabs: list };
+    return { tabs: await offeredTabs() };
   },
   async cdp({ tabId, sessionId, method, params }) {
     if (!tabs.has(tabId)) throw new Error('Session with given id not found');
@@ -280,13 +304,20 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   badge();
 });
 
-// a window an agent tab opened belongs to the agent too: the bridge decides what happens to it
+// A website can open a window of its own. Adopt it only if that site is allowed too.
 chrome.tabs.onCreated.addListener(async (tab) => {
   if (tab.openerTabId === undefined || !tabs.has(tab.openerTabId) || tab.id === undefined) return;
   try {
+    if (await tabRefusal(tab) || !tabs.has(tab.openerTabId)) return;
     await chrome.debugger.attach({ tabId: tab.id }, '1.3');
+    const current = await chrome.tabs.get(tab.id).catch(() => undefined);
+    if (!current || await tabRefusal(current) || !tabs.has(tab.openerTabId)) {
+      await chrome.debugger.detach({ tabId: tab.id }).catch(() => {});
+      return;
+    }
     tabs.set(tab.id, { owned: true });
-    send({ event: 'popup', tabId: tab.id, openerTabId: tab.openerTabId, targetId: await targetOf(tab.id), url: tab.pendingUrl || tab.url || '' });
+    tabUrl.set(tab.id, current.pendingUrl || current.url || '');
+    send({ event: 'popup', tabId: tab.id, openerTabId: tab.openerTabId, targetId: await targetOf(tab.id), url: tabUrl.get(tab.id) });
   } catch {}
 });
 
@@ -329,7 +360,10 @@ chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
       return {};
     }
     if (msg.type === 'mode') {
-      await chrome.storage.local.set({ mode: msg.mode === 'ask' ? 'ask' : 'all' });
+      const mode = siteMode(msg.mode);
+      await chrome.storage.local.set({ mode });
+      if (mode === 'all') asking.clear();
+      badge();
       return {};
     }
     if (msg.type === 'share') {

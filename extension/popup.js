@@ -18,7 +18,8 @@ async function draw() {
   $('waiting').textContent = s.waiting ? 'The agent is waiting for you: ' + s.waiting : '';
   $('stop').hidden = !s.enabled;
   $('start').hidden = s.enabled;
-  $('ask').checked = s.mode === 'ask';
+  $('ask').checked = s.mode !== 'all';
+  $('ask').disabled = s.mode !== 'ask' && s.mode !== 'all';
   $('ask').onchange = async () => {
     await ask({ type: 'mode', mode: $('ask').checked ? 'ask' : 'all' });
     draw();
