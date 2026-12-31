@@ -56,7 +56,8 @@ const HELP = `agentsurf ${VERSION} - a browser for agents
   agentsurf schedule add|list|run|log|remove|daemon   programs on a timetable (agentsurf schedule --help)
   agentsurf lightpanda install|status|uninstall|path   optional Lightpanda engine (a separate AGPL-3.0 program, telemetry off)
   agentsurf extension             where the browser extension is and how to load it (lets agents use your own Chrome)
-  agentsurf firefox-tab           pair one open Firefox tab with this local process (docs/FIREFOX.md)
+  agentsurf firefox-tab-local     request one tab through a private Linux desktop dialog (docs/FIREFOX.md)
+  agentsurf firefox-tab           for embedded hosts only; requires a private pairing channel on stderr
   agentsurf bridge                run the extension bridge by itself and show who is connected
   agentsurf tool [--format mcp|openai|anthropic]
   agentsurf doctor [--offline] [--json]    list engines and check the network (skip it with --offline)
@@ -151,9 +152,13 @@ async function main() {
     return void console.log(r.text);
   }
 
-  if (cmd === 'firefox-tab') {
+  if (cmd === 'firefox-tab' || cmd === 'firefox-tab-local') {
     if (f['no-browser'] || process.env.AGENTSURF_NO_BROWSER === '1') throw new Error('browser access is disabled');
     const { firefoxTabCommand } = await import('./bridge/firefox-tab.ts');
+    if (cmd === 'firefox-tab-local') {
+      const { firefoxDesktopDisplay } = await import('./bridge/firefox-dialog.ts');
+      return firefoxTabCommand(firefoxDesktopDisplay());
+    }
     return firefoxTabCommand();
   }
 

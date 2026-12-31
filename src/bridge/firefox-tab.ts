@@ -140,14 +140,44 @@ export async function startFirefoxTab(emit: (event: Message) => void, env: NodeJ
   };
 }
 
-export async function firefoxTabCommand() {
-  const session = await startFirefoxTab((event) => {
-    process.stdout.write(JSON.stringify(event) + '\n');
-    if (event.event === 'stopped') input.close();
+export type FirefoxPairingDisplay = (code: string, cancel: () => void) => () => void;
+
+// Existing embedded hosts own the private stderr stream. Agent-facing launches
+// explicitly supply a native display and never fall back to this channel.
+const embeddedDisplay: FirefoxPairingDisplay = (code) => {
+  process.stderr.write('Enter this one-use code in the AgentSurf Firefox popup within 90 seconds: ' + code + '\n');
+  return () => {};
+};
+
+export async function openFirefoxTabDisplay(
+  display: FirefoxPairingDisplay,
+  emit: (event: Message) => void,
+  start = startFirefoxTab,
+) {
+  let dismiss: (() => void) | undefined;
+  const session = await start((event) => {
+    if (event.event === 'shared' || event.event === 'stopped') {
+      dismiss?.();
+      dismiss = undefined;
+    }
+    emit(event);
   });
-  const input = createInterface({ input: process.stdin, terminal: false });
-  // A host embedding this command must display stderr privately and never send it to a model.
-  process.stderr.write('Enter this one-use code in the AgentSurf Firefox popup within 90 seconds: ' + session.pairing + '\n');
+  try {
+    dismiss = display(session.pairing, session.close);
+  } catch {
+    session.close();
+    throw new Error('Unable to display the private Firefox pairing dialog.');
+  }
+  return { close: session.close, submit: session.submit };
+}
+
+export async function firefoxTabCommand(display: FirefoxPairingDisplay = embeddedDisplay) {
+  let input: ReturnType<typeof createInterface> | undefined;
+  const session = await openFirefoxTabDisplay(display, (event) => {
+    process.stdout.write(JSON.stringify(event) + '\n');
+    if (event.event === 'stopped') input?.close();
+  });
+  input = createInterface({ input: process.stdin, terminal: false });
   input.on('line', session.submit);
   input.on('close', session.close);
   process.once('SIGINT', session.close);
