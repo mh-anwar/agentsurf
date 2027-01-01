@@ -188,9 +188,9 @@ For CAPTCHA, SMS or push checks, finish in the same live tab or on your phone an
 
 **Trust and storage.** The installation key lives in `ygg.key` under AgentSurf’s home, outside saved sessions. An agent with file access as you could copy it. `ygg disconnect agentsurf` revokes the connection. Browser-wide “Don't ask” includes every agent using this connected installation, even for sensitive accounts. A site-specific ask or deny rule still wins. Signing out or removing saved sessions is separate.
 
-Use a clean tab without scripts injected by the agent, routes, HAR or recording. The sign-in runs in an isolated world with normal network and console capture suppressed. AgentSurf checks for reflected values before handing back the page. The site itself sees the fields and can keep or redisplay them. A debugger or other software controlling the machine can see them too. Use only sites and software you trust.
+Use a clean tab without scripts injected by the agent, routes, HAR or recording. The sign-in runs in an isolated world with normal network and console capture suppressed. Before handing back the page, AgentSurf checks for passwords in the document, history, cookies and site storage, and for codes in fields and addresses. The site can display your account name. The site itself sees the fields and can keep or redisplay them. A debugger or other software controlling the machine can see them too. Use only sites and software you trust.
 
-Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and adapts clearing to include the username.
+Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and keeps the extension’s field clearing behavior.
 
 ## TypeScript tests
 

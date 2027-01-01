@@ -109,6 +109,29 @@ const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
+// CDP encodes live input and textarea values as indices into a shared string
+// table. A code in page text (e.g. an order number) is not a filled field.
+interface FormSnapshot {
+  strings: string[];
+  documents: {
+    documentURL: number;
+    nodes: { inputValue?: { value: number[] }; textValue?: { value: number[] } };
+  }[];
+}
+
+function codeRemains(snapshot: FormSnapshot, history: { url: string; userTypedURL?: string }[], codes: Set<string>) {
+  const inAddress = (url: string) => {
+    let decoded = url;
+    try { decoded = decodeURIComponent(url); } catch { /* malformed escape: check the original */ }
+    for (const code of codes) if (url.includes(code) || decoded.includes(code)) return true;
+    return false;
+  };
+  if (history.some(entry => inAddress(entry.url) || entry.userTypedURL && inAddress(entry.userTypedURL))) return true;
+  return snapshot.documents.some(({ documentURL, nodes }) =>
+    inAddress(snapshot.strings[documentURL] ?? '') ||
+    [nodes.inputValue, nodes.textValue].some(fields => fields?.value.some(i => codes.has(snapshot.strings[i]))));
+}
+
 export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine {
   const tier: Tier = opts.tier ?? 'chrome';
   const caps = opts.caps;
@@ -1143,7 +1166,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           if (isRecording(d) || d.scripted || ctx.writes?.rehearsing)
             throw new AwError('policy', 'Use a clean tab without recording, routes, page scripts, HAR or rehearsal for sign-in.');
           if (!ctx.url || new URL(ctx.url).origin !== new URL(d.url).origin) throw new AwError('policy', 'The sign-in tab changed site.');
-          const values = new Set<string>();
+          const passwords = new Set<string>(), codes = new Set<string>();
           const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now() - 4500));
           const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
           slot.committed = true; // never replay a sign-in on a replacement tab
@@ -1153,29 +1176,34 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           });
           try {
             await download('deny');
-            const value = await signIn(d.s, action.agent, ctx.url, signal, fields => fields.forEach(v => values.add(v)));
-            if (values.size) {
-              // A site can mirror a field outside the form. Fail closed before
-              // the runtime may extract, photograph or persist the document.
-              const state = await Promise.all([
-                d.s.send('DOMSnapshot.captureSnapshot', { computedStyles: [] }),
-                d.s.send('Page.getNavigationHistory'),
-                slot.browser.cdp.send('Storage.getCookies', { browserContextId: d.contextId }),
-                d.call('storage'),
+            const value = await signIn(d.s, action.agent, ctx.url, signal, ({ password, code }) => {
+              if (password) passwords.add(password);
+              if (code) codes.add(code);
+            });
+            if (passwords.size || codes.size) {
+              const [snapshot, history] = await Promise.all([
+                d.s.send<FormSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: [] }),
+                d.s.send<{ entries: { url: string; userTypedURL?: string }[] }>('Page.getNavigationHistory'),
               ]);
-              const text = JSON.stringify(state);
-              if ([...values].some(v => text.includes(JSON.stringify(v).slice(1, -1)) || text.includes(encodeURIComponent(v))))
-                throw new Error('reflected field');
+              if (passwords.size) {
+                const cookies = await slot.browser.cdp.send('Storage.getCookies', { browserContextId: d.contextId });
+                const text = JSON.stringify([snapshot, history, cookies, await d.call('storage')]);
+                for (const v of passwords) {
+                  if (text.includes(JSON.stringify(v).slice(1, -1)) || text.includes(encodeURIComponent(v))) throw new Error('reflected password');
+                }
+              }
+              if (codes.size && codeRemains(snapshot, history.entries, codes)) throw new Error('reflected code');
               await d.s.send('Page.resetNavigationHistory');
             }
             await d.cookiesOut(ctx);
             await d.storageOut(ctx);
             return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: 'text/html', bytes: 0, ms: Date.now() - t0, value };
           } catch (e) {
-            if (!values.size && e instanceof AwError) throw e;
+            if (!passwords.size && !codes.size && e instanceof AwError) throw e;
             throw new AwError('gone', 'Sign-in stopped because the page could not be verified or cleared.');
           } finally {
-            values.clear();
+            passwords.clear();
+            codes.clear();
             if (d.downloadDir) await download('allow').catch(() => {});
             d.signingIn = false;
           }

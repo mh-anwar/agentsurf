@@ -7,8 +7,8 @@ import { join, delimiter } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
 
 // A scripted POST in the same document survives in ordinary DevTools logs.
-// Even a daemon result that includes the account must not expose the fill.
-test('Yggdrasil fills stay out of observations, recordings and saved sessions', { skip: process.platform === 'win32' }, async t => {
+// The daemon reply stays private even when the site displays the account.
+test('Yggdrasil keeps passwords and codes private while allowing account names', { skip: process.platform === 'win32' }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'surf-ygg-'));
   const old = { PATH: process.env.PATH, AGENTSURF_HOME: process.env.AGENTSURF_HOME };
   t.after(() => {
@@ -20,7 +20,7 @@ test('Yggdrasil fills stay out of observations, recordings and saved sessions', 
   });
   process.env.PATH = home + delimiter + old.PATH;
   process.env.AGENTSURF_HOME = home;
-  const values = { username: 'fictional-user-82', password: 'mock-Password-75', code: '845739' };
+  const values = { username: 'fictional-user-82@example.test', password: 'mock-Password-75', code: '845739' };
   writeFileSync(join(home, 'ygg'), `#!${process.execPath}
 const values = ${JSON.stringify(values)};
 const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
@@ -41,6 +41,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       let body = '';
       for await (const chunk of req) body += chunk;
       accepted = Object.entries(values).every(([k, v]) => new URLSearchParams(body).get(k) === v);
+      res.setHeader('Set-Cookie', 'account=' + values.username + '; Path=/');
       res.end('ok');
       return;
     }
@@ -56,7 +57,17 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         console.error(data.toString());
         await fetch('/',{method:'POST',body:data});
         this.hidden=true;
-        document.body.append('Welcome');
+        const header = document.createElement('header');
+        header.textContent = 'Welcome ' + data.get('username');
+        document.body.append(header);
+        if (location.pathname === '/mirror') document.body.append(data.get('password'));
+        if (location.pathname === '/order') document.body.append('Order #845739');
+        if (location.pathname === '/field') {
+          const copy = document.createElement('input');
+          copy.value = data.get('code');
+          document.body.append(copy);
+        }
+        if (location.pathname === '/address') history.replaceState(null, '', '?otp=' + data.get('code'));
       }</script>`);
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -76,9 +87,23 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(result.text, 'signed_in');
   assert.equal(accepted, true);
   const observed = await run('view(); console(); network(); js("Array.from(document.querySelectorAll(\'input\'), x => x.value)")');
-  assert.match(observed.text, /Welcome/);
-  const saved = await rt.deps.store.get('session', 'test');
+  assert.ok(observed.text.includes('Welcome ' + values.username));
+  const saved = await rt.deps.store.get<{ cookies: { name: string; value: string }[] }>('session', 'test');
   assert.ok(saved);
   const all = JSON.stringify([result, observed, saved]);
-  for (const field of Object.values(values)) assert.ok(!all.includes(field), 'a fill escaped');
+  assert.ok(saved.cookies.some(c => c.name === 'account' && c.value === values.username), 'account cookie kept');
+  for (const field of [values.password, values.code]) assert.ok(!all.includes(field), 'a fill escaped');
+
+  // An unrelated order number can match a code. An address containing the
+  // code or visible text containing the password must still close the tab.
+  for (const path of ['order', 'mirror', 'address', 'field']) {
+    await rt.run(path, `engine('chrome'); open('http://127.0.0.1:${address.port}/${path}')`);
+    const reply = await rt.run(path, "signin('example')");
+    if (path === 'order') assert.equal(reply.text, 'signed_in');
+    else {
+      assert.match(reply.text, /could not be verified or cleared/);
+      const state = JSON.stringify([reply, await rt.deps.store.get('session', path)]);
+      assert.ok(!state.includes(values.password) && !state.includes(values.code));
+    }
+  }
 });

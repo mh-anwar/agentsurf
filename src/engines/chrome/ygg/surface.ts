@@ -65,7 +65,7 @@ export function forgetSurface(s: CdpSession) {
   tabs.delete(s);
 }
 
-export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: string[]) => void) {
+export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: { password?: string; code?: string }) => void) {
   const origin = new URL(url).origin;
   if (!isSafeOrigin(origin)) throw new AwError('policy', 'Sign-in requires HTTPS or a loopback site.');
   let pipe = tabs.get(s);
@@ -110,7 +110,7 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
         switch (m.type) {
           case 'find_tabs': void bg.findTabs(m).catch(fail); break;
           case 'start': pending = true; void bg.start(m).catch(fail); break;
-          case 'fill': protect(Object.values(m.values)); bg.fill(m); break;
+          case 'fill': protect(m.values); bg.fill(m); break;
           case 'end': void bg.end(m.id)?.catch(fail); break;
           case 'error': case 'result': if (m.id === id || !m.id) resolve(m); break;
         }
