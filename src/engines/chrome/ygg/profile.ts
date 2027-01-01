@@ -3,7 +3,7 @@ import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { newSession, saveSession, type SessionRecord } from '../../../session.ts';
 import { AwError, type Store } from '../../../types.ts';
-import { surfaceRequest } from './surface.ts';
+import { surfaceRequest, validRevision } from './surface.ts';
 
 export interface Profile {
   agent: string;
@@ -13,7 +13,7 @@ export interface Profile {
 }
 
 export function validGrant(grant: any): grant is { directory: string; revision: string } {
-  return typeof grant?.directory === 'string' && isAbsolute(grant.directory) && /^[a-f0-9]{64}$/.test(grant.revision);
+  return typeof grant?.directory === 'string' && isAbsolute(grant.directory) && validRevision(grant.revision);
 }
 
 export async function directory(p: Profile) {

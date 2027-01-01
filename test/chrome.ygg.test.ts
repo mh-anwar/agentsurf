@@ -26,7 +26,7 @@ const values = ${JSON.stringify(values)};
 const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
 if (process.argv.slice(2,5).join('/') !== 'surface/agentsurf/example') process.exit(1);
 send({type:'welcome',protocol:1});
-const profile = {directory:process.env.AGENTSURF_HOME,revision:'a'.repeat(64)};
+const profile = {directory:process.env.AGENTSURF_HOME,revision:'a'.repeat(64)+'.MTI3LjAuMC4x'};
 let id;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const m = JSON.parse(line);

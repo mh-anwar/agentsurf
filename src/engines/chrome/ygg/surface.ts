@@ -7,6 +7,8 @@ import { background, isSafeOrigin, type Message } from './extension.mjs';
 import { installationKey } from './key.ts';
 import { pagePort } from './page.ts';
 
+export const validRevision = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}\.[A-Za-z0-9_-]{1,16000}$/.test(s);
+
 const setup = 'Install or update Yggdrasil on PATH and connect your password manager to use signin().';
 const unavailable = () => new AwError('unsupported', setup);
 
@@ -120,7 +122,7 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
       if (signal.aborted) cancel();
       else signal.addEventListener('abort', cancel, { once: true });
     });
-    if (/^[a-f0-9]{64}$/.test(result.result?.profile?.revision)) grant(result.result.profile.revision);
+    if (validRevision(result.result?.profile?.revision)) grant(result.result.profile.revision);
     if (pending) unsafe = true;
     if (signal.aborted && !result.after_submit) return 'cancelled';
     const status = result.result?.status ?? result.code;
