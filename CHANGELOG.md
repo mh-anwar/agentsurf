@@ -5,6 +5,7 @@
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
 - When `ygg` is on PATH, the browser tool tells agents to use Yggdrasil and never ask for a password. A login form includes a reminder ([#72](https://github.com/mh-anwar/agentsurf/pull/72), [#73](https://github.com/mh-anwar/agentsurf/pull/73)).
 - After manual sign-in, continue in the same live session without repeating the agent name. AgentSurf still checks access on every restore and save ([#73](https://github.com/mh-anwar/agentsurf/pull/73)).
+- A sign-in waits while Yggdrasil asks you, up to two minutes for an approval and 90 seconds for a phone code. If nobody answers, the agent is told so ([#75](https://github.com/mh-anwar/agentsurf/pull/75)). Setup gives Codex six minutes for a call to AgentSurf and keeps a limit you set yourself ([#76](https://github.com/mh-anwar/agentsurf/pull/76)).
 - Save Yggdrasil profiles separately by agent name and recheck access before restoring or saving one ([#62](https://github.com/mh-anwar/agentsurf/pull/62)). Agent names are self-reported.
 - `ygg agents stop` cancels sign-ins, deletes managed sessions and closes their tabs in running AgentSurf processes. Ordinary tabs stay open. This does not sign out sessions on a website’s server ([#64](https://github.com/mh-anwar/agentsurf/pull/64)).
 - Recognized purchases, payments, transfers, cancellations and deletions in a Yggdrasil session require a one-time answer in the Yggdrasil window on Linux or in `ygg approve`. Without an answer, AgentSurf refuses the step. In these sessions `js()`, `peek()`, `call()`, `route()`, `init()`, `rehearse()` and profile exports are unavailable ([#65](https://github.com/mh-anwar/agentsurf/pull/65)). After a refusal the agent is told that your answer was no ([#71](https://github.com/mh-anwar/agentsurf/pull/71)).
@@ -25,11 +26,12 @@
 After publication, run `npx -y agentsurf@0.8.0 setup --dry-run` and check the client list.
 If you used setup, repeat it without `--dry-run`, keeping any previous `--agent` selection.
 For a global install, run `npm install -g agentsurf@0.8.0`. For a pinned MCP command, update its package version.
+If you use Codex, run setup again so that it waits long enough for your answers.
 Restart the client and run `agentsurf demo button` with the updated installation.
 Expect a new approval prompt when a paired Chromium profile visits a new site.
 See the [Firefox instructions](docs/FIREFOX.md) for optional pairing.
 
-Yggdrasil is optional. If you use it, **update older Yggdrasil installations to the current main revision or a release containing its profile checks, stop controls and one-time approvals**.
+Yggdrasil is optional. If you use it, **update it to 0.2.0 or later**.
 Close old sessions before upgrading both tools. Saved Yggdrasil sessions start fresh, so sign in again.
 After `ygg agents allow`, start a new session. If AgentSurf restarts or releases the tab, resume with the original agent name, for example `agent('codex'); view()`.
 
