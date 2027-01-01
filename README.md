@@ -214,6 +214,18 @@ Use a clean tab without scripts injected by the agent, routes, HAR or recording.
 
 Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and keeps the extension’s field clearing behavior.
 
+### Try the supplier demo
+
+From an AgentSurf checkout on Linux with Node 24, Go 1.26 and sandboxed Chromium on PATH, run this command.
+
+```sh
+node scripts/invoice-demo.mjs
+```
+
+This installs missing project dependencies and builds a pinned Yggdrasil in a temporary home. Billing and Planning request the same invoice from a loopback site. Only Billing gets it. The site ends the session, Billing signs in again, then Stop blocks another request even after the daemon restarts. The script checks each outcome. It uses a preconnected test installation and a simulated password-manager CLI with one made-up account.
+
+[Watch the 30-second demo](docs/screenshots/invoice-demo.mp4) or add `--record` with FFmpeg installed to save your own silent summary as `invoice-demo.mp4` in the current directory. The summary captures the local demo screen after each check. It never records the sign-in form.
+
 ## TypeScript tests
 
 Import [`createSurf`](docs/GUIDE.md#native-typescript-sessions) from `agentsurf` to run steps from Node.
