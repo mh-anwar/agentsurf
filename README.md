@@ -21,7 +21,7 @@ With Node 22.15+ (22.x) or Node 23.8 or newer, try a four-step task on a tempora
 npx -y agentsurf demo
 ```
 
-Look for `Saturday 10 am to 4 pm`. Try the same question on a page that reveals the hours only after a click.
+Look for `Saturday 10 am to 4 pm`. On 0.7.0, use [the editable tests](#make-your-first-test) for the JavaScript example. If the demo suggests `demo button`, try the same question on a page that reveals the hours only after a click.
 
 ```sh
 npx -y agentsurf demo button
