@@ -16,6 +16,7 @@ records('words',pages=3) matching rows · collect(name='link',price='money',page
 [Buy]12 → click(12) or click('Buy',near='Book') · {Name}13 → fill(13,'Ada') · select(14,'Red') · check(15) · submit() · press('Enter')
 expect('text') stops on failure · wait('text') for late changes
 shot() screenshot · look(url,widths='390,1280') layout and errors · js('code') or js(json="…") for JSON escapes · console() · network() · data('words')
+For Yggdrasil sign-in use engine('chrome'); open(url); signin('codex') on the sign-in page. Use your own agent name ('claude' for Claude Code). See help('signin').
 help() topics · help('input') syntax · tabs() · profile('name') saved login
 For issues or crashes, follow help('bug') to file an anonymized report.
 {{SECRETS}}`;
