@@ -159,6 +159,10 @@ export async function surfaceRequest(agent: string, message: Message, timeout = 
       timer = setTimeout(cancel, timeout);
       pipe.receive = m => {
         if (m.id === '1' && m.type === 'result') resolve(m.result);
+        // Yggdrasil sends a deliberate refusal as an error frame. Never
+        // pass through arbitrary text or turn a lost connection into consent.
+        else if (message.type === 'surface_action' && m.id === '1' && m.type === 'error' && m.code === 'refused_by_user')
+          resolve({ approved: false });
         else reject(new AwError('policy', 'Yggdrasil refused access.'));
       };
       pipe.send({ ...message, id: '1', surface_key: installationKey() });
