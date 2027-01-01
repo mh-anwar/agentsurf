@@ -90,9 +90,17 @@ each('link words', find='words', n=8) - open matching links at once and show the
 A list whose pages differ only in the address: records('words', urls='https://site/list?offset={0..4160..40}') · collect(name='link', urls='/list?page={1..30}', delay=2) - visits them in order (max=10 per call, up to 50; delay= seconds between pages, 1 by default), merges without repeats, stops at a page without items, a sign-in page or a refusal, and prints the call that goes on (from=11). Also {01..12} and {cats,dogs}.
 extract(...) · links('words') · outline() - headings with section sizes · read('Section name') · read('fs.readFile') - that entry of a reference page · read(url, outline=1)`,
   },
+  extension: {
+    about: 'pair your browser or preview an extension popup',
+    text: `agentsurf extension shows how to install the agentsurf bridge in your own browser. See help('tabs') for engine('mine') and shared tabs.
+Headless Chrome in agentsurf cannot load an unpacked extension. To preview the layout from a trusted extension folder, run:
+  agentsurf run "engine('chrome'); open('file:./popup.html'); shot()"
+This opens an ordinary web page with its linked assets. Extension APIs and background workers are unavailable. See help('local') for file access.`,
+  },
   local: {
     about: 'open a local file, try the starter tests, or compare two signed-in devices',
     text: `open('file:./index.html') reads a project page and its linked assets. In .aw tests the path starts at the test file. In a shell or MCP session it starts at the working directory.
+If a local session expires, reopen the original file with open('file:./index.html') before interacting again. The temporary server address lasts only as long as its process.
 For a standalone file elsewhere, use the CLI: agentsurf run --open-file "/path/to/example.png" "shot()". This grants access to one visible file in a temporary session. Open only trusted files, as page scripts can run.
 To try two editable tests, run agentsurf init and then agentsurf test agentsurf-example --verbose. Use help('testing') for assertions.
 With agentsurf/test, await fixture.fork() copies signed-in storage to a new blank page. Opt into local access again for each fork. For a disposable mock app only, pass trustedTestOrigin with its exact loopback origin to createSurfTest. Its backend and redirects must also be safe for mock actions.`,
@@ -187,7 +195,7 @@ const ALIASES: Record<string, string> = {
   expect: 'wait', waiting: 'wait',
   device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',
   route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network', replay: 'network', fault: 'network', abort: 'network',
-  tab: 'tabs', mine: 'tabs', browser: 'tabs', extension: 'tabs',
+  tab: 'tabs', mine: 'tabs', browser: 'tabs', extensions: 'extension', unpacked: 'extension',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', read: 'extract', outline: 'extract',
   images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
