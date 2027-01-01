@@ -33,7 +33,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const m = JSON.parse(line);
   if (m.type === 'surface_action') {
     require('node:fs').appendFileSync(profile.directory+'/questions', m.detail+'\\n');
-    send({id:m.id,type:'result',result:{approved:m.detail.includes('Delete invoice')}});
+    if (m.detail.includes('Transfer money')) process.exit(0);
+    if (m.detail.includes('Delete invoice')) send({id:m.id,type:'result',result:{approved:true}});
+    else send({id:m.id,type:'error',code:'refused_by_user'});
   }
   if (m.type === 'surface_access') send({id:m.id,type:require('node:fs').existsSync(profile.directory+'/deny')?'error':'result',result:profile});
   if (m.type === 'sign_in') { id = m.id; send({...m,type:'find_tabs',id:'find'}); }
@@ -113,6 +115,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   for (const label of ['Buy now', 'Transfer money', 'Cancel subscription']) {
     const no = await run("agent('example'); confirm('12345678'); click('" + label + "')");
     assert.equal(no.ok, false, no.text);
+    assert.match(no.text, label === 'Transfer money' ? /went away/ : /answer was no/);
     assert.ok(readFileSync(join(home, 'profiles', 'questions'), 'utf8').includes(label), no.text);
   }
   const yes = await run("agent('example'); click('Delete invoice'); view()");
