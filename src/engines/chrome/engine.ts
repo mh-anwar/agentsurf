@@ -12,6 +12,7 @@ import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
 import { connect, type CdpSession } from './cdp.ts';
 import { labelsOff, labelsOn, relayout, runCheck } from './checks.ts';
+import { RunClock } from '../../run-clock.ts';
 import { forgetSurface, signIn } from './ygg/surface.ts';
 import { isRecording, recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
@@ -1173,7 +1174,8 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             throw new AwError('policy', 'Use a clean tab without recording, routes, page scripts, HAR or rehearsal for sign-in.');
           if (!ctx.url || new URL(ctx.url).origin !== new URL(d.url).origin) throw new AwError('policy', 'The sign-in tab changed site.');
           const passwords = new Set<string>(), codes = new Set<string>();
-          const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now() - 4500));
+          const step = new RunClock(Math.max(1, deadline - Date.now() - 4500));
+          const timeout = step.signal;
           const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
           slot.committed = true; // never replay a sign-in on a replacement tab
           d.signingIn = true;
@@ -1186,7 +1188,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             const value = await signIn(d.s, action.agent, ctx.url, signal, ({ password, code }) => {
               if (password) passwords.add(password);
               if (code) codes.add(code);
-            }, revision => { yggRevision = revision; });
+            }, revision => { yggRevision = revision; }, () => {
+              const resumeStep = step.pause();
+              const resumeRun = ctx.pauseForOwner?.();
+              return () => { resumeStep(); resumeRun?.(); };
+            });
             if (passwords.size || codes.size) {
               const [snapshot, history] = await Promise.all([
                 d.s.send<FormSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: [] }),

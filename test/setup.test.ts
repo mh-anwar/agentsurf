@@ -26,7 +26,7 @@ test('setup registers with the agents that are installed and leaves the rest alo
   const toml = readFileSync(join(h, '.codex', 'config.toml'), 'utf8');
   assert.match(toml, /model = "gpt"/);
   assert.match(toml, /\[mcp_servers\.other\]\ncommand = "x"/);
-  assert.match(toml, /\[mcp_servers\.agentsurf\]\ncommand = "\/usr\/bin\/node"\nargs = \["\/opt\/agentsurf\/dist\/agentsurf\.mjs", "mcp"\]/);
+  assert.match(toml, /\[mcp_servers\.agentsurf\]\ncommand = "\/usr\/bin\/node"\nargs = \["\/opt\/agentsurf\/dist\/agentsurf\.mjs", "mcp"\]\ntool_timeout_sec = 360/);
   assert.ok(existsSync(join(h, '.cursor', 'mcp.json.agentsurf-backup')));
   assert.ok(!existsSync(join(h, '.gemini')), 'agents that are not installed get no files');
   assert.match(readFileSync(join(h, '.agentsurf', 'bin', 'agentsurf'), 'utf8'), /exec "\/usr\/bin\/node" "\/opt\/agentsurf\/dist\/agentsurf\.mjs" "\$@"/);
@@ -40,11 +40,12 @@ test('setup is idempotent, updates a changed path, and removes only its own entr
   mkdirSync(join(h, '.cursor'));
   mkdirSync(join(h, '.codex'));
   mkdirSync(join(h, '.gemini'));
-  writeFileSync(join(h, '.codex', 'config.toml'), '[mcp_servers.agentsurf]\ncommand = "old"\nargs = ["mcp"]\n\n[mcp_servers.agentsurf.env]\nA = "1"\n\n[other]\nx = 1\n');
+  writeFileSync(join(h, '.codex', 'config.toml'), '[mcp_servers.agentsurf]\ncommand = "old"\ntool_timeout_sec = 450 # custom\nargs = ["mcp"]\n\n[mcp_servers.agentsurf.env]\nA = "1"\n\n[other]\nx = 1\n');
   setup(base(h));
   const again = setup(base(h));
   assert.ok(again.changes.every((c) => c.action === 'unchanged'), JSON.stringify(again.changes));
   const toml = readFileSync(join(h, '.codex', 'config.toml'), 'utf8');
+  assert.match(toml, /tool_timeout_sec = 450 # custom/);
   assert.ok(!toml.includes('"old"') && !toml.includes('A = "1"'));
   assert.match(toml, /\[other\]\nx = 1/);
   const moved = setup({ ...base(h), entry: '/new/agentsurf.mjs' });
@@ -148,6 +149,7 @@ test("setup never gives Codex a second table for the same server, and leaves the
     setup(base(h));
     const toml = readFileSync(f, 'utf8');
     assert.equal(toml.match(/mcp_servers\s*\.\s*["']?agentsurf["']?\s*\]/g)?.length, 1, toml);
+    assert.match(toml, /tool_timeout_sec = 360/);
     assert.ok(!toml.includes('"old"') && !toml.includes('A = "1"'), toml);
     assert.ok(toml.startsWith('note = """a\n\n\n\nb"""\n'), toml);
     assert.match(toml, /\[mcp_servers\.agentsurf2\]\ncommand = "other"\n$/);

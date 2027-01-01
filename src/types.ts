@@ -441,6 +441,8 @@ export interface CookieJar {
 
 /** Everything an engine needs to know about the session it is serving. */
 export interface SessionCtx {
+  /** Stop counting run time during an owner question. Returns the resume function. */
+  pauseForOwner?: () => () => void;
   id: string;
   jar: CookieJar;
   /** origin -> localStorage snapshot. Stateful engines keep it current so eviction loses only JS heap. */

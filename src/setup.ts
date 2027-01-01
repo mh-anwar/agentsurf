@@ -253,8 +253,9 @@ const tomlStr = (s: string) => JSON.stringify(s);
 /** `[mcp_servers.agentsurf]` in any spelling TOML allows; group 1 is '' for the table itself and '.' for its sub-tables */
 const TOML_OWN = new RegExp(`^\\[\\s*["']?mcp_servers["']?\\s*\\.\\s*["']?${SERVER}["']?\\s*(\\.|(?=\\]))`);
 
-function tomlBlock(cmd: string[], o: SetupOptions): string[] {
-  const block = [`[mcp_servers.${SERVER}]`, `command = ${tomlStr(cmd[0])}`, `args = [${cmd.slice(1).map(tomlStr).join(', ')}]`];
+// Leave room for an approval, phone verification and ordinary run time.
+function tomlBlock(cmd: string[], o: SetupOptions, timeout = 'tool_timeout_sec = 360'): string[] {
+  const block = [`[mcp_servers.${SERVER}]`, `command = ${tomlStr(cmd[0])}`, `args = [${cmd.slice(1).map(tomlStr).join(', ')}]`, timeout];
   const envPairs = Object.entries(o.serverEnv ?? {});
   if (envPairs.length) block.push(`env = { ${envPairs.map(([k, v]) => `${k} = ${tomlStr(v)}`).join(', ')} }`);
   return block;
@@ -274,7 +275,12 @@ function editToml(t: Target, cmd: string[], o: SetupOptions): SetupChange {
     // the table runs to the next table that is not one of its own sub-tables
     while (end < lines.length && !(/^\s*\[/.test(lines[end]) && !own(lines[end])?.[1])) end++;
   }
-  const block = tomlBlock(cmd, o);
+  // Keep an explicit owner limit, but never copy one from a nested table.
+  const current = start < 0 ? [] : lines.slice(start + 1, end);
+  const nested = current.findIndex(line => /^\s*\[/.test(line));
+  const timeout = current.slice(0, nested < 0 ? current.length : nested)
+    .find(line => /^\s*["']?tool_timeout_sec["']?\s*=/.test(line))?.trim();
+  const block = tomlBlock(cmd, o, timeout);
   let action: SetupChange['action'];
   let next: string[];
   if (o.remove) {
