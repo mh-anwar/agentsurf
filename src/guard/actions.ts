@@ -32,6 +32,9 @@ const BENIGN: RegExp[] = [
   /\bsend feedback\b/,
 ];
 
+// A preview only reads a selection. Keep this out of BENIGN so fields and destinations still get checked.
+const FILE_PREVIEW = /^(?:preview|review|view|cancel) (?:the )?file transfer$/;
+
 const LABEL_RULES: [RegExp, Consequence][] = [
   [/\b(?:cancel|end|terminate|stop) (?:my |your |the )?(?:subscription|membership|plan|order|booking|reservation|service|auto-?renew(?:al)?|account)\b/, 'cancellation'],
   [/\bunsubscribe\b|\bconfirm cancell?ation\b|\bcancel anyway\b/, 'cancellation'],
@@ -147,7 +150,7 @@ export function classifyRequest(s: StepInfo): { kind: Consequence; why: string }
   if (names.some((n) => AMOUNT_FIELD.test(n)) && names.some((n) => PAYEE_FIELD.test(n))) return { kind: 'transfer', why: `${at} with an amount and a payee` };
   // a script pressed a control with a name: the rules by name, as for a click
   const label = squash((s.label ?? '').toLowerCase());
-  if (label && !cart && !BENIGN.some((re) => re.test(label))) for (const [re, kind] of LABEL_RULES) if (re.test(label)) return { kind, why: `"${clip(s.label!)}", ${at}` };
+  if (label && !cart && !FILE_PREVIEW.test(label) && !BENIGN.some((re) => re.test(label))) for (const [re, kind] of LABEL_RULES) if (re.test(label)) return { kind, why: `"${clip(s.label!)}", ${at}` };
   return null;
 }
 
@@ -164,7 +167,7 @@ export function classifyStep(s: StepInfo): { kind: Consequence; why: string } | 
   const label = squash((s.label ?? '').toLowerCase());
   // editing a cart or wishlist is not a deletion: "Remove" there takes an item out of the basket
   if (CART_PATH.test(path) && (!label || (CART_EDIT.test(label) && !/\b(?:account|profile|all data|everything)\b/.test(label)))) return null;
-  if (label && !BENIGN.some((re) => re.test(label))) {
+  if (label && !FILE_PREVIEW.test(label) && !BENIGN.some((re) => re.test(label))) {
     for (const [re, kind] of LABEL_RULES) if (re.test(label)) return { kind, why: `"${clip(s.label!)}"` };
   }
   if (s.method === 'POST' || s.verb === 'submit')
