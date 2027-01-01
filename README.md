@@ -214,6 +214,22 @@ Use a clean tab without scripts injected by the agent, routes, HAR or recording.
 
 Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and keeps the extension’s field clearing behavior.
 
+### Try the supplier demo
+
+[![Billing opens the supplier invoice in Chromium alongside AgentSurf and Yggdrasil](docs/screenshots/invoice-demo.png)](docs/screenshots/invoice-demo.mp4)
+
+[Watch the 30-second recording](docs/screenshots/invoice-demo.mp4). Billing gets permission to sign in. Planning asks for the same invoice and gets refused. Billing signs back in after the session expires, but deleting the invoice needs a separate decision. The owner refuses and clicks **Stop all agents**. The signed-in tab closes.
+
+The recording shows one continuous take at normal speed. Before it starts, the script connects a temporary AgentSurf installation, unlocks a sample KeePass file in Yggdrasil and opens two sandboxed Chromium windows. The local supplier page hides field values. The terminal shows the calls, outcomes and matching invoice row. After recording, the script restarts Yggdrasil and checks that access stays blocked.
+
+To run it from a Linux checkout, install Node 24, Go 1.26, Chromium (as `chromium`), GTK 3, Xvfb, twm, xterm, xdotool and DejaVu fonts. The clicks use the default GTK layout at 1440 × 900 and normal scaling.
+
+```sh
+node scripts/invoice-demo.mjs
+```
+
+The script installs missing project dependencies and builds a pinned Yggdrasil. Add `--record` with FFmpeg and libx264 installed to save `invoice-demo.mp4` in the current directory.
+
 ## TypeScript tests
 
 Import [`createSurf`](docs/GUIDE.md#native-typescript-sessions) from `agentsurf` to run steps from Node.
