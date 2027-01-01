@@ -216,15 +216,19 @@ Maintainers can refresh the vendored MIT extension logic with `node scripts/sync
 
 ### Try the supplier demo
 
-From an AgentSurf checkout on Linux with Node 24, Go 1.26 and sandboxed Chromium on PATH, run this command.
+[![Billing opens the supplier invoice in Chromium alongside AgentSurf and Yggdrasil](docs/screenshots/invoice-demo.png)](docs/screenshots/invoice-demo.mp4)
+
+[Watch the 30-second recording](docs/screenshots/invoice-demo.mp4). Billing gets permission to sign in. Planning asks for the same invoice and gets refused. Billing signs back in after the session expires, but deleting the invoice needs a separate decision. The owner refuses and clicks **Stop all agents**. The signed-in tab closes.
+
+The recording shows one continuous take at normal speed. Before it starts, the script connects a temporary AgentSurf installation, unlocks a sample KeePass file in Yggdrasil and opens two sandboxed Chromium windows. The local supplier page hides field values. The terminal shows the calls, outcomes and matching invoice row. After recording, the script restarts Yggdrasil and checks that access stays blocked.
+
+To run it from a Linux checkout, install Node 24, Go 1.26, Chromium (as `chromium`), GTK 3, Xvfb, twm, xterm, xdotool and DejaVu fonts. The clicks use the default GTK layout at 1440 × 900 and normal scaling.
 
 ```sh
 node scripts/invoice-demo.mjs
 ```
 
-This installs missing project dependencies and builds a pinned Yggdrasil in a temporary home. Billing and Planning request the same invoice from a loopback site. Only Billing gets it. The site ends the session, Billing signs in again, then Stop blocks another request even after the daemon restarts. The script checks each outcome. It uses a preconnected test installation and a simulated password-manager CLI with one made-up account.
-
-[Watch the 30-second demo](docs/screenshots/invoice-demo.mp4) or add `--record` with FFmpeg installed to save your own silent summary as `invoice-demo.mp4` in the current directory. The summary captures the local demo screen after each check. It never records the sign-in form.
+The script installs missing project dependencies and builds a pinned Yggdrasil. Add `--record` with FFmpeg and libx264 installed to save `invoice-demo.mp4` in the current directory.
 
 ## TypeScript tests
 
