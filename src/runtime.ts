@@ -10,6 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
+import { restoreProfile, saveYggProfile } from './engines/chrome/ygg/profile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
@@ -2438,7 +2439,14 @@ async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   if (rc.page.tier !== 'chrome' || rc.rec.own || rc.rt.opts.userBrowser) throw new AwError('unsupported', "Use engine('chrome') in AgentSurf’s own browser for Yggdrasil.");
   const origin = originOf(rc.page.url);
   rc.stale = false;
+  if ((rc.rt.opts.yggAgent && rc.rt.opts.yggAgent !== agent) || (rc.rec.ygg && rc.rec.ygg.agent !== agent))
+    throw new AwError('policy', 'Use a separate session for each agent.');
   const result = await rc.liveFor(rc.waitLeft(), { do: 'signin', agent });
+  if (result.yggRevision) rc.rec.ygg = { agent, origin, revision: result.yggRevision, file: '' };
+  else if (/^(signed_in|needs_|failed|cancelled)/.test(result.value ?? '')) {
+    rc.rec.ygg = { agent, origin, revision: '', file: '' };
+    throw new AwError('gone', 'Update Yggdrasil and connect AgentSurf before signing in.');
+  }
   const outcome = result.value ?? 'failed/unclear';
   if (outcome === 'signed_in') {
     rc.signedIn();
@@ -3451,6 +3459,9 @@ const VERBS: Record<string, VerbHandler> = {
     });
   },
 
+  async agent(rc, step) {
+    if (str(step.args[0]) !== rc.rec.ygg?.agent) throw new AwError('policy', 'This is not the requested profile.');
+  },
   async signin(rc, step) {
     await signInTab(rc, str(step.args[0] ?? rc.rt.opts.yggAgent));
   },
@@ -4025,6 +4036,11 @@ export class RuntimeImpl implements Runtime {
 
   run(session: string, program: string, opts?: AskingRunOptions): Promise<RunResult> {
     const since = Date.now();
+    if (this.opts.yggAgent) {
+      const key = (id: string) => 'ygg:' + createHash('sha256').update(JSON.stringify([this.opts.yggAgent, id])).digest('hex');
+      session = key(session);
+      if (opts?.fork) opts = { ...opts, fork: key(opts.fork) };
+    }
     return this.lock(session, () => this.leased(session, opts?.signal, (lease) => this.runLocked(session, program, opts ?? {}, since, lease)));
   }
 
@@ -4123,6 +4139,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
+    if (rc.rec.ygg && ['profile', 'cookies', 'fork'].includes(step.verb)) throw new AwError('policy', 'A Yggdrasil profile stays private.');
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
     // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
@@ -4242,7 +4259,19 @@ export class RuntimeImpl implements Runtime {
     let current: RunCtx | undefined;
     // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
-    const { rec, base } = await span('store', () => checkoutSession(this.deps.store, session, opts.fork, !!opts.refork));
+    const denied = async (): Promise<RunResult> => {
+      await this.letGo(session);
+      const text = 'Yggdrasil profile unavailable. Use the same agent name and check access, or start a new session.';
+      return { ok: false, text, stats: { steps: 0, ms: Date.now() - since, tokens: estimateTokens(text), fetches: 0 } };
+    };
+    const checkout = await span('store', () => checkoutSession(this.deps.store, session, opts.fork, !!opts.refork));
+    const { base } = checkout;
+    let rec = checkout.rec;
+    if (rec.ygg) {
+      const first = steps[0];
+      const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : '');
+      try { rec = await restoreProfile(rec, agent); } catch { return denied(); }
+    }
     // another process ran this session since: the page still open here is not the one the record describes
     const held = this.held.get(session);
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
@@ -4394,10 +4423,11 @@ export class RuntimeImpl implements Runtime {
     rec.writes = rc.ctx.writes?.state();
     try {
       if (lease?.aborted) throw new AwError('internal', 'session lease lost. Check the page before repeating any action');
-      await span('store', () => saveSession(this.deps.store, rec, this.opts.sessionTtlSec, base));
+      await span('store', () => (rec.ygg ? saveYggProfile : saveSession)(this.deps.store, rec, this.opts.sessionTtlSec, base));
       this.hold(rec);
     } catch (e) {
       this.hold(rec);
+      if (rec.ygg) return denied();
       await this.letGo(session);
       this.count('errors');
       return { ok: false, ...(evidence?.length ? { evidence } : {}), text: text + `\n✗ session could not be saved: ${shortError(e)}`, stats: { steps: done, ms: Math.round(performance.now() - t0), tokens: estimateTokens(text), fetches: rc.fetches } };

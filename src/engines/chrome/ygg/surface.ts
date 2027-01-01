@@ -65,7 +65,7 @@ export function forgetSurface(s: CdpSession) {
   tabs.delete(s);
 }
 
-export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: { password?: string; code?: string }) => void) {
+export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: { password?: string; code?: string }) => void, grant: (revision: string) => void) {
   const origin = new URL(url).origin;
   if (!isSafeOrigin(origin)) throw new AwError('policy', 'Sign-in requires HTTPS or a loopback site.');
   let pipe = tabs.get(s);
@@ -120,6 +120,7 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
       if (signal.aborted) cancel();
       else signal.addEventListener('abort', cancel, { once: true });
     });
+    if (/^[a-f0-9]{64}$/.test(result.result?.profile?.revision)) grant(result.result.profile.revision);
     if (pending) unsafe = true;
     if (signal.aborted && !result.after_submit) return 'cancelled';
     const status = result.result?.status ?? result.code;
@@ -139,5 +140,26 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
     await scripting.dispose();
     if (!channel.expiry || unsafe) channel.close();
     if (unsafe) throw new AwError('gone', 'Sign-in stopped because the page could not be verified or cleared.');
+  }
+}
+
+// A separate pipe keeps a paused tab's request and cancellation independent.
+export async function surfaceRequest(agent: string, message: Message, timeout = 8000) {
+  const pipe = new Surface(agent);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await pipe.ready;
+    return await new Promise<Message>((resolve, reject) => {
+      pipe.lost = () => reject(unavailable());
+      timer = setTimeout(() => pipe.close(), timeout);
+      pipe.receive = m => {
+        if (m.id === '1' && m.type === 'result') resolve(m.result);
+        else reject(new AwError('policy', 'Yggdrasil refused access.'));
+      };
+      pipe.send({ ...message, id: '1', surface_key: installationKey() });
+    });
+  } finally {
+    clearTimeout(timer);
+    pipe.close();
   }
 }

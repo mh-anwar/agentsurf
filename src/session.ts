@@ -61,6 +61,7 @@ export interface SessionRecord {
   signedIn?: boolean;
   /** A failed or paused automatic sign-in needs an explicit retry. */
   yggStopped?: string;
+  ygg?: import('./engines/chrome/ygg/profile.ts').Profile;
   /** the sites it signed in to, as far as we know: a password typed there, or a saved sign-in's cookies (registrable domains) */
   signedAt?: string[];
   /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the
@@ -147,6 +148,7 @@ export async function checkoutSession(store: Store, id: string, forkFrom?: strin
   if (rec && rec.v === 1) return { rec: store.cas ? structuredClone(rec) : rec, base };
   if (forkFrom) {
     const src = await store.get<SessionRecord>(SESSION_NS, forkFrom);
+    if (src?.ygg) throw new AwError('policy', 'A Yggdrasil profile cannot be forked.');
     if (!src && refork) return { rec: newSession(id), base };
     if (!src) throw new AwError('bad_request', `cannot fork: no session '${forkFrom}'`);
     // a fork is a copy of the record; a live script-engine page is not copied, it re-opens from cookies

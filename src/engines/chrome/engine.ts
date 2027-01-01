@@ -1176,10 +1176,11 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           });
           try {
             await download('deny');
+            let yggRevision: string | undefined;
             const value = await signIn(d.s, action.agent, ctx.url, signal, ({ password, code }) => {
               if (password) passwords.add(password);
               if (code) codes.add(code);
-            });
+            }, revision => { yggRevision = revision; });
             if (passwords.size || codes.size) {
               const [snapshot, history] = await Promise.all([
                 d.s.send<FormSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: [] }),
@@ -1197,7 +1198,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
             }
             await d.cookiesOut(ctx);
             await d.storageOut(ctx);
-            return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: 'text/html', bytes: 0, ms: Date.now() - t0, value };
+            return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: 'text/html', bytes: 0, ms: Date.now() - t0, value, yggRevision };
           } catch (e) {
             if (!passwords.size && !codes.size && e instanceof AwError) throw e;
             throw new AwError('gone', 'Sign-in stopped because the page could not be verified or cleared.');

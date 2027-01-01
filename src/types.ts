@@ -209,6 +209,7 @@ export interface FetchedDoc {
 }
 
 export interface Loaded {
+  yggRevision?: string;
   /** final URL after redirects */
   url: string;
   status: number;
