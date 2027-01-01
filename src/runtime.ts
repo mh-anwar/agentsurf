@@ -2458,7 +2458,7 @@ function loginSignals(p: Page, acts: Resolved[]) {
   return { challenge, rejected };
 }
 
-/** Explicit requests return only a verdict. An opted-in open can continue on success. */
+/** Explicit requests lead with the verdict. An opted-in open can continue on success. */
 async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(agent)) throw new AwError('bad_request', "Use signin('agent-name') on the sign-in tab.");
   if (rc.page.tier !== 'chrome' || rc.rec.own || rc.rt.opts.userBrowser) throw new AwError('unsupported', "Use engine('chrome') in AgentSurf’s own browser for Yggdrasil.");
@@ -2482,6 +2482,8 @@ async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   }
   await rc.reread({ settle: false });
   const message = outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
+    : outcome === 'no_form' ? 'no_form: open the sign-in page, then call signin again.'
+    : outcome === 'signed_in' && !rc.rt.opts.yggAgent ? `signed_in; start later calls with agent('${agent}').`
     : outcome === 'failed/rejected' ? outcome + ': tell the person and do not retry.'
     : outcome === 'no_answer' || outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
     : outcome === 'failed/unclear' ? 'failed/unclear: inspect the protected page before trying again.'
@@ -4446,6 +4448,14 @@ export class RuntimeImpl implements Runtime {
       if (notRun.length) head.push('not run: ' + notRun.map(show).join('; '));
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
+    }
+    // Show the hint only alongside a login page, never as a retry after a refusal.
+    const page = rec.page;
+    if (this.opts.hasYgg && page && !failed && !ended && !refused && !rec.ygg && !rec.own && !this.opts.userBrowser
+      && (viewText || steps.at(-1)?.verb === 'view') && /^https?:/.test(page.url) && rec.yggStopped !== originOf(page.url)
+      && allActs(page).some(({ act }) => act.k === 'input' && act.type === 'password' && !act.dis)
+      && looksLikeLogin(page) && !loginSignals(page, allActs(page)).rejected) {
+      rc.note("Use Yggdrasil here: engine('chrome'); open this page; signin('claude') with your own agent name. Never ask for the password.");
     }
     const copy = rc.interactive && rec.page ? copyNote(rec.page.url) : undefined;
     if (copy) head.push('note: ' + copy);
