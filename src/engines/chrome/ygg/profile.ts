@@ -1,3 +1,4 @@
+import { existsSync, unwatchFile, watchFile } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
@@ -24,17 +25,20 @@ export async function directory(p: Profile) {
 
 // The normal store has only an opaque reference. A fork, schedule or other
 // store reader cannot obtain a signed-in cookie jar by copying the record.
-export async function restoreProfile(stub: SessionRecord, agent: string) {
+export async function restoreProfile(stub: SessionRecord, agent: string, watch: (dir: string) => void) {
   const p = stub.ygg!;
   if (p.agent !== agent || !/^[a-f0-9]{48}$/.test(p.file)) throw new AwError('policy', 'Wrong agent.');
-  const rec: SessionRecord = JSON.parse(await readFile(join(await directory(p), p.file), 'utf8'));
+  const dir = await directory(p);
+  watch(dir);
+  const rec: SessionRecord = JSON.parse(await readFile(join(dir, p.file), 'utf8'));
   if (rec.id !== stub.id || rec.ygg?.file !== p.file) throw new AwError('policy', 'Wrong profile.');
   return rec;
 }
 
-export async function saveYggProfile(store: Store, rec: SessionRecord, ttl: number, base?: SessionRecord) {
+export async function saveYggProfile(store: Store, rec: SessionRecord, ttl: number, base: SessionRecord | undefined, watch: (dir: string) => void) {
   const p = rec.ygg!;
   const dir = await directory(p);
+  watch(dir);
   const file = randomBytes(24).toString('hex');
   const path = join(dir, file);
   p.file = file;
@@ -47,4 +51,13 @@ export async function saveYggProfile(store: Store, rec: SessionRecord, ttl: numb
     throw e;
   }
   if (base?.ygg && /^[a-f0-9]{48}$/.test(base.ygg.file)) await unlink(join(dir, base.ygg.file)).catch(() => {});
+}
+
+// Stop removes this generation's directory even if AgentSurf is idle. A new
+// generation uses another path, so a quick allow cannot revive old tabs.
+export function watchProfile(dir: string, revoke: () => void) {
+  const check = () => { if (!existsSync(dir)) revoke(); };
+  watchFile(dir, { persistent: false, interval: 250 }, check);
+  check();
+  return () => unwatchFile(dir, check);
 }

@@ -10,7 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
-import { restoreProfile, saveYggProfile } from './engines/chrome/ygg/profile.ts';
+import { restoreProfile, saveYggProfile, watchProfile } from './engines/chrome/ygg/profile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
@@ -4031,6 +4031,8 @@ export class RuntimeImpl implements Runtime {
   async close(): Promise<void> {
     this.prePages.clear();
     this.held.clear();
+    for (const stop of this.profileWatches.values()) stop();
+    this.profileWatches.clear();
     await flushHars();
     await Promise.allSettled(Object.values(this.deps.engines).map((e) => e?.close()));
     await this.deps.atlas?.flush().catch(() => {});
@@ -4068,6 +4070,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
+  private readonly profileWatches = new Map<string, () => void>();
   private readonly held = new Map<string, { stamp: string; ids: string[] }>();
 
   private hold(rec: SessionRecord): void {
@@ -4084,6 +4087,8 @@ export class RuntimeImpl implements Runtime {
 
   /** Discard process-local snapshots even if the browser page was already evicted. */
   forgetPages(session: string, known: string[] = []): string[] {
+    this.profileWatches.get(session)?.();
+    this.profileWatches.delete(session);
     const ids = new Set([session, ...known, ...(this.held.get(session)?.ids ?? [])]);
     this.held.delete(session);
     for (const id of ids) this.prePages.delete(id);
@@ -4274,7 +4279,15 @@ export class RuntimeImpl implements Runtime {
     }
 
     const clock = new RunClock(this.opts.runTimeoutMs);
-    const signal = AbortSignal.any([clock.signal, ...(opts.signal ? [opts.signal] : []), ...(lease ? [lease] : [])]);
+    const revoked = new AbortController();
+    const watch = (dir: string) => {
+      this.profileWatches.get(session)?.();
+      this.profileWatches.set(session, watchProfile(dir, () => {
+        revoked.abort();
+        void this.letGo(session);
+      }));
+    };
+    const signal = AbortSignal.any([revoked.signal, clock.signal, ...(opts.signal ? [opts.signal] : []), ...(lease ? [lease] : [])]);
     let current: RunCtx | undefined;
     // (the person's time is not the call's: a wait after their answer has what it would have had without the question)
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
@@ -4289,7 +4302,7 @@ export class RuntimeImpl implements Runtime {
     if (rec.ygg) {
       const first = steps[0];
       const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : '');
-      try { rec = await restoreProfile(rec, agent); } catch { return denied(); }
+      try { rec = await restoreProfile(rec, agent, watch); } catch { return denied(); }
     }
     // another process ran this session since: the page still open here is not the one the record describes
     const held = this.held.get(session);
@@ -4442,7 +4455,10 @@ export class RuntimeImpl implements Runtime {
     rec.writes = rc.ctx.writes?.state();
     try {
       if (lease?.aborted) throw new AwError('internal', 'session lease lost. Check the page before repeating any action');
-      await span('store', () => (rec.ygg ? saveYggProfile : saveSession)(this.deps.store, rec, this.opts.sessionTtlSec, base));
+      await span('store', () => rec.ygg
+        ? saveYggProfile(this.deps.store, rec, this.opts.sessionTtlSec, base, watch)
+        : saveSession(this.deps.store, rec, this.opts.sessionTtlSec, base));
+      if (revoked.signal.aborted) return denied();
       this.hold(rec);
     } catch (e) {
       this.hold(rec);
