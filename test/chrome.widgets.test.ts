@@ -14,6 +14,8 @@ const PAGE = `<title>Widgets</title><body style="margin:0;font:14px sans-serif">
 <button id=fruit role=combobox aria-expanded=false aria-controls=fruitlist aria-haspopup=listbox>Pick fruit</button>
 <!-- 2. React-Select-like: a searchable input, the list shows after typing and listens to key events -->
 <div id=ctl><input id=city role=combobox aria-autocomplete=list aria-expanded=false aria-label="City" placeholder="City"></div>
+<label>Filter<input role=combobox oninput="this.replaceWith(this.cloneNode(true));document.getElementById('other').focus()"></label>
+<label>Other<input id=other oninput="document.getElementById('out').textContent='unexpected input'"></label>
 <div id=keylog>keys:0 trusted:0</div>
 <!-- 3. a div that opens nothing -->
 <div id=plain onclick="this.dataset.x=1" style="cursor:pointer">Not a dropdown</div>
@@ -127,6 +129,11 @@ describe('same-named controls', () => {
 });
 
 describe('typing key by key', () => {
+  it('finishes a fill when the widget replaces the field after each input', async () => {
+    const r = await go("fill('Filter','orchids')");
+    assert.match(r, /Filter="orchids"/);
+    assert.doesNotMatch(r, /✗|unexpected input/);
+  });
   it('fill(keys=1) sends real key events', async () => {
     const t = await go(`fill('City', 'par', keys=1)`);
     assert.match(t, /keys:3 trusted:3/);

@@ -429,7 +429,7 @@ export class RunCtx {
   /** the page whose beginning a find() that missed has shown in this run */
   startShown?: Page;
   /** the step before this one in the call acted on the page or opened it */
-  acted = false;
+  previousAction?: string;
   /** an agent's call, not a test step (RunOptions.interactive) */
   interactive = false;
   navigationTimeoutMs?: number;
@@ -1327,9 +1327,11 @@ export class RunCtx {
   async liveOn(step: Step, build: (n: number, act: Act) => Action): Promise<void> {
     await this.ensureLive();
     const enabledBy = Date.now() + 5000;
+    let replacedField: string | undefined;
     let waits = 0;
     for (let attempt = 0; ; attempt++) {
       const r = this.resolve(step);
+      if (replacedField && ('portable' in r || r.act.f !== replacedField)) throw new AwError('stale', 'the field changed while typing');
       if ('portable' in r) return this.navigate({ url: r.portable.href!, referer: this.page.url });
       if (r.act.dis) {
         // a control that is disabled until the page's scripts are ready (a form before hydration): wait for it
@@ -1347,13 +1349,26 @@ export class RunCtx {
       }
       try {
         if (r.act.n === undefined) throw new AwError('stale', 'no live node');
-        await this.live(build(r.act.n, r.act));
+        const action = build(r.act.n, r.act);
+        // A widget may replace its input on every keystroke. Retry with one insertion unless keys were requested.
+        if (replacedField && action.do === 'fill' && action.keys === undefined) action.keys = false;
+        await this.live(action);
         return;
       } catch (e) {
-        if (e instanceof AwError && e.code === 'stale' && attempt < (this.interactive ? 3 : 1)) {
-          await this.reread();
-          continue;
+        if (!(e instanceof AwError) || e.code !== 'stale') throw e;
+        const retry = attempt < (this.interactive ? 3 : 1);
+        const verify = step.verb === 'fill' && this.page.tier === 'chrome' && r.act.k === 'input' && r.act.type !== 'password';
+        const url = this.page.url;
+        if (retry || verify) await this.reread();
+        if (verify) {
+          if (this.page.url !== url) throw e;
+          replacedField = r.act.f;
+          const field = actByFp(this.page, replacedField)?.act;
+          const wanted = str(step.args[1]);
+          // Never credit a masked or abbreviated display value as proof of a successful edit.
+          if (field && wanted && wanted.length < 60 && !wanted.includes('{{') && field.val === wanted) return;
         }
+        if (retry) continue;
         throw e;
       }
     }
@@ -4181,7 +4196,11 @@ export class RuntimeImpl implements Runtime {
       };
       // in a test run a step waits for its target to appear, as an assertion does (AGENTSURF_SETTLE=test)
       // an agent's step right after another one that acted or opened the page: a menu or a list may still be on its way in
-      const waitMs = !rc.isLive() ? 0 : rc.interactive && rc.page.tier === 'chrome' && rc.acted ? Math.max(rc.rt.opts.targetWaitMs, LATE_TARGET_MS) : rc.rt.opts.targetWaitMs;
+      // A suggestion can arrive after both an input debounce and a network round trip.
+      // Only extend a missing click right after typing. Already visible controls take the fast path.
+      const lateMs = rc.previousAction === 'fill' && step.verb === 'click' ? 3000 : LATE_TARGET_MS;
+      const waitMs = !rc.isLive() ? 0 : rc.interactive && rc.page.tier === 'chrome' && rc.previousAction
+        ? Math.max(rc.rt.opts.targetWaitMs, lateMs) : rc.rt.opts.targetWaitMs;
       let waits = 0;
       for (const end = Date.now() + waitMs; Date.now() < end && !rc.ctx.signal?.aborted; ) {
         tag('poll:target');
@@ -4293,7 +4312,7 @@ export class RuntimeImpl implements Runtime {
         rc.need = step.verb === 'open' ? browserNeed(steps, done + 1) : undefined;
         const was = await beforeStep(rc, step);
         await this.execStep(rc, step);
-        rc.acted = ACTS.has(step.verb);
+        rc.previousAction = ACTS.has(step.verb) ? step.verb : undefined;
         done++;
         for (const h of this.hooks) await Promise.resolve(h.step?.(rc, step)).catch(() => {});
         if (was) await sayOutcome(rc, step, was, steps[done]);

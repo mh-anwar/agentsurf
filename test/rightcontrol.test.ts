@@ -25,6 +25,8 @@ const PAGES: Record<string, string> = {
     <script>for(const a of document.querySelectorAll('a'))a.onclick=function(){p.textContent+='films of '+a.id+'. ';return false}</script>`,
   '/repo': `<nav><a href="/kept/issues">Issues</a> <a href="/pulls">Pulls</a></nav><h1>Repo</h1><p>Read me.</p><footer><a href="/about/issues">Issues</a></footer>`,
   '/uni': '<title>Dates - University of Rochester</title><h1>Registrar</h1><p><a href="/cal">Academic Calendar</a> <a href="/x">Forms</a></p>',
+  '/suggest': `<label>Station<input role=combobox oninput="clearTimeout(window.timer); window.timer=setTimeout(()=>choices.hidden=false,1900)"></label>
+    <div id=choices hidden><button onclick="this.textContent='Route ready'">Central</button></div>`,
   '/late': `<h1>Late</h1><p id="p"></p><button id="b" onclick="var b=this;b.disabled=true;p.textContent='Wait for it...';setTimeout(function(){p.textContent='All set'},4500)">Enable</button>`,
   '/live': `<h1>Live</h1><p id="p"></p><label>Month <input id="m" value="12"></label><label>Op <select id="op"><option>(+) Add<option>(\u2013) Subtract<option>Price up<option>Price down</select></label>
     <button id="s" onclick="l.hidden=false">Sort by</button><div id="l" hidden><div><a href="#" onclick="p.textContent='newest first';return false">Most recent</a></div></div>
@@ -177,5 +179,10 @@ describe('pages with scripts', () => {
     assert.match(r, /\{City[^}]*="Oslo"|Oslo/);
     assert.match(await agent('/live', "select('Sort by', 'Most recent'); find('newest')", 'chrome'), /newest first/);
   });
+  it('waits for a debounced choice on the first click after typing', async () => {
+    const r = await agent('/suggest', "fill('Station','Cen'); click('Central'); expect('Route ready')", 'chrome');
+    assert.match(r, /^ok: .*click → expect/m);
+  });
+
   it('a page that says "Wait for it..." is waited for', async () => assert.match(await agent('/late', "click('Enable'); wait('All set'); find('All set')", 'chrome'), /1 match/));
 });
