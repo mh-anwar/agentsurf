@@ -202,7 +202,7 @@ The name is self-reported. This separates cooperative agents. A process running 
 
 For CAPTCHA, SMS or push checks, finish in the same live tab or on your phone and repeat `signin` with the same name. For on-screen interaction start AgentSurf with `AGENTSURF_HEADED=1` and a full Chromium on a desktop. Headless sessions have no window to take over. Other engines, remote browsers and Yggdrasil’s private-only setting do not support this command.
 
-For a recognized purchase, payment, transfer, cancellation or deletion, the person answers once in `ygg approve`. “Don’t ask” for sign-ins, `confirm()` and ordinary prompt settings cannot authorize the step. Without an answer it is refused. Page scripts supplied by the agent and profile exports are unavailable in these sessions.
+For a recognized purchase, payment, transfer, cancellation or deletion, the person answers once in the Yggdrasil window on Linux (`ygg open`) or in `ygg approve`. “Don’t ask” for sign-ins, `confirm()` and ordinary prompt settings cannot authorize the step. Without an answer it is refused. Page scripts supplied by the agent and profile exports are unavailable in these sessions.
 
 Button labels and request paths are clues. An icon, a canvas, a label in another language, a generic “Continue” button, an opaque API or a WebSocket can hide what an action does. Use a read-only supplier account to enforce read-only access.
 
