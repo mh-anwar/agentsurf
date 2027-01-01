@@ -1327,9 +1327,11 @@ export class RunCtx {
   async liveOn(step: Step, build: (n: number, act: Act) => Action): Promise<void> {
     await this.ensureLive();
     const enabledBy = Date.now() + 5000;
+    let replacedField: string | undefined;
     let waits = 0;
     for (let attempt = 0; ; attempt++) {
       const r = this.resolve(step);
+      if (replacedField && ('portable' in r || r.act.f !== replacedField)) throw new AwError('stale', 'the field changed while typing');
       if ('portable' in r) return this.navigate({ url: r.portable.href!, referer: this.page.url });
       if (r.act.dis) {
         // a control that is disabled until the page's scripts are ready (a form before hydration): wait for it
@@ -1347,13 +1349,26 @@ export class RunCtx {
       }
       try {
         if (r.act.n === undefined) throw new AwError('stale', 'no live node');
-        await this.live(build(r.act.n, r.act));
+        const action = build(r.act.n, r.act);
+        // A widget may replace its input on every keystroke. Retry with one insertion unless keys were requested.
+        if (replacedField && action.do === 'fill' && action.keys === undefined) action.keys = false;
+        await this.live(action);
         return;
       } catch (e) {
-        if (e instanceof AwError && e.code === 'stale' && attempt < (this.interactive ? 3 : 1)) {
-          await this.reread();
-          continue;
+        if (!(e instanceof AwError) || e.code !== 'stale') throw e;
+        const retry = attempt < (this.interactive ? 3 : 1);
+        const verify = step.verb === 'fill' && this.page.tier === 'chrome' && r.act.k === 'input' && r.act.type !== 'password';
+        const url = this.page.url;
+        if (retry || verify) await this.reread();
+        if (verify) {
+          if (this.page.url !== url) throw e;
+          replacedField = r.act.f;
+          const field = actByFp(this.page, replacedField)?.act;
+          const wanted = str(step.args[1]);
+          // Never credit a masked or abbreviated display value as proof of a successful edit.
+          if (field && wanted && wanted.length < 60 && !wanted.includes('{{') && field.val === wanted) return;
         }
+        if (retry) continue;
         throw e;
       }
     }

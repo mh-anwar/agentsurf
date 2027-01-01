@@ -397,8 +397,14 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
   }
 
   /** One real key press per character, as a person types: autocomplete widgets listen for these, not for pasted text. */
-  async function typeKeys(d: PageDriver, text: string): Promise<void> {
-    for (const ch of Array.from(text)) await pressKeys(d, ch === '\n' ? 'Enter' : ch);
+  async function typeKeys(d: PageDriver, text: string, field?: number): Promise<void> {
+    let first = true;
+    for (const ch of text) {
+      // After a re-render the next key could land in an unrelated field.
+      if (!first && field !== undefined && !(await d.call<boolean>('alive', field))) throw new AwError('stale', 'that element is no longer on the page');
+      await pressKeys(d, ch === '\n' ? 'Enter' : ch);
+      first = false;
+    }
   }
 
   /** An option of a native list; `custom` when the control is no such list. */
@@ -519,7 +525,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     if (v.now !== to) d.note(`it now stands at ${clip(v.text, 60) || 'no value'}`);
   }
 
-  async function fill(d: PageDriver, id: number, value: string, keys = false, hops = 0): Promise<void> {
+  async function fill(d: PageDriver, id: number, value: string, keys?: boolean, hops = 0): Promise<void> {
     const text = String(value ?? '');
     const p = await d.call<any>('prepFill', id, text);
     // the target only stands for a field: a wrapper or label around it, or a button that opens it
@@ -554,7 +560,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
     }
     // Typing replaces the selection made by prepFill, and fires the same events a keyboard would.
     // keys=1, or an autocomplete box (role=combobox / aria-autocomplete): one key event per character
-    if (want && (keys || (p.combo && !p.secret && want.length <= 80))) await typeKeys(d, want);
+    if (want && (keys || (keys === undefined && p.combo && !p.secret && want.length <= 80))) await typeKeys(d, want, id);
     else if (want) await d.s.send('Input.insertText', { text: want });
     else if (!p.empty) await pressKeys(d, 'Backspace');
     let got = String((await d.call<any>('fieldValue', id)).value ?? '');
