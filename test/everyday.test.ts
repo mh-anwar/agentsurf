@@ -16,6 +16,8 @@ import { samplePdf } from './fixtures/readers/make-pdf.ts';
 const page = (body: string, js = '') => `<!doctype html><html><head><title>T</title></head><body><main><h1>T</h1>${body}</main><script>${js}</script></body></html>`;
 const table = (rows: string) => `<!doctype html><title>Invoices</title><main><h1>Invoices</h1><table><thead><tr><th>Number</th><th>Bill to</th><th>Net</th><th>Tax</th></tr></thead><tbody>${rows}</tbody></table></main>`;
 const PAGES: Record<string, string> = {
+  '/ended': '<main><h1>Your session has timed out.</h1><a href="/login">Log in again</a></main>',
+  '/article': '<main><h1>Help</h1><p>Session expired</p><a href="/login">Sign in</a></main>',
   '/table': table([1, 2, 3, 4].map((n) => `<tr><td>INV-${n}</td><td><a href="/c/${n}">Customer ${n}</a></td><td>$${n}0.00</td><td>$${n}.50</td></tr>`).join('')),
   '/gaps': table([1, 2, 3, 4].map((n) => `<tr><td>INV-${n}</td><td></td><td></td><td>$${n}.50</td></tr>`).join('')),
   '/drag': page('<div id="c" draggable="true">Fix login</div><section id="z" style="height:90px"><h2>Done</h2></section><p id="o"></p>', "c.ondragstart=e=>e.dataTransfer.setData('text','c');z.ondragover=e=>e.preventDefault();z.ondrop=e=>{e.preventDefault();o.textContent='moved'}"),
@@ -51,6 +53,14 @@ after(async () => {
 });
 
 const rowsOf = (text: string) => JSON.parse(text.slice(text.indexOf('{"schema"')).split('\n')[0]!);
+
+test('an explicit expiry screen explains a failed lookup in one line, unlike a help article', async () => {
+  const ended = await run('/ended', "expect('My orders')");
+  assert.equal(ended.ok, false);
+  assert.match(ended.text, /^✗ [^\n]*session ended[^\n]*Sign in again[^\n]*$/);
+  const article = await run('/article', "expect('My orders')");
+  assert.match(article.text, /'My orders' is not on the page/);
+});
 
 test('collect: a field named after a table column is that cell', async () => {
   const d = rowsOf((await run('/table', "collect(number='text', bill_to='text', net='money', tax='money', evidence=1)")).text);
