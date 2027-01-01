@@ -141,7 +141,16 @@ class Proc {
       env: { NODE_ENV: 'production', ...(onJsdom() ? { AGENTSURF_GHOST_DOM: 'jsdom' } : {}) },
     });
     this.child.stderr?.on('data', (d: Buffer) => {
-      this.stderr = (this.stderr + d.toString('utf8')).slice(-4000);
+      const output = this.stderr + d.toString('utf8');
+      this.stderr = output.slice(-4000);
+      // V8 reports a fatal heap failure before the OS collects its crash dump. Process exit can
+      // arrive after the page deadline. Preserve the diagnosis even if a stack trace fills the tail.
+      if (/^FATAL ERROR: [^\n]*(?:heap limit|heap out of memory)/im.test(output)) {
+        this.stoppedError ??= this.heapError();
+        this.kill();
+        this.dead = true;
+        this.rejectCalls(this.stoppedError);
+      }
     });
     let ready!: () => void;
     let failed!: (e: Error) => void;
@@ -157,18 +166,25 @@ class Proc {
       this.dead = true;
       const err = this.stoppedError ?? this.crashError(code, signal);
       failed(err);
-      for (const c of this.calls.values()) {
-        clearTimeout(c.timer);
-        c.reject(err);
-      }
-      this.calls.clear();
+      this.rejectCalls(err);
       this.onExit?.();
     });
   }
 
+  private rejectCalls(err: AwError): void {
+    for (const c of this.calls.values()) {
+      clearTimeout(c.timer);
+      c.reject(err);
+    }
+    this.calls.clear();
+  }
+
+  private heapError(): AwError {
+    return new AwError('too_large', `the page used more than ${this.memoryMb} MB of memory and was stopped`, "try engine('chrome')");
+  }
+
   private crashError(code: number | null, signal: string | null): AwError {
-    if (/heap limit|out of memory|allocation failed/i.test(this.stderr))
-      return new AwError('too_large', `the page used more than ${this.memoryMb} MB of memory and was stopped`, "try engine('chrome')");
+    if (/heap limit|out of memory|allocation failed/i.test(this.stderr)) return this.heapError();
     return new AwError('internal', `the page process exited (${signal || 'code ' + code})`, 'open the page again');
   }
 
