@@ -5,6 +5,9 @@
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
 - Save Yggdrasil profiles separately by agent name and recheck access before restoring or saving one ([#62](https://github.com/mh-anwar/agentsurf/pull/62)). Agent names are self-reported.
 - `ygg agents stop` cancels sign-ins, deletes managed sessions and closes their tabs in running AgentSurf processes. Ordinary tabs stay open. This does not sign out sessions on a website’s server ([#64](https://github.com/mh-anwar/agentsurf/pull/64)).
+- Recognized purchases, payments, transfers, cancellations and deletions in a Yggdrasil session require a one-time answer in `ygg approve`. Without an answer, AgentSurf refuses the step. In these sessions `js()`, `peek()`, `call()`, `route()`, `init()`, `rehearse()` and profile exports are unavailable ([#65](https://github.com/mh-anwar/agentsurf/pull/65)).
+- A failed final lookup on an explicit session expiry screen can now explain how to continue in one line. The step still fails ([#67](https://github.com/mh-anwar/agentsurf/pull/67)).
+- The built-in page engine reports a fatal heap failure even when the operating system takes time to close the process ([#68](https://github.com/mh-anwar/agentsurf/pull/68)).
 - Try `agentsurf demo button` for an offline JavaScript example. The README gives separate setup, verification and removal instructions for Claude Code and Codex ([#56](https://github.com/mh-anwar/agentsurf/pull/56)).
 - In interactive Chrome, a click right after a fill waits up to three seconds for a missing suggestion ([#60](https://github.com/mh-anwar/agentsurf/pull/60)).
 - When a widget replaces a text input during automatic typing, Chrome stops sending keys to the removed input and can retry the same field in one insertion ([#61](https://github.com/mh-anwar/agentsurf/pull/61)).
@@ -24,7 +27,7 @@ Restart the client and run `agentsurf demo button` with the updated installation
 Expect a new approval prompt when a paired Chromium profile visits a new site.
 See the [Firefox instructions](docs/FIREFOX.md) for optional pairing.
 
-Yggdrasil is optional. If you use it, **update older Yggdrasil installations to the current main revision or a release containing its profile checks and stop controls**.
+Yggdrasil is optional. If you use it, **update older Yggdrasil installations to the current main revision or a release containing its profile checks, stop controls and one-time approvals**.
 Close old sessions before upgrading both tools. Saved Yggdrasil sessions start fresh, so sign in again.
 After `ygg agents allow`, start a new session. For a manual sign-in, use the same agent name and session on subsequent calls, for example `agent('codex'); view()`.
 
