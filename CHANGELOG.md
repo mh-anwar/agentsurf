@@ -3,6 +3,8 @@
 ## 0.8.0 (unreleased)
 
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
+- Save Yggdrasil profiles separately by agent name and recheck access before restoring or saving one ([#62](https://github.com/mh-anwar/agentsurf/pull/62)). Agent names are self-reported.
+- `ygg agents stop` cancels sign-ins, deletes managed sessions and closes their tabs in running AgentSurf processes. Ordinary tabs stay open. This does not sign out sessions on a website’s server ([#64](https://github.com/mh-anwar/agentsurf/pull/64)).
 - Try `agentsurf demo button` for an offline JavaScript example. The README gives separate setup, verification and removal instructions for Claude Code and Codex ([#56](https://github.com/mh-anwar/agentsurf/pull/56)).
 - In interactive Chrome, a click right after a fill waits up to three seconds for a missing suggestion ([#60](https://github.com/mh-anwar/agentsurf/pull/60)).
 - When a widget replaces a text input during automatic typing, Chrome stops sending keys to the removed input and can retry the same field in one insertion ([#61](https://github.com/mh-anwar/agentsurf/pull/61)).
@@ -22,7 +24,10 @@ Restart the client and run `agentsurf demo button` with the updated installation
 Expect a new approval prompt when a paired Chromium profile visits a new site.
 See the [Firefox instructions](docs/FIREFOX.md) for optional pairing.
 
-Yggdrasil is optional. Existing installations need no sign-in configuration.
+Yggdrasil is optional. If you use it, **update older Yggdrasil installations to the current main revision or a release containing its profile checks and stop controls**.
+Close old sessions before upgrading both tools. Saved Yggdrasil sessions start fresh, so sign in again.
+After `ygg agents allow`, start a new session. For a manual sign-in, use the same agent name and session on subsequent calls, for example `agent('codex'); view()`.
+
 To opt in, install Yggdrasil with `ygg surface` available, connect your password manager and start `ygg approve`.
 Review the [sign-in and storage guidance](README.md#sign-in-with-yggdrasil) before approving the connection.
 Leave `AGENTSURF_YGG_AGENT` unset for manual sign-in. Setting it enables automatic sign-in and selects Chromium by default.
