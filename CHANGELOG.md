@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0
 
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
 - When `ygg` is on PATH, the browser tool tells agents to use Yggdrasil and never ask for a password. A login form includes a reminder ([#72](https://github.com/mh-anwar/agentsurf/pull/72), [#73](https://github.com/mh-anwar/agentsurf/pull/73)).
@@ -23,7 +23,7 @@
 
 ### Upgrading from 0.7.0
 
-After publication, run `npx -y agentsurf@0.8.0 setup --dry-run` and check the client list.
+Run `npx -y agentsurf@0.8.0 setup --dry-run` and check the client list.
 If you used setup, repeat it without `--dry-run`, keeping any previous `--agent` selection.
 For a global install, run `npm install -g agentsurf@0.8.0`. For a pinned MCP command, update its package version.
 If you use Codex, run setup again so that it waits long enough for your answers.
