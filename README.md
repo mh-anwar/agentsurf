@@ -188,6 +188,22 @@ You can [inspect the MCP server on Glama](https://glama.ai/mcp/servers/mh-anwar/
 
 </details>
 
+## Sign in with Yggdrasil
+
+1. Install [Yggdrasil](https://github.com/mh-anwar/yggdrasil) with `ygg surface` on PATH and connect your password manager. AgentSurf uses its own sandboxed Chromium. No browser extension is needed.
+2. Start `ygg approve` in your terminal. In AgentSurf, open the sign-in page with `engine('chrome'); open('https://example.org/login')` and call `signin('codex')` with your agent's name. Use `tab(N)` first to select a different tab.
+3. Choose **Connect** in the terminal only if you started this request. Yggdrasil handles site approval in that terminal or its own popup. Check the site before allowing it. AgentSurf receives the fields, including authenticator codes, and returns the outcome. Confirm the account on the protected page before acting.
+
+Set `AGENTSURF_YGG_AGENT=codex` in the AgentSurf process to try sign-in automatically on recognizable login pages. This selects Chromium by default. After a redirect AgentSurf returns to the requested URL. The session keeps its usual cookies and site storage. Expiry can trigger a new sign-in. A rejection, refusal or pause stops automatic retries on that origin. Avoid retrying wrong passwords.
+
+For CAPTCHA, SMS or push checks, finish in the same live tab or on your phone and repeat `signin` with the same name. For on-screen interaction start AgentSurf with `AGENTSURF_HEADED=1` and a full Chromium on a desktop. Headless sessions have no window to take over. Other engines, remote browsers and Yggdrasil’s private-only setting do not support this command.
+
+**Trust and storage.** The installation key lives in `ygg.key` under AgentSurf’s home, outside saved sessions. An agent with file access as you could copy it. `ygg disconnect agentsurf` revokes the connection. Browser-wide “Don't ask” includes every agent using this connected installation, even for sensitive accounts. A site-specific ask or deny rule still wins. Signing out or removing saved sessions is separate.
+
+Use a clean tab without scripts injected by the agent, routes, HAR or recording. The sign-in runs in an isolated world with normal network and console capture suppressed. Before handing back the page, AgentSurf checks for passwords in the document, history, cookies and site storage, and for codes in fields and addresses. The site can display your account name. The site itself sees the fields and can keep or redisplay them. A debugger or other software controlling the machine can see them too. Use only sites and software you trust.
+
+Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and keeps the extension’s field clearing behavior.
+
 ## TypeScript tests
 
 Import [`createSurf`](docs/GUIDE.md#native-typescript-sessions) from `agentsurf` to run steps from Node.

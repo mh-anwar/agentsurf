@@ -245,6 +245,7 @@ export function liveStep(page: Page, action: Action, focus?: string): StepInfo |
     return s && classifyStep(s) ? s : undefined;
   };
   switch (action.do) {
+    case 'signin': return { verb: 'submit', origin, method: 'POST', label: 'Sign in' };
     case 'click': {
       const a = acts.find((x) => x.n === action.n);
       return a && click(a);

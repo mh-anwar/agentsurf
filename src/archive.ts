@@ -25,7 +25,7 @@ const COPY = /^https?:\/\/web\.archive\.org\/web\/(\d{4})(\d\d)(\d\d)\d*(?:[a-z]
 /** session and page the archive had nothing for: it is not suggested again */
 const without = new Set<string>();
 /** steps that put something into a page or send it */
-const INPUT = ['fill', 'select', 'check', 'uncheck', 'submit', 'upload', 'drop', 'login'];
+const INPUT = ['fill', 'select', 'check', 'uncheck', 'submit', 'upload', 'drop', 'login', 'signin'];
 
 export function register(rt: RuntimeImpl): void {
   rt.register('archived', async (rc, step) => {

@@ -12,7 +12,8 @@ import { fileStem, urlMatcher } from '../../netcontrol.ts';
 import { hostMatcher, TRACKER_HOSTS } from './blocklist.ts';
 import { connect, type CdpSession } from './cdp.ts';
 import { labelsOff, labelsOn, relayout, runCheck } from './checks.ts';
-import { recordStart, recordStop } from './record.ts';
+import { forgetSurface, signIn } from './ygg/surface.ts';
+import { isRecording, recordStart, recordStop } from './record.ts';
 import { chordEvents, parseChord } from './keys.ts';
 import { findBrowser, type Browser } from './launch.ts';
 import { PageDriver, type DriverOptions } from './page.ts';
@@ -108,6 +109,29 @@ const LOOKING: Record<string, true> = { probe: true, wait: true, log: true, shot
 /** actions that may return as soon as they are dispatched (ActOptions.lazy; docs/research/LAZY-ACTIONS.md) */
 const LAZY: Record<string, true> = { click: true, fill: true, select: true, check: true, press: true, hover: true };
 
+// CDP encodes live input and textarea values as indices into a shared string
+// table. A code in page text (e.g. an order number) is not a filled field.
+interface FormSnapshot {
+  strings: string[];
+  documents: {
+    documentURL: number;
+    nodes: { inputValue?: { value: number[] }; textValue?: { value: number[] } };
+  }[];
+}
+
+function codeRemains(snapshot: FormSnapshot, history: { url: string; userTypedURL?: string }[], codes: Set<string>) {
+  const inAddress = (url: string) => {
+    let decoded = url;
+    try { decoded = decodeURIComponent(url); } catch { /* malformed escape: check the original */ }
+    for (const code of codes) if (url.includes(code) || decoded.includes(code)) return true;
+    return false;
+  };
+  if (history.some(entry => inAddress(entry.url) || entry.userTypedURL && inAddress(entry.userTypedURL))) return true;
+  return snapshot.documents.some(({ documentURL, nodes }) =>
+    inAddress(snapshot.strings[documentURL] ?? '') ||
+    [nodes.inputValue, nodes.textValue].some(fields => fields?.value.some(i => codes.has(snapshot.strings[i]))));
+}
+
 export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine {
   const tier: Tier = opts.tier ?? 'chrome';
   const caps = opts.caps;
@@ -159,6 +183,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         gone.set(slot.id, mergeProblems(gone.get(slot.id) ?? [], left));
         while (gone.size > 64) gone.delete(gone.keys().next().value!);
       }
+      if (slot.data) forgetSurface(slot.data.s);
       slot.data?.dispose();
     },
     // shared and service workers run in the session's context, out of reach of the page's request interception: each
@@ -924,6 +949,7 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
         await drag(d, action.n, action.to);
         return;
       case 'js':
+        d.scripted = true;
         if (!action.ro) slot.committed = true;
         await picturesForJs(d, action.code);
         await d.watchPresses();
@@ -1133,6 +1159,54 @@ export function createChromeEngine(opts: ChromeEngineOptions = {}): ChromeEngine
           });
           // a navigation that failed left the browser's error page here; the agent was shown the page before it
           if (/^chrome-error:/i.test(d.url) && ctx.url && action.do !== 'back') await rehydrate(d, ctx, deadline);
+        }
+        if (action.do === 'signin') {
+          if (opts.args?.includes('--ignore-certificate-errors') || fresh || tier !== 'chrome' || !driverOpts.endsWithUs || slot.browser.noSandbox || ctx.own)
+            throw new AwError('unsupported', 'Sign-in needs a live tab in AgentSurf’s own sandboxed Chromium.');
+          if (isRecording(d) || d.scripted || ctx.writes?.rehearsing)
+            throw new AwError('policy', 'Use a clean tab without recording, routes, page scripts, HAR or rehearsal for sign-in.');
+          if (!ctx.url || new URL(ctx.url).origin !== new URL(d.url).origin) throw new AwError('policy', 'The sign-in tab changed site.');
+          const passwords = new Set<string>(), codes = new Set<string>();
+          const timeout = AbortSignal.timeout(Math.max(1, deadline - Date.now() - 4500));
+          const signal = ctx.signal ? AbortSignal.any([ctx.signal, timeout]) : timeout;
+          slot.committed = true; // never replay a sign-in on a replacement tab
+          d.signingIn = true;
+          const download = (behavior: string) => slot.browser.cdp.send('Browser.setDownloadBehavior', {
+            behavior, browserContextId: d.contextId, ...(behavior === 'allow' ? { downloadPath: d.downloadDir, eventsEnabled: true } : {}),
+          });
+          try {
+            await download('deny');
+            const value = await signIn(d.s, action.agent, ctx.url, signal, ({ password, code }) => {
+              if (password) passwords.add(password);
+              if (code) codes.add(code);
+            });
+            if (passwords.size || codes.size) {
+              const [snapshot, history] = await Promise.all([
+                d.s.send<FormSnapshot>('DOMSnapshot.captureSnapshot', { computedStyles: [] }),
+                d.s.send<{ entries: { url: string; userTypedURL?: string }[] }>('Page.getNavigationHistory'),
+              ]);
+              if (passwords.size) {
+                const cookies = await slot.browser.cdp.send('Storage.getCookies', { browserContextId: d.contextId });
+                const text = JSON.stringify([snapshot, history, cookies, await d.call('storage')]);
+                for (const v of passwords) {
+                  if (text.includes(JSON.stringify(v).slice(1, -1)) || text.includes(encodeURIComponent(v))) throw new Error('reflected password');
+                }
+              }
+              if (codes.size && codeRemains(snapshot, history.entries, codes)) throw new Error('reflected code');
+              await d.s.send('Page.resetNavigationHistory');
+            }
+            await d.cookiesOut(ctx);
+            await d.storageOut(ctx);
+            return { url: d.url, status: d.doc.status || 200, method: d.doc.method, contentType: 'text/html', bytes: 0, ms: Date.now() - t0, value };
+          } catch (e) {
+            if (!passwords.size && !codes.size && e instanceof AwError) throw e;
+            throw new AwError('gone', 'Sign-in stopped because the page could not be verified or cleared.');
+          } finally {
+            passwords.clear();
+            codes.clear();
+            if (d.downloadDir) await download('allow').catch(() => {});
+            d.signingIn = false;
+          }
         }
         if (!LOOKING[action.do]) {
           d.actDoc = d.docSeq;

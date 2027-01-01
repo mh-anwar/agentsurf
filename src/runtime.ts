@@ -121,6 +121,8 @@ export interface RuntimeDeps {
 }
 
 export interface RuntimeOptions {
+  /** Opt in to Yggdrasil on sign-in pages in our own Chromium. */
+  yggAgent?: string;
   /** default output budget per call, in tokens */
   budget?: number;
   /** per engine call */
@@ -2430,6 +2432,46 @@ function loginSignals(p: Page, acts: Resolved[]) {
   return { challenge, rejected };
 }
 
+/** Explicit requests return only a verdict. An opted-in open can continue on success. */
+async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(agent)) throw new AwError('bad_request', "Use signin('agent-name') on the sign-in tab.");
+  if (rc.page.tier !== 'chrome' || rc.rec.own || rc.rt.opts.userBrowser) throw new AwError('unsupported', "Use engine('chrome') in AgentSurf’s own browser for Yggdrasil.");
+  const origin = originOf(rc.page.url);
+  rc.stale = false;
+  const result = await rc.liveFor(rc.waitLeft(), { do: 'signin', agent });
+  const outcome = result.value ?? 'failed/unclear';
+  if (outcome === 'signed_in') {
+    rc.signedIn();
+    if (rc.rec.yggStopped === origin) delete rc.rec.yggStopped;
+  } else {
+    // Reopening the same page must not repeat a rejected password or a refusal.
+    rc.rec.yggStopped = origin;
+  }
+  await rc.reread({ settle: false });
+  const message = outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
+    : outcome === 'failed/rejected' ? outcome + ': tell the person and do not retry.'
+    : outcome === 'no_answer' || outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
+    : outcome === 'failed/unclear' ? 'failed/unclear: inspect the protected page before trying again.'
+    : outcome;
+  if (outcome !== 'signed_in' && rc.next) {
+    rc.stale = false;
+    throw new AwError('blocked', message);
+  }
+  rc.emit(message);
+  return outcome === 'signed_in';
+}
+
+function looksLikeLogin(page: Page) {
+  const acts = allActs(page);
+  const inputs = acts.filter(({ act }) => act.k === 'input' && !act.dis);
+  const passwords = inputs.filter(({ act }) => act.type === 'password');
+  if (passwords.length > 1 || loginSignals(page, acts).rejected && page.status !== 401) return false;
+  const button = acts.some(({ act }) => act.k === 'button' && /^(?:sign in|log in|login|continue|next)$/i.test(act.l.trim()));
+  const path = new URL(page.url).pathname;
+  if (/sign[-_]?up|register|reset|change[-_]?password/i.test(path)) return false;
+  return passwords.length === 1 || button && inputs.some(({ act }) => /user.?name|e-?mail/i.test(act.l) || act.type === 'email');
+}
+
 const VERBS: Record<string, VerbHandler> = {
   async open(rc, step) {
     rc.rec.within = undefined;
@@ -2481,6 +2523,14 @@ const VERBS: Record<string, VerbHandler> = {
       throw e;
     } finally {
       rc.ctx.timeoutMs = previous;
+    }
+    const agent = rc.need === 'signin' || !/^https?:/.test(rc.page.url) ? undefined : rc.rt.opts.yggAgent;
+    if (agent && rc.page.tier === 'chrome' && !rc.rec.own && !rc.rt.opts.userBrowser &&
+        rc.rec.yggStopped !== originOf(rc.page.url) && looksLikeLogin(rc.page)) {
+      const login = rc.page.url;
+      if (!await signInTab(rc, agent)) return;
+      if (login !== url && rc.page.url !== url) await rc.navigate({ url }, { tier: 'chrome' });
+      rc.stale = true;
     }
     rc.rec.opened = { url, final: rc.page.url, at: Date.now() };
     // the page asked for sent us to the front page (gone, not for this country): read as it is, it passes for the page
@@ -3401,6 +3451,10 @@ const VERBS: Record<string, VerbHandler> = {
     });
   },
 
+  async signin(rc, step) {
+    await signInTab(rc, str(step.args[0] ?? rc.rt.opts.yggAgent));
+  },
+
   /**
    * login('github'): sign in with the stored credential of that name. The password is the secret `github`, the user
    * name the secret `github_user` (or user='…'); both are typed only on the origins the secret is bound to, and the
@@ -3877,6 +3931,7 @@ export class RuntimeImpl implements Runtime {
     // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
     this.ladder = ['wire', light === 'lightpanda' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
+      yggAgent: o.yggAgent ?? '',
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,
       runTimeoutMs: o.runTimeoutMs ?? 90000,
