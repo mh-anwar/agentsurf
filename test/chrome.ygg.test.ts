@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
@@ -20,13 +20,14 @@ test('Yggdrasil keeps passwords and codes private while allowing account names',
   });
   process.env.PATH = home + delimiter + old.PATH;
   process.env.AGENTSURF_HOME = home;
+  mkdirSync(join(home, 'profiles'));
   const values = { username: 'fictional-user-82@example.test', password: 'mock-Password-75', code: '845739' };
   writeFileSync(join(home, 'ygg'), `#!${process.execPath}
 const values = ${JSON.stringify(values)};
 const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
 if (process.argv.slice(2,5).join('/') !== 'surface/agentsurf/example') process.exit(1);
 send({type:'welcome',protocol:1});
-const profile = {directory:process.env.AGENTSURF_HOME,revision:'a'.repeat(64)+'.MTI3LjAuMC4x'};
+const profile = {directory:process.env.AGENTSURF_HOME+'/profiles',revision:'a'.repeat(64)+'.MTI3LjAuMC4x'};
 let id;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const m = JSON.parse(line);
@@ -94,15 +95,15 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.ok(observed.text.includes('Welcome ' + values.username));
   const stub = await rt.deps.store.get<{ ygg: { file: string } }>('session', 'test');
   assert.ok(stub && !JSON.stringify(stub).includes(values.username));
-  const saved: { cookies: { name: string; value: string }[] } = JSON.parse(readFileSync(join(home, stub.ygg.file), 'utf8'));
+  const saved: { cookies: { name: string; value: string }[] } = JSON.parse(readFileSync(join(home, 'profiles', stub.ygg.file), 'utf8'));
   assert.ok(saved);
   const all = JSON.stringify([result, observed, saved]);
   assert.ok(saved.cookies.some(c => c.name === 'account' && c.value === values.username), 'account cookie kept');
   for (const field of [values.password, values.code]) assert.ok(!all.includes(field), 'a fill escaped');
 
-  writeFileSync(join(home, 'deny'), '');
+  writeFileSync(join(home, 'profiles', 'deny'), '');
   assert.equal((await run("agent('example'); view()")).ok, false);
-  rmSync(join(home, 'deny'));
+  rmSync(join(home, 'profiles', 'deny'));
 
   // An unrelated order number can match a code. An address containing the
   // code or visible text containing the password must still close the tab.
@@ -116,4 +117,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
       assert.ok(!state.includes(values.password) && !state.includes(values.code));
     }
   }
+
+  // An idle signed-in tab must close even without another tool call.
+  await rt.run('ordinary', "engine('chrome'); open('http://127.0.0.1:" + address.port + "/')");
+  const live = (name: string) => rt.openPages().some(p => p.session === name);
+  assert.ok(live('order'));
+  rmSync(join(home, 'profiles'), { recursive: true });
+  for (let i = 0; i < 60 && live('order'); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(!live('order') && live('ordinary'));
 });
