@@ -196,7 +196,13 @@ You can [inspect the MCP server on Glama](https://glama.ai/mcp/servers/mh-anwar/
 
 Set `AGENTSURF_YGG_AGENT=codex` in the AgentSurf process to try sign-in automatically on recognizable login pages. This selects Chromium by default. After a redirect AgentSurf returns to the requested URL. The session keeps its usual cookies and site storage. Expiry can trigger a new sign-in. A rejection, refusal or pause stops automatic retries on that origin. Avoid retrying wrong passwords.
 
+With the environment setting, each agent name gets a separate browser profile even when two agents use the same session name. For manual sign-in, start later calls with `agent('codex'); view()` in the same session. Use a separate session for another name. AgentSurf checks Yggdrasil before restoring the profile and before saving it again. Changing a matching rule, the default, or the browser sign-in setting can require a fresh session. Unrelated rules leave it alone. Password-file sessions end with their vault grant. Profiles from older versions lack this protection. Close old sessions and sign in again after upgrading both tools.
+
+The name is self-reported. This separates cooperative agents. A process running as you could claim another name or read the local files. Enforcing identity would take a trusted launcher with separate OS identities and private authenticated channels to a service that owns the profiles. Session data lives in Yggdrasil’s private state directory. The normal store keeps a reference.
+
 For CAPTCHA, SMS or push checks, finish in the same live tab or on your phone and repeat `signin` with the same name. For on-screen interaction start AgentSurf with `AGENTSURF_HEADED=1` and a full Chromium on a desktop. Headless sessions have no window to take over. Other engines, remote browsers and Yggdrasil’s private-only setting do not support this command.
+
+Use `ygg agents stop` to cancel sign-ins and delete the managed session files. Live AgentSurf processes watch the profile directory and close those tabs when it disappears. Ordinary tabs stay open. After `ygg agents allow`, start a fresh session. Stop cannot undo a submitted request or sign out a session on a website’s server.
 
 **Trust and storage.** The installation key lives in `ygg.key` under AgentSurf’s home, outside saved sessions. An agent with file access as you could copy it. `ygg disconnect agentsurf` revokes the connection. Browser-wide “Don't ask” includes every agent using this connected installation, even for sensitive accounts. A site-specific ask or deny rule still wins. Signing out or removing saved sessions is separate.
 
