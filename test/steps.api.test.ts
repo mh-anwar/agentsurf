@@ -133,3 +133,8 @@ test('generated scripts round-trip exactly through typed steps and a native sess
   const broken = await page.run(String.raw`js("/\\d+/.test('123'); ^")`);
   assert.match(broken.text, /SyntaxError[\s\S]*js\(json=/);
 });
+
+test('typed find can continue from a positive match number', () => {
+  assert.equal(steps().find('garden', { from: 41 }).toString(), 'find("garden", from=41)');
+  for (const from of [0, 1.5, Infinity]) assert.throws(() => steps().find('garden', { from }), RangeError);
+});

@@ -163,3 +163,55 @@ test('find selects the nearest table heading and rechecks changed figures on the
   assert.match(next, /Item \| Stock \| Price/);
   assert.doesNotMatch(next, /Colour|Yellow/);
 });
+
+test('find continues below the 40-hit cap in the same list order, with stable controls', () => {
+  const items = Array.from({ length: 61 }, (_, i) =>
+    '<li><a href="/' + i + '">Garden ' + (i + 1) + '</a> ' + (i % 5 ? 'Seeds' : 'A longer description of the growing season') + '</li>');
+  const p = page('<main><ul>' + items.join('') + '</ul></main>');
+  const refs = numbering();
+  const find = (from?: number) => renderFind(p, { seq: 1, seen: {} }, refs, 'garden', 2000, from).text;
+  const first = find();
+  assert.match(first, /61 matches for 'garden', first 40 shown.*next: from=41/);
+  const last = find(41);
+  assert.match(last, /41-61 of 61 matches for 'garden'/);
+  assert.doesNotMatch(last, /next: from=/);
+  assert.deepEqual(Array.from((first + last).matchAll(/Garden (\d+)\]/g), m => Number(m[1])), items.map((_, i) => i + 1));
+  assert.equal(find(41), last);
+  assert.throws(() => find(62), /only 61/);
+});
+
+test('find offsets count ranked hits after phrase filtering, excluding headings and looser hits', () => {
+  const p = page('<main><h2>Offers</h2><p>Green tea for two with a snack</p><p>Green tea</p><p>Green mint tea</p></main>');
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'green tea', 500, 2);
+  assert.match(result.text, /2 of 2 matches.*1 looser match left out/);
+  assert.match(result.text, /## Offers\nGreen tea for two/);
+  assert.doesNotMatch(result.text, /Green mint tea|\nGreen tea$/);
+  assert.equal(result.match, 'all');
+});
+
+test('continuing a partial match keeps its warning and gives no false evidence', () => {
+  const p = page('<p>Notebook in stock</p><p>Spiral binding available</p>');
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'spiral notebook', 500, 2);
+  assert.match(result.text, /no line .*closest 2 of 2/);
+  assert.equal(result.match, 'some');
+  assert.equal(result.partial, true);
+});
+
+test('a continued table search keeps the column labels and each intervening group', () => {
+  const rows = ['North', 'South', 'West'].map(name =>
+    '<tr><th colspan="3">' + name + '</th></tr>' +
+    '<tr><td>Green cup</td><td>2</td><td>8</td></tr><tr><td>Green pot</td><td>1</td><td>7</td></tr>');
+  const p = page('<table><tr><th>Item</th><th>Stock</th><th>Price</th></tr>' + rows.join('') + '</table>');
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'Green', 500, 3);
+  assert.match(result.text, /Item \| Stock \| Price/);
+  assert.doesNotMatch(result.text, /North/);
+  assert.match(result.text, /South\nGreen cup[^]*West\nGreen cup/);
+});
+
+test('the evidence describes the returned batch when only earlier matches have every word', () => {
+  const p = page('<p>Salmon and rice</p><p>Rice pudding</p>');
+  const result = renderFind(p, { seq: 1, seen: {} }, numbering(), 'salmon rice', 500, 2);
+  assert.match(result.text, /only partial matches in this batch/);
+  assert.match(result.text, /Rice pudding/);
+  assert.equal(result.match, 'some');
+});

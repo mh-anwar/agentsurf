@@ -16,7 +16,7 @@
 import { likeness, loose, nameScore, PART } from './names.ts';
 import { actText, blockText, words } from './blocks.ts';
 import { clipToTokens, estimateTokens } from './tokens.ts';
-import type { Act, Block, Page, Region } from './types.ts';
+import { AwError, type Act, type Block, type Page, type Region } from './types.ts';
 
 export interface Refs {
   /** the session-stable number for an actionable (allocates on first use) */
@@ -1072,7 +1072,13 @@ function findExcerpt(b: Block, phrase: string): Block {
 // of the saved session. A new call, page or partial result needs its own evidence.
 const lastFind = new WeakMap<ViewState, { seq: number; page: Page; query: string; rows: number[]; lines: string[] }>();
 
-export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number): Rendered & { partial?: boolean; miss?: boolean; match: 'all' | 'some' | 'none' | 'title' } {
+export function renderFind(page: Page, st: ViewState, refs: Refs, query: string, budget: number, from = 1): Rendered & { partial?: boolean; miss?: boolean; match: 'all' | 'some' | 'none' | 'title' } {
+  if (!Number.isSafeInteger(from) || from < 1) throw new AwError('bad_request', 'find from= needs a positive integer starting at 1');
+  const checkRange = (total: number) => {
+    if (from > 1 && from > total) {
+      throw new AwError('bad_request', `find from=${from} is past the end (only ${total} ${total === 1 ? 'match' : 'matches'})`, 'Repeat the search without from= to start over');
+    }
+  };
   let hits = rank(page, query);
   const blocks = page.blocks;
   // Lines that hold the query word for word answer it; with any of those, lines that merely share words with it
@@ -1082,6 +1088,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   // A title can be the only place a name appears. Label it so a title is never mistaken for body evidence.
   const title = titleText(page.title || '');
   if (phrase && title.toLowerCase() === phrase && !hits.some((h) => h.all)) {
+    checkRange(1);
     const text = `1 match in the page title: ${title}`;
     return { text, tokens: estimateTokens(text), match: 'title' };
   }
@@ -1092,6 +1099,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
       hits = exact;
     }
   }
+  checkRange(hits.length);
   if (!hits.length) {
     const heads = blocks.filter((b) => b.k === 'h').slice(0, 8).map((b) => blockText(b));
     let text = `no match for '${query}' on this page` + (heads.length ? '. Sections: ' + heads.join(' · ') : '');
@@ -1111,6 +1119,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     if (start.length) text += '\nThe page starts:\n' + start.join('\n');
     return { text, tokens: estimateTokens(text), miss: true, match: 'none' };
   }
+  const top = hits[0].score;
   // Most of the matches are rows of one list (search results that all carry the word): the score would pick rows from all
   // over it, so they are taken in the order of the page, after the few better matches outside it.
   const inList = new Map<number, number>();
@@ -1124,7 +1133,7 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     hits = [...better, ...hits.filter(row).sort((a, b) => a.index - b.index), ...outside.filter((h) => !better.includes(h))];
   }
   // take the best hits that fit, with the heading above each and the header row of its table
-  let left = Math.max(100, budget) - 20;
+  let left = Math.max(100, budget) - (from > 1 ? 28 : 20);
   const excerpts = new Map<number, Block>();
   const chosen = new Set<number>();
   const context = new Set<number>();
@@ -1133,11 +1142,14 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   // Nearby matches walk back over the same table. Parse its cells at most once per search.
   const counts: number[] = [];
   const columnsAt = (i: number) => counts[i] ??= figures(blocks[i]);
+  let previousRow: { index: number; columns: number; group: boolean } | undefined;
   const nWords = new Set(terms(query)).size;
-  const top = Math.max(...hits.map((h) => h.score));
+  // Count only selected hits, after ranking and grouping. Context lines never advance the offset.
+  const start = from - 1;
   let taken = 0;
-  for (const h of hits) {
-    if (h.score < top * 0.22 && taken >= 3 && !(inOrder && h.all && blocks[h.index].g === list)) break;
+  for (let i = start; i < hits.length; i++) {
+    const h = hits[i];
+    if (!start && h.score < top * 0.22 && taken >= 3 && !(inOrder && h.all && blocks[h.index].g === list)) break;
     const b = blocks[h.index];
     const excerpt = findExcerpt(b, phrase);
     if (excerpt !== b) excerpts.set(h.index, excerpt);
@@ -1155,7 +1167,11 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     if (b.g !== undefined && !b.hd) {
       const columns = b.k === 'row' ? columnsAt(h.index) : 0;
       let group = b.k !== 'row' || !cellular(b);
-      for (let j = h.index - 1; j >= 0 && blocks[j].g === b.g; j--) {
+      // With the same header rules, the prior match already included any context above it.
+      // Still inspect that row and everything between, including any new group label.
+      const stop = previousRow && previousRow.index < h.index && previousRow.columns === columns && previousRow.group === group ? previousRow.index : 0;
+      previousRow = { index: h.index, columns, group };
+      for (let j = h.index - 1; j >= stop && blocks[j].g === b.g; j--) {
         // the name of the group of rows it is in ("Men, 20 years and over" across the table): the same row name comes back in each
         if (!cellular(blocks[j])) {
           if (!group && terms(blockText(blocks[j])).length <= 12) {
@@ -1203,13 +1219,19 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
   const order = [...new Set([...chosen, ...context, ...beside])].sort((a, b) => a - b);
   // A short query that no line holds whole (a product name, say) is a miss, however close the closest lines look:
   // "1 match" over a different product has sent agents after the wrong thing.
-  const nq = new Set(terms(query)).size;
-  const partial = !looser && nq >= 2 && nq <= 4 && !hits.some((h) => h.all);
-  const out: string[] = [
-    partial
-      ? `no line on this page has all of '${query}'; closest${taken < hits.length ? ` ${taken} of ${hits.length}` : ''}:`
-      : `${hits.length} ${hits.length === 1 ? 'match' : 'matches'} for '${query}'` + (taken < hits.length ? `, ${inOrder ? 'first' : 'best'} ${taken} shown` : '') + (looser ? ` (word for word; ${looser} looser ${looser === 1 ? 'match' : 'matches'} left out)` : '') + ':',
-  ];
+  const partial = !looser && nWords >= 2 && nWords <= 4 && !hits.some((h) => h.all);
+  const end = start + taken;
+  const more = end < hits.length;
+  const range = start ? `${taken === 1 ? from : from + '-' + end} of ` : '';
+  const howMany = start ? ` ${range}${hits.length}` : more ? ` ${taken} of ${hits.length}` : '';
+  const shown = !start && more ? `, ${inOrder ? 'first' : 'best'} ${taken} shown` : '';
+  const omitted = looser ? ` (word for word; ${looser} looser ${looser === 1 ? 'match' : 'matches'} left out)` : '';
+  const summary = partial
+    ? `no line on this page has all of '${query}'; closest${howMany}`
+    : `${range}${hits.length} ${hits.length === 1 ? 'match' : 'matches'} for '${query}'${shown}${omitted}`;
+  const match = hits.slice(start, end).some((h) => h.all) ? 'all' : 'some';
+  const warning = start && !partial && match === 'some' ? ' (only partial matches in this batch)' : '';
+  const out = [summary + warning + (more ? ` (next: from=${end + 1})` : '') + ':'];
   // Two rows of a list side by side read as neighbours, and the last one as the end: what is left out of it is counted.
   const shownRows = new Map<number, number>();
   const size = new Map<number, number>();
@@ -1265,8 +1287,6 @@ export function renderFind(page: Page, st: ViewState, refs: Refs, query: string,
     }
   }
   const text = out.join('\n');
-  // A long query can yield plausible rows without a single one matching every term.
-  const match = hits.slice(0, taken).some((h) => h.all) ? 'all' : 'some';
   return { text, tokens: estimateTokens(text), partial, match };
 }
 

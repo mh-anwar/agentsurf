@@ -2670,6 +2670,8 @@ const VERBS: Record<string, VerbHandler> = {
   async find(rc, step) {
     const q = str(step.args[0]);
     if (!q) throw new AwError('bad_request', "find needs words: find('refund policy')");
+    const offset = step.opts.from;
+    const from = typeof offset === 'boolean' ? NaN : Number(offset ?? 1);
     const p = rc.page;
     sayComplaint(rc);
     const show = (result: ReturnType<typeof renderFind>, page: Page, suffix = '', source: 'page' | 'site-search' = 'page') => {
@@ -2682,12 +2684,14 @@ const VERBS: Record<string, VerbHandler> = {
       rc.fetches++;
       if (loaded.doc) {
         const full = compile(loaded.doc, loaded.url, { tier: 'wire', maxBlocks: 400_000 });
-        show(renderFind(full, { seq: rc.rec.view.seq, seen: {} }, rc.refs, q, rc.remaining), full);
+        show(renderFind(full, { seq: rc.rec.view.seq, seen: {} }, rc.refs, q, rc.remaining, from), full);
         return;
       }
     }
     let searched = p;
-    let r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining);
+    let r = renderFind(p, rc.rec.view, rc.refs, q, rc.remaining, from);
+    // A continuation is about this result set. Auto-searching or scrolling would change the offsets.
+    if (from > 1) return show(r, p);
     if (r.miss && rc.lastStep && rc.isLive() && someLoading(p)) {
       // a part of the page still says "Loading data …", and what was asked for is not in the rest of it
       const there = (x: Page) => rank(x, q).length > 0;

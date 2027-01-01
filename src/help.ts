@@ -47,6 +47,7 @@ Routes and init scripts need the real browser; headers and auth work everywhere.
 For generated code use 'js(json=' + JSON.stringify(source) + ')' (also peek, init). Plain quotes keep regex backslashes. agentsurf run --js FILE runs a script after the program.
 A string is printed as it is, line breaks included; anything else as compact JSON. As the last step the page follows only if the script changed it, as what changed; view() shows it all. A printed line that starts with \\ is the page's text, not a note of agentsurf's.
 url() prints the address and the title. html('#total') · html('Order summary') · html(12) prints one part's HTML, scripts and styles left out, at most about 1500 tokens. find('words', around=600) prints the passage around each match.
+When find('words') says "next: from=41", use find('words', from=41) on the same page to continue. Omit around= when using from=.
 links() lists this page's links with their full URLs, links('words') the ones that match: no script needed, and it works on every engine. records('words') and collect(…) read lists (help('extract')).`,
   },
   data: {

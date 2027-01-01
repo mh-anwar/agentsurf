@@ -42,7 +42,8 @@ export interface SurfSteps {
   reload(): SurfSteps;
   view(): SurfSteps;
   read(): SurfSteps;
-  find(text: string): SurfSteps;
+  /** Continue at the one-based match number shown by a shortened find result. */
+  find(text: string, options?: { from?: number }): SurfSteps;
   links(filter?: string): SurfSteps;
   click(target: SurfTarget): SurfSteps;
   hover(target: SurfTarget): SurfSteps;

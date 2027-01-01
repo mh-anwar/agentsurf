@@ -1025,7 +1025,10 @@ export function compile(doc: Doc, pageUrl: string, o: CompileOptions): Page {
     if (t.data && cells) carried();
     if (!any) return;
     const head = cells > 0 && (allTh || t.head);
-    if (head && t.data && (t.head || cells > 1 || t.tops.length)) {
+    // A full-width label after the column names starts a group of data rows.
+    // Folding it into every column would also label all the groups that follow.
+    const groupLabel = cells === 1 && cols.length > 1 && cols.every(c => c === cols[0]);
+    if (head && t.data && (t.head || cells > 1 || (t.tops.length && !groupLabel))) {
       const first = blocks[blocks.length - 1]?.g !== t.g;
       if (t.head || first || t.tops.length) {
         t.tops.push(cols);

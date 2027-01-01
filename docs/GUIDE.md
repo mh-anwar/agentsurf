@@ -95,6 +95,7 @@ other case: the agent gave up on agentsurf for a task and used another browser.
 |:--|:--|
 | `open(url)` · `back()` · `search('query')` · `search('query', site='shop.example')` | go somewhere; `site=` uses that site's own search |
 | `find('words')` | only the lines of this page that match; rows of a list left out between them are counted (`… +2 rows`) |
+| `find('words', from=41)` | continue from match 41 when the previous reply says `next: from=41` |
 | `find('words', around=600)` | the passage around each match, about that many characters (100 to 6000) |
 | `records('words', pages=3)` | the page's list items (products, results, rows), one per line, following "Next"; with words, how many rows do not have them and the first three |
 | `collect(name='link', price='money', pages=3)` | JSON rows, source evidence, validation errors, deduplication and explicit coverage (`evidence=1`: with source quotes); in a table, a field named after a column (`amount='money'`) is that cell |
@@ -212,6 +213,11 @@ What saves calls, without being asked:
   the last step and the site's own search has a result with the words, that result page is shown instead (a note
   says so; `back()` returns). On a numbered feed that loads more as it scrolls, it scrolls for the entry.
 * `find()` shows only word-for-word lines when there are any, and counts the looser ones it left out.
+* When the matches take more than one reply, repeat the same query with the suggested `from=` value.
+  It counts matches starting at 1 in selection order, usually by relevance and in page order for a long list.
+  Each reply displays its selection in document order. Headings and nearby context can repeat.
+  Keep the same page and session. If the content changes, restart without `from=`.
+  Passage searches with `around=` or `context=` use a different grouping and cannot take `from=`.
 * A button's number works from another page of the session: `click(52)` goes back to the page 52 was on.
 * `click('2')` is the control that reads "2" (a page link) when there is one; `click(2)` is number 2. A number that
   is no control on this page and no link from an earlier one is tried as the text (`click('1')` on "Page 1").

@@ -79,6 +79,7 @@ function around(own: VerbHandler): VerbHandler {
     const given = step.opts.around ?? step.opts.context;
     const words = String(step.args[0] ?? '');
     if (given === undefined || !words) return own(rc, step);
+    if (step.opts.from !== undefined) throw new AwError('bad_request', 'find from= cannot be combined with around= or context=');
     const chars = Math.min(6000, Math.max(100, Number(given) > 1 ? Math.round(Number(given)) : 600));
     const text = passages(rc.page, rc.refs, words, chars, rc.remaining);
     if (text === undefined) return own(rc, step);

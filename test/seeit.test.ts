@@ -211,6 +211,32 @@ describe('a shortened list never looks complete', () => {
     assert.match(r, /project 4 for[^\n]*\n… \+1 row\n[^\n]*project 6 /, 'a row without the word is counted');
     assert.equal(whole(shown(r.replace('Spider Sense Arduino', 'project 3 '), /project (\d+) /)), 60);
   });
+  it('find() resumes a budget-limited list at each advertised match number', async () => {
+    const a = await visit('/projects', 'wire');
+    const found: number[] = [];
+    let from = 1;
+    for (let calls = 0; calls < 10; calls++) {
+      const r = await a.go(from === 1 ? "find('Arduino')" : "find('Arduino', from=" + from + ")", 400);
+      const text = r.text.replace('Spider Sense Arduino', 'project 3 ');
+      found.push(...Array.from(text.matchAll(/project (\d+) /g), m => Number(m[1])));
+      const next = /next: from=(\d+)/.exec(text);
+      if (!next) break;
+      from = Number(next[1]);
+      assert.equal(from, found.length + 1);
+    }
+    assert.deepEqual(found, PROJECTS.flatMap((p, i) => p.t.includes('Arduino') ? [i] : []));
+  });
+  it('find() refuses invalid offsets and incompatible passage settings', async () => {
+    const a = await visit('/projects', 'wire');
+    for (const value of ['0', '-1', '1.5', 'true', "'oops'"]) {
+      assert.match((await a.go("find('Arduino', from=" + value + ")")).text, /positive integer/);
+    }
+    assert.match((await a.go("find('Arduino', from=55)")).text, /only 54/);
+    assert.match((await a.go("find('Arduino', from=2, around=300)")).text, /from=.*around=/);
+    const title = await visit('/uneven', 'wire');
+    assert.match((await title.go("find('uneven', from=2)")).text, /only 1/);
+    assert.match((await a.go("find('owl', from=2)")).text, /only 0/);
+  });
   it('records(words) counts the rows without them and names the first', async () => {
     const a = await visit('/projects', 'wire');
     const r = (await a.go("records('clay')")).text;

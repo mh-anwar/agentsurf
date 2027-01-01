@@ -90,7 +90,7 @@ function batch(lines: string[]): SurfSteps {
     reload: () => add('reload'),
     view: () => add('view'),
     read: () => add('read'),
-    find: text => add('find', [text]),
+    find: (text, options) => add('find', [text], { from: options?.from === undefined ? undefined : integer(options.from, 1) }),
     links: filter => add('links', filter === undefined ? [] : [filter]),
     click: target => act('click', target),
     hover: target => act('hover', target),

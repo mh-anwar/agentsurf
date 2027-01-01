@@ -64,3 +64,40 @@ Guardian, 84 against 82 on Fox News). The tool description did not change.
 - `data()` does not see answers to POST, so extra fields in GraphQL lists are not named.
 - The country hint knows a country by its address only (`/en-ca/`, `.ca`), not by a site that changes its content in place.
 - A site that lets Chrome in after a check that clears by itself is given the usual five seconds and no more.
+
+## Continuing through long results
+
+The list-order fix above kept the early rows together. A search could still
+stop at 40 matches, a low score or the reply budget. Repeating it returned
+the same selection. Now a shortened reply gives the next match number.
+For example, after `next: from=41`, use `find('garden', from=41)` on the
+same page. A changed page can change the ranking.
+
+Run `node bench/discovery/find-pages.ts`. For the baseline, pass the path to
+a v0.7.0 checkout as the last argument to the same driver. It uses a synthetic
+list and four saved pages. Each search gets 500 estimated tokens per reply.
+The driver follows only the hints in the result header. It counts distinct
+matching blocks whose rendered text appeared in full, including context.
+Each block has a unique rendering in these examples.
+
+| Page and query | Matches | First reply, both versions | After following hints | Replies with hints followed | Total estimated output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Project list, garden | 61 | 40 | 61 | 2 | 651 |
+| Hacker News, points | 29 | 8 | 29 | 4 | 1,729 |
+| MDN, api | 28 | 25 | 28 | 2 | 554 |
+| Python docs, asyncio | 15 | 14 | 15 | 2 | 566 |
+| Wikipedia, web | 46 | 18 | 46 | 6 | 2,784 |
+| Total | 179 | 105 | 179 | 16 | 6,284 |
+
+The five initial replies cost 2,149 estimated tokens on v0.7.0 and 2,184
+with hints. The largest new reply took 491. Reading everything costs 11
+additional calls. This measures coverage through `find()` on fixed examples.
+Other commands could already retrieve more content. No live task pass rate,
+network time or model preference was measured here.
+
+For the [table search](../../bench/compiler.ts), nearby rows with the same
+header rules can reuse the previous scan above them. The renderer still checks
+every intervening group label. On the 6,000-row case with the final 40 matches,
+the median fell from 11.09 to 6.63 ms with identical output. This was a local
+CPU comparison on Linux x64, Node 24.24.0, with a shared compiled page,
+four warmups and 21 pairs in alternating order. Absolute times vary with load.
