@@ -59,6 +59,8 @@ export interface SessionRecord {
   /** the session holds a sign-in (profile(), login(), a typed {{secret:…}}): it keeps one browser identity, so the
    * lightpanda engine (which always says Lightpanda/1.0) is not used for it automatically */
   signedIn?: boolean;
+  /** A failed or paused automatic sign-in needs an explicit retry. */
+  yggStopped?: string;
   /** the sites it signed in to, as far as we know: a password typed there, or a saved sign-in's cookies (registrable domains) */
   signedAt?: string[];
   /** console errors and failed requests of browser pages that profile() or engine() closed in this session; never the

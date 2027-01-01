@@ -5,13 +5,14 @@ import type { Step } from './dsl.ts';
 import { BUDGET_KEYS, wantsLocator } from './checks/keys.ts';
 import { FONT_JS, PICTURE_JS } from './engines/pictures.ts';
 
-export type BrowserNeed = 'pixels' | 'layout' | 'locator' | 'coords' | 'performance' | 'diagnostics';
+export type BrowserNeed = 'signin' | 'pixels' | 'layout' | 'locator' | 'coords' | 'performance' | 'diagnostics';
 
 const SAME_PAGE = new Set(['view', 'links', 'outline', 'url', 'find', 'fill', 'select', 'check']);
 
 export function browserNeed(steps: readonly Step[], start: number): BrowserNeed | undefined {
   for (let i = start; i < steps.length; i++) {
     const { verb, args, opts } = steps[i];
+    if (verb === 'signin') return 'signin';
     if (verb === 'shot') return 'pixels';
     if (verb === 'overflow' || verb === 'audit') return 'layout';
     if (verb === 'perf') return 'performance';
