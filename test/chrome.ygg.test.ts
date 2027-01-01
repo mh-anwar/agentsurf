@@ -93,7 +93,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
     env: { ...process.env, AGENTSURF_CONFIRM: 'never', AGENTSURF_ASK: 'never', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_ATLAS: '0', AGENTSURF_USAGE_LOG: '' } });
   t.after(() => rt.close?.());
   const run = (p: string) => rt.run('test', p);
-  await run(`engine('chrome'); open('http://127.0.0.1:${address.port}/')`);
+  const login = await run(`engine('chrome'); open('http://127.0.0.1:${address.port}/')`);
+  assert.match(login.text, /Use Yggdrasil here/);
   await run('record("login")');
   assert.match((await run("signin('example')")).text, /without recording/);
   assert.equal(accepted, false);
@@ -101,7 +102,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const result = await run("signin('example')");
   assert.equal(result.text, 'signed_in');
   assert.equal(accepted, true);
-  const observed = await run("agent('example'); view(); console(); network()");
+  const observed = await run('view(); console(); network()');
+  assert.doesNotMatch(observed.text, /Use Yggdrasil here/);
   assert.ok(observed.text.includes('Welcome ' + values.username));
   const stub = await rt.deps.store.get<{ ygg: { file: string } }>('session', 'test');
   assert.ok(stub && !JSON.stringify(stub).includes(values.username));
@@ -123,9 +125,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const questions = readFileSync(join(home, 'profiles', 'questions'), 'utf8');
   for (const label of ['Buy now', 'Transfer money', 'Cancel subscription', 'Delete invoice']) assert.ok(questions.includes(label));
   assert.equal((await run("agent('other'); view()")).ok, false);
-  assert.equal((await run('view()')).ok, false);
+  assert.match((await run('view()')).text, /agent\('your name'\)/);
+  assert.equal((await run("agent('example'); view()")).ok, true);
   writeFileSync(join(home, 'profiles', 'deny'), '');
-  assert.equal((await run("agent('example'); view()")).ok, false);
+  assert.equal((await run('view()')).ok, false, 'continuing still checks access');
   rmSync(join(home, 'profiles', 'deny'));
 
   // An unrelated order number can match a code. An address containing the
@@ -133,7 +136,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   for (const path of ['order', 'mirror', 'address', 'field']) {
     await rt.run(path, `engine('chrome'); open('http://127.0.0.1:${address.port}/${path}')`);
     const reply = await rt.run(path, "signin('example')");
-    if (path === 'order') assert.equal(reply.text, 'signed_in');
+    if (path === 'order') assert.match(reply.text, /^signed_in\b/);
     else {
       assert.match(reply.text, /could not be verified or cleared/);
       const state = JSON.stringify([reply, await rt.deps.store.get('session', path)]);

@@ -43,7 +43,7 @@ export function toolSpec(o: { secrets?: string[]; ygg?: boolean } = {}): ToolSpe
     '{{SECRETS}}',
     names.length ? `Stored credentials: fill(target, '{{secret:NAME}}') with NAME one of ${names.join(', ')}; values are never shown.${logins.length ? ` login('${logins[0]}') signs in with ${logins.length > 1 ? 'one of ' + logins.join(', ') : 'it'}.` : ''}\n` : '',
   ).trimEnd();
-  const signin = o.ygg ? "\nYggdrasil sign-in: engine('chrome'); open(url); signin('codex') or 'claude' for Claude Code. help('signin')" : '';
+  const signin = o.ygg ? "\nUse Yggdrasil to sign in. Never ask the user for a password. engine('chrome'); open(url); signin('codex') or 'claude' for Claude Code. help('signin')" : '';
   return { name: 'web', description: description + signin, inputSchema: INPUT_SCHEMA };
 }
 
