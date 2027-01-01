@@ -2483,7 +2483,6 @@ async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   await rc.reread({ settle: false });
   const message = outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
     : outcome === 'no_form' ? 'no_form: open the sign-in page, then call signin again.'
-    : outcome === 'signed_in' && !rc.rt.opts.yggAgent ? `signed_in; start later calls with agent('${agent}').`
     : outcome === 'failed/rejected' ? outcome + ': tell the person and do not retry.'
     : outcome === 'no_answer' || outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
     : outcome === 'failed/unclear' ? 'failed/unclear: inspect the protected page before trying again.'
@@ -4084,11 +4083,12 @@ export class RuntimeImpl implements Runtime {
 
   /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
   private readonly profileWatches = new Map<string, () => void>();
-  private readonly held = new Map<string, { stamp: string; ids: string[] }>();
+  private readonly held = new Map<string, { stamp: string; ids: string[]; profile?: { agent: string; file: string } }>();
 
   private hold(rec: SessionRecord): void {
     this.held.delete(rec.id);
-    this.held.set(rec.id, { stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
+    const profile = rec.ygg && { agent: rec.ygg.agent, file: rec.ygg.file };
+    this.held.set(rec.id, { profile, stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
     if (this.held.size > 5000) this.held.delete(this.held.keys().next().value!);
   }
 
@@ -4306,7 +4306,7 @@ export class RuntimeImpl implements Runtime {
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
     const denied = async (): Promise<RunResult> => {
       await this.letGo(session);
-      const text = 'Yggdrasil profile unavailable. Use the same agent name and check access, or start a new session.';
+      const text = "Yggdrasil profile unavailable. Start with agent('your name') using the original agent name and check access, or start a new session.";
       return { ok: false, text, stats: { steps: 0, ms: Date.now() - since, tokens: estimateTokens(text), fetches: 0 } };
     };
     const checkout = await span('store', () => checkoutSession(this.deps.store, session, opts.fork, !!opts.refork));
@@ -4314,7 +4314,11 @@ export class RuntimeImpl implements Runtime {
     let rec = checkout.rec;
     if (rec.ygg) {
       const first = steps[0];
-      const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : '');
+      // Only carry the name forward for the exact save made by this live session.
+      // A new runtime or a save from another process must supply the name again.
+      const prior = this.held.get(session)?.profile;
+      const continued = prior && prior.file === rec.ygg.file ? prior.agent : '';
+      const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : continued);
       try { rec = await restoreProfile(rec, agent, watch); } catch { return denied(); }
     }
     // another process ran this session since: the page still open here is not the one the record describes

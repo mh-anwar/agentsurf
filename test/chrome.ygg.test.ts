@@ -100,9 +100,9 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.equal(accepted, false);
   await run('record(stop=1)');
   const result = await run("signin('example')");
-  assert.equal(result.text, "signed_in; start later calls with agent('example').");
+  assert.equal(result.text, 'signed_in');
   assert.equal(accepted, true);
-  const observed = await run("agent('example'); view(); console(); network()");
+  const observed = await run('view(); console(); network()');
   assert.doesNotMatch(observed.text, /Use Yggdrasil here/);
   assert.ok(observed.text.includes('Welcome ' + values.username));
   const stub = await rt.deps.store.get<{ ygg: { file: string } }>('session', 'test');
@@ -125,9 +125,10 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const questions = readFileSync(join(home, 'profiles', 'questions'), 'utf8');
   for (const label of ['Buy now', 'Transfer money', 'Cancel subscription', 'Delete invoice']) assert.ok(questions.includes(label));
   assert.equal((await run("agent('other'); view()")).ok, false);
-  assert.equal((await run('view()')).ok, false);
+  assert.match((await run('view()')).text, /agent\('your name'\)/);
+  assert.equal((await run("agent('example'); view()")).ok, true);
   writeFileSync(join(home, 'profiles', 'deny'), '');
-  assert.equal((await run("agent('example'); view()")).ok, false);
+  assert.equal((await run('view()')).ok, false, 'continuing still checks access');
   rmSync(join(home, 'profiles', 'deny'));
 
   // An unrelated order number can match a code. An address containing the
