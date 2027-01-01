@@ -1355,6 +1355,20 @@ requests to the built-in file server directly, even with a configured proxy.
 For a project with linked stylesheets or scripts, use `open('file:./index.html')`
 from its working directory or set `AGENTSURF_FILES` to the project folder.
 That setting also makes files in the folder available for uploads and drops.
+The local server stops when the process serving the file exits. If the session
+expires, repeat the original `open('file:./index.html')` before interacting again.
+This reloads the file from disk and discards unsaved page state.
+
+To preview a popup layout, run this from a trusted extension folder:
+
+```sh
+agentsurf run "engine('chrome'); open('file:./popup.html'); shot()"
+```
+
+The page can load sibling stylesheets and scripts. It runs as an ordinary web
+page, so code that depends on extension APIs or a background worker may fail.
+The managed Chrome engine cannot load unpacked extensions. The
+`agentsurf extension` command sets up agentsurf's own bridge in your browser.
 
 ```
 open('https://gallery.example/album/7'); images()
