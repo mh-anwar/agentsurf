@@ -3,12 +3,15 @@
 ## 0.8.0 (unreleased)
 
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
-- Try `agentsurf demo button` for an offline JavaScript example. The README now gives separate setup and verification commands for Claude Code and Codex.
+- Try `agentsurf demo button` for an offline JavaScript example. The README gives separate setup, verification and removal instructions for Claude Code and Codex ([#56](https://github.com/mh-anwar/agentsurf/pull/56)).
+- In interactive Chrome, a click right after a fill waits up to three seconds for a missing suggestion ([#60](https://github.com/mh-anwar/agentsurf/pull/60)).
+- When a widget replaces a text input during automatic typing, Chrome stops sending keys to the removed input and can retry the same field in one insertion ([#61](https://github.com/mh-anwar/agentsurf/pull/61)).
+- Run the local examples in `bench/local-tasks.ts` and `bench/dynamic-pages.ts` from a source checkout to measure calls, output size and completion.
 - Continue through long find results and keep table headers with the rows they describe.
 - Reopen relative HTML files after the temporary server stops. For a saved session that has expired, open the original file again before interacting.
-- Preview or cancel a file transfer without a money transfer prompt. Actual transfers, financial form fields and transfer endpoints still require approval.
-- Use `agentsurf help native-messaging` to check which parts of an extension can be previewed as a page.
-- Pair a single Firefox document on supported desktops. Paired Chromium profiles ask before using a new site. Browser helper reuse respects the desktop and SSH environment.
+- Controls labelled `Preview file transfer` or `Cancel file transfer` no longer trigger transfer approval from the label alone. Financial fields and transfer destinations still get checked.
+- Use `agentsurf help extension` or `agentsurf help native-messaging` to check which parts of an extension can be previewed as a page.
+- Try experimental single-document Firefox sharing on a local Linux desktop with a private pairing dialog. Paired Chromium profiles ask before using a new site. Browser helper reuse respects the desktop and SSH environment.
 
 ### Upgrading from 0.7.0
 
