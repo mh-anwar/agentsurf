@@ -386,6 +386,7 @@ export type Action =
   | { do: 'log'; kind: 'console' | 'network'; match?: string; failed?: boolean; body?: boolean; n?: number }
   | { do: 'dialog'; accept: boolean; text?: string }
   /** ask the person at the browser to do something in this tab, and wait until the page changes (or waitMs passes) */
+  | { do: 'signin'; agent: string }
   | { do: 'handoff'; message: string; waitMs: number }
   | {
       do: 'shot';

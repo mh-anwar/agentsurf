@@ -58,6 +58,7 @@ export function repeatable(program: string): boolean {
   // strings are taken out first, so an address or a search text cannot look like a step
   const bare = program.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, '""').replace(/(^|\s)#[^\n]*/g, '$1');
   if (/['"`={}]/.test(bare.replace(/""/g, ''))) return false;
+  if (process.env.AGENTSURF_YGG_AGENT && /\bopen\s*\(/.test(bare)) return false;
   const steps = bare.split(/[;\n]/).map((s) => s.trim()).filter(Boolean);
   return steps.length > 0 && steps.every((s) => REPEATABLE.test(/^([a-z]+)\s*\([^()]*\)$/.exec(s)?.[1] ?? ''));
 }
