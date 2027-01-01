@@ -95,7 +95,8 @@ extract(...) · links('words') · outline() - headings with section sizes · rea
     text: `agentsurf extension shows how to install the agentsurf bridge in your own browser. See help('tabs') for engine('mine') and shared tabs.
 Headless Chrome in agentsurf cannot load an unpacked extension. To preview the layout from a trusted extension folder, run:
   agentsurf run "engine('chrome'); open('file:./popup.html'); shot()"
-This opens an ordinary web page with its linked assets. Extension APIs and background workers are unavailable. See help('local') for file access.`,
+This opens an ordinary web page with its linked assets. Extension APIs and background workers are unavailable. See help('local') for file access.
+To test native messaging, load the extension in a browser with its native host registered. Use the extension project's browser tests to check messages between the extension and host. A popup preview can check layout only.`,
   },
   local: {
     about: 'open a local file, try the starter tests, or compare two signed-in devices',
@@ -195,7 +196,7 @@ const ALIASES: Record<string, string> = {
   expect: 'wait', waiting: 'wait',
   device: 'emulate', mobile: 'emulate', viewport: 'emulate', throttle: 'emulate', cpu: 'emulate', offline: 'emulate', slow: 'emulate', latency: 'emulate', locale: 'emulate',
   route: 'network', mock: 'network', headers: 'network', auth: 'network', init: 'network', console: 'network', har: 'network', requests: 'network', chaos: 'network', flaky: 'network', retry: 'network', replay: 'network', fault: 'network', abort: 'network',
-  tab: 'tabs', mine: 'tabs', browser: 'tabs', extensions: 'extension', unpacked: 'extension',
+  tab: 'tabs', mine: 'tabs', browser: 'tabs', extensions: 'extension', unpacked: 'extension', 'native-messaging': 'extension', 'native-host': 'extension', popup: 'extension',
   login: 'signin', profile: 'signin', cookies: 'signin', secrets: 'signin', auth_state: 'signin',
   collect: 'extract', records: 'extract', each: 'extract', read: 'extract', outline: 'extract',
   images: 'pictures', image: 'pictures', picture: 'pictures', gallery: 'pictures', download: 'pictures', downloads: 'pictures', files: 'pictures', paging: 'extract', urls: 'extract',
