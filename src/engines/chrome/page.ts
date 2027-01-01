@@ -256,6 +256,9 @@ const DOM_COUNT = '(self.__awq?self.__awq.n:-1)';
 const CHANGES = '(self.__awq&&self.__awc?self.__awq.n+(self.__awq.ev||0):-1)';
 
 export class PageDriver {
+  signingIn = false;
+  // Injected scripts and synthetic documents can outlive the step that installed them.
+  scripted = false;
   readonly cdp: Cdp;
   readonly s: CdpSession;
   readonly contextId: string;
@@ -612,6 +615,7 @@ export class PageDriver {
       });
     }
     s.on('Page.windowOpen', (p) => {
+      if (this.signingIn) return;
       const url = String(p.url ?? '');
       if (!/^https?:/i.test(url)) return;
       // Popups opened by the agent's own action are followed in this page; others are just reported.
@@ -620,6 +624,7 @@ export class PageDriver {
       else this.note(`the page tried to open a new window: ${clip(url, 160)}`);
     });
     s.on('Page.downloadWillBegin', (p) => {
+      if (this.signingIn) return;
       const name = clip(oneLine(p.suggestedFilename) || 'file', 80);
       this.download = { url: String(p.url ?? ''), name };
       if (!this.downloadPath) this.note(`download blocked: ${name} (${clip(String(p.url ?? ''), 160)})`);
@@ -724,7 +729,7 @@ export class PageDriver {
       const click = this.clickWrites;
       if (click && click.action === this.ctx?.writes?.lastAction && click.ids.length < 200 && main(p.frameId) && !p.redirectResponse && isWrite(p.request?.method ?? 'GET')) click.ids.push(p.requestId);
       if (this.netLog.size >= 400 && !p.redirectResponse) this.unlogged.n++;
-      if (this.netLog.size < 400 && !p.redirectResponse) {
+      if (!this.signingIn && this.netLog.size < 400 && !p.redirectResponse) {
         this.netLog.set(p.requestId, {
           method: String(p.request?.method ?? 'GET'),
           url: String(p.request?.url ?? ''),
@@ -773,7 +778,7 @@ export class PageDriver {
       if (type === 'Document' && p.frameId === this.mainFrame && p.requestId === p.loaderId) {
         const r = p.response ?? {};
         const headers: Record<string, string> = {};
-        for (const k in r.headers ?? {}) headers[k.toLowerCase()] = String(r.headers[k]);
+        if (!this.signingIn) for (const k in r.headers ?? {}) headers[k.toLowerCase()] = String(r.headers[k]);
         this.responses.set(p.requestId, { status: Number(r.status) || 0, mime: String(r.mimeType ?? ''), headers });
       }
     });
@@ -835,6 +840,7 @@ export class PageDriver {
   }
 
   note(text: string): void {
+    if (this.signingIn) return;
     if (this.events.length >= MAX_EVENTS) return;
     if (this.events[this.events.length - 1] === text) return;
     this.events.push(text);
@@ -1026,6 +1032,7 @@ export class PageDriver {
     const method = o?.method ?? String(q.method ?? 'GET');
     const net = String(p.networkId ?? '');
     // (a redirect that repeats the request keeps its id: it is the same write, answered again)
+    if (this.signingIn) return 'go'; // the surface handles the approved form, never retain or replay its body
     if (!this.ctx?.writes || !(isWrite(method) || ((riskyGet(String(q.url)) || (this.ctx.writes.strict && /^(?:Document|XHR|Fetch)$/.test(String(p.resourceType)))) && !p.redirectedRequestId)) || this.writeIds.has(net)) return 'go';
     const w: Leaving = { method, url: String(q.url ?? ''), contentType: o ? o.contentType : headerOf(q.headers ?? {}, 'Content-Type'), nav: p.resourceType === 'Document', frame: p.resourceType === 'Document' && p.frameId !== this.mainFrame, own: p.resourceType === 'Document' || this.docSeq === this.actDoc, beacon: p.resourceType === 'Ping' };
     if (o) {
@@ -1874,6 +1881,7 @@ export class PageDriver {
   /** Start serving one engine call. */
   async begin(ctx: SessionCtx): Promise<void> {
     this.ctx = ctx;
+    if (ctx.net?.init?.length || ctx.net?.routes?.length || ctx.net?.har) this.scripted = true;
     if (ctx.writes) ctx.writes.socket = this.ownSockets.size > 0;
     // what a lazy action set off belongs to the call that catches up with it: a refused navigation, a popup to follow
     if (!this.pending) {
@@ -2184,12 +2192,14 @@ export class PageDriver {
   }
 
   private pushConsole(type: string, text: string): void {
+    if (this.signingIn) return;
     if (this.consoleLog.length >= 200) this.consoleLog.shift();
     this.consoleLog.push({ type, text: clip(oneLine(text), 400) });
     if (type === 'error' || type === 'assert' || type === 'warning') this.problem('console', type === 'warning' ? 'warning' : 'error', text);
   }
 
   private problem(kind: Problem['kind'], level: Problem['level'], text: string, nextDoc = false): void {
+    if (this.signingIn) return;
     if (OUR_BLOCK.test(text)) return;
     addProblem(this.problems, { doc: this.docSeq + (nextDoc ? 1 : 0), page: this.url, kind, level, text: clip(oneLine(text), 400), at: Date.now(), ...(this.step ? { step: this.step } : {}) });
   }

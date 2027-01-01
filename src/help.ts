@@ -76,6 +76,7 @@ A call that buys, books or sends asks for approval like a button does. Names, de
   signin: {
     about: 'saved sign-ins, cookies, stored credentials',
     text: `profile('name') loads a saved sign-in (a Playwright storageState file in ~/.config/agentsurf/profiles); profile('name', save=1) saves the current one
+signin('agent-name') asks Yggdrasil to sign in on the active tab in AgentSurf's own Chromium. For needs_user or needs_code ask the person to finish, then resume with the same command. Never retry a rejection.
 login('NAME') submits a stored credential. It opens its site, finds the sign-in form (also one that asks for the user name first), types user name and password, submits. login('NAME', url='https://site/login') when the form is elsewhere, user='…' when no user name is stored. It types only on the site the credential is bound to.
 Verify the protected page with expect('account text') before acting. If verification is needed, let the user finish directly. In their browser use handoff('Please finish signing in') in this session. Never ask for codes in chat.
 cookies() lists this session's cookies · fill(t, '{{secret:NAME}}') types a stored credential you never see`,

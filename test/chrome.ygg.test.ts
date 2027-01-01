@@ -1,0 +1,84 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, delimiter } from 'node:path';
+import { createAgentsurf } from '../src/index.ts';
+
+// A scripted POST in the same document survives in ordinary DevTools logs.
+// Even a daemon result that includes the account must not expose the fill.
+test('Yggdrasil fills stay out of observations, recordings and saved sessions', { skip: process.platform === 'win32' }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'surf-ygg-'));
+  const old = { PATH: process.env.PATH, AGENTSURF_HOME: process.env.AGENTSURF_HOME };
+  t.after(() => {
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(home, { recursive: true, force: true });
+  });
+  process.env.PATH = home + delimiter + old.PATH;
+  process.env.AGENTSURF_HOME = home;
+  const values = { username: 'fictional-user-82', password: 'mock-Password-75', code: '845739' };
+  writeFileSync(join(home, 'ygg'), `#!${process.execPath}
+const values = ${JSON.stringify(values)};
+const send = m => process.stdout.write(JSON.stringify(m)+'\\n');
+if (process.argv.slice(2,5).join('/') !== 'surface/agentsurf/example') process.exit(1);
+send({type:'welcome',protocol:1});
+let id;
+require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+  const m = JSON.parse(line);
+  if (m.type === 'sign_in') { id = m.id; send({...m,type:'find_tabs',id:'find'}); }
+  if (m.type === 'tabs') send({...m.tabs[0],type:'start',id:'op'});
+  if (m.type === 'form') send({type:'fill',id:'op',origin:m.origin,step:m.step,values,expires_at:Date.now()+20000});
+  if (m.type === 'done') send({type:'result',id,result:{account:values.username,message:values.password,status:m.cleared?m.outcome:'failed'}});
+});
+`, { mode: 0o700 });
+  let accepted = false;
+  const server = createServer(async (req, res) => {
+    if (req.method === 'POST') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      accepted = Object.entries(values).every(([k, v]) => new URLSearchParams(body).get(k) === v);
+      res.end('ok');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html');
+    res.end(`<form method=post>
+      <input name=username autocomplete=username>
+      <input name=password type=password autocomplete=current-password>
+      <input name=code autocomplete=one-time-code>
+      <button>Sign in</button></form>
+      <script>document.querySelector('form').onsubmit=async function(e){
+        e.preventDefault();
+        const data=new URLSearchParams(new FormData(this));
+        console.error(data.toString());
+        await fetch('/',{method:'POST',body:data});
+        this.hidden=true;
+        document.body.append('Welcome');
+      }</script>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.close(); });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false,
+    env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_ATLAS: '0', AGENTSURF_USAGE_LOG: '' } });
+  t.after(() => rt.close?.());
+  const run = (p: string) => rt.run('test', p);
+  await run(`engine('chrome'); open('http://127.0.0.1:${address.port}/')`);
+  await run('record("login")');
+  assert.match((await run("signin('example')")).text, /without recording/);
+  assert.equal(accepted, false);
+  await run('record(stop=1)');
+  const result = await run("signin('example')");
+  assert.equal(result.text, 'signed_in');
+  assert.equal(accepted, true);
+  const observed = await run('view(); console(); network(); js("Array.from(document.querySelectorAll(\'input\'), x => x.value)")');
+  assert.match(observed.text, /Welcome/);
+  const saved = await rt.deps.store.get('session', 'test');
+  assert.ok(saved);
+  const all = JSON.stringify([result, observed, saved]);
+  for (const field of Object.values(values)) assert.ok(!all.includes(field), 'a fill escaped');
+});

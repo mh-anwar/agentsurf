@@ -284,7 +284,7 @@ const DISABLED_FEATURES = [
 export function chromeArgs(userDataDir: string, opts: { images?: boolean; noSandbox?: boolean; args?: string[]; proxy?: string }): string[] {
   const blink = ['primaryPointerType=4', 'availablePointerTypes=4', 'primaryHoverType=2', 'availableHoverTypes=2'];
   const args = [
-    '--headless',
+    ...(process.env.AGENTSURF_HEADED === '1' ? [] : ['--headless']),
     '--remote-debugging-pipe',
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
