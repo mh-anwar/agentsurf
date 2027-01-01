@@ -292,6 +292,14 @@ const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
+// A plain mention of expiry in an article or an ordinary sign-in link is not enough.
+function sessionEnded(page: Page): boolean {
+  const notice = /^(?:your |the )?session (?:has )?(?:expired|ended|timed out)[.!]?$/i;
+  return page.blocks.some(b => (b.k === 'h' || b.r === 'dialog') && !b.sus && b.dim !== 2 && notice.test(blockText(b)))
+    && page.blocks.some(b => !b.sus && b.dim !== 2 && b.i.some(a => typeof a !== 'string' && !a.dis &&
+      (a.k === 'link' || a.k === 'button') && /^(?:sign|log) ?in(?: again)?$/i.test(a.l)));
+}
+
 export function normalizeUrl(input: string, base?: string, expiredBase = false): string {
   const s = input.trim().replace(/^<|>$/g, '');
   if (!s) throw new AwError('bad_request', 'open needs a URL');
@@ -4403,8 +4411,12 @@ export class RuntimeImpl implements Runtime {
     let viewText = '';
     // A retry error must not echo the expired server's capability URL in the view or stats.
     const expired = failed?.err instanceof ExpiredFileError ? failed.err : undefined;
+    // Replace only a final lookup failure. Keep earlier output, write receipts and blocked steps intact.
+    const ended = rc.interactive && failed && failed.step === steps.at(-1) && failed.err.code === 'bad_request'
+      && (MISSING_TARGET.test(failed.err.message) || (failed.step.verb === 'expect' && failed.err.message.endsWith('is not on the page')))
+      && !sent && !rc.out.length && !rc.notes.length && !rc.refused.size && !rec.lazy && rec.page && sessionEnded(rec.page);
     // still pending: the page was not read, and the caller's next step reads it
-    if (rec.page && rc.stale && !rec.lazy && !expired) {
+    if (rec.page && rc.stale && !rec.lazy && !expired && !ended) {
       try {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
@@ -4420,7 +4432,9 @@ export class RuntimeImpl implements Runtime {
     const refused = rc.interactive ? rc.refusedBy() : undefined;
     if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
     for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
-    if (failed) {
+    if (ended && !refused) {
+      head.push('✗ The site says your session ended. Sign in again, then check the page.');
+    } else if (failed) {
       // Keep the error and its hint visible even when a whole bundle was supplied.
       const show = (step: Step) => ['js', 'peek', 'init'].includes(step.verb) && step.src.length > 300 ? step.src.slice(0, 300) + '…' : step.src;
       head.push(`✗ ${show(failed.step)} — ${failed.err.message}`);
