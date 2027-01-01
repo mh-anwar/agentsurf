@@ -2,7 +2,7 @@
 // behind the `Guard` interface every engine and the runtime use.
 
 import { BLANK, markPermissive, type Guard, type StepInfo, type Verdict } from '../types.ts';
-import { StepGate, type GateState } from './actions.ts';
+import { classifyStep, StepGate, type GateState } from './actions.ts';
 import { REFUSED, siteName, type AskPerson, type AskVerdict, type Question } from './ask.ts';
 import { FlowTracker, type FlowHit, type FlowState } from './flow.ts';
 import { listVerdict, type Policy } from './policy.ts';
@@ -15,6 +15,8 @@ export interface GuardDeps {
   dnsTimeoutMs?: number;
   /** puts a question to the person, when this run's client can (ask.ts) */
   ask?: AskPerson;
+  /** A profile can become managed during this very run. */
+  owner?: () => AskPerson | undefined;
   /** does the session hold a sign-in for this origin (a saved one, or a password typed there)? Cookies alone do not say so */
   signedIn?: (origin: string) => boolean;
 }
@@ -67,14 +69,14 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
   /** `what` names the step for the agent, in the words a refusal by token would use. */
   const put = async (q: Question, what: string): Promise<AskVerdict> => {
     const mask = (s?: string) => s && secrets.redact(s);
-    const a = await ask!({ ...q, label: mask(q.label), fields: q.fields?.map((f) => secrets.redact(f)) });
+    const a = await (deps.owner?.() ?? ask)!({ ...q, label: mask(q.label), fields: q.fields?.map((f) => secrets.redact(f)) });
     return a === 'yes' ? { ok: true, asked: true, warn: `the user approved it: ${what}` } : { ok: false, reason: `${what}: ${REFUSED[a]}` };
   };
 
   return {
     policy,
     lookup,
-    asks: !!ask,
+    get asks() { return !!deps.owner?.() || !!ask; },
     get session() {
       return gate.session;
     },
@@ -94,7 +96,9 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
     },
 
     async checkStep(info: StepInfo): Promise<AskVerdict> {
-      const need = ask && gate.forPerson(info);
+      // A sign-in approval never authorizes a purchase. Still honor
+      // read-only denials, even when the owner could be asked.
+      const need = deps.owner?.() && !policy.readOnly ? classifyStep(info) : ask && gate.forPerson(info);
       if (!need) return gate.check(info);
       const from = info.origin;
       const what = `${need.why}${from ? ` on ${from}` : ''} looks like a ${need.kind} step`;
@@ -140,7 +144,7 @@ export function createGuard(policy: Policy, state?: unknown, deps: GuardDeps = {
     },
 
     confirm(token: string): boolean {
-      return gate.confirm(token);
+      return !deps.owner?.() && gate.confirm(token);
     },
 
     state(): GuardState {
