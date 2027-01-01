@@ -202,6 +202,10 @@ The name is self-reported. This separates cooperative agents. A process running 
 
 For CAPTCHA, SMS or push checks, finish in the same live tab or on your phone and repeat `signin` with the same name. For on-screen interaction start AgentSurf with `AGENTSURF_HEADED=1` and a full Chromium on a desktop. Headless sessions have no window to take over. Other engines, remote browsers and Yggdrasil’s private-only setting do not support this command.
 
+For a recognized purchase, payment, transfer, cancellation or deletion, the person answers once in `ygg approve`. “Don’t ask” for sign-ins, `confirm()` and ordinary prompt settings cannot authorize the step. Without an answer it is refused. Page scripts supplied by the agent and profile exports are unavailable in these sessions.
+
+Button labels and request paths are clues. An icon, a canvas, a label in another language, a generic “Continue” button, an opaque API or a WebSocket can hide what an action does. Use a read-only supplier account to enforce read-only access.
+
 Use `ygg agents stop` to cancel sign-ins and delete the managed session files. Live AgentSurf processes watch the profile directory and close those tabs when it disappears. Ordinary tabs stay open. After `ygg agents allow`, start a fresh session. Stop cannot undo a submitted request or sign out a session on a website’s server.
 
 **Trust and storage.** The installation key lives in `ygg.key` under AgentSurf’s home, outside saved sessions. An agent with file access as you could copy it. `ygg disconnect agentsurf` revokes the connection. Browser-wide “Don't ask” includes every agent using this connected installation, even for sensitive accounts. A site-specific ask or deny rule still wins. Signing out or removing saved sessions is separate.

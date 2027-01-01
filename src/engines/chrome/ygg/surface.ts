@@ -146,14 +146,17 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
 }
 
 // A separate pipe keeps a paused tab's request and cancellation independent.
-export async function surfaceRequest(agent: string, message: Message, timeout = 8000) {
+export async function surfaceRequest(agent: string, message: Message, timeout = 8000, signal?: AbortSignal) {
   const pipe = new Surface(agent);
+  const cancel = () => pipe.close();
   let timer: NodeJS.Timeout | undefined;
   try {
     await pipe.ready;
     return await new Promise<Message>((resolve, reject) => {
       pipe.lost = () => reject(unavailable());
-      timer = setTimeout(() => pipe.close(), timeout);
+      if (signal?.aborted || pipe.closed) return reject(unavailable());
+      signal?.addEventListener('abort', cancel, { once: true });
+      timer = setTimeout(cancel, timeout);
       pipe.receive = m => {
         if (m.id === '1' && m.type === 'result') resolve(m.result);
         else reject(new AwError('policy', 'Yggdrasil refused access.'));
@@ -161,6 +164,7 @@ export async function surfaceRequest(agent: string, message: Message, timeout = 
       pipe.send({ ...message, id: '1', surface_key: installationKey() });
     });
   } finally {
+    signal?.removeEventListener('abort', cancel);
     clearTimeout(timer);
     pipe.close();
   }

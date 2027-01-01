@@ -2,6 +2,7 @@ import { existsSync, unwatchFile, watchFile } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { questionText, type Answer, type Question } from '../../../guard/ask.ts';
 import { newSession, saveSession, type SessionRecord } from '../../../session.ts';
 import { AwError, type Store } from '../../../types.ts';
 import { surfaceRequest, validRevision } from './surface.ts';
@@ -60,4 +61,15 @@ export function watchProfile(dir: string, revoke: () => void) {
   watchFile(dir, { persistent: false, interval: 250 }, check);
   check();
   return () => unwatchFile(dir, check);
+}
+
+export async function askOwner(p: Profile, q: Question, signal: AbortSignal): Promise<Answer> {
+  try {
+    const answer = await surfaceRequest(p.agent, {
+      type: 'surface_action', url: p.origin + '/', revision: p.revision, detail: questionText(q),
+    }, 120000, signal);
+    return !signal.aborted && answer?.approved === true ? 'yes' : 'no';
+  } catch {
+    return 'gone';
+  }
 }

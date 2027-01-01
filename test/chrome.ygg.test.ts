@@ -31,6 +31,10 @@ const profile = {directory:process.env.AGENTSURF_HOME+'/profiles',revision:'a'.r
 let id;
 require('node:readline').createInterface({input:process.stdin}).on('line', line => {
   const m = JSON.parse(line);
+  if (m.type === 'surface_action') {
+    require('node:fs').appendFileSync(profile.directory+'/questions', m.detail+'\\n');
+    send({id:m.id,type:'result',result:{approved:m.detail.includes('Delete invoice')}});
+  }
   if (m.type === 'surface_access') send({id:m.id,type:require('node:fs').existsSync(profile.directory+'/deny')?'error':'result',result:profile});
   if (m.type === 'sign_in') { id = m.id; send({...m,type:'find_tabs',id:'find'}); }
   if (m.type === 'tabs') send({...m.tabs[0],type:'start',id:'op'});
@@ -63,6 +67,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
         const header = document.createElement('header');
         header.textContent = 'Welcome ' + data.get('username');
         document.body.append(header);
+        for (const label of ['Buy now', 'Transfer money', 'Cancel subscription', 'Delete invoice']) {
+          const button = document.createElement('button');
+          button.textContent = label;
+          button.onclick = () => header.textContent = 'Performed ' + label;
+          document.body.append(button);
+        }
         if (location.pathname === '/mirror') document.body.append(data.get('password'));
         if (location.pathname === '/order') document.body.append('Order #845739');
         if (location.pathname === '/field') {
@@ -78,7 +88,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const rt = await createAgentsurf({ requireSandbox: true, store: 'memory:', ghost: false,
-    env: { ...process.env, AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_ATLAS: '0', AGENTSURF_USAGE_LOG: '' } });
+    env: { ...process.env, AGENTSURF_CONFIRM: 'never', AGENTSURF_ASK: 'never', AGENTSURF_ALLOW_PRIVATE: '1', AGENTSURF_ATLAS: '0', AGENTSURF_USAGE_LOG: '' } });
   t.after(() => rt.close?.());
   const run = (p: string) => rt.run('test', p);
   await run(`engine('chrome'); open('http://127.0.0.1:${address.port}/')`);
@@ -89,9 +99,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   const result = await run("signin('example')");
   assert.equal(result.text, 'signed_in');
   assert.equal(accepted, true);
-  assert.equal((await run("agent('other'); view()")).ok, false);
-  assert.equal((await run('view()')).ok, false);
-  const observed = await run("agent('example'); " + 'view(); console(); network(); js("Array.from(document.querySelectorAll(\'input\'), x => x.value)")');
+  const observed = await run("agent('example'); view(); console(); network()");
   assert.ok(observed.text.includes('Welcome ' + values.username));
   const stub = await rt.deps.store.get<{ ygg: { file: string } }>('session', 'test');
   assert.ok(stub && !JSON.stringify(stub).includes(values.username));
@@ -101,6 +109,18 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
   assert.ok(saved.cookies.some(c => c.name === 'account' && c.value === values.username), 'account cookie kept');
   for (const field of [values.password, values.code]) assert.ok(!all.includes(field), 'a fill escaped');
 
+  // The program cannot answer, even with prompts and confirmation disabled.
+  for (const label of ['Buy now', 'Transfer money', 'Cancel subscription']) {
+    const no = await run("agent('example'); confirm('12345678'); click('" + label + "')");
+    assert.equal(no.ok, false, no.text);
+    assert.ok(readFileSync(join(home, 'profiles', 'questions'), 'utf8').includes(label), no.text);
+  }
+  const yes = await run("agent('example'); click('Delete invoice'); view()");
+  assert.match(yes.text, /Performed Delete invoice/);
+  const questions = readFileSync(join(home, 'profiles', 'questions'), 'utf8');
+  for (const label of ['Buy now', 'Transfer money', 'Cancel subscription', 'Delete invoice']) assert.ok(questions.includes(label));
+  assert.equal((await run("agent('other'); view()")).ok, false);
+  assert.equal((await run('view()')).ok, false);
   writeFileSync(join(home, 'profiles', 'deny'), '');
   assert.equal((await run("agent('example'); view()")).ok, false);
   rmSync(join(home, 'profiles', 'deny'));

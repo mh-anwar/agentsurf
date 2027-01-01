@@ -10,7 +10,7 @@
 //   - Nothing reaches the model that the guard has not redacted, and everything shown is recorded
 //     with the guard for data-flow checks.
 
-import { restoreProfile, saveYggProfile, watchProfile } from './engines/chrome/ygg/profile.ts';
+import { askOwner, restoreProfile, saveYggProfile, watchProfile } from './engines/chrome/ygg/profile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import { Script } from 'node:vm';
 import { needsBrowser } from './atlas/prior.ts';
@@ -109,7 +109,7 @@ export interface RuntimeDeps {
   engines: Partial<Record<Tier, Engine>> & { wire: Engine };
   createJar(data?: CookieData[]): CookieJar;
   /** `ask`: puts a consequential step to the person (src/guard/ask.ts) */
-  createGuard(state: unknown, sessionId: string, ask?: AskPerson, signedIn?: (origin: string) => boolean): Guard;
+  createGuard(state: unknown, sessionId: string, ask?: AskPerson, signedIn?: (origin: string) => boolean, owner?: () => AskPerson | undefined): Guard;
   encodeForm(form: FormDef, submitter?: Field): { url: string; method: 'GET' | 'POST'; body?: string | Uint8Array; contentType?: string };
   readBody?(input: ReadInput): Promise<ReadOutput>;
   mineEmbedded?(doc: Doc, url: string): ReadOutput | undefined;
@@ -292,6 +292,14 @@ const TEXT_READS = new Set(['open', 'read', 'find', 'view', 'links', 'outline', 
 const MISSING_TARGET = /nothing (?:clickable|fillable) matches|is not on this page any more|none is near/;
 const lc = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
+// A plain mention of expiry in an article or an ordinary sign-in link is not enough.
+function sessionEnded(page: Page): boolean {
+  const notice = /^(?:your |the )?session (?:has )?(?:expired|ended|timed out)[.!]?$/i;
+  return page.blocks.some(b => (b.k === 'h' || b.r === 'dialog') && !b.sus && b.dim !== 2 && notice.test(blockText(b)))
+    && page.blocks.some(b => !b.sus && b.dim !== 2 && b.i.some(a => typeof a !== 'string' && !a.dis &&
+      (a.k === 'link' || a.k === 'button') && /^(?:sign|log) ?in(?: again)?$/i.test(a.l)));
+}
+
 export function normalizeUrl(input: string, base?: string, expiredBase = false): string {
   const s = input.trim().replace(/^<|>$/g, '');
   if (!s) throw new AwError('bad_request', 'open needs a URL');
@@ -451,7 +459,7 @@ export class RunCtx {
   /** a wait() ran past the time one engine call gets by default: the steps after it have what is left of the call */
   waited = false;
 
-  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal, ask?: AskPerson) {
+  constructor(rt: RuntimeImpl, rec: SessionRecord, budget: number, signal?: AbortSignal, ask?: AskPerson, owner?: AskPerson) {
     this.rt = rt;
     this.rec = rec;
     this.refs = new SessionRefs(rec.refs, (rec.refPages ??= []));
@@ -460,7 +468,7 @@ export class RunCtx {
       return p && p.method === 'GET' && /^https?:/.test(p.url) ? p.url : undefined;
     };
     this.jar = rt.deps.createJar(rec.cookies);
-    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask, (o) => !!rec.signedAt?.includes(siteOf(o)));
+    this.guard = rt.deps.createGuard(rec.guard, rec.id, ask, (o) => !!rec.signedAt?.includes(siteOf(o)), () => rec.ygg ? owner : undefined);
     this.budget = budget;
     this.ctx = {
       id: liveId(rec),
@@ -1188,7 +1196,7 @@ export class RunCtx {
     }
     const key = JSON.stringify(info);
     this.ctx.writes?.named(info);
-    if (this.liveOk === key || this.ctx.writes?.replacesName(this.page.tier)) return;
+    if (this.liveOk === key || (!this.rec.ygg && this.ctx.writes?.replacesName(this.page.tier))) return;
     const v: AskVerdict = await this.guard.checkStep({ ...info, said: this.ctx.writes?.lastTime() });
     if (!v.ok) throw new AwError('policy', v.reason);
     if (v.asked && 'do' in action) {
@@ -4159,7 +4167,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   private async execStepNow(rc: RunCtx, step: Step): Promise<void> {
-    if (rc.rec.ygg && ['profile', 'cookies', 'fork'].includes(step.verb)) throw new AwError('policy', 'A Yggdrasil profile stays private.');
+    if (rc.rec.ygg && ['profile', 'cookies', 'fork', 'js', 'peek', 'call', 'route', 'init', 'rehearse'].includes(step.verb)) throw new AwError('policy', 'This command is unavailable in a Yggdrasil profile.');
     const handler = this.verbs[step.verb];
     if (!handler) throw new AwError('unsupported', `${step.verb}() is not available in this build`);
     // named on console errors logged while this step runs; while a lazy action is pending, what the page logs is still
@@ -4308,7 +4316,8 @@ export class RuntimeImpl implements Runtime {
     const held = this.held.get(session);
     if (held && held.stamp !== stampOf(rec)) await this.letGo(session);
     rec.view.seq++;
-    const rc = new RunCtx(this, rec, budget, signal, ask);
+    const owner = clock.around(q => askOwner(rec.ygg!, q, signal), ms => current && (current.since += ms));
+    const rc = new RunCtx(this, rec, budget, signal, ask, owner);
     if (opts.navigationTimeoutMs && steps.length === 1 && (steps[0].verb === 'open' || steps[0].verb === 'reload')) {
       rc.navigationTimeoutMs = rc.ctx.timeoutMs = Math.min(this.opts.runTimeoutMs, opts.navigationTimeoutMs);
     }
@@ -4402,8 +4411,12 @@ export class RuntimeImpl implements Runtime {
     let viewText = '';
     // A retry error must not echo the expired server's capability URL in the view or stats.
     const expired = failed?.err instanceof ExpiredFileError ? failed.err : undefined;
+    // Replace only a final lookup failure. Keep earlier output, write receipts and blocked steps intact.
+    const ended = rc.interactive && failed && failed.step === steps.at(-1) && failed.err.code === 'bad_request'
+      && (MISSING_TARGET.test(failed.err.message) || (failed.step.verb === 'expect' && failed.err.message.endsWith('is not on the page')))
+      && !sent && !rc.out.length && !rc.notes.length && !rc.refused.size && !rec.lazy && rec.page && sessionEnded(rec.page);
     // still pending: the page was not read, and the caller's next step reads it
-    if (rec.page && rc.stale && !rec.lazy && !expired) {
+    if (rec.page && rc.stale && !rec.lazy && !expired && !ended) {
       try {
         const pg = rec.page;
         // a navigation that failed left the agent where it was: it is shown where that is, not "no change"
@@ -4419,7 +4432,9 @@ export class RuntimeImpl implements Runtime {
     const refused = rc.interactive ? rc.refusedBy() : undefined;
     if (refused) head.push(refused.line, await rc.refusalNext(refused.kind));
     for (const [url, line] of rc.refused) if (url !== rec.page?.url || !refused) rc.note(`${clipUrl(url)} was ${line}`);
-    if (failed) {
+    if (ended && !refused) {
+      head.push('✗ The site says your session ended. Sign in again, then check the page.');
+    } else if (failed) {
       // Keep the error and its hint visible even when a whole bundle was supplied.
       const show = (step: Step) => ['js', 'peek', 'init'].includes(step.verb) && step.src.length > 300 ? step.src.slice(0, 300) + '…' : step.src;
       head.push(`✗ ${show(failed.step)} — ${failed.err.message}`);
