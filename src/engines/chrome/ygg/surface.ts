@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { ownerWait } from '../../../run-clock.ts';
 import { VERSION } from '../../../version.ts';
 import { AwError } from '../../../types.ts';
 import type { CdpSession } from '../cdp.ts';
@@ -67,7 +68,7 @@ export function forgetSurface(s: CdpSession) {
   tabs.delete(s);
 }
 
-export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: { password?: string; code?: string }) => void, grant: (revision: string) => void) {
+export async function signIn(s: CdpSession, agent: string, url: string, signal: AbortSignal, protect: (values: { password?: string; code?: string }) => void, grant: (revision: string) => void, pause: () => () => void) {
   const origin = new URL(url).origin;
   if (!isSafeOrigin(origin)) throw new AwError('policy', 'Sign-in requires HTTPS or a loopback site.');
   let pipe = tabs.get(s);
@@ -101,7 +102,9 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
     s.on('Page.frameStoppedLoading', p => { if (p.frameId === urlFrame) bg.loading(false); }),
   ];
   let timer: NodeJS.Timeout | undefined;
+  const wait = ownerWait(pause);
   const cancel = () => {
+    wait(0);
     channel.send({ type: 'cancel', id });
     timer = setTimeout(fail, 3500);
   };
@@ -110,6 +113,9 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
       channel.lost = () => resolve({ code: 'daemon_unavailable' });
       channel.receive = m => {
         switch (m.type) {
+          case 'owner_wait':
+            if (m.id === id && !signal.aborted) wait(m.ms);
+            break;
           case 'find_tabs': void bg.findTabs(m).catch(fail); break;
           case 'start': pending = true; void bg.start(m).catch(fail); break;
           case 'fill': protect(m.values); bg.fill(m); break;
@@ -118,7 +124,7 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
         }
       };
       if (channel.closed) return channel.lost();
-      channel.send({ type: 'sign_in', surface_key: installationKey(), id, tab_id: 1, url: origin + '/' });
+      channel.send({ type: 'sign_in', report_wait: true, surface_key: installationKey(), id, tab_id: 1, url: origin + '/' });
       if (signal.aborted) cancel();
       else signal.addEventListener('abort', cancel, { once: true });
     });
@@ -134,6 +140,7 @@ export async function signIn(s: CdpSession, agent: string, url: string, signal: 
     }
     return status + (reason ? '/' + reason : '') + (result.after_submit ? ' (after submit)' : '');
   } finally {
+    wait(0);
     clearTimeout(timer);
     signal.removeEventListener('abort', cancel);
     channel.receive = channel.lost = undefined;

@@ -5,6 +5,28 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, delimiter } from 'node:path';
 import { createAgentsurf } from '../src/index.ts';
+import { ownerWait, RunClock } from '../src/run-clock.ts';
+
+test('owner waits preserve the remaining sign-in time and cannot renew themselves', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
+  const clock = new RunClock(5000);
+  const wait = ownerWait(() => clock.pause());
+  const tick = (ms: number) => t.mock.timers.tick(ms);
+  tick(3000);
+  wait(120_000);
+  tick(60_000);
+  assert.equal(clock.signal.aborted, false);
+  wait(0);
+  tick(1000);
+  wait(90_000);
+  tick(80_000);
+  wait(90_000);
+  tick(10_000);
+  assert.equal(clock.signal.aborted, false);
+  tick(1000);
+  assert.equal(clock.signal.aborted, true);
+});
 
 // A scripted POST in the same document survives in ordinary DevTools logs.
 // The daemon reply stays private even when the site displays the account.

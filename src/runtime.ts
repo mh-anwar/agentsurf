@@ -45,6 +45,7 @@ import { chose, noOption, pickOption } from './options.ts';
 import { nameScore } from './names.ts';
 import { classifyStep } from './guard/actions.ts';
 import { aroundStep, ledgerFor, Rehearsed, sendHeld } from './writes/index.ts';
+import { RunClock } from './run-clock.ts';
 import type { AskingRunOptions, AskPerson, AskVerdict } from './guard/ask.ts';
 import { describeThrottle, isOffline, slowFactor, withConditions } from './conditions.ts';
 import { isFileOrigin, localPage, relativePage } from './localfiles.ts';
@@ -2481,10 +2482,11 @@ async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
     rc.rec.yggStopped = origin;
   }
   await rc.reread({ settle: false });
-  const message = outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
+  const message = outcome === 'no_answer' || outcome === 'needs_code/owner_timeout' ? 'Sign-in stopped. Nobody answered in time.'
+    : outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
     : outcome === 'no_form' ? 'no_form: open the sign-in page, then call signin again.'
     : outcome === 'failed/rejected' ? outcome + ': tell the person and do not retry.'
-    : outcome === 'no_answer' || outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
+    : outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
     : outcome === 'failed/unclear' ? 'failed/unclear: inspect the protected page before trying again.'
     : outcome;
   if (outcome !== 'signed_in' && rc.next) {
@@ -4332,6 +4334,14 @@ export class RuntimeImpl implements Runtime {
     }
     rc.program = program;
     rc.since = since;
+    rc.ctx.pauseForOwner = () => {
+      const start = Date.now();
+      const resume = clock.pause();
+      return () => {
+        rc.since += Date.now() - start;
+        resume();
+      };
+    };
     current = rc;
     rc.label = opts.label ?? '';
     rc.lazyOk = !!opts.lazy && steps.length === 1;
@@ -4520,45 +4530,6 @@ export class RuntimeImpl implements Runtime {
       }
     }
     return result;
-  }
-}
-
-/** A run's time limit. It stands still while a person is deciding: their minutes are not the program's. */
-class RunClock {
-  readonly #ac = new AbortController();
-  #left: number;
-  #since = 0;
-  #timer?: NodeJS.Timeout;
-
-  constructor(ms: number) {
-    this.#left = ms;
-    this.#go();
-  }
-  get signal(): AbortSignal {
-    return this.#ac.signal;
-  }
-  #go() {
-    this.#since = performance.now();
-    this.#timer = setTimeout(() => this.#ac.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), this.#left).unref();
-  }
-  /** The same `ask`, one question at a time and off the clock. */
-  around(ask: AskPerson, took: (ms: number) => void): AskPerson {
-    let last: Promise<unknown> = Promise.resolve();
-    return (q) => {
-      const next = last.then(async () => {
-        clearTimeout(this.#timer);
-        this.#left = Math.max(0, this.#left - (performance.now() - this.#since));
-        const t0 = Date.now();
-        try {
-          return await ask(q);
-        } finally {
-          took(Date.now() - t0);
-          this.#go();
-        }
-      });
-      last = next.catch(() => {});
-      return next;
-    };
   }
 }
 
