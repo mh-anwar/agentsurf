@@ -27,7 +27,7 @@ const createAgentsurf = async (c: AgentsurfConfig) => (await import('./index.ts'
 
 const HELP = `agentsurf ${VERSION} - a browser for agents
 
-  agentsurf demo                  try a local example without changing any settings
+  agentsurf demo [button]         follow a link or click a JavaScript button on a temporary local page
   agentsurf capture --example     make an editable local animation and timed inputs for MP4 or JPEG (capture --help)
   agentsurf init [directory]      create an editable local example and two tests (default agentsurf-example)
   agentsurf help web              how to write a program (help topics lists focused guides, e.g. help shot)
@@ -134,16 +134,12 @@ async function main() {
     process.exitCode = await doctorCommand(f, argv);
     return;
   }
-  if (f.help || cmd === 'help') return void console.log(HELP);
-
   if (cmd === 'demo') {
-    const { demo } = await import('./demo.ts');
-    if (!f.json) console.log('Local demo · When is the library open on Saturday?');
-    const result = await demo();
-    printRun(result, f);
-    if (result.ok && !f.json) console.log(`\nTry a live page: npx -y agentsurf run "${STARTER}"\nMake two editable local tests: npx -y agentsurf init\nMore examples: agentsurf help web`);
+    const { demoCommand } = await import('./demo.ts');
+    await demoCommand(f);
     return;
   }
+  if (f.help || cmd === 'help') return void console.log(HELP);
 
   if (cmd === 'setup' || cmd === 'install' || cmd === 'uninstall') {
     const { setup } = await import('./setup.ts');

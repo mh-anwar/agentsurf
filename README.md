@@ -21,7 +21,15 @@ With Node 22.15+ (22.x) or Node 23.8 or newer, try a four-step task on a tempora
 npx -y agentsurf demo
 ```
 
-Look for `Saturday 10 am to 4 pm`. To connect Claude Code, Codex, Cursor, VS Code, Gemini CLI and other detected clients, run `npx -y agentsurf setup`. [Choose one client or preview changes](docs/INSTALL.md).
+Look for `Saturday 10 am to 4 pm`. If the demo suggests `demo button`, try the same question on a page that reveals the hours only after a click. On 0.7.0, skip to [the editable tests](#make-your-first-test) for the JavaScript example.
+
+```sh
+npx -y agentsurf demo button
+```
+
+In `expect → click → expect`, the built-in JavaScript engine checks that the hours are absent, clicks **Show hours**, then verifies they appeared. No browser download is needed. Add `--json` to inspect both checks in `evidence`.
+
+Run `npx -y agentsurf setup --dry-run` to preview changes for Claude Code, Codex, Cursor, VS Code, Gemini CLI and other detected clients. [Choose one client](docs/INSTALL.md) or drop `--dry-run` to connect them all.
 
 For a live page, try `npx -y agentsurf run "open('example.com'); find('documentation')"`. An agent with the **web** tool can send the same program directly.
 

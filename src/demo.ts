@@ -1,7 +1,10 @@
 // A first run with no accounts, browser, external site, saved session or configuration changes.
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import type { Flags } from './args.ts';
 import { createAgentsurf } from './index.ts';
+import { printRun } from './run.ts';
+import { STARTER } from './tooldoc.ts';
 import type { RunResult } from './types.ts';
 
 export async function withDemoSite<T>(run: (url: string) => Promise<T>): Promise<T> {
@@ -26,16 +29,56 @@ export async function withDemoSite<T>(run: (url: string) => Promise<T>): Promise
   }
 }
 
-export async function demo(): Promise<RunResult> {
+const help = `agentsurf demo           Follow a link to the library's opening hours.
+agentsurf demo button    Check the hours are hidden, click a JavaScript button, then check they appear.
+
+Both use a temporary local page and leave your agent settings alone.
+Add --stats for engine and request counts or --json for the full result.`;
+
+const buttonSteps = "expect(not='Saturday 10 am to 4 pm'); click('Show hours'); expect('Saturday 10 am to 4 pm')";
+
+export async function demo(button = false): Promise<RunResult> {
   return withDemoSite(async url => {
     const rt = await createAgentsurf({
-      store: 'memory:', atlas: false, ghost: false, lightpanda: false, chrome: false, firefox: false, webkit: false,
+      store: 'memory:', cache: false, atlas: false, ghost: button, lightpanda: false, chrome: false, firefox: false, webkit: false,
       env: { AGENTSURF_ALLOW_PRIVATE: '1' },
     });
     try {
-      return await rt.run('demo', `open('${url}'); click('Opening hours'); expect('Saturday'); find('Saturday')`, { interactive: true });
+      const program = button
+        ? `engine('ghost'); open('${url}script'); ${buttonSteps}; find('Saturday')`
+        : `open('${url}'); click('Opening hours'); expect('Saturday'); find('Saturday')`;
+      return await rt.run('demo', program, { interactive: true, evidence: button });
     } finally {
       await rt.close();
     }
   });
+}
+
+export async function demoCommand(f: Flags): Promise<void> {
+  if (f.help) return console.log(help);
+  const button = f._[1] === 'button';
+  const allowed = ['_', 'stats', 'json', 'no-browser', 'no-chrome', 'no-ghost', 'no-cache'];
+  if (f._.length > 2 || (f._.length === 2 && !button) || Object.keys(f).some(k => !allowed.includes(k))) {
+    console.error(help);
+    process.exitCode = 2;
+    return;
+  }
+  const ghostDisabled = f['no-ghost'] || /^(0|off)$/.test(process.env.AGENTSURF_GHOST ?? '');
+  if (button && ghostDisabled) {
+    console.error('The button needs the built-in JavaScript engine (ghost), which is disabled. Try agentsurf demo for a static page.');
+    process.exitCode = 2;
+    return;
+  }
+  if (!f.json) {
+    console.log('Local demo · When is the library open on Saturday?');
+    if (button) console.log(buttonSteps);
+  }
+  const result = await demo(button);
+  printRun(result, f);
+  if (result.ok && !f.json) {
+    const cli = process.env.npm_command === 'exec' ? 'npx --offline -y agentsurf' : 'agentsurf';
+    console.log();
+    if (!button && !ghostDisabled) console.log(`Try the JavaScript version with ${cli} demo button`);
+    console.log(`Make two editable local tests with ${cli} init\nTry a live page with ${cli} run "${STARTER}"\nSee more examples with ${cli} help web`);
+  }
 }

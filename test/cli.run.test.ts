@@ -14,8 +14,8 @@ before(() => {
   dir = mkdtempSync(join(tmpdir(), 'aw-run-'));
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
-const run = (args: string[], input = '') => {
-  const r = spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', env: { ...process.env, AGENTSURF_HOME: dir, AGENTSURF_STORE: 'memory:', AGENTSURF_USAGE_LOG: '' } });
+const run = (args: string[], input = '', env: NodeJS.ProcessEnv = {}) => {
+  const r = spawnSync(process.execPath, [cli, ...args], { input, encoding: 'utf8', env: { ...process.env, AGENTSURF_HOME: dir, AGENTSURF_STORE: 'memory:', AGENTSURF_USAGE_LOG: '', ...env } });
   return { code: r.status, out: r.stdout, err: r.stderr };
 };
 
@@ -66,6 +66,38 @@ test('demo runs a real four-step program in memory and supports machine-readable
   assert.equal(result.stats.steps, 4);
   assert.equal(result.stats.fetches, 2);
   assert.equal(result.stats.tier, 'wire');
+});
+
+test('demo button verifies the change caused by JavaScript with no full browser', () => {
+  const r = run(['demo', 'button', '--no-browser', '--json'], '', { AGENTSURF_GHOST: '1' });
+  assert.equal(r.code, 0, r.err);
+  const result = JSON.parse(r.out);
+  assert.equal(result.ok, true);
+  assert.equal(result.stats.tier, 'ghost');
+  assert.equal(result.stats.fetches, 1);
+  assert.match(result.text, /expect → click → expect → find/);
+  assert.match(result.text, /Saturday 10 am to 4 pm/);
+  assert.deepEqual(result.evidence.slice(0, 2), [
+    { step: 3, kind: 'expect', passed: true },
+    { step: 5, kind: 'expect', passed: true },
+  ]);
+});
+
+test('demo explains how to try the button and rejects invalid examples before running', () => {
+  const first = run(['demo'], '', { AGENTSURF_GHOST: '1', npm_command: 'exec' });
+  assert.match(first.out, /npx --offline -y agentsurf demo button/);
+  const help = run(['demo', '--help']);
+  assert.match(help.out, /agentsurf demo button/);
+  assert.doesNotMatch(help.out, /Saturday 10 am|agentsurf serve/);
+  const disabled = run(['demo', 'button'], '', { AGENTSURF_GHOST: 'off' });
+  assert.equal(disabled.code, 2);
+  assert.match(disabled.err, /disabled/);
+  for (const args of [['buttons'], ['button', 'extra'], ['button', '--no-ghost'], ['--engine', 'ghost']]) {
+    const r = run(['demo', ...args]);
+    assert.equal(r.code, 2, args.join(' '));
+    assert.equal(r.out, '');
+    assert.match(r.err, /agentsurf demo/);
+  }
 });
 
 test('shell help exposes the tool and its focused topics without a running session', () => {
