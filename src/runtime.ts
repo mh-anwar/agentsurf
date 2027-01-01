@@ -122,8 +122,9 @@ export interface RuntimeDeps {
 }
 
 export interface RuntimeOptions {
-  /** Opt in to Yggdrasil on sign-in pages in our own Chromium. */
+  /** `ygg` is on PATH: the tool description says how to sign in with it. */
   hasYgg?: boolean;
+  /** Opt in to Yggdrasil on sign-in pages in our own Chromium. */
   yggAgent?: string;
   /** default output budget per call, in tokens */
   budget?: number;
