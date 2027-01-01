@@ -9,6 +9,10 @@ const submit = (label: string, dest: string, extra: Partial<StepInfo> = {}): Ste
 
 describe('classifyStep', () => {
   const consequential: [StepInfo, string][] = [
+    [click('Transfer files'), 'transfer'],
+    [click('Preview file transfer and pay'), 'transfer'],
+    [submit('Preview file transfer', SHOP + '/transfers'), 'transfer'],
+    [submit('Preview file transfer', SHOP, { fields: ['amount', 'recipient'] }), 'transfer'],
     [click('Place order'), 'purchase'],
     [click('Buy now'), 'purchase'],
     [click('Complete purchase'), 'purchase'],
@@ -43,6 +47,8 @@ describe('classifyStep', () => {
   const benign: StepInfo[] = [
     click('Cancel'),
     click('Close'),
+    click('Preview file transfer'),
+    click('Cancel file transfer'),
     click('Add to cart'),
     click('Proceed to checkout'),
     click('Checkout'),
