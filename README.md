@@ -196,7 +196,7 @@ You can [inspect the MCP server on Glama](https://glama.ai/mcp/servers/mh-anwar/
 
 Set `AGENTSURF_YGG_AGENT=codex` in the AgentSurf process to try sign-in automatically on recognizable login pages. This selects Chromium by default. After a redirect AgentSurf returns to the requested URL. The session keeps its usual cookies and site storage. Expiry can trigger a new sign-in. A rejection, refusal or pause stops automatic retries on that origin. Avoid retrying wrong passwords.
 
-With the environment setting, each agent name gets a separate browser profile even when two agents use the same session name. For manual sign-in, start later calls with `agent('codex'); view()` in the same session. Use a separate session for another name. AgentSurf checks Yggdrasil before restoring the profile and before saving it again. Changing a matching rule, the default, or the browser sign-in setting can require a fresh session. Unrelated rules leave it alone. Password-file sessions end with their vault grant. Profiles from older versions lack this protection. Close old sessions and sign in again after upgrading both tools.
+With the environment setting, each agent name gets a separate browser profile even when two agents use the same session name. After manual sign-in, continue in the same session. If AgentSurf restarts or releases the tab, resume with `agent('codex'); view()` using the original agent name. Use a separate session for another name. AgentSurf checks Yggdrasil before restoring the profile and before saving it again. Changing a matching rule, the default, or the browser sign-in setting can require a fresh session. Unrelated rules leave it alone. Password-file sessions end with their vault grant. Profiles from older versions lack this protection. Close old sessions and sign in again after upgrading both tools.
 
 The name is self-reported. This separates cooperative agents. A process running as you could claim another name or read the local files. Enforcing identity would take a trusted launcher with separate OS identities and private authenticated channels to a service that owns the profiles. Session data lives in Yggdrasil’s private state directory. The normal store keeps a reference.
 
@@ -213,6 +213,22 @@ Use `ygg agents stop` to cancel sign-ins and delete the managed session files. L
 Use a clean tab without scripts injected by the agent, routes, HAR or recording. The sign-in runs in an isolated world with normal network and console capture suppressed. Before handing back the page, AgentSurf checks for passwords in the document, history, cookies and site storage, and for codes in fields and addresses. The site can display your account name. The site itself sees the fields and can keep or redisplay them. A debugger or other software controlling the machine can see them too. Use only sites and software you trust.
 
 Maintainers can refresh the vendored MIT extension logic with `node scripts/sync-ygg.mjs ../yggdrasil` from a reviewed checkout. Review the generated diff and run `node --test test/chrome.ygg.test.ts`. The generator records the source revision and keeps the extension’s field clearing behavior.
+
+### Try the supplier demo
+
+[![Billing opens the supplier invoice in Chromium alongside AgentSurf and Yggdrasil](docs/screenshots/invoice-demo.png)](docs/screenshots/invoice-demo.mp4)
+
+[Watch the 30-second recording](docs/screenshots/invoice-demo.mp4). Billing gets permission to sign in. Planning asks for the same invoice and gets refused. Billing signs back in after the session expires, but deleting the invoice needs a separate decision. The owner refuses and clicks **Stop all agents**. The signed-in tab closes.
+
+The recording shows one continuous take at normal speed. Before it starts, the script connects a temporary AgentSurf installation, unlocks a sample KeePass file in Yggdrasil and opens two sandboxed Chromium windows. The local supplier page hides field values. The terminal shows the calls, outcomes and matching invoice row. After recording, the script restarts Yggdrasil and checks that access stays blocked.
+
+To run it from a Linux checkout, install Node 24, Go 1.26, Chromium (as `chromium`), GTK 3, Xvfb, twm, xterm, xdotool and DejaVu fonts. The clicks use the default GTK layout at 1440 × 900 and normal scaling.
+
+```sh
+node scripts/invoice-demo.mjs
+```
+
+The script installs missing project dependencies and builds a pinned Yggdrasil. Add `--record` with FFmpeg and libx264 installed to save `invoice-demo.mp4` in the current directory.
 
 ## TypeScript tests
 

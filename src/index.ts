@@ -3,7 +3,7 @@
 
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { mkdirSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, statSync } from 'node:fs';
 import { BROWSERS, createRuntime, type RuntimeImpl, type RuntimeOptions } from './runtime.ts';
 import { deferredEngine } from './engines/deferred.ts';
 import { findDevice } from './devices.ts';
@@ -91,6 +91,19 @@ export function defaultStoreUrl(env: Record<string, string | undefined> = proces
   const dir = env.AGENTSURF_HOME ?? join(homedir(), '.agentsurf');
   mkdirSync(dir, { recursive: true });
   return 'sqlite:' + join(dir, 'state.db');
+}
+
+function hasYgg(path = ''): boolean {
+  return path.split(delimiter).some((dir) => {
+    if (!dir) return false;
+    const file = join(dir, process.platform === 'win32' ? 'ygg.exe' : 'ygg');
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  });
 }
 
 export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?: Engine): Promise<RuntimeImpl> {
@@ -253,6 +266,7 @@ export async function createAgentsurf(config: AgentsurfConfig = {}, testEngine?:
       timeoutMs: config.timeoutMs,
       runTimeoutMs: config.runTimeoutMs,
       userAgent: config.userAgent ?? env.AGENTSURF_USER_AGENT,
+      hasYgg: hasYgg(env.PATH),
       yggAgent: config.yggAgent ?? env.AGENTSURF_YGG_AGENT,
       defaultEngine: socks || config.yggAgent || env.AGENTSURF_YGG_AGENT ? 'chrome' : undefined,
       emulate: env.AGENTSURF_DEVICE ? findDevice(env.AGENTSURF_DEVICE)?.emu : undefined,

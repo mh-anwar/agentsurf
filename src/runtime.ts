@@ -122,6 +122,8 @@ export interface RuntimeDeps {
 }
 
 export interface RuntimeOptions {
+  /** `ygg` is on PATH: the tool description says how to sign in with it. */
+  hasYgg?: boolean;
   /** Opt in to Yggdrasil on sign-in pages in our own Chromium. */
   yggAgent?: string;
   /** default output budget per call, in tokens */
@@ -2456,7 +2458,7 @@ function loginSignals(p: Page, acts: Resolved[]) {
   return { challenge, rejected };
 }
 
-/** Explicit requests return only a verdict. An opted-in open can continue on success. */
+/** Explicit requests lead with the verdict. An opted-in open can continue on success. */
 async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(agent)) throw new AwError('bad_request', "Use signin('agent-name') on the sign-in tab.");
   if (rc.page.tier !== 'chrome' || rc.rec.own || rc.rt.opts.userBrowser) throw new AwError('unsupported', "Use engine('chrome') in AgentSurf’s own browser for Yggdrasil.");
@@ -2480,6 +2482,7 @@ async function signInTab(rc: RunCtx, agent: string): Promise<boolean> {
   }
   await rc.reread({ settle: false });
   const message = outcome.startsWith('needs_') ? outcome + ': ask the person to finish in Chromium, then call signin again.'
+    : outcome === 'no_form' ? 'no_form: open the sign-in page, then call signin again.'
     : outcome === 'failed/rejected' ? outcome + ': tell the person and do not retry.'
     : outcome === 'no_answer' || outcome === 'cancelled' ? 'Sign-in stopped. For pending approvals use ygg approve and try again.'
     : outcome === 'failed/unclear' ? 'failed/unclear: inspect the protected page before trying again.'
@@ -3965,6 +3968,7 @@ export class RuntimeImpl implements Runtime {
     // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
     this.ladder = ['wire', light === 'lightpanda' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
+      hasYgg: o.hasYgg ?? false,
       yggAgent: o.yggAgent ?? '',
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,
@@ -4016,7 +4020,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   tool(): ToolSpec {
-    return (this.spec ??= this.opts.secretNames.length ? toolSpec({ secrets: this.opts.secretNames }) : TOOL);
+    return (this.spec ??= this.opts.secretNames.length || this.opts.hasYgg ? toolSpec({ secrets: this.opts.secretNames, ygg: this.opts.hasYgg }) : TOOL);
   }
   private spec?: ToolSpec;
 
@@ -4079,11 +4083,12 @@ export class RuntimeImpl implements Runtime {
 
   /** What this process last saved of each session, least recently used first: which save it was, and the ids of its live pages. */
   private readonly profileWatches = new Map<string, () => void>();
-  private readonly held = new Map<string, { stamp: string; ids: string[] }>();
+  private readonly held = new Map<string, { stamp: string; ids: string[]; profile?: { agent: string; file: string } }>();
 
   private hold(rec: SessionRecord): void {
     this.held.delete(rec.id);
-    this.held.set(rec.id, { stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
+    const profile = rec.ygg && { agent: rec.ygg.agent, file: rec.ygg.file };
+    this.held.set(rec.id, { profile, stamp: stampOf(rec), ids: [liveId(rec), ...(rec.tabs ?? []).map((t) => liveId(rec, t.n))] });
     if (this.held.size > 5000) this.held.delete(this.held.keys().next().value!);
   }
 
@@ -4301,7 +4306,7 @@ export class RuntimeImpl implements Runtime {
     const ask = opts.ask && clock.around(opts.ask, (ms) => current && (current.since += ms));
     const denied = async (): Promise<RunResult> => {
       await this.letGo(session);
-      const text = 'Yggdrasil profile unavailable. Use the same agent name and check access, or start a new session.';
+      const text = "Yggdrasil profile unavailable. Start with agent('your name') using the original agent name and check access, or start a new session.";
       return { ok: false, text, stats: { steps: 0, ms: Date.now() - since, tokens: estimateTokens(text), fetches: 0 } };
     };
     const checkout = await span('store', () => checkoutSession(this.deps.store, session, opts.fork, !!opts.refork));
@@ -4309,7 +4314,11 @@ export class RuntimeImpl implements Runtime {
     let rec = checkout.rec;
     if (rec.ygg) {
       const first = steps[0];
-      const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : '');
+      // Only carry the name forward for the exact save made by this live session.
+      // A new runtime or a save from another process must supply the name again.
+      const prior = this.held.get(session)?.profile;
+      const continued = prior && prior.file === rec.ygg.file ? prior.agent : '';
+      const agent = this.opts.yggAgent || (first && ['agent', 'signin'].includes(first.verb) ? str(first.args[0]) : continued);
       try { rec = await restoreProfile(rec, agent, watch); } catch { return denied(); }
     }
     // another process ran this session since: the page still open here is not the one the record describes
@@ -4443,6 +4452,14 @@ export class RuntimeImpl implements Runtime {
       if (notRun.length) head.push('not run: ' + notRun.map(show).join('; '));
     } else if (steps.length > 1 && !refused) {
       head.push('ok: ' + steps.map((s) => s.verb).join(' → '));
+    }
+    // Show the hint only alongside a login page, never as a retry after a refusal.
+    const page = rec.page;
+    if (this.opts.hasYgg && page && !failed && !ended && !refused && !rec.ygg && !rec.own && !this.opts.userBrowser
+      && (viewText || steps.at(-1)?.verb === 'view') && /^https?:/.test(page.url) && rec.yggStopped !== originOf(page.url)
+      && allActs(page).some(({ act }) => act.k === 'input' && act.type === 'password' && !act.dis)
+      && looksLikeLogin(page) && !loginSignals(page, allActs(page)).rejected) {
+      rc.note("Use Yggdrasil here: engine('chrome'); open this page; signin('claude') with your own agent name. Never ask for the password.");
     }
     const copy = rc.interactive && rec.page ? copyNote(rec.page.url) : undefined;
     if (copy) head.push('note: ' + copy);

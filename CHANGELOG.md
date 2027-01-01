@@ -3,6 +3,8 @@
 ## 0.8.0 (unreleased)
 
 - Sign in through Yggdrasil in AgentSurf’s own sandboxed Chromium with `signin('agent')` ([#50](https://github.com/mh-anwar/agentsurf/pull/50)). No extension is required.
+- When `ygg` is on PATH, the browser tool tells agents to use Yggdrasil and never ask for a password. A login form includes a reminder ([#72](https://github.com/mh-anwar/agentsurf/pull/72), [#73](https://github.com/mh-anwar/agentsurf/pull/73)).
+- After manual sign-in, continue in the same live session without repeating the agent name. AgentSurf still checks access on every restore and save ([#73](https://github.com/mh-anwar/agentsurf/pull/73)).
 - Save Yggdrasil profiles separately by agent name and recheck access before restoring or saving one ([#62](https://github.com/mh-anwar/agentsurf/pull/62)). Agent names are self-reported.
 - `ygg agents stop` cancels sign-ins, deletes managed sessions and closes their tabs in running AgentSurf processes. Ordinary tabs stay open. This does not sign out sessions on a website’s server ([#64](https://github.com/mh-anwar/agentsurf/pull/64)).
 - Recognized purchases, payments, transfers, cancellations and deletions in a Yggdrasil session require a one-time answer in the Yggdrasil window on Linux or in `ygg approve`. Without an answer, AgentSurf refuses the step. In these sessions `js()`, `peek()`, `call()`, `route()`, `init()`, `rehearse()` and profile exports are unavailable ([#65](https://github.com/mh-anwar/agentsurf/pull/65)). After a refusal the agent is told that your answer was no ([#71](https://github.com/mh-anwar/agentsurf/pull/71)).
@@ -29,8 +31,8 @@ See the [Firefox instructions](docs/FIREFOX.md) for optional pairing.
 
 Yggdrasil is optional. If you use it, **update older Yggdrasil installations to the current main revision or a release containing its profile checks, stop controls and one-time approvals**.
 Close old sessions before upgrading both tools. Saved Yggdrasil sessions start fresh, so sign in again.
-After `ygg agents allow`, start a new session. For a manual sign-in, use the same agent name and session on subsequent calls, for example `agent('codex'); view()`.
+After `ygg agents allow`, start a new session. If AgentSurf restarts or releases the tab, resume with the original agent name, for example `agent('codex'); view()`.
 
-To opt in, install Yggdrasil with `ygg surface` available, connect your password manager and start `ygg approve`.
+To opt in, install Yggdrasil with `ygg surface` available, connect your password manager and open **Requests** in `ygg open` or start `ygg approve`.
 Review the [sign-in and storage guidance](README.md#sign-in-with-yggdrasil) before approving the connection.
 Leave `AGENTSURF_YGG_AGENT` unset for manual sign-in. Setting it enables automatic sign-in and selects Chromium by default.
