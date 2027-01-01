@@ -3,7 +3,7 @@
   "name": "io.github.mh-anwar/agentsurf",
   "title": "agentsurf",
   "description": "Browser automation for AI agents. Open a page, click and find the answer in one MCP call.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "websiteUrl": "https://agentsurf.mohammadanwar.dev/",
   "repository": { "url": "https://github.com/mh-anwar/agentsurf", "source": "github" },
   "icons": [
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "agentsurf",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "runtimeHint": "npx",
       "runtimeArguments": [{ "type": "named", "name": "-y" }],
       "packageArguments": [{ "type": "positional", "value": "mcp" }],

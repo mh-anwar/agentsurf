@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "agentsurf",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Browser automation for AI agents. Open a page, click and find the answer in one MCP call.",
   "author": { "name": "agentsurf", "url": "https://github.com/mh-anwar/agentsurf" },
   "homepage": "https://agentsurf.mohammadanwar.dev/",
