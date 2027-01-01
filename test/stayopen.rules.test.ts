@@ -20,6 +20,7 @@ test('every environment variable the source reads is part of what a helper is ch
   assert.ok(read.size > 40, String(read.size));
   read.delete('AGENTSURF_STAY_OPEN'); // whether there is a helper, not what it does
   assert.deepEqual([...read].filter(isVolatile), []);
+  for (const key of ['SSH_CONNECTION', 'SSH_CLIENT', 'SSH_TTY', 'XDG_SESSION_ID']) assert.ok(!isVolatile(key), key);
   for (const k of ['HTTPS_PROXY', 'NODE_OPTIONS', 'LD_PRELOAD', 'TZ', 'LANG', 'AGENTSURF_STAY_OPEN_IDLE', 'PATH', 'HOME']) assert.ok(!isVolatile(k), k);
 });
 
