@@ -75,7 +75,7 @@ export const VERBS = new Set([
   'view', 'read', 'find', 'links', 'outline', 'shot', 'url', 'html',
   'click', 'fill', 'select', 'check', 'uncheck', 'submit', 'press', 'hover', 'scroll', 'upload', 'wait',
   'expect', 'engine', 'confirm', 'js', 'console', 'network', 'dialog', 'emulate', 'forward', 'drag',
-  'extract', 'each', 'fork', 'watch', 'cookies', 'profile', 'login', 'signin', 'tab', 'tabs', 'newtab', 'bug', 'help', 'handoff',
+  'extract', 'each', 'fork', 'watch', 'cookies', 'profile', 'login', 'agent', 'signin', 'tab', 'tabs', 'newtab', 'bug', 'help', 'handoff',
   'route', 'routes', 'headers', 'auth', 'init', 'drop', 'tools', 'call', 'within', 'peek', 'rehearse', 'archived',
 ]);
 
