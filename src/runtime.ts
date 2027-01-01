@@ -123,6 +123,7 @@ export interface RuntimeDeps {
 
 export interface RuntimeOptions {
   /** Opt in to Yggdrasil on sign-in pages in our own Chromium. */
+  hasYgg?: boolean;
   yggAgent?: string;
   /** default output budget per call, in tokens */
   budget?: number;
@@ -3965,6 +3966,7 @@ export class RuntimeImpl implements Runtime {
     // one light rung: lightpanda when chosen and configured (ghost stands in for it per session, see RunCtx.lightSlot)
     this.ladder = ['wire', light === 'lightpanda' && deps.engines.lightpanda ? 'lightpanda' : 'ghost', o.browser && deps.engines[o.browser] ? o.browser : 'chrome'];
     this.opts = {
+      hasYgg: o.hasYgg ?? false,
       yggAgent: o.yggAgent ?? '',
       budget: o.budget ?? 2000,
       timeoutMs: o.timeoutMs ?? 20000,
@@ -4016,7 +4018,7 @@ export class RuntimeImpl implements Runtime {
   }
 
   tool(): ToolSpec {
-    return (this.spec ??= this.opts.secretNames.length ? toolSpec({ secrets: this.opts.secretNames }) : TOOL);
+    return (this.spec ??= this.opts.secretNames.length || this.opts.hasYgg ? toolSpec({ secrets: this.opts.secretNames, ygg: this.opts.hasYgg }) : TOOL);
   }
   private spec?: ToolSpec;
 
