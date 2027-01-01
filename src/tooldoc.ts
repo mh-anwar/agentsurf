@@ -35,7 +35,7 @@ const INPUT_SCHEMA: ToolSpec['inputSchema'] = {
  * The tool definition. Secrets are only mentioned when some are configured, by name: an agent told
  * about `{{secret:name}}` in general tries it even when nothing is stored (seen in agent runs).
  */
-export function toolSpec(o: { secrets?: string[] } = {}): ToolSpec {
+export function toolSpec(o: { secrets?: string[]; ygg?: boolean } = {}): ToolSpec {
   const names = (o.secrets ?? []).map((n) => n.toLowerCase());
   // a password with its user name is a sign-in: login('name') does the whole form
   const logins = names.filter((n) => names.includes(n + '_user'));
@@ -43,7 +43,8 @@ export function toolSpec(o: { secrets?: string[] } = {}): ToolSpec {
     '{{SECRETS}}',
     names.length ? `Stored credentials: fill(target, '{{secret:NAME}}') with NAME one of ${names.join(', ')}; values are never shown.${logins.length ? ` login('${logins[0]}') signs in with ${logins.length > 1 ? 'one of ' + logins.join(', ') : 'it'}.` : ''}\n` : '',
   ).trimEnd();
-  return { name: 'web', description, inputSchema: INPUT_SCHEMA };
+  const signin = o.ygg ? "\nYggdrasil sign-in: engine('chrome'); open(url); signin('codex') or 'claude' for Claude Code. help('signin')" : '';
+  return { name: 'web', description: description + signin, inputSchema: INPUT_SCHEMA };
 }
 
 export const TOOL: ToolSpec = toolSpec();
